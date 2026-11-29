@@ -31,6 +31,9 @@ type Container struct {
 	Reload      []string          `yaml:"reload"`
 	RestartOn   []string          `yaml:"restart_on"`
 	Setup       string            `yaml:"setup"`
+	// Check is run in a throwaway container of the image against the
+	// bundle's files before install replaces any of them.
+	Check []string `yaml:"check"`
 	// Compose names the file of the bundle that is the compose file, when
 	// the service wrote its own; nothing above but Dir is then set.
 	Compose  string `yaml:"compose"`
@@ -74,6 +77,94 @@ type Network struct {
 // starts is written this way, so a service's own knowledge is only what its
 // manifest's container says.
 func Compose(m Manifest) ([]byte, error) {
+	doc, err := composeDoc(m)
+	if err != nil {
+		return nil, err
+	}
+	return encodeCompose(m, doc)
+}
+
+func encodeCompose(m Manifest, doc map[string]any) ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteString("# Written by rhumb deploy for " + m.Node + "/" + m.Instance + ". Do not edit: rebuild.\n")
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// CheckService is the service of a check's compose file.
+const CheckService = "check"
+
+// CheckCompose is the compose file a check runs from: the instance's
+// container as Compose writes it, with every file of the bundle read from
+// stage — a directory laid out as the instance's — and nothing writable:
+// each mount and named volume read-only, no network, no port, no
+// privilege, and the check command as what it runs. It joins the
+// instance's compose project, so a named volume is the instance's own.
+func CheckCompose(m Manifest, stage string) ([]byte, error) {
+	c := m.Container
+	if c == nil || len(c.Check) == 0 {
+		return nil, fmt.Errorf("%s/%s: the manifest has no check", m.Node, m.Instance)
+	}
+	bundle := map[string]bool{}
+	for _, f := range m.Files {
+		if f.Place != "" && !path.IsAbs(f.Place) {
+			bundle[path.Join(c.Dir, f.Place)] = true
+		}
+	}
+	holdsBundle := func(src string) bool {
+		for p := range bundle {
+			if p == src || strings.HasPrefix(p, src+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	cc := *c
+	cc.Dir = stage
+	cc.Mounts = nil
+	for _, mt := range c.Mounts {
+		if holdsBundle(mt.Source) {
+			mt.Source = path.Join(stage, strings.TrimPrefix(mt.Source, c.Dir+"/"))
+		}
+		mt.ReadOnly = true
+		mt.Propagation = ""
+		cc.Mounts = append(cc.Mounts, mt)
+	}
+	cc.Privileges = nil
+	cc.Restart = ""
+	cm := m
+	cm.Container = &cc
+	cm.Ports = nil
+	cm.Networks = nil
+	doc, err := composeDoc(cm)
+	if err != nil {
+		return nil, err
+	}
+	services := doc["services"].(map[string]any)
+	svc := services[c.Name].(map[string]any)
+	delete(services, c.Name)
+	delete(svc, "container_name")
+	svc["network_mode"] = "none"
+	svc["entrypoint"] = c.Check[:1]
+	if len(c.Check) > 1 {
+		svc["command"] = c.Check[1:]
+	}
+	if vols, ok := svc["volumes"].([]any); ok {
+		for _, v := range vols {
+			if vm := v.(map[string]any); vm["type"] == "volume" {
+				vm["read_only"] = true
+			}
+		}
+	}
+	services[CheckService] = svc
+	return encodeCompose(m, doc)
+}
+
+func composeDoc(m Manifest) (map[string]any, error) {
 	c := m.Container
 	if c == nil {
 		return nil, fmt.Errorf("%s/%s: the manifest has no container", m.Node, m.Instance)
@@ -178,14 +269,7 @@ func Compose(m Manifest) ([]byte, error) {
 		}
 		doc["volumes"] = named
 	}
-	var out bytes.Buffer
-	out.WriteString("# Written by rhumb deploy for " + m.Node + "/" + m.Instance + ". Do not edit: rebuild.\n")
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return doc, nil
 }
 
 // buildDocker writes the bundle of a containerised instance: its files, the
@@ -224,6 +308,16 @@ func buildDocker(m Manifest, src, dst, prefix, tool string, relabel bool) error 
 	}
 	if err := os.WriteFile(filepath.Join(dst, "compose.yaml"), compose, 0o644); err != nil {
 		return err
+	}
+	os.Remove(filepath.Join(dst, "compose.check.yaml"))
+	if m.Container != nil && len(m.Container.Check) > 0 {
+		check, err := CheckCompose(m, path.Join(m.Container.Dir, "."+tool+"-next"))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dst, "compose.check.yaml"), check, 0o644); err != nil {
+			return err
+		}
 	}
 	ctl, err := renderDockerCtl(m, prefix, tool)
 	if err != nil {
@@ -267,14 +361,14 @@ func renderDockerCtl(m Manifest, prefix, tool string) ([]byte, error) {
 	for _, p := range places {
 		kept = append(kept, shQuote(p.To))
 	}
-	type owner struct{ Source, Owner, Line string }
+	type owner struct{ Source, Rel, Owner, Line string }
 	var owners []owner
 	for _, mt := range m.Container.Mounts {
 		if mt.Owner == "" {
 			continue
 		}
 		rel := strings.TrimPrefix(mt.Source, m.Container.Dir+"/")
-		owners = append(owners, owner{Source: mt.Source, Owner: mt.Owner, Line: fmt.Sprintf("  %s -> %s  owner %s", rel, mt.Target, mt.Owner)})
+		owners = append(owners, owner{Source: mt.Source, Rel: rel, Owner: mt.Owner, Line: fmt.Sprintf("  %s -> %s  owner %s", rel, mt.Target, mt.Owner)})
 	}
 	var restartOn []string
 	for _, e := range m.Container.RestartOn {
@@ -284,15 +378,39 @@ func renderDockerCtl(m Manifest, prefix, tool string) ([]byte, error) {
 			restartOn = append(restartOn, shQuote(e))
 		}
 	}
+	type staged struct{ From, Rel, Mode string }
+	var stagedFiles []staged
+	for _, p := range places {
+		if strings.HasPrefix(p.To, m.Container.Dir+"/") {
+			stagedFiles = append(stagedFiles, staged{From: p.From, Rel: strings.TrimPrefix(p.To, m.Container.Dir+"/"), Mode: p.Mode})
+		}
+	}
 	var out bytes.Buffer
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
-		"Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
+		"Staged": stagedFiles, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
 		"Tool": tool, "Writer": toolWriter(tool),
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
-		"Prunes": prunes, "Kept": strings.Join(kept, "|"),
-		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
+		"Prunes": prunes, "Kept": keptPattern(kept), "KeptList": strings.Join(kept, " "),
+		"Reload":     strings.Join(quoteAll(m.Container.Reload), " "),
+		"CheckLine":  strings.Join(m.Container.Check, " "),
+		"VolumeKeys": volumeKeys(m.Container),
 	})
 	return out.Bytes(), err
+}
+
+// keptPattern is the case pattern matching every path in kept, or none: a
+// path is never empty, and an empty pattern would not parse.
+func keptPattern(kept []string) string {
+	if len(kept) == 0 {
+		return "''"
+	}
+	return strings.Join(kept, "|")
+}
+
+// volumeKeys is the case pattern of the container's named volumes, or ""
+// when it has none.
+func volumeKeys(c *Container) string {
+	return strings.Join(quoteAll(sortedKeys(c.Volumes)), "|")
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

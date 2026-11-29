@@ -40,6 +40,7 @@ type manifestContainer struct {
 	Privileges map[string]any    `yaml:"privileges,omitempty"`
 	Reload     []string          `yaml:"reload,omitempty"`
 	RestartOn  []string          `yaml:"restart_on,omitempty"`
+	Check      []string          `yaml:"check,omitempty"`
 	Setup      string            `yaml:"setup,omitempty"`
 	// Compose names the rendered file that is the compose file, when the
 	// service writes its own; the fields above it are then empty but Dir.
@@ -325,6 +326,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		}
 	}
 	c.RestartOn = docker.RestartOn
+	c.Check = docker.Check
 	if docker.Setup != "" {
 		if !hasFile(man.Files, docker.Setup) {
 			return fail("setup: the service renders no file %s", docker.Setup)

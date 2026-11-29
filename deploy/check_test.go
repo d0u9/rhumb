@@ -1,0 +1,228 @@
+package deploy
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+const checkManifest = `schema: 1
+node: home
+instance: app-01
+service: app
+runtime: docker
+files:
+  - {path: conf/app.conf, place: conf/app.conf, mode: "0644"}
+  - {path: main.conf, place: main.conf, mode: "0644"}
+  - {path: app.env, place: app.env, mode: "0600"}
+ports:
+  - {name: web, port: 80, bind: [127.0.0.1], transport: tcp}
+networks:
+  - {name: apps, subnet: 172.29.0.0/24}
+container:
+  dir: DIR
+  name: srv.app
+  hostname: srv.app
+  image: example:1
+  restart: unless-stopped
+  env_files: [app.env]
+  mounts:
+    - {source: DIR/conf, target: /etc/app, ro: true, create: true}
+    - {source: DIR/main.conf, target: /etc/main.conf, ro: true}
+    - {source: DIR/data, target: /data, create: true}
+    - {source: /media, target: /media, propagation: rslave}
+  volumes: {db: /var/lib/db}
+  privileges: {cap_add: [NET_ADMIN]}
+  check: [app, --check, /etc/app/app.conf]
+`
+
+func checkBundle(t *testing.T, dir string, conf string) string {
+	t.Helper()
+	src := t.TempDir()
+	os.MkdirAll(filepath.Join(src, "conf"), 0o755)
+	os.WriteFile(filepath.Join(src, "conf", "app.conf"), []byte(conf), 0o600)
+	os.WriteFile(filepath.Join(src, "main.conf"), []byte("main\n"), 0o600)
+	os.WriteFile(filepath.Join(src, "app.env"), []byte("A=1\n"), 0o600)
+	os.WriteFile(filepath.Join(src, ManifestFile), []byte(strings.ReplaceAll(checkManifest, "DIR", dir)), 0o600)
+	dst := filepath.Join(t.TempDir(), "b")
+	if err := Build(src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// The check's compose file is the instance's container reading the staged
+// bundle, able to write nothing and reach nothing, running the check.
+func TestBuild_CheckCompose(t *testing.T) {
+	b := checkBundle(t, "/srv/docker/app", "a\n")
+	var doc struct {
+		Services map[string]map[string]any `yaml:"services"`
+		Networks map[string]any            `yaml:"networks"`
+	}
+	data := readString(t, filepath.Join(b, "compose.check.yaml"))
+	if err := yaml.Unmarshal([]byte(data), &doc); err != nil {
+		t.Fatal(err)
+	}
+	svc := doc.Services[CheckService]
+	if svc == nil || len(doc.Services) != 1 || doc.Networks != nil {
+		t.Fatalf("services %v, networks %v:\n%s", doc.Services, doc.Networks, data)
+	}
+	for _, key := range []string{"container_name", "ports", "networks", "cap_add", "restart"} {
+		if _, ok := svc[key]; ok {
+			t.Errorf("check service has %s", key)
+		}
+	}
+	if svc["network_mode"] != "none" || svc["image"] != "example:1" {
+		t.Errorf("network_mode %v, image %v", svc["network_mode"], svc["image"])
+	}
+	if got := strings.Join(toStrings(svc["entrypoint"]), " ") + " | " + strings.Join(toStrings(svc["command"]), " "); got != "app | --check /etc/app/app.conf" {
+		t.Errorf("entrypoint | command = %s", got)
+	}
+	stage := "/srv/docker/app/.rhumb-next"
+	if got := strings.Join(toStrings(svc["env_file"]), " "); got != stage+"/app.env" {
+		t.Errorf("env_file = %s", got)
+	}
+	sources := map[string]string{}
+	for _, v := range svc["volumes"].([]any) {
+		m := v.(map[string]any)
+		if m["read_only"] != true {
+			t.Errorf("writable in the check: %v", m)
+		}
+		sources[m["target"].(string)] = m["source"].(string)
+	}
+	for target, want := range map[string]string{
+		"/etc/app": stage + "/conf", "/etc/main.conf": stage + "/main.conf",
+		"/data": "/srv/docker/app/data", "/media": "/media", "/var/lib/db": "db",
+	} {
+		if sources[target] != want {
+			t.Errorf("%s reads %q, want %q", target, sources[target], want)
+		}
+	}
+	if !exists(filepath.Join(b, "compose.check.yaml")) {
+		t.Fatal("no compose.check.yaml")
+	}
+	if b := buildRestartBundle(t, "/srv/docker/dns", false); exists(filepath.Join(b, "compose.check.yaml")) || strings.Contains(readString(t, filepath.Join(b, "ctl")), "run_check") {
+		t.Error("a bundle without check carries one")
+	}
+}
+
+// fakeCheckCompose answers run with the staged app.conf's verdict: a
+// configuration reading "bad" fails. It records what it was asked.
+func fakeCheckCompose(t *testing.T, root, dir string) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "compose")
+	os.WriteFile(f, []byte(`#!/bin/sh
+shift 4
+echo "$*" >> '`+root+`/calls'
+case $1 in
+run) grep -q bad '`+dir+`/.rhumb-next/conf/app.conf' && exit 1; exit 0 ;;
+esac
+exit 0
+`), 0o755)
+	return f
+}
+
+// install checks the new files before it replaces any, and a failed check
+// leaves the instance as it was; with nothing to change it does not check;
+// ./ctl check checks and changes nothing.
+func TestCtl_CheckBeforeInstall(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	env := []string{"COMPOSE=" + fakeCheckCompose(t, root, dir), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}
+	calls := filepath.Join(root, "calls")
+	run := func(b string, wantErr bool, args ...string) string {
+		t.Helper()
+		os.Remove(calls)
+		out, err := ctlRun(t, b, env, args...)
+		if (err != nil) != wantErr {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		c, _ := os.ReadFile(calls)
+		return out + string(c)
+	}
+
+	run(checkBundle(t, dir, "good 1\n"), false, "install")
+	if got := readString(t, filepath.Join(dir, "conf/app.conf")); got != "good 1\n" {
+		t.Fatalf("installed %q", got)
+	}
+	if out := run(checkBundle(t, dir, "good 1\n"), false, "install"); strings.Contains(out, "run --rm") {
+		t.Errorf("checked with nothing to change:\n%s", out)
+	}
+
+	out := run(checkBundle(t, dir, "bad\n"), true, "install")
+	if !strings.Contains(out, "the check failed; nothing was installed") {
+		t.Errorf("output:\n%s", out)
+	}
+	if got := readString(t, filepath.Join(dir, "conf/app.conf")); got != "good 1\n" {
+		t.Errorf("a failed check replaced app.conf with %q", got)
+	}
+	if strings.Contains(out, "up -d") || exists(filepath.Join(dir, ".rhumb-next")) {
+		t.Errorf("a failed check started the container or left its stage:\n%s", out)
+	}
+
+	b := checkBundle(t, dir, "good 2\n")
+	if out := run(b, false, "check"); !strings.Contains(out, "the check passed") || !strings.Contains(out, "run --rm --no-deps -T check") {
+		t.Errorf("ctl check:\n%s", out)
+	}
+	if got := readString(t, filepath.Join(dir, "conf/app.conf")); got != "good 1\n" {
+		t.Errorf("ctl check installed %q", got)
+	}
+	run(b, false, "install")
+	if got := readString(t, filepath.Join(dir, "conf/app.conf")); got != "good 2\n" {
+		t.Errorf("a passed check installed %q", got)
+	}
+
+	// Removing a file the last install placed is a change too.
+	old := filepath.Join(dir, "old.conf")
+	os.WriteFile(old, []byte("x\n"), 0o600)
+	placed := filepath.Join(dir, ".rhumb-placed")
+	os.WriteFile(placed, []byte(readString(t, placed)+old+"\n"), 0o600)
+	if out := run(b, false, "install"); !strings.Contains(out, "run --rm") || exists(old) {
+		t.Errorf("removing a stale file was not checked, or it was kept:\n%s", out)
+	}
+	if out := run(b, false, "install"); strings.Contains(out, "run --rm") {
+		t.Errorf("checked with nothing to change:\n%s", out)
+	}
+}
+
+// A check that creates a named volume removes it again, and leaves one that
+// existed before; up creates it as it would have.
+func TestCtl_CheckForgetsVolumesItCreated(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	vols := filepath.Join(root, "vols")
+	os.WriteFile(vols, []byte("other_db\n"), 0o600)
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"volume ls") cat '`+vols+`' ;;
+"volume inspect") eval "v=\${$#}"; echo "${v#*_}" ;;
+"volume rm") grep -vx "$3" '`+vols+`' > '`+vols+`.new'; mv '`+vols+`.new' '`+vols+`' ;;
+esac
+exit 0
+`), 0o755)
+	compose := filepath.Join(t.TempDir(), "compose")
+	os.WriteFile(compose, []byte(`#!/bin/sh
+shift 4
+[ "$1" != run ] || echo app_db >> '`+vols+`'
+exit 0
+`), 0o755)
+	b := checkBundle(t, dir, "good\n")
+	out, err := ctlRun(t, b, []string{"COMPOSE=" + compose, "PATH=" + bin + ":" + os.Getenv("PATH")}, "check")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readString(t, vols); got != "other_db\n" {
+		t.Errorf("volumes after the check: %q", got)
+	}
+	os.WriteFile(vols, []byte("other_db\napp_db\n"), 0o600)
+	if out, err := ctlRun(t, b, []string{"COMPOSE=" + compose, "PATH=" + bin + ":" + os.Getenv("PATH")}, "check"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readString(t, vols); got != "other_db\napp_db\napp_db\n" {
+		t.Errorf("a volume that existed before the check is gone: %q", got)
+	}
+}

@@ -72,7 +72,7 @@ func runCtl(t *testing.T, bundle string, args ...string) string {
 func fakeDocker(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
-	if err := os.WriteFile(filepath.Join(d, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(d, "docker"), []byte("#!/bin/sh\necho '\"Subnet\": \"172.29.0.0/24\"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return d

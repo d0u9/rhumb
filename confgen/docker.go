@@ -69,6 +69,11 @@ type Docker struct {
 	// start: an output path, or a directory ending in / for every output
 	// below it. It excludes Reload.
 	RestartOn []string `yaml:"restart_on"`
+	// Check is a command run in a throwaway container of the image, with
+	// the bundle's new files in place of the installed ones, before
+	// install replaces any of them: the program's own configuration check.
+	// It failing stops the install with nothing changed.
+	Check []string `yaml:"check"`
 	// Setup names a rendered file, a shell script, run on the machine
 	// after the container is started, from the instance's directory, with
 	// CONTAINER set to the container's name: what only this program needs
@@ -197,6 +202,11 @@ func (d Docker) check() error {
 			return fmt.Errorf("restart_on %q: %w", e, err)
 		}
 	}
+	for i, a := range d.Check {
+		if a == "" {
+			return fmt.Errorf("check[%d] is empty", i)
+		}
+	}
 	if len(d.RestartOn) > 0 && d.OneShot {
 		return fmt.Errorf("restart_on with oneshot: nothing runs, so nothing is restarted")
 	}
@@ -286,7 +296,7 @@ func (d Docker) checkCompose() error {
 		"ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
-		"restart_on": len(d.RestartOn) > 0,
+		"restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
 	} {
 		if on {
 			set = append(set, key)

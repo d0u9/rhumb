@@ -378,6 +378,7 @@ defaults:                               # what an instance's deploy overrides
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming at least one output. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
+| `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). Refused beside `compose`. |
 | `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
 
@@ -438,7 +439,21 @@ whatever the bundle does not hold, and starts the container. A replaced or
 removed file of the instance's directory is kept in its `.<tool>-backup/`,
 outside every mount, so a program reading a whole directory never reads an old
 copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
-A file placed outside the instance's directory is kept beside itself as `.bak`. The instance's directory is the compose project's, so
+A file placed outside the instance's directory is kept beside itself as `.bak`.
+
+Install also removes what an earlier install placed and this one does not: an
+output renamed or deleted from the service, a file of a writable mount, one
+placed on the machine with `host`. After placing every file it writes the
+paths it placed to `.<tool>-placed` (mode `0600`); on the next install a path
+on that record and not placed again is moved to the backup directory, or kept
+beside itself as `.bak` outside the instance's directory, and reported, and
+a directory it leaves empty in the instance's directory is removed. Only
+paths on the record are touched, never what the program or a person wrote, nor
+a state directory. With no record yet nothing is removed; a failed install
+keeps the record it had. A host bundle needs no record: install replaces its
+`conf/` whole.
+
+The instance's directory is the compose project's, so
 its name is the project's name and a named volume's prefix.
 
 Install prints every output it changed or removed. With `restart_on`, a change
@@ -452,6 +467,25 @@ reads as `CHANGED` and install removes only once setup has succeeded: a setup
 that fails sees the same changes, and any made since, on the next install.
 The restart marker and the list are consumed separately, so a restart that
 succeeded is not repeated while setup keeps failing.
+
+#### Checking before install
+
+A service that declares `check` has its new files checked before install
+replaces any of them. Install writes the bundle's files into
+`.<tool>-next/` in the instance's directory, laid out as the directory is,
+and runs the check in a throwaway container of the image from
+`compose.check.yaml`, which `rhumb deploy build` writes beside `compose.yaml`:
+the same image, user and environment, the bundle's mounts and env files read
+from the stage, every other mount and named volume read-only, no network, no
+port, no privilege. When the check fails install stops: nothing is placed,
+removed or restarted, and the stage is deleted. It runs only when install would
+change a file — replace one, or remove one it placed before — so an install
+with nothing new starts at once; `./ctl check` runs it regardless and changes
+nothing. A checker that has to write where it reads, such as into its state,
+cannot be a check: everything it sees is read-only. A writable mount that holds
+bundle files is seen as the stage, so the check sees the bundle's files there
+and not what the program wrote beside them. A named volume the check
+creates, because install has not run yet, is removed after it.
 
 #### An owned mount
 

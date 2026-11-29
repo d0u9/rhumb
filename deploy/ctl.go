@@ -216,6 +216,9 @@ const ctlDocker = `#!/bin/sh
 #
 #   ./ctl install      create networks and directories, install files, start
 #   ./ctl up | down | status | logs
+{{- if .C.Check}}
+#   ./ctl check        run the check against this bundle's files; change nothing
+{{- end}}
 {{- if .C.Setup}}
 #   ./ctl setup [ARGS]  run the setup script again, with ARGS
 {{- end}}
@@ -339,15 +342,50 @@ place() {
 	install -m "$3" "$HERE/files/$1" "$2"
 	give "$2"
 }
-{{- if .Prunes}}
 
-# kept says whether install places FILE.
+# kept says whether this install places FILE.
 kept() {
 	case $1 in
 	{{.Kept}}) return 0 ;;
 	esac
 	return 1
 }
+
+# PLACED lists every path the last successful install placed. A path on it
+# that this install does not place is stale: forget_stale moves it out of
+# the way as a replaced file is, and touches nothing ctl did not place.
+PLACED="$DIR/.{{.Tool}}-placed"
+forget_stale() {
+	[ -f "$PLACED" ] || return 0
+	while IFS= read -r p; do
+		[ -n "$p" ] || continue
+		kept "$p" && continue
+		[ -e "$p" ] || [ -L "$p" ] || continue
+		case $p in
+		"$DIR"/*)
+			backup "$p"
+			rm -f -- "$p"
+			echo "removed ${p#"$DIR"/}; a copy is in $BACKUP"
+			changed "${p#"$DIR"/}"
+			d=$(dirname "$p")
+			while [ "$d" != "$DIR" ] && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
+			;;
+		*)
+			mv -f -- "$p" "$p.bak"
+			echo "removed $p; kept as $p.bak"
+			;;
+		esac
+	done <"$PLACED"
+}
+
+# record_placed writes PLACED once every file is in place.
+record_placed() {
+	printf '%s\n' {{.KeptList}} >"$PLACED.tmp"
+	chmod 600 "$PLACED.tmp"
+	mv -f "$PLACED.tmp" "$PLACED"
+	give "$PLACED"
+}
+{{- if .Prunes}}
 
 # prune DIR removes from a read-only mounted directory every file install
 # does not place there: one gone from the bundle, a stray, an old .bak. The
@@ -362,6 +400,92 @@ prune() {
 		changed "${f#"$DIR"/}"
 	done
 	find "$1" -mindepth 1 -type d -empty -delete
+}
+{{- end}}
+
+{{- if .C.Check}}
+# STAGE is the bundle's files laid out as the instance's directory, for the
+# check to read before install replaces anything.
+STAGE="$DIR/.{{.Tool}}-next"
+stage() {
+	mkdir -p "$DIR"
+	give "$DIR"
+	rm -rf "$STAGE"
+	mkdir -p "$STAGE" && chmod 700 "$STAGE"
+{{- range .Staged}}
+	mkdir -p "$(dirname "$STAGE/"{{q .Rel}})"
+	install -m {{.Mode}} "$HERE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
+{{- end}}
+{{- range .Owners}}
+	chown -R {{q .Owner}} "$STAGE/"{{q .Rel}}
+{{- end}}
+}
+
+# pending says whether install would change a file of the instance's
+# directory: replace one, or remove one from a read-only mount or one the
+# last install placed and this one does not.
+pending() {
+{{- range .Staged}}
+	cmp -s "$HERE/files/"{{q .From}} "$DIR/"{{q .Rel}} || return 0
+{{- end}}
+{{- range .Prunes}}
+	[ -z "$(find {{q .}} ! -type d 2>/dev/null | while IFS= read -r f; do kept "$f" || { echo x; break; }; done)" ] || return 0
+{{- end}}
+	[ ! -f "$PLACED" ] || [ -z "$(while IFS= read -r p; do [ -z "$p" ] || kept "$p" || { [ ! -e "$p" ] && [ ! -L "$p" ]; } || { echo x; break; }; done <"$PLACED")" ] || return 0
+	return 1
+}
+
+# run_check runs the check against the staged files, in a throwaway
+# container of the image that can write nothing and reach no network.
+run_check() {
+	stage
+{{- if .VolumeKeys}}
+	vols_before=$(compose_volumes)
+{{- end}}
+	echo 'checking the new files:' {{q .CheckLine}}
+	ok=0
+	$COMPOSE --project-directory "$DIR" -f "$HERE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
+	rm -rf "$STAGE"
+{{- if .VolumeKeys}}
+	forget_new_volumes "$vols_before"
+{{- end}}
+	if [ "$ok" != 0 ]; then
+		echo "the check failed; nothing was installed" >&2
+		exit 1
+	fi
+}
+{{- if .VolumeKeys}}
+
+# compose_volumes lists every volume compose created, on any project.
+compose_volumes() { docker volume ls -q --filter label=com.docker.compose.volume; }
+
+# forget_new_volumes BEFORE removes the instance's named volumes the check
+# created, those not in BEFORE: up creates them as it would have.
+forget_new_volumes() {
+	for v in $(compose_volumes); do
+		printf '%s\n' "$1" | grep -qxF -- "$v" && continue
+		case $(docker volume inspect -f '{{"{{"}}index .Labels "com.docker.compose.volume"{{"}}"}}' "$v") in
+		{{.VolumeKeys}}) docker volume rm "$v" >/dev/null ;;
+		esac
+	done
+}
+{{- end}}
+{{- end}}
+
+{{- if .Owners}}
+# escalate runs ctl again through sudo, saying why first, unless it is
+# root already: some mounts belong to the program's user in the container.
+escalate() {
+	[ "$(id -u)" != 0 ] || return 0
+	{
+		echo "$1 needs root: these mounts must be owned by the program's user in the container"
+{{- range .Owners}}
+		echo {{q .Line}}
+{{- end}}
+		echo "running: sudo $0 $*"
+	} >&2
+	command -v sudo >/dev/null 2>&1 || { echo "$1 needs root and sudo is not available; run $0 $1 as root" >&2; exit 1; }
+	exec sudo env COMPOSE="$COMPOSE" "$0" "$@"
 }
 {{- end}}
 
@@ -381,6 +505,8 @@ install_files() {
 {{- range .Prunes}}
 	prune {{q .}}
 {{- end}}
+	forget_stale
+	record_placed
 {{- range .Owners}}
 	chown -R {{q .Owner}} {{q .Source}}
 {{- end}}
@@ -391,17 +517,10 @@ install_files() {
 case ${1:-} in
 install)
 {{- if .Owners}}
-	if [ "$(id -u)" != 0 ]; then
-		{
-			echo "install needs root: these mounts must be owned by the program's user in the container"
-{{- range .Owners}}
-			echo {{q .Line}}
+	escalate "$@"
 {{- end}}
-			echo "running: sudo $0 $*"
-		} >&2
-		command -v sudo >/dev/null 2>&1 || { echo "install needs root and sudo is not available; run $0 install as root" >&2; exit 1; }
-		exec sudo env COMPOSE="$COMPOSE" "$0" "$@"
-	fi
+{{- if .C.Check}}
+	if pending; then run_check; fi
 {{- end}}
 	networks
 	install_files
@@ -438,6 +557,15 @@ install)
 setup)
 	shift
 	(cd "$DIR" && CHANGED=$(changed_env) {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
+	;;
+{{- end}}
+{{- if .C.Check}}
+check)
+{{- if .Owners}}
+	escalate "$@"
+{{- end}}
+	run_check
+	echo "the check passed"
 	;;
 {{- end}}
 up) compose up -d --remove-orphans ;;

@@ -70,6 +70,8 @@ func TestLoadDocker_Refuses(t *testing.T) {
 		{"the old restart_on_change", "restart_on_change: true", "restart_on_change is now restart_on"},
 		{"restart_on leaving the directory", "restart_on: [../a]", "leaves the instance's directory"},
 		{"restart_on with oneshot", "compose: c.yaml\noneshot: true\nrestart_on: [a]", "restart_on"},
+		{"check beside its own compose", "compose: c.yaml\ncheck: [x]", "check would be ignored"},
+		{"an empty check argument", `check: [app, ""]`, "check[1] is empty"},
 		{"an owner by name", "mounts: {conf: {target: /c, owner: mosq}}", "not a numeric uid"},
 		{"setup inside a mount", "mounts: {c: {target: /c}}\nsetup: c/s.sh", "is in mounts.c"},
 	} {
