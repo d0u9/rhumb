@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // update rewrites the golden files from what the code writes now:
@@ -125,7 +127,7 @@ func goldenSrc(t *testing.T, c goldenCase) string {
 	src := t.TempDir()
 	writeGoldenInput(t, filepath.Join(src, "config.json"), []byte("{}\n"), 0o600)
 	writeGoldenInput(t, filepath.Join(src, "run.sh"), []byte("echo run\n"), 0o700)
-	writeGoldenInput(t, filepath.Join(src, ManifestFile), []byte(goldenManifest(c)), 0o600)
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(goldenManifest(c)), 0o600)
 	return src
 }
 
@@ -197,7 +199,7 @@ func TestDescribe_Golden(t *testing.T) {
 	defs := goldenDefs(t)
 	var lines []string
 	for _, c := range goldenCases() {
-		m, err := ParseManifest([]byte(goldenManifest(c)))
+		m, err := bundle.Parse([]byte(goldenManifest(c)))
 		if err != nil {
 			t.Fatal(err)
 		}

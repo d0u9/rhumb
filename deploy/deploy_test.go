@@ -6,17 +6,21 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
-// The manifest is the whole contract: this package imports nothing else of
-// rhumb's, so a deployment cannot come to depend on the inventory.
+// The bundle manifest is the whole contract: deploy may import bundle,
+// but cannot come to depend on the inventory or any other rhumb package.
+// The list is transitive, so it also holds bundle to importing no other
+// rhumb package.
 func TestDeploy_ImportsNothingElseOfRhumb(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/deploy" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
 			t.Errorf("deploy depends on %s", dep)
 		}
 	}
@@ -29,7 +33,7 @@ func writeExport(t *testing.T) string {
 	t.Helper()
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "config.json"), []byte(`{"local_port": 1080}`), 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(`schema: 1
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: laptop
 instance: laptop-sea-01-ss-example-server-json-browser
 service: example-client
@@ -88,7 +92,7 @@ func TestBuild_WritesABundleThatKeepsVar(t *testing.T) {
 func TestBuild_LinuxFromTheManifest(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "server.env"), []byte("EXAMPLE_PORT=8080\n"), 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(`schema: 1
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: sea
 instance: example-web-01
 service: example-web
@@ -238,7 +242,7 @@ command: ["{bin}/example-client"]
 }
 
 func TestDescribe(t *testing.T) {
-	m, err := ParseManifest([]byte("schema: 1\nnode: n\ninstance: i\nservice: example-web\nruntime: host\nplatform: linux/amd64\n"))
+	m, err := bundle.Parse([]byte("schema: 1\nnode: n\ninstance: i\nservice: example-web\nruntime: host\nplatform: linux/amd64\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +262,7 @@ func TestBuild_Capabilities(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "proxy.conf"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, "proxy.env"), nil, 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte("schema: 1\nnode: sea\ninstance: example-proxy-01\nservice: example-proxy\nruntime: host\nfiles:\n  - path: proxy.conf\n  - path: proxy.env\n"), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: sea\ninstance: example-proxy-01\nservice: example-proxy\nruntime: host\nfiles:\n  - path: proxy.conf\n  - path: proxy.env\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{Services: testDefs, Platform: "linux/amd64", Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
@@ -289,13 +293,13 @@ func TestRelease_TagAndBareBinary(t *testing.T) {
 }
 
 func TestDownload_NodeDecidesUnlessTheBuilderDoes(t *testing.T) {
-	m := Manifest{Download: DownloadBuild}
+	m := bundle.Manifest{Download: DownloadBuild}
 	for _, c := range []struct {
-		m    Manifest
+		m    bundle.Manifest
 		opt  string
 		want string
 	}{
-		{Manifest{}, "", DownloadInstall},
+		{bundle.Manifest{}, "", DownloadInstall},
 		{m, "", DownloadBuild},
 		{m, DownloadInstall, DownloadInstall},
 	} {
@@ -308,7 +312,7 @@ func TestDownload_NodeDecidesUnlessTheBuilderDoes(t *testing.T) {
 func TestBuild_SelfSignedOnlyWhereDefined(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(`schema: 1
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: n
 instance: tunnel-01
 service: example-tunnel
@@ -334,7 +338,7 @@ ports:
 func TestBuild_HooksRunAsRootAndOnUninstall(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte("schema: 1\nnode: n\ninstance: h\nservice: example-tunnel\nruntime: host\nplatform: linux/amd64\nfiles:\n  - path: config.yaml\n"), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: h\nservice: example-tunnel\nruntime: host\nplatform: linux/amd64\nfiles:\n  - path: config.yaml\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{Services: testDefs, Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)

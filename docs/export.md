@@ -918,6 +918,9 @@ reading it has to handle twice.
 
 ### The manifest
 
+The schema is defined once, in package `bundle`. It is the whole contract
+between export and deployment; neither side keeps a separate schema.
+
 Every instance on a node also writes `manifest.yaml` beside its files, whether
 it runs on the host or in a container. A file written for a person has none,
 because nothing deploys it -- unless it is a device profile that names, with

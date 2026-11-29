@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
@@ -17,55 +18,6 @@ import (
 // DefaultDockerRoot is where an instance's directory is when its `deploy`
 // names no `dir`: one directory per service under it.
 const DefaultDockerRoot = "/srv/docker"
-
-// manifestContainer is how a containerised instance is started, resolved
-// from its service's docker.yaml and its own `deploy`: everything the
-// deployment tool needs to write the compose file and install the files,
-// with no expression left in it.
-type manifestContainer struct {
-	// Dir is the instance's directory on the machine, and the compose
-	// project's: its name is the project's name.
-	Dir         string            `yaml:"dir"`
-	Name        string            `yaml:"name"`
-	Hostname    string            `yaml:"hostname"`
-	Image       string            `yaml:"image"`
-	Restart     string            `yaml:"restart,omitempty"`
-	User        string            `yaml:"user,omitempty"`
-	DNS         []string          `yaml:"dns,omitempty"`
-	EnvFiles    []string          `yaml:"env_files,omitempty"`
-	Environment map[string]string `yaml:"environment,omitempty"`
-	Mounts      []manifestMount   `yaml:"mounts,omitempty"`
-	// Volumes are named volumes, by name, to the container path.
-	Volumes    map[string]string `yaml:"volumes,omitempty"`
-	Privileges map[string]any    `yaml:"privileges,omitempty"`
-	Reload     []string          `yaml:"reload,omitempty"`
-	RestartOn  []string          `yaml:"restart_on,omitempty"`
-	Check      []string          `yaml:"check,omitempty"`
-	Setup      string            `yaml:"setup,omitempty"`
-	// Compose names the rendered file that is the compose file, when the
-	// service writes its own; the fields above it are then empty but Dir.
-	Compose  string `yaml:"compose,omitempty"`
-	OneShot  bool   `yaml:"oneshot,omitempty"`
-	Teardown string `yaml:"teardown,omitempty"`
-}
-
-// manifestMount is one bind mount. Create marks a directory of the
-// instance's own that the deployment creates; any other source must already
-// be there, since creating a mount point on a machine whose disk is not
-// mounted writes to the wrong disk.
-type manifestMount struct {
-	Source      string `yaml:"source"`
-	Target      string `yaml:"target"`
-	ReadOnly    bool   `yaml:"ro,omitempty"`
-	Propagation string `yaml:"propagation,omitempty"`
-	Create      bool   `yaml:"create,omitempty"`
-	// Mode is a created directory's permission bits, when not the
-	// default.
-	Mode string `yaml:"mode,omitempty"`
-	// Owner is the uid or uid:gid a created directory and its files
-	// belong to.
-	Owner string `yaml:"owner,omitempty"`
-}
 
 // dockerView renders the expressions of one instance's docker.yaml: each
 // string value is a template executed with the instance's deployment view,
@@ -89,7 +41,7 @@ func (v dockerView) str(s string) (string, error) {
 
 // containerFor resolves instance's container from its service's docker.yaml
 // and fills files' places and ports' transports.
-func (m Renderer) containerFor(instance string, inst inventory.Instance, node inventory.Node, docker confgen.Docker, man *DeployManifest) error {
+func (m Renderer) containerFor(instance string, inst inventory.Instance, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}
@@ -136,7 +88,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		Mapping:        mapping,
 	}}
 
-	c := manifestContainer{}
+	c := bundle.Container{}
 	str := func(key string) (string, error) {
 		switch v := values[key].(type) {
 		case nil:
@@ -245,7 +197,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 			}
 			place = path.Join(host, f.Path)
 		case spec.Target != "":
-			c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, f.Path), Target: spec.Target, ReadOnly: true})
+			c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, f.Path), Target: spec.Target, ReadOnly: true})
 		}
 		man.Files[i].Place = place
 		man.Files[i].Mode = fileMode(mode, f.Executable)
@@ -270,7 +222,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
 			dirMode = "0700"
 		}
-		c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode, Owner: mt.Owner})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode, Owner: mt.Owner})
 	}
 	for _, name := range sortedKeys(docker.State) {
 		s := docker.State[name]
@@ -281,7 +233,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 			c.Volumes[name] = s.Target
 			continue
 		}
-		c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, name), Target: s.Target, Create: true})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: s.Target, Create: true})
 	}
 
 	if len(docker.Environment) > 0 {
@@ -339,7 +291,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 
 // ownCompose resolves the container of a service that writes its own compose
 // file: only the directory, the files' places and the scripts.
-func (m Renderer) ownCompose(instance string, overlay map[string]any, docker confgen.Docker, c manifestContainer, man *DeployManifest, view dockerView) error {
+func (m Renderer) ownCompose(instance string, overlay map[string]any, docker confgen.Docker, c bundle.Container, man *bundle.Manifest, view dockerView) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}
@@ -384,8 +336,8 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 // volumeOf reads one entry of `volumes`: source, target, ro, propagation.
 // A source rendering empty drops the entry, which is how a mount is
 // conditional.
-func volumeOf(v any, view dockerView) (manifestMount, error) {
-	var mv manifestMount
+func volumeOf(v any, view dockerView) (bundle.Mount, error) {
+	var mv bundle.Mount
 	entry, ok := v.(map[string]any)
 	if !ok {
 		return mv, fmt.Errorf("%v is not a mapping of source, target, ro, propagation", v)
@@ -443,7 +395,7 @@ func fileMode(written string, executable bool) string {
 	return fmt.Sprintf("%04o", m)
 }
 
-func hasFile(files []manifestFile, name string) bool {
+func hasFile(files []bundle.File, name string) bool {
 	for _, f := range files {
 		if f.Path == name {
 			return true

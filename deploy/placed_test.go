@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // placedManifest places files at the given paths: relative ones in the
@@ -27,7 +29,7 @@ func buildPlaced(t *testing.T, dir string, places []string) string {
 	for i := range places {
 		os.WriteFile(filepath.Join(src, "f"+string(rune('a'+i))), []byte("x\n"), 0o600)
 	}
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(placedManifest(dir, places)), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(placedManifest(dir, places)), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)

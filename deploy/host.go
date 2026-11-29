@@ -6,6 +6,8 @@ import (
 	"path"
 	"strings"
 	"text/template"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // manager is a host service manager: everything that differs between the
@@ -19,7 +21,7 @@ type manager interface {
 	check(svc Service, platform string) error
 	// defaultDir is the shell word ctl sets DIR to when the manifest names
 	// no dir; root is Options.InstallRoot.
-	defaultDir(m Manifest, root string) string
+	defaultDir(m bundle.Manifest, root string) string
 	// relabel reports whether Options.Relabel may replace a bundle built
 	// under another label prefix.
 	relabel() bool
@@ -47,7 +49,7 @@ func executeHost(t *template.Template, h hostCtl) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func newHostCtl(m Manifest, svc Service, label, source, platform, root, tool string, mgr manager) hostCtl {
+func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, tool string, mgr manager) hostCtl {
 	args := make([]string, len(svc.Command))
 	for i, a := range svc.Command {
 		args[i] = shellArg(a)
@@ -74,7 +76,7 @@ func newHostCtl(m Manifest, svc Service, label, source, platform, root, tool str
 
 // selfSigned is the body of ctl's self_signed: what makes the service's
 // self-signed pair when the configuration names it and it is missing.
-func selfSigned(m Manifest, svc Service) string {
+func selfSigned(m bundle.Manifest, svc Service) string {
 	c := svc.SelfSigned
 	if c == nil {
 		return ":"

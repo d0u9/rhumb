@@ -3,8 +3,8 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/deploy"
-	"github.com/d0u9/rhumb/engine"
 	"os"
 	"path"
 	"slices"
@@ -51,14 +51,14 @@ func checkManifests(t *testing.T, files map[string]string, wantAtLeast int) {
 	t.Helper()
 	checked := 0
 	for p, body := range files {
-		if path.Base(p) != engine.ManifestFile {
+		if path.Base(p) != bundle.ManifestFile {
 			continue
 		}
-		var man engine.DeployManifest
+		var man bundle.Manifest
 		if err := yaml.Unmarshal([]byte(body), &man); err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		if man.Schema != engine.ManifestSchema {
+		if man.Schema != bundle.Schema {
 			t.Errorf("%s: schema %d", p, man.Schema)
 		}
 		compose, ok := files[path.Join(path.Dir(p), "compose.yaml")]
@@ -97,7 +97,7 @@ type composeFile struct {
 	} `yaml:"services"`
 }
 
-func compareCompose(man engine.DeployManifest, body string) []string {
+func compareCompose(man bundle.Manifest, body string) []string {
 	var c composeFile
 	if err := yaml.Unmarshal([]byte(body), &c); err != nil {
 		return []string{err.Error()}
@@ -176,10 +176,10 @@ func compareCompose(man engine.DeployManifest, body string) []string {
 func composeFromManifest(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(path.Join(dir, deploy.ManifestFile), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(path.Join(dir, bundle.ManifestFile), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m, err := deploy.ReadManifest(dir)
+	m, err := bundle.Read(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func volumeString(n yaml.Node) string {
 // instance write, so a change to the manifest's shape is a visible change.
 func TestManifest_ExampleContent(t *testing.T) {
 	files := renderExamples(t)
-	got := exampleFile(t, files, "microbin-sea01/"+engine.ManifestFile)
+	got := exampleFile(t, files, "microbin-sea01/"+bundle.ManifestFile)
 	for _, want := range []string{
 		"schema: 1\n",
 		"service: microbin\n",
@@ -221,7 +221,7 @@ func TestManifest_ExampleContent(t *testing.T) {
 			t.Errorf("microbin manifest has no %q:\n%s", want, got)
 		}
 	}
-	host := exampleFile(t, files, "hy2-sea01/"+engine.ManifestFile)
+	host := exampleFile(t, files, "hy2-sea01/"+bundle.ManifestFile)
 	for _, want := range []string{"runtime: host\n", "  - path: config.yaml\n"} {
 		if !strings.Contains(host, want) {
 			t.Errorf("hysteria2 manifest has no %q:\n%s", want, host)

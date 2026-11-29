@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -93,7 +94,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		}
 		if manifest != nil {
 			files = append(files, File{
-				Path:  filepath.Join(t.Node, kind, inventory.LocalName(instance), ManifestFile),
+				Path:  filepath.Join(t.Node, kind, inventory.LocalName(instance), bundle.ManifestFile),
 				Bytes: manifest,
 			})
 		}

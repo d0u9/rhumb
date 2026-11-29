@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // treeManifest is an instance whose files sit in directories: two in a
@@ -42,7 +44,7 @@ func buildTreeBundle(t *testing.T, dir string, files map[string]string) string {
 		}
 		names = append(names, name)
 	}
-	if err := os.WriteFile(filepath.Join(src, ManifestFile), []byte(treeManifest(dir, names)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(treeManifest(dir, names)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "b")
@@ -163,7 +165,7 @@ func TestBuild_PruneOnlyWithReadOnlyMountsAndReservedNames(t *testing.T) {
 
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, ".rhumb-x"), []byte("x"), 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(treeManifest("/srv/docker/app", []string{".rhumb-x"})), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(treeManifest("/srv/docker/app", []string{".rhumb-x"})), 0o600)
 	if err := Build(src, filepath.Join(t.TempDir(), "b"), Options{}); err == nil || !strings.Contains(err.Error(), "ctl's own") {
 		t.Fatalf("err = %v", err)
 	}

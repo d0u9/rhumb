@@ -3,6 +3,8 @@ package deploy
 import (
 	"path"
 	"text/template"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // DefaultInstallRoot is where a Linux host bundle is installed when its
@@ -17,7 +19,7 @@ func (systemdManager) check(Service, string) error { return nil }
 func (systemdManager) relabel() bool               { return true }
 
 // defaultDir is <root>/<service>, root being DefaultInstallRoot when empty.
-func (systemdManager) defaultDir(m Manifest, root string) string {
+func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
 	if root == "" {
 		root = DefaultInstallRoot
 	}

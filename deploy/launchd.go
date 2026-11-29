@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 type launchdManager struct{}
@@ -33,8 +35,8 @@ func (launchdManager) check(svc Service, platform string) error {
 func (launchdManager) relabel() bool { return false }
 
 // defaultDir keeps the bundle where it was unpacked.
-func (launchdManager) defaultDir(Manifest, string) string { return `"$HERE"` }
-func (launchdManager) ctl(h hostCtl) ([]byte, error)      { return executeHost(launchdCtl, h) }
+func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
+func (launchdManager) ctl(h hostCtl) ([]byte, error)             { return executeHost(launchdCtl, h) }
 
 var launchdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell)).Parse(ctlDarwin))
 

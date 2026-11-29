@@ -11,72 +11,15 @@ import (
 	"text/template"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/bundle"
 )
-
-// Container is how a containerised instance is started, as the manifest
-// resolved it: nothing in it is left to interpret.
-type Container struct {
-	Dir         string            `yaml:"dir"`
-	Name        string            `yaml:"name"`
-	Hostname    string            `yaml:"hostname"`
-	Image       string            `yaml:"image"`
-	Restart     string            `yaml:"restart"`
-	User        string            `yaml:"user"`
-	DNS         []string          `yaml:"dns"`
-	EnvFiles    []string          `yaml:"env_files"`
-	Environment map[string]string `yaml:"environment"`
-	Mounts      []Mount           `yaml:"mounts"`
-	Volumes     map[string]string `yaml:"volumes"`
-	Privileges  map[string]any    `yaml:"privileges"`
-	Reload      []string          `yaml:"reload"`
-	RestartOn   []string          `yaml:"restart_on"`
-	Setup       string            `yaml:"setup"`
-	// Check is run in a throwaway container of the image against the
-	// bundle's files before install replaces any of them.
-	Check []string `yaml:"check"`
-	// Compose names the file of the bundle that is the compose file, when
-	// the service wrote its own; nothing above but Dir is then set.
-	Compose  string `yaml:"compose"`
-	OneShot  bool   `yaml:"oneshot"`
-	Teardown string `yaml:"teardown"`
-}
-
-// Mount is one bind mount. Create marks a directory of the instance's own
-// that installing creates; any other source must already exist.
-type Mount struct {
-	Source      string `yaml:"source"`
-	Target      string `yaml:"target"`
-	ReadOnly    bool   `yaml:"ro"`
-	Propagation string `yaml:"propagation"`
-	Create      bool   `yaml:"create"`
-	Mode        string `yaml:"mode"`
-	Owner       string `yaml:"owner"`
-}
-
-// Port is one port the instance listens on and where the machine publishes
-// it.
-type Port struct {
-	Name      string   `yaml:"name"`
-	Port      int      `yaml:"port"`
-	Bind      []string `yaml:"bind"`
-	HostPort  int      `yaml:"host_port"`
-	Transport string   `yaml:"transport"`
-	Published string   `yaml:"published"`
-}
-
-// Network is one container network the instance joins.
-type Network struct {
-	Name    string `yaml:"name"`
-	Subnet  string `yaml:"subnet"`
-	Gateway string `yaml:"gateway"`
-	Address string `yaml:"address"`
-}
 
 // Compose is the compose file of a containerised instance: one project, one
 // service, joined to networks that exist outside it. Every container rhumb
 // starts is written this way, so a service's own knowledge is only what its
 // manifest's container says.
-func Compose(m Manifest) ([]byte, error) {
+func Compose(m bundle.Manifest) ([]byte, error) {
 	doc, err := composeDoc(m)
 	if err != nil {
 		return nil, err
@@ -84,7 +27,7 @@ func Compose(m Manifest) ([]byte, error) {
 	return encodeCompose(m, doc)
 }
 
-func encodeCompose(m Manifest, doc map[string]any) ([]byte, error) {
+func encodeCompose(m bundle.Manifest, doc map[string]any) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString("# Written by rhumb deploy for " + m.Node + "/" + m.Instance + ". Do not edit: rebuild.\n")
 	enc := yaml.NewEncoder(&out)
@@ -104,7 +47,7 @@ const CheckService = "check"
 // each mount and named volume read-only, no network, no port, no
 // privilege, and the check command as what it runs. It joins the
 // instance's compose project, so a named volume is the instance's own.
-func CheckCompose(m Manifest, stage string) ([]byte, error) {
+func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	c := m.Container
 	if c == nil || len(c.Check) == 0 {
 		return nil, fmt.Errorf("%s/%s: the manifest has no check", m.Node, m.Instance)
@@ -164,7 +107,7 @@ func CheckCompose(m Manifest, stage string) ([]byte, error) {
 	return encodeCompose(m, doc)
 }
 
-func composeDoc(m Manifest) (map[string]any, error) {
+func composeDoc(m bundle.Manifest) (map[string]any, error) {
 	c := m.Container
 	if c == nil {
 		return nil, fmt.Errorf("%s/%s: the manifest has no container", m.Node, m.Instance)
@@ -276,7 +219,7 @@ func composeDoc(m Manifest) (map[string]any, error) {
 // compose file, and a ctl that installs them into the container's directory
 // and starts it. The bundle is only the carrier; what runs lives in that
 // directory, so the bundle can be rebuilt or deleted freely.
-func buildDocker(m Manifest, src, dst, prefix, tool string, relabel bool) error {
+func buildDocker(m bundle.Manifest, src, dst, prefix, tool string, relabel bool) error {
 	var compose []byte
 	var err error
 	if m.Container != nil && m.Container.Compose != "" {
@@ -303,7 +246,7 @@ func buildDocker(m Manifest, src, dst, prefix, tool string, relabel bool) error 
 			return err
 		}
 	}
-	if err := copyFile(filepath.Join(src, ManifestFile), filepath.Join(dst, ManifestFile), 0o600); err != nil {
+	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dst, "compose.yaml"), compose, 0o644); err != nil {
@@ -328,7 +271,7 @@ func buildDocker(m Manifest, src, dst, prefix, tool string, relabel bool) error 
 
 var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote}).Parse(ctlDocker))
 
-func renderDockerCtl(m Manifest, prefix, tool string) ([]byte, error) {
+func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	type place struct{ From, To, Mode string }
 	var places []place
 	for _, f := range m.Files {
@@ -409,7 +352,7 @@ func keptPattern(kept []string) string {
 
 // volumeKeys is the case pattern of the container's named volumes, or ""
 // when it has none.
-func volumeKeys(c *Container) string {
+func volumeKeys(c *bundle.Container) string {
 	return strings.Join(quoteAll(sortedKeys(c.Volumes)), "|")
 }
 

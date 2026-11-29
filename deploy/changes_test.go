@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // changesManifest is an instance with two files in a read-only mount, a
@@ -47,7 +49,7 @@ func buildChangesBundle(t *testing.T, dir, mountExtra, containerExtra string) st
 		os.WriteFile(p, []byte(body), 0o600)
 	}
 	man := changesManifest(dir, mountExtra) + containerExtra
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(man), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(man), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)

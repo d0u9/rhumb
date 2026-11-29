@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // writeHostExport writes a linux host export of service example-web on node
@@ -17,7 +19,7 @@ func writeHostExport(t *testing.T, dir string) string {
 	if dir != "" {
 		man += "dir: " + dir + "\n"
 	}
-	if err := os.WriteFile(filepath.Join(src, ManifestFile), []byte(man), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(man), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return src
@@ -99,8 +101,8 @@ func TestLeftovers_LabelPrefix(t *testing.T) {
 func TestBuild_Relabel(t *testing.T) {
 	build := func(dst, platform string, opt Options) error {
 		src := writeHostExport(t, "")
-		man, _ := os.ReadFile(filepath.Join(src, ManifestFile))
-		os.WriteFile(filepath.Join(src, ManifestFile), []byte(strings.Replace(string(man), "linux/amd64", platform, 1)), 0o600)
+		man, _ := os.ReadFile(filepath.Join(src, bundle.ManifestFile))
+		os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(strings.Replace(string(man), "linux/amd64", platform, 1)), 0o600)
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\n"), 0o644)
 		opt.Binary, opt.Services = "/bin/sh", defs
@@ -159,8 +161,8 @@ func TestBuild_Tool(t *testing.T) {
 		})
 	}
 	src := writeHostExport(t, "")
-	man, _ := ReadManifest(src)
-	man.Container = &Container{Dir: "/srv/example", Name: "app-01", Image: "example/app:1"}
+	man, _ := bundle.Read(src)
+	man.Container = &bundle.Container{Dir: "/srv/example", Name: "app-01", Image: "example/app:1"}
 	ctl, err := renderDockerCtl(man, "example", "example")
 	if err != nil || !strings.Contains(string(ctl), "written by example.") {
 		t.Fatalf("docker tool: %v", err)

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 const checkManifest = `schema: 1
@@ -46,7 +48,7 @@ func checkBundle(t *testing.T, dir string, conf string) string {
 	os.WriteFile(filepath.Join(src, "conf", "app.conf"), []byte(conf), 0o600)
 	os.WriteFile(filepath.Join(src, "main.conf"), []byte("main\n"), 0o600)
 	os.WriteFile(filepath.Join(src, "app.env"), []byte("A=1\n"), 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(strings.ReplaceAll(checkManifest, "DIR", dir)), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(strings.ReplaceAll(checkManifest, "DIR", dir)), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)

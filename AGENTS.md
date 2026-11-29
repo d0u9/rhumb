@@ -51,9 +51,13 @@ anywhere else in the repository.**
 - Read [inventory](docs/inventory.md), [links](docs/links.md) and
   [export](docs/export.md) before changing their respective contracts. Update
   docs only for confirmed decisions, and keep examples synthetic and working.
-- Preserve package boundaries among inventory, topology, validation, derivation,
-  rendering, engine, secret storage, publication, deployment and CLI. Reuse
-  existing computations rather than copying them into callers.
+- Preserve package boundaries among inventory, topology, validation,
+  derivation, rendering, engine, bundle, secret storage, publication,
+  deployment and CLI. Reuse existing computations rather than copying them
+  into callers.
+- `bundle` defines the manifest schema once and imports no other rhumb
+  package. `deploy` imports only `bundle` from rhumb; the manifest is the
+  whole contract between export and deployment.
 
 - One concern lives in one place, named for what varies.
 - Define a rule once; callers reuse it.

@@ -1,0 +1,171 @@
+// Package bundle defines the manifest schema shared by export and
+// deployment: plain values and their YAML encoding. It imports no other
+// rhumb package, so neither side can make the schema depend on the
+// inventory.
+package bundle
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+// ManifestFile is the file an exported instance describes itself in.
+const ManifestFile = "manifest.yaml"
+
+// Schema is the version of the manifest's shape. A manifest of another
+// schema is refused rather than guessed at.
+const Schema = 1
+
+// Manifest is the complete contract between an export and its deployment.
+type Manifest struct {
+	Schema   int    `yaml:"schema"`
+	Node     string `yaml:"node"`
+	Instance string `yaml:"instance"`
+	Service  string `yaml:"service"`
+	Runtime  string `yaml:"runtime"`
+	// Platform is the target machine's GOOS/GOARCH, when specified.
+	Platform string `yaml:"platform,omitempty"`
+	// Download selects when a release is downloaded.
+	Download string `yaml:"download,omitempty"`
+	// Profile is the device profile whose program this is, and Routes the
+	// routes it was rendered with: its upstreams, each an outbound.
+	Profile string   `yaml:"profile,omitempty"`
+	Routes  []string `yaml:"routes,omitempty"`
+	Root    string   `yaml:"root,omitempty"`
+	// Dir is where a host instance is installed on the machine.
+	Dir      string             `yaml:"dir,omitempty"`
+	Files    []File             `yaml:"files"`
+	Ports    []Port             `yaml:"ports,omitempty"`
+	Networks []Network          `yaml:"networks,omitempty"`
+	Accounts map[string]Account `yaml:"accounts,omitempty"`
+	Deploy   map[string]any     `yaml:"deploy,omitempty"`
+	// Container is how a containerised instance of a service holding a
+	// docker.yaml is started.
+	Container *Container `yaml:"container,omitempty"`
+}
+
+// File describes one rendered configuration or executable file.
+type File struct {
+	Path       string `yaml:"path"`
+	Executable bool   `yaml:"executable,omitempty"`
+	// Place is where a container's file is installed: relative to the
+	// container's dir, or an absolute path on the machine. Empty with Mode
+	// set means the file is not installed.
+	Place string `yaml:"place,omitempty"`
+	Mode  string `yaml:"mode,omitempty"`
+}
+
+// Port is a listener and its derived host publication.
+type Port struct {
+	Name      string   `yaml:"name"`
+	Port      int      `yaml:"port"`
+	Bind      []string `yaml:"bind"`
+	HostPort  int      `yaml:"host_port,omitempty"`
+	Published string   `yaml:"published,omitempty"`
+	Transport string   `yaml:"transport,omitempty"`
+}
+
+// Network is one container network joined by an instance.
+type Network struct {
+	Name    string `yaml:"name"`
+	Subnet  string `yaml:"subnet"`
+	Gateway string `yaml:"gateway,omitempty"`
+	Address string `yaml:"address,omitempty"`
+}
+
+// Account is a node's POSIX account, using numeric owners.
+type Account struct {
+	UID   int    `yaml:"uid"`
+	GID   int    `yaml:"gid"`
+	Group string `yaml:"group"`
+}
+
+// Container is how a containerised instance is started, resolved
+// from its service's docker.yaml and its own `deploy`: everything the
+// deployment tool needs to write the compose file and install the files,
+// with no expression left in it.
+type Container struct {
+	// Dir is the instance's directory on the machine, and the compose
+	// project's: its name is the project's name.
+	Dir         string            `yaml:"dir"`
+	Name        string            `yaml:"name"`
+	Hostname    string            `yaml:"hostname"`
+	Image       string            `yaml:"image"`
+	Restart     string            `yaml:"restart,omitempty"`
+	User        string            `yaml:"user,omitempty"`
+	DNS         []string          `yaml:"dns,omitempty"`
+	EnvFiles    []string          `yaml:"env_files,omitempty"`
+	Environment map[string]string `yaml:"environment,omitempty"`
+	Mounts      []Mount           `yaml:"mounts,omitempty"`
+	// Volumes are named volumes, by name, to the container path.
+	Volumes    map[string]string `yaml:"volumes,omitempty"`
+	Privileges map[string]any    `yaml:"privileges,omitempty"`
+	Reload     []string          `yaml:"reload,omitempty"`
+	RestartOn  []string          `yaml:"restart_on,omitempty"`
+	// Check runs in a throwaway container before install replaces files.
+	Check []string `yaml:"check,omitempty"`
+	Setup string   `yaml:"setup,omitempty"`
+	// Compose names the rendered file that is the compose file, when the
+	// service writes its own; the fields above it are then empty but Dir.
+	Compose  string `yaml:"compose,omitempty"`
+	OneShot  bool   `yaml:"oneshot,omitempty"`
+	Teardown string `yaml:"teardown,omitempty"`
+}
+
+// Mount is one bind mount. Create marks a directory of the
+// instance's own that the deployment creates; any other source must already
+// be there, since creating a mount point on a machine whose disk is not
+// mounted writes to the wrong disk.
+type Mount struct {
+	Source      string `yaml:"source"`
+	Target      string `yaml:"target"`
+	ReadOnly    bool   `yaml:"ro,omitempty"`
+	Propagation string `yaml:"propagation,omitempty"`
+	Create      bool   `yaml:"create,omitempty"`
+	// Mode is a created directory's permission bits, when not the
+	// default.
+	Mode string `yaml:"mode,omitempty"`
+	// Owner is the uid or uid:gid a created directory and its files
+	// belong to.
+	Owner string `yaml:"owner,omitempty"`
+}
+
+// Read reads the manifest of the exported instance in dir.
+func Read(dir string) (Manifest, error) {
+	var m Manifest
+	data, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	if err != nil {
+		return m, err
+	}
+	return Parse(data)
+}
+
+// Parse reads a manifest from its bytes.
+func Parse(data []byte) (Manifest, error) {
+	var m Manifest
+	if err := yaml.Unmarshal(data, &m); err != nil {
+		return m, fmt.Errorf("%s: %w", ManifestFile, err)
+	}
+	if m.Schema != Schema {
+		return m, fmt.Errorf("%s: schema %d, this build reads %d", ManifestFile, m.Schema, Schema)
+	}
+	if m.Node == "" || m.Instance == "" || m.Service == "" {
+		return m, fmt.Errorf("%s: node, instance and service are required", ManifestFile)
+	}
+	return m, nil
+}
+
+// Encode writes a manifest using the export's two-space YAML indentation.
+func Encode(m Manifest) ([]byte, error) {
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(m); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}

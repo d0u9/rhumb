@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 const dockerManifest = `schema: 1
@@ -50,12 +52,12 @@ func writeDockerExport(t *testing.T) string {
 	for _, f := range []string{"app.conf", "app.env", "setup.sh"} {
 		os.WriteFile(filepath.Join(src, f), []byte(f+"\n"), 0o600)
 	}
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(dockerManifest), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(dockerManifest), 0o600)
 	return src
 }
 
 func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
-	m, err := ReadManifest(writeDockerExport(t))
+	m, err := bundle.Read(writeDockerExport(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 }
 
 func TestCompose_RefusesAPrivilegeOverwritingAKey(t *testing.T) {
-	m, _ := ReadManifest(writeDockerExport(t))
+	m, _ := bundle.Read(writeDockerExport(t))
 	m.Container.Privileges = map[string]any{"image": "other"}
 	if _, err := Compose(m); err == nil || !strings.Contains(err.Error(), "rhumb writes") {
 		t.Fatalf("got %v", err)
@@ -145,7 +147,7 @@ func TestBuild_DockerBundle(t *testing.T) {
 
 func TestBuild_RefusesAContainerWithoutOne(t *testing.T) {
 	src := t.TempDir()
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte("schema: 1\nnode: n\ninstance: i\nservice: s\nruntime: docker\n"), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: i\nservice: s\nruntime: docker\n"), 0o600)
 	err := Build(src, t.TempDir(), Options{})
 	if err == nil || !strings.Contains(err.Error(), "no docker.yaml") {
 		t.Fatalf("got %v", err)
@@ -170,7 +172,7 @@ func TestBuild_OwnCompose(t *testing.T) {
 	for f, body := range map[string]string{"compose.yaml": own, "run": "run\n", "setup.sh": "setup\n", "teardown.sh": "teardown\n"} {
 		os.WriteFile(filepath.Join(src, f), []byte(body), 0o600)
 	}
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(`schema: 1
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: home
 instance: job-01
 service: job
@@ -246,7 +248,7 @@ func buildRestartBundle(t *testing.T, dir string, restart bool) string {
 	t.Helper()
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "dns.conf"), []byte("zone a\n"), 0o600)
-	os.WriteFile(filepath.Join(src, ManifestFile), []byte(restartManifest(dir, restart)), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(restartManifest(dir, restart)), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)

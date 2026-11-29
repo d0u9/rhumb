@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // Options are the choices Build leaves to its caller.
@@ -104,7 +106,7 @@ const (
 // bundle replaces ctl, bin/, conf/ and manifest.yaml and keeps var/, where
 // the running program's state and logs are.
 func Build(src, dst string, opt Options) error {
-	m, err := ReadManifest(src)
+	m, err := bundle.Read(src)
 	if err != nil {
 		return err
 	}
@@ -162,7 +164,7 @@ func Build(src, dst string, opt Options) error {
 			return err
 		}
 	}
-	if err := copyFile(filepath.Join(src, ManifestFile), filepath.Join(dst, ManifestFile), 0o600); err != nil {
+	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
 	ships, err := shipped(m.Service, opt.Services)
@@ -200,20 +202,20 @@ func Build(src, dst string, opt Options) error {
 
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
 // choice, else the node's, else the building machine's.
-func platformFor(m Manifest, opt Options) string {
+func platformFor(m bundle.Manifest, opt Options) string {
 	return cmp.Or(opt.Platform, m.Platform, runtime.GOOS+"/"+runtime.GOARCH)
 }
 
 // downloadFor is when a release is downloaded: the builder's choice, else
 // the node's, else on the machine.
-func downloadFor(m Manifest, opt Options) string {
+func downloadFor(m bundle.Manifest, opt Options) string {
 	return cmp.Or(opt.Download, m.Download, DownloadInstall)
 }
 
 // checkReplace refuses to build into dst when its ctl is another bundle's.
 // With relabel, a bundle of the same node and instance under another label
 // prefix is the same bundle.
-func checkReplace(dst string, m Manifest, label string, relabel bool) error {
+func checkReplace(dst string, m bundle.Manifest, label string, relabel bool) error {
 	old, err := os.ReadFile(filepath.Join(dst, "ctl"))
 	if err != nil || bytes.Contains(old, []byte("LABEL="+label+"\n")) {
 		return nil
@@ -230,7 +232,7 @@ var oldLabel = regexp.MustCompile(`(?m)^LABEL=(\S+)$`)
 
 // Label is the name the service manager knows an instance by, under prefix.
 // gc looks for service entries under the same prefix.
-func Label(m Manifest, prefix string) string {
+func Label(m bundle.Manifest, prefix string) string {
 	return prefix + "." + m.Node + "." + m.Instance
 }
 

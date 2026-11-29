@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"fmt"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // Description is what building an instance's bundle would make, said
@@ -19,7 +21,7 @@ type Description struct {
 
 // Describe says what Build would make of the instance m with opt, without
 // reading or writing anything but the service definitions.
-func Describe(m Manifest, opt Options) Description {
+func Describe(m bundle.Manifest, opt Options) Description {
 	if m.Container != nil {
 		return Description{Manager: "docker compose"}
 	}

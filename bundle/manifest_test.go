@@ -1,0 +1,128 @@
+package bundle
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+// Exercise every schema field, including mutually exclusive container
+// shapes (generated compose and service-owned compose) in one codec probe.
+func TestManifestContract_AllFields(t *testing.T) {
+	want := Manifest{
+		Schema: 1, Node: "node-1", Instance: "example-01", Service: "example", Runtime: "docker",
+		Platform: "linux/amd64", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},
+		Root: "/srv/example", Dir: "/opt/example",
+		Files:    []File{{Path: "run.sh", Executable: true, Place: "tools/run.sh", Mode: "0700"}},
+		Ports:    []Port{{Name: "web", Port: 8443, Bind: []string{"192.0.2.10"}, HostPort: 9443, Published: "web.example.com", Transport: "tcp"}},
+		Networks: []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
+		Accounts: map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
+		Deploy:   map[string]any{"image": "example:1"},
+		Container: &Container{
+			Dir: "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
+			DNS: []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
+			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, Mode: "0700", Owner: "1001:1002"}},
+			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
+			Reload: []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
+			Compose: "custom.yaml", OneShot: true, Teardown: "teardown.sh",
+		},
+	}
+	// Adding a writer field requires giving it a value here, so a new field
+	// cannot quietly escape the contract check behind omitempty.
+	assertManifestFieldsSet(t, reflect.ValueOf(want))
+	data, err := Encode(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A frozen schema-1 document catches a tag, order or omitempty change;
+	// a round trip through the live type alone cannot.
+	// There is no -update for it on purpose: the format changes in place,
+	// so edit the golden by hand, in the same commit, only when the change
+	// to the manifest format is meant.
+	frozen, err := os.ReadFile(filepath.Join("testdata", "manifest.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, frozen) {
+		t.Fatalf("manifest encoding differs from the schema-1 golden:\n%s", data)
+	}
+	got, err := Parse(frozen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Parse = %#v, want %#v", got, want)
+	}
+}
+
+func assertManifestFieldsSet(t *testing.T, v reflect.Value) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			t.Fatal("unset manifest pointer")
+		}
+		assertManifestFieldsSet(t, v.Elem())
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Field(i).IsZero() {
+				t.Fatalf("unset manifest field %s.%s", v.Type(), v.Type().Field(i).Name)
+			}
+			assertManifestFieldsSet(t, v.Field(i))
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			assertManifestFieldsSet(t, v.Index(i))
+		}
+	case reflect.Map:
+		for _, key := range v.MapKeys() {
+			assertManifestFieldsSet(t, v.MapIndex(key))
+		}
+	case reflect.Interface:
+		if v.IsNil() {
+			t.Fatal("unset manifest interface value")
+		}
+		assertManifestFieldsSet(t, v.Elem())
+	}
+}
+
+func TestParseValidation(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"schema", "schema: 2\nnode: node-1\ninstance: example-01\nservice: example\n", "manifest.yaml: schema 2, this build reads 1"},
+		{"node", "schema: 1\ninstance: example-01\nservice: example\n", "manifest.yaml: node, instance and service are required"},
+		{"instance", "schema: 1\nnode: node-1\nservice: example\n", "manifest.yaml: node, instance and service are required"},
+		{"service", "schema: 1\nnode: node-1\ninstance: example-01\n", "manifest.yaml: node, instance and service are required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.body))
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("Parse error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadAndLooseParse(t *testing.T) {
+	frozen, err := os.ReadFile(filepath.Join("testdata", "manifest.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Parse(frozen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ManifestFile), frozen, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(dir)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Read = %#v, %v; want %#v", got, err, want)
+	}
+	got, err = Parse(append(frozen, []byte("future_field: ignored\n")...))
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("loose Parse = %#v, %v; want %#v", got, err, want)
+	}
+}
