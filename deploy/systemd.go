@@ -1,8 +1,11 @@
 package deploy
 
 import (
+	"fmt"
 	"path"
+	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/d0u9/rhumb/bundle"
 )
@@ -14,9 +17,25 @@ const DefaultInstallRoot = "/srv/rhumb"
 
 type systemdManager struct{}
 
-func (systemdManager) name() string                { return "systemd" }
-func (systemdManager) check(Service, string) error { return nil }
-func (systemdManager) relabel() bool               { return true }
+func (systemdManager) name(svc Service) string {
+	if svc.Schedule != "" {
+		return "systemd timer (" + svc.Schedule + ")"
+	}
+	return "systemd"
+}
+func (systemdManager) check(svc Service, platform string) error {
+	if svc.Schedule == "" {
+		return nil
+	}
+	if len(svc.Hooks.Start) > 0 || len(svc.Hooks.Stop) > 0 {
+		return fmt.Errorf("hooks and schedule cannot be combined: ExecStartPre and ExecStopPost run on every oneshot invocation, rather than once before start and after stop")
+	}
+	if strings.ContainsFunc(svc.Schedule, unicode.IsControl) {
+		return fmt.Errorf("schedule contains a control character")
+	}
+	return nil
+}
+func (systemdManager) relabel() bool { return true }
 
 // defaultDir is <root>/<service>, root being DefaultInstallRoot when empty.
 func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
@@ -32,17 +51,28 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 
 var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell)).Parse(ctlLinux))
 
-const ctlLinux = `#!/bin/sh
+const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
+		echo "[Unit]"
+		echo "Description={{.M.Service}} {{.M.Node}}/{{.M.Instance}}"{{end}}#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
 #
-#   ./ctl install      copy into the install dir, register with systemd,
+{{if .Schedule}}#   ./ctl install      install units and enable the timer
+#   ./ctl uninstall    stop timer and service, unregister, unlink
+#                      --purge also deletes var/
+#   ./ctl start | stop     resume or pause the schedule
+#   ./ctl reload | status | logs
+#   ./ctl trigger      run once through the service manager
+#   ./ctl link | unlink    put commands on the owner's $PATH
+#   ./ctl run          run once in the foreground, for debugging
+#
+{{else}}#   ./ctl install      copy into the install dir, register with systemd,
 #                      link commands, start
 #   ./ctl uninstall    stop, unregister, unlink; --purge also deletes var/
 #   ./ctl start | stop | reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
 #
-# The bundle may be unpacked anywhere. install copies ctl, bin/, conf/ and
+{{end}}# The bundle may be unpacked anywhere. install copies ctl, bin/, conf/ and
 # manifest.yaml into DIR, replacing what was there and keeping DIR/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
 # as the owner of the unpacked bundle, with DIR/var as its working directory.
@@ -52,6 +82,10 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
 LABEL={{.Label}}
 UNIT="/etc/systemd/system/$LABEL.service"
+{{- if .Schedule}}
+TIMER="/etc/systemd/system/$LABEL.timer"
+SCHEDULE={{.Schedule}}
+{{- end}}
 # The program comes from its {{.Source}} source; BIN is its directory.
 BIN={{.BinDir}}
 # requires fails install when a program the bundle runs with is missing.
@@ -104,16 +138,32 @@ copy_in() {
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
-write_unit() {
+{{if .Schedule}}write_timer() {
+	{
+{{template "unit_header" .}}
+		echo
+		echo "[Timer]"
+		printf 'OnCalendar=%s\n' "$SCHEDULE"
+		echo "Persistent=true"
+		echo "Unit=$LABEL.service"
+		echo
+		echo "[Install]"
+		echo "WantedBy=timers.target"
+	} >"$TIMER.tmp"
+	mv "$TIMER.tmp" "$TIMER"
+}
+
+{{end}}write_unit() {
 	install -d -o "$OWNER" -g "$GROUP" -m 700 "$DIR/var"
 	{
-		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
-		echo "[Unit]"
-		echo "Description={{.M.Service}} {{.M.Node}}/{{.M.Instance}}"
+{{template "unit_header" .}}
 		echo "Wants=network-online.target"
 		echo "After=network-online.target"
 		echo
 		echo "[Service]"
+{{- if .Schedule}}
+		echo "Type=oneshot"
+{{- end}}
 		echo "User=$OWNER"
 		echo "Group=$GROUP"
 		echo "WorkingDirectory=$(unit_path "$DIR/var")"
@@ -123,9 +173,9 @@ write_unit() {
 		echo
 		hook ExecStartPre {{.HookStart}}
 		hook ExecStopPost {{.HookStop}}
-		echo "Restart=always"
+{{if not .Schedule}}		echo "Restart=always"
 		echo "RestartSec=5"
-		echo "NoNewPrivileges=true"
+{{end}}		echo "NoNewPrivileges=true"
 		# The program gets these capabilities and no other; none is written
 		# as an empty bounding set, which keeps none.
 		echo "AmbientCapabilities={{.Capabilities}}"
@@ -133,11 +183,14 @@ write_unit() {
 		# State a program keeps under XDG directories, such as a web
 		# server's certificates, stays in var/ with the rest of it.
 		echo "Environment=$(unit_word "XDG_DATA_HOME=$DIR/var/share") $(unit_word "XDG_CONFIG_HOME=$DIR/var/config") $(unit_word "XDG_STATE_HOME=$DIR/var/state") $(unit_word "XDG_CACHE_HOME=$DIR/var/cache")"
-		echo
+{{if not .Schedule}}		echo
 		echo "[Install]"
 		echo "WantedBy=multi-user.target"
-	} >"$UNIT.tmp"
+{{end}}	} >"$UNIT.tmp"
 	mv "$UNIT.tmp" "$UNIT"
+{{- if .Schedule}}
+	write_timer
+{{- end}}
 	systemctl daemon-reload
 }
 
@@ -146,7 +199,35 @@ write_unit() {
 {{template "unlink_shims" .}}
 
 case "${1:-}" in
-install) requires; as_root "$@"; copy_in; install_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{if .Schedule}}install)
+	requires; as_root "$@"
+	systemd-analyze calendar "$SCHEDULE" >/dev/null
+	copy_in; install_binary; self_signed
+	# A resident service of the same label is replaced: stop it and drop its
+	# boot link before the oneshot unit takes its name.
+	if [ -e "/etc/systemd/system/multi-user.target.wants/$LABEL.service" ]; then
+		systemctl disable --now "$LABEL.service"
+	fi
+	write_unit
+	systemctl enable "$LABEL.timer"; systemctl restart "$LABEL.timer"
+	systemctl --no-pager list-timers "$LABEL.timer"
+	notice
+	;;
+uninstall)
+	as_root "$@"
+	if [ -f "$TIMER" ]; then systemctl disable --now "$LABEL.timer"; fi
+	if [ -f "$UNIT" ]; then systemctl stop "$LABEL.service"; fi
+	rm -f "$UNIT" "$TIMER"
+	systemctl daemon-reload
+	unlink_shims
+	if [ "${2:-}" = --purge ]; then rm -rf "$DIR/var"; fi
+	;;
+start) as_root "$@"; systemctl start "$LABEL.timer"; notice ;;
+stop) as_root "$@"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
+reload) as_root "$@"; systemd-analyze calendar "$SCHEDULE" >/dev/null; write_unit; systemctl restart "$LABEL.timer" ;;
+status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
+trigger) as_root "$@"; systemctl start "$LABEL.service" ;;
+{{else}}install) requires; as_root "$@"; copy_in; install_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall)
 	as_root "$@"
 	if [ -f "$UNIT" ]; then systemctl disable --now "$LABEL"; fi
@@ -161,7 +242,7 @@ start) as_root "$@"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; systemctl stop "$LABEL" ;;
 reload) as_root "$@"; write_unit; systemctl restart "$LABEL" ;;
 status) systemctl --no-pager status "$LABEL" || true; notice ;;
-logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
+{{end}}logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
 link) as_root "$@"; link ;;
 unlink) as_root "$@"; unlink_shims ;;
 run)
@@ -174,6 +255,6 @@ run)
 	set +a
 	set -- {{.Args}}; exec "$@"
 	;;
-*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) {{if .Schedule}}sed -n '2,12p'{{else}}sed -n '2,13p'{{end}} "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 `

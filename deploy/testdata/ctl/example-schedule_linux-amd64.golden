@@ -1,0 +1,205 @@
+#!/bin/sh
+# ctl for node-1/example-schedule-01 (example-schedule), written by rhumb deploy.
+#
+#   ./ctl install      install units and enable the timer
+#   ./ctl uninstall    stop timer and service, unregister, unlink
+#                      --purge also deletes var/
+#   ./ctl start | stop     resume or pause the schedule
+#   ./ctl reload | status | logs
+#   ./ctl trigger      run once through the service manager
+#   ./ctl link | unlink    put commands on the owner's $PATH
+#   ./ctl run          run once in the foreground, for debugging
+#
+# The bundle may be unpacked anywhere. install copies ctl, bin/, conf/ and
+# manifest.yaml into DIR, replacing what was there and keeping DIR/var, the
+# program's state; the unpacked bundle may then be deleted. The program runs
+# as the owner of the unpacked bundle, with DIR/var as its working directory.
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+DIR='/srv/rhumb/example-schedule'
+LABEL=rhumb.node-1.example-schedule-01
+UNIT="/etc/systemd/system/$LABEL.service"
+TIMER="/etc/systemd/system/$LABEL.timer"
+SCHEDULE='*:0/15'
+# The program comes from its path source; BIN is its directory.
+BIN='/bin'
+# requires fails install when a program the bundle runs with is missing.
+requires() {
+	for p in ; do
+		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+	done
+}
+# notice tells what only the running program knows; it never fails ctl.
+notice() {
+	set -- 
+	[ $# -gt 0 ] && [ -x "$1" ] || return 0
+	"$@" || true
+}
+install_binary() {
+	[ -x '/bin/sh' ] || { echo "/bin/sh is not on this machine" >&2; exit 1; }
+}
+self_signed() {
+	:
+}
+OWNER=$(stat -c %U "$HERE")
+GROUP=$(stat -c %G "$HERE")
+SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
+EXPOSE=""
+# A shim carries this line, which is how unlink knows it is this bundle's.
+MARK="# rhumb-bundle: $DIR"
+
+command_line() { set -- '/bin/sh' "$DIR/conf"'/run.sh'; for a; do printf '%s\n' "$a"; done; }
+# hook KEY ARGS... writes a unit line that runs ARGS as root, unless its
+# program is missing or empty.
+hook() {
+	key=$1; shift
+	[ $# -gt 0 ] && [ -s "$1" ] || return 0
+	printf '%s=+' "$key"
+	for a; do printf '%s ' "$(unit_word "$a")"; done
+	echo
+}
+# run_stop_hook runs the stop hook now, as uninstall does after stopping.
+run_stop_hook() { set -- ; if [ $# -gt 0 ] && [ -s "$1" ]; then "$@" || true; fi; }
+env_files() { set -- ; for a; do printf '%s\n' "$a"; done; }
+
+# systemd takes a path setting as the rest of the line, unquoted, and expands
+# % in it.
+unit_path() { printf %s "$1" | sed -e 's/%/%%/g'; }
+
+# In a command line, systemd reads a quoted word with C-style escapes and
+# expands %.
+unit_word() { printf '"%s"' "$(printf %s "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; }
+
+as_root() { [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"; }
+
+# copy_in replaces DIR's copy of the bundle with this one, leaving var/.
+copy_in() {
+	[ "$HERE" != "$DIR" ] || return 0
+	install -d -o "$OWNER" -g "$GROUP" -m 755 "$DIR"
+	rm -rf "$DIR/bin" "$DIR/conf"
+	for f in ctl manifest.yaml bin conf; do
+		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
+	done
+	mkdir -p "$DIR/bin"
+	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/bin" "$DIR/conf"
+	echo "installed into $DIR; $HERE may be deleted"
+}
+
+write_timer() {
+	{
+		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
+		echo "[Unit]"
+		echo "Description=example-schedule node-1/example-schedule-01"
+		echo
+		echo "[Timer]"
+		printf 'OnCalendar=%s\n' "$SCHEDULE"
+		echo "Persistent=true"
+		echo "Unit=$LABEL.service"
+		echo
+		echo "[Install]"
+		echo "WantedBy=timers.target"
+	} >"$TIMER.tmp"
+	mv "$TIMER.tmp" "$TIMER"
+}
+
+write_unit() {
+	install -d -o "$OWNER" -g "$GROUP" -m 700 "$DIR/var"
+	{
+		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
+		echo "[Unit]"
+		echo "Description=example-schedule node-1/example-schedule-01"
+		echo "Wants=network-online.target"
+		echo "After=network-online.target"
+		echo
+		echo "[Service]"
+		echo "Type=oneshot"
+		echo "User=$OWNER"
+		echo "Group=$GROUP"
+		echo "WorkingDirectory=$(unit_path "$DIR/var")"
+		env_files | while IFS= read -r f; do echo "EnvironmentFile=$(unit_path "$f")"; done
+		printf 'ExecStart='
+		command_line | while IFS= read -r a; do printf '%s ' "$(unit_word "$a")"; done
+		echo
+		hook ExecStartPre 
+		hook ExecStopPost 
+		echo "NoNewPrivileges=true"
+		# The program gets these capabilities and no other; none is written
+		# as an empty bounding set, which keeps none.
+		echo "AmbientCapabilities="
+		echo "CapabilityBoundingSet="
+		# State a program keeps under XDG directories, such as a web
+		# server's certificates, stays in var/ with the rest of it.
+		echo "Environment=$(unit_word "XDG_DATA_HOME=$DIR/var/share") $(unit_word "XDG_CONFIG_HOME=$DIR/var/config") $(unit_word "XDG_STATE_HOME=$DIR/var/state") $(unit_word "XDG_CACHE_HOME=$DIR/var/cache")"
+	} >"$UNIT.tmp"
+	mv "$UNIT.tmp" "$UNIT"
+	write_timer
+	systemctl daemon-reload
+}
+
+link() {
+	[ -n "$EXPOSE" ] || return 0
+	install -d -o "$OWNER" -g "$GROUP" "$SHIMS"
+	for name in $EXPOSE; do
+		shim="$SHIMS/$name"
+		if [ -e "$shim" ] && ! grep -qxF "$MARK" "$shim"; then
+			echo "$shim exists and is not this bundle's; not replacing it" >&2
+			exit 1
+		fi
+		printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" >"$shim"
+		chown "$OWNER:$GROUP" "$shim"
+		chmod 755 "$shim"
+	done
+}
+
+unlink_shims() {
+	for name in $EXPOSE; do
+		shim="$SHIMS/$name"
+		if [ -f "$shim" ] && grep -qxF "$MARK" "$shim"; then rm -f "$shim"; fi
+	done
+}
+
+case "${1:-}" in
+install)
+	requires; as_root "$@"
+	systemd-analyze calendar "$SCHEDULE" >/dev/null
+	copy_in; install_binary; self_signed
+	# A resident service of the same label is replaced: stop it and drop its
+	# boot link before the oneshot unit takes its name.
+	if [ -e "/etc/systemd/system/multi-user.target.wants/$LABEL.service" ]; then
+		systemctl disable --now "$LABEL.service"
+	fi
+	write_unit
+	systemctl enable "$LABEL.timer"; systemctl restart "$LABEL.timer"
+	systemctl --no-pager list-timers "$LABEL.timer"
+	notice
+	;;
+uninstall)
+	as_root "$@"
+	if [ -f "$TIMER" ]; then systemctl disable --now "$LABEL.timer"; fi
+	if [ -f "$UNIT" ]; then systemctl stop "$LABEL.service"; fi
+	rm -f "$UNIT" "$TIMER"
+	systemctl daemon-reload
+	unlink_shims
+	if [ "${2:-}" = --purge ]; then rm -rf "$DIR/var"; fi
+	;;
+start) as_root "$@"; systemctl start "$LABEL.timer"; notice ;;
+stop) as_root "$@"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
+reload) as_root "$@"; systemd-analyze calendar "$SCHEDULE" >/dev/null; write_unit; systemctl restart "$LABEL.timer" ;;
+status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
+trigger) as_root "$@"; systemctl start "$LABEL.service" ;;
+logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
+link) as_root "$@"; link ;;
+unlink) as_root "$@"; unlink_shims ;;
+run)
+	mkdir -p "$DIR/var"; cd "$DIR/var"
+	set -a
+	IFS='
+'
+	for f in $(env_files); do . "$f"; done
+	unset IFS
+	set +a
+	set -- '/bin/sh' "$DIR/conf"'/run.sh'; exec "$@"
+	;;
+*) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

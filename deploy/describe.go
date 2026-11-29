@@ -36,12 +36,13 @@ func Describe(m bundle.Manifest, opt Options) Description {
 		d.Err = err
 		return d
 	}
-	d.Manager = mgr.name()
+	d.Manager = mgr.name(Service{})
 	svc, err := LoadService(m.Service, opt.Services)
 	if err != nil {
 		d.Err = err
 		return d
 	}
+	d.Manager = mgr.name(svc)
 	if err := mgr.check(svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}

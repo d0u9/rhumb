@@ -16,7 +16,7 @@ import (
 
 type launchdManager struct{}
 
-func (launchdManager) name() string { return "launchd" }
+func (launchdManager) name(Service) string { return "launchd" }
 
 // check refuses what a launchd agent cannot carry, in the order Build has
 // always checked it.
@@ -29,6 +29,9 @@ func (launchdManager) check(svc Service, platform string) error {
 	}
 	if len(svc.Capabilities) > 0 {
 		return fmt.Errorf("capabilities are Linux's; %s has none to give", platform)
+	}
+	if svc.Schedule != "" {
+		return fmt.Errorf("schedule is run by a systemd timer; %s has none", platform)
 	}
 	return nil
 }

@@ -1024,6 +1024,75 @@ rendering nothing. Hysteria2 uses them for port hopping: its `hopping.sh`
 redirects the hop range to the port it listens on. Only Linux bundles take
 hooks.
 
+### Scheduled host programs
+
+A service's deploy definition can set `schedule` to a systemd `OnCalendar`
+expression; an empty string keeps the resident service. This setting belongs
+only to the definition, with no per-instance override. For example:
+
+```yaml
+binary:
+  name: sh
+  path: /bin/sh
+command: ["/bin/sh", "{conf}/run.sh"]
+schedule: "*:0/15"
+```
+
+[`systemd.time(7)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html)
+describes the syntax: `*:0/15` runs every 15 minutes, `daily` at midnight,
+and `Mon *-*-* 03:00` on Mondays at 03:00. Building checks for control
+characters and rejects combining hooks with a schedule: `ExecStartPre` and
+`ExecStopPost` run on every oneshot invocation. Other syntax is checked on
+the target by `systemd-analyze calendar` during install and reload, before
+changing files or services. Scheduled bundles support Linux only; launchd
+refuses the field.
+
+A scheduled bundle writes two units. `<label>.service` keeps the resident
+service's user, environment, working directory and capabilities, but uses
+`Type=oneshot`, with no restart settings and no `[Install]` section.
+`<label>.timer` names that service in `Unit=`, carries the expression in
+`OnCalendar=`, and is enabled under `timers.target`. `Persistent=true` is
+fixed: if one or more calendar events were missed while the timer was
+inactive, activation can make up one run. Consequently, although install
+and reload do not explicitly start the program, enabling or restarting a
+timer can trigger a missed run.
+
+For scheduled bundles, ctl verbs work as follows:
+
+- `install` validates, copies the bundle, writes both units, enables and
+  starts the timer, and prints its next run. It does not start the service
+  directly.
+- `uninstall` disables and stops the timer, stops any service run, removes
+  both units and unlinks command shims. `--purge` also deletes `var/`.
+- `start` resumes the timer; `stop` pauses it and stops a run in progress.
+- `reload` validates, rewrites both units and restarts the timer.
+- `status` shows timer and service state, including the next run and last
+  run's time, result and exit code.
+- `trigger` starts the service immediately under its configured user,
+  environment and capabilities. `run` instead runs in the foreground.
+- `logs`, `link` and `unlink` retain their existing behavior.
+
+Install switches a resident service to a timer by checking the machine's
+`multi-user.target.wants/<label>.service` entry and disabling/stopping it
+before replacing its unit. To switch from scheduled back to resident,
+first run **the old scheduled bundle's `ctl uninstall`**, then install the
+resident bundle. The resident ctl remains unchanged.
+
+As documented by
+[`systemd.timer(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html),
+a timer does not start another copy when the previous oneshot is still
+running. No `TimeoutStartSec` is set. For oneshot services the default is
+no start timeout (see
+[`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)),
+so a hung run blocks subsequent runs until `ctl stop`.
+
+For scripts, render the script under `conf/` and use `/bin/sh {conf}/run.sh`
+as above. A script shipped in a definition's `bin/` cannot be reached with
+`{bin}` when `binary.path` is `/bin/sh`: `{bin}` is the directory of that
+binary, `/bin`. This limitation is unchanged; use the rendered-conf form.
+
+### Other host definition fields
+
 A definition may name `self_signed`, a `cert` and `key` under `var/`. When
 the rendered configuration names that certificate and it is missing, `ctl
 install` makes the pair with `openssl`, for the instance's published names and

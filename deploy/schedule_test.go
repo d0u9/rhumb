@@ -1,0 +1,185 @@
+package deploy
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
+)
+
+func TestScheduleRefusals(t *testing.T) {
+	for _, tc := range []struct{ name, platform, schedule, hooks, want string }{
+		{"darwin", "darwin/arm64", "*:0/15", "", "schedule is run by a systemd timer; darwin/arm64 has none"},
+		{"hooks", "linux/amd64", "daily", "hooks:\n  start: [/bin/sh]\n", "ExecStartPre and ExecStopPost run on every oneshot invocation"},
+		{"stop hook", "linux/amd64", "daily", "hooks:\n  stop: [/bin/sh]\n", "ExecStartPre and ExecStopPost run on every oneshot invocation"},
+		{"newline", "linux/amd64", "daily\n[Install]", "", "control character"},
+		{"control", "linux/amd64", "daily\x01", "", "control character"},
+		{"delete", "linux/amd64", "daily\x7f", "", "control character"},
+		{"unicode control", "linux/amd64", "daily\u0085", "", "control character"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defs := t.TempDir()
+			body := "binary: {name: sh, path: /bin/sh}\ncommand: [/bin/sh]\nschedule: " + fmt.Sprintf("%q", tc.schedule) + "\n" + tc.hooks
+			writeGoldenInput(t, filepath.Join(defs, "example-schedule.yaml"), []byte(body), 0o600)
+			c := goldenCase{service: "example-schedule", platform: tc.platform}
+			src := goldenSrc(t, c)
+			m, err := bundle.Read(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opt := goldenOptions(defs, c)
+			buildErr := Build(src, filepath.Join(t.TempDir(), "bundle"), opt)
+			describeErr := Describe(m, opt).Err
+			if buildErr == nil || !strings.Contains(buildErr.Error(), tc.want) || fmt.Sprint(buildErr) != fmt.Sprint(describeErr) {
+				t.Fatalf("Build=%v; Describe=%v; want %q", buildErr, describeErr, tc.want)
+			}
+		})
+	}
+}
+
+// Stub only commands used by ctl initialization. No host manager is invoked.
+func scheduleTestPath(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeGoldenInput(t, filepath.Join(dir, "stat"), []byte("#!/bin/sh\necho alice\n"), 0o700)
+	writeGoldenInput(t, filepath.Join(dir, "getent"), []byte("#!/bin/sh\necho 'alice:x:1001:1001::/nonexistent:/bin/sh'\n"), 0o700)
+	writeGoldenInput(t, filepath.Join(dir, "systemd-analyze"), []byte("#!/bin/sh\nprintf 'validate %s\\n' \"$*\" >>\"$TEST_CALLS\"\n[ \"${FAIL_CALENDAR:-0}\" = 0 ]\n"), 0o700)
+	return dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+func TestHostCtlUsage(t *testing.T) {
+	for _, svc := range []string{"example-path", "example-schedule"} {
+		t.Run(svc, func(t *testing.T) {
+			ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: svc, platform: "linux/amd64"})
+			file := filepath.Join(t.TempDir(), "ctl")
+			writeGoldenInput(t, file, []byte(ctl), 0o700)
+			cmd := exec.Command("sh", file, "unknown-verb")
+			cmd.Env = append(os.Environ(), "PATH="+scheduleTestPath(t))
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			out := stderr.Bytes()
+			if stdout.Len() != 0 {
+				t.Fatalf("usage wrote stdout: %q", stdout.String())
+			}
+			if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 2 {
+				t.Fatalf("usage: %v, %s", err, out)
+			}
+			scheduled := svc == "example-schedule"
+			if scheduled {
+				var want strings.Builder
+				for _, line := range strings.Split(ctl, "\n")[1:] {
+					if strings.HasPrefix(line, "# The bundle may") {
+						break
+					}
+					want.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "#"), " ") + "\n")
+				}
+				if string(out) != want.String() {
+					t.Fatalf("usage=%q, want %q", out, want.String())
+				}
+			}
+			if strings.Contains(string(out), "set -eu") || (scheduled && strings.Contains(string(out), "The bundle may")) || strings.Contains(string(out), "trigger") != scheduled {
+				t.Fatalf("wrong usage: %s", out)
+			}
+		})
+	}
+}
+
+func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
+	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: "example-schedule", platform: "linux/amd64"})
+	prefix, verbs, ok := strings.Cut(ctl, "case \"${1:-}\" in\n")
+	if !ok {
+		t.Fatal("missing verb dispatch")
+	}
+	root := t.TempDir()
+	prefix = strings.ReplaceAll(prefix, "/etc/systemd/system", root)
+	verbs = strings.ReplaceAll(verbs, "/etc/systemd/system", root)
+	// All writes are inside the temporary root; side-effecting helpers and
+	// host commands record calls instead of installing or starting anything.
+	harness := prefix + "\nDIR=" + shQuote(root) + "\n" + `
+record() { printf '%s\n' "$*" >>"$DIR/calls"; }
+as_root() { record as_root; }
+requires() { record requires; }
+copy_in() { record copy_in; }
+install_binary() { record install_binary; }
+self_signed() { record self_signed; }
+notice() { record notice; }
+unlink_shims() { record unlink_shims; }
+install() { mkdir -p "$DIR/var"; }
+systemctl() { record "systemctl $*"; }
+` + "\ncase \"${1:-}\" in\n" + verbs
+	script := filepath.Join(root, "ctl")
+	writeGoldenInput(t, script, []byte(harness), 0o700)
+	label := "rhumb.node-1.example-schedule-01"
+	service := filepath.Join(root, label+".service")
+	timer := filepath.Join(root, label+".timer")
+	run := func(verb string, fail bool) (string, error) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(root, "calls")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", script, verb)
+		cmd.Env = append(os.Environ(), "PATH="+scheduleTestPath(t), "TEST_CALLS="+filepath.Join(root, "calls"))
+		if fail {
+			cmd.Env = append(cmd.Env, "FAIL_CALENDAR=1")
+		}
+		out, err := cmd.CombinedOutput()
+		if len(out) > 0 {
+			t.Logf("ctl %s: %s", verb, out)
+		}
+		calls, _ := os.ReadFile(filepath.Join(root, "calls"))
+		return string(calls), err
+	}
+	for _, verb := range []string{"install", "reload"} {
+		calls, err := run(verb, true)
+		if err == nil || strings.Contains(calls, "copy_in") || strings.Contains(calls, "systemctl") {
+			t.Fatalf("failed validation mutated state: %v %s", err, calls)
+		}
+		if _, err := os.Stat(service); !os.IsNotExist(err) {
+			t.Fatalf("failed validation wrote service: %v", err)
+		}
+	}
+	wants := filepath.Join(root, "multi-user.target.wants")
+	if err := os.MkdirAll(wants, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, filepath.Join(wants, label+".service"), []byte("old resident unit"), 0o600)
+	calls, err := run("install", false)
+	wantCalls := "requires\nas_root\nvalidate calendar *:0/15\ncopy_in\ninstall_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	if err != nil || calls != wantCalls {
+		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
+	}
+	unit := readString(t, service)
+	if !strings.Contains(unit, "Type=oneshot\n") || strings.Contains(unit, "Restart=") || strings.Contains(unit, "RestartSec=") || strings.Contains(unit, "[Install]") {
+		t.Fatalf("wrong service unit: %s", unit)
+	}
+	wantTimer := "# Written by " + root + "/ctl. Do not edit: rebuild the bundle.\n[Unit]\nDescription=example-schedule node-1/example-schedule-01\n\n[Timer]\nOnCalendar=*:0/15\nPersistent=true\nUnit=" + label + ".service\n\n[Install]\nWantedBy=timers.target\n"
+	if got := readString(t, timer); got != wantTimer {
+		t.Fatalf("timer=%s\nwant=%s", got, wantTimer)
+	}
+	for _, tc := range []struct{ verb, want string }{
+		{"reload", "as_root\nvalidate calendar *:0/15\nsystemctl daemon-reload\nsystemctl restart " + label + ".timer\n"},
+		{"start", "as_root\nsystemctl start " + label + ".timer\nnotice\n"},
+		{"stop", "as_root\nsystemctl stop " + label + ".timer\nsystemctl stop " + label + ".service\n"},
+		{"trigger", "as_root\nsystemctl start " + label + ".service\n"},
+		{"status", "systemctl --no-pager status " + label + ".timer " + label + ".service\nnotice\n"},
+		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nunlink_shims\n"},
+		// Again, with no units left: nothing to disable or stop, no failure.
+		{"uninstall", "as_root\nsystemctl daemon-reload\nunlink_shims\n"},
+	} {
+		calls, err := run(tc.verb, false)
+		if err != nil || calls != tc.want {
+			t.Fatalf("%s: %v\n%s\nwant:\n%s", tc.verb, err, calls, tc.want)
+		}
+	}
+	for _, p := range []string{service, timer} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("uninstall left unit %s: %v", filepath.Base(p), err)
+		}
+	}
+}

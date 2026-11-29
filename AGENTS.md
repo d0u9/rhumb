@@ -72,6 +72,7 @@ anywhere else in the repository.**
   shared `hostCtl` data and shell template blocks: `requires`, `notice`,
   `install_binary`, `self_signed`, `command_line`, `unlink_shims`, `link`.
 - `deploy/systemd.go` owns systemd refusals, its ctl template and service unit.
+  Schedule and timer behavior is implemented only in `systemd.go`.
   `deploy/launchd.go` owns launchd refusals, its ctl template and plist,
   and discovery and bootout of its leftover entries.
 - `deploy/build.go`, `describe.go` and `gc.go` are generic. Manager and

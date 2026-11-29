@@ -27,6 +27,10 @@ example-proxy_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="ex
 example-proxy_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-proxy latest release, downloaded on the machine" err=service "example-proxy": env_files is not supported by launchd bundles yet
 example-proxy_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-proxy latest release, downloaded on the machine" err=<nil>
 example-proxy_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="example-proxy latest release, downloaded on the machine" err=<nil>
+example-schedule_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="/bin/sh on the machine" err=service "example-schedule": schedule is run by a systemd timer; darwin/arm64 has none
+example-schedule_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="/bin/sh on the machine" err=service "example-schedule": schedule is run by a systemd timer; darwin/arm64 has none
+example-schedule_linux-amd64: manager="systemd timer (*:0/15)" platform="linux/amd64" binary="/bin/sh on the machine" err=<nil>
+example-schedule_linux-amd64_tool-acme: manager="systemd timer (*:0/15)" platform="linux/amd64" binary="/bin/sh on the machine" err=<nil>
 example-tunnel_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="example-tunnel latest release, downloaded on the machine" err=service "example-tunnel": hooks are run by systemd; darwin/arm64 has none
 example-tunnel_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-tunnel latest release, downloaded on the machine" err=service "example-tunnel": hooks are run by systemd; darwin/arm64 has none
 example-tunnel_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-tunnel latest release, downloaded on the machine" err=<nil>

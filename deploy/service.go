@@ -54,6 +54,9 @@ type Service struct {
 	// the user something only the running program knows, such as the address
 	// of its web panel. Its failure is ignored: a notice never fails ctl.
 	Notice []string `yaml:"notice"`
+	// Schedule is a systemd OnCalendar expression run by a timer; empty
+	// keeps the program resident.
+	Schedule string `yaml:"schedule"`
 }
 
 // SelfSigned names the pair's files, relative to var/. The certificate is

@@ -15,7 +15,7 @@ import (
 // code reaches it only through managerFor.
 type manager interface {
 	// name is Description.Manager.
-	name() string
+	name(svc Service) string
 	// check returns why the manager cannot run svc on platform, or nil.
 	// It is the one list of refusals; Build and Describe both use it.
 	check(svc Service, platform string) error
@@ -62,6 +62,10 @@ func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, t
 	if m.Dir != "" {
 		dir = shQuote(m.Dir)
 	}
+	schedule := ""
+	if svc.Schedule != "" {
+		schedule = shQuote(svc.Schedule)
+	}
 	return hostCtl{
 		"Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
 		"M": m, "Label": label, "Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
@@ -71,6 +75,7 @@ func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, t
 		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
 		"Notice": shellArgs(svc.Notice),
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": binDir(svc, source), "InstallBinary": installBinary(svc, source, platform),
+		"Schedule": schedule,
 	}
 }
 
