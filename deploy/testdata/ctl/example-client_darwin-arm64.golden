@@ -20,7 +20,7 @@ LABEL=rhumb.node-1.example-client-01
 # started only, it is in var/ and nothing loads it again.
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 SESSION="$DIR/var/$LABEL.plist"
-# The program comes from its release, downloaded on the machine, source; BIN is its directory.
+# The program comes from its install-time release source; BIN is its directory.
 BIN="$DIR/bin"
 # requires fails install when a program the bundle runs with is missing.
 requires() {

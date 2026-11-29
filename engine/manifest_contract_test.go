@@ -135,7 +135,19 @@ func TestManifestContract_AllFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkManifestContract(t, data, want)
+	// A frozen schema-1 document catches coordinated tag changes in both
+	// production types; a round trip through live types alone cannot.
+	// There is no -update for it on purpose: the format changes in place,
+	// so edit the golden by hand, in the same commit, only when the change
+	// to the manifest format is meant.
+	frozen, err := os.ReadFile(filepath.Join("testdata", "manifest.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, frozen) {
+		t.Fatalf("manifest encoding differs from the schema-1 golden:\n%s", data)
+	}
+	checkManifestContract(t, frozen, want)
 	if ManifestFile != deploy.ManifestFile || ManifestSchema != deploy.Schema {
 		t.Fatal("manifest constants differ")
 	}
@@ -164,6 +176,11 @@ func assertManifestFieldsSet(t *testing.T, v reflect.Value) {
 		for _, key := range v.MapKeys() {
 			assertManifestFieldsSet(t, v.MapIndex(key))
 		}
+	case reflect.Interface:
+		if v.IsNil() {
+			t.Fatal("unset manifest interface value")
+		}
+		assertManifestFieldsSet(t, v.Elem())
 	}
 }
 

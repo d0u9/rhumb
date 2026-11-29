@@ -58,6 +58,12 @@ command: ["/usr/bin/example-hooks"]
 hooks:
   start: ["{conf}/run.sh", "up"]
 `), 0o600)
+	writeGoldenInput(t, filepath.Join(dir, "example-capabilities.yaml"), []byte(`binary:
+  name: example-capabilities
+  path: /usr/bin/example-capabilities
+command: ["/usr/bin/example-capabilities"]
+capabilities: [CAP_NET_BIND_SERVICE]
+`), 0o600)
 	return dir
 }
 
@@ -83,7 +89,7 @@ func (c goldenCase) name() string {
 
 func goldenCases() []goldenCase {
 	var out []goldenCase
-	for _, svc := range []string{"example-client", "example-proxy", "example-tunnel", "example-web", "example-apt", "example-path", "example-hooks"} {
+	for _, svc := range []string{"example-client", "example-proxy", "example-tunnel", "example-web", "example-apt", "example-path", "example-hooks", "example-capabilities"} {
 		for _, platform := range []string{"linux/amd64", "darwin/arm64"} {
 			for _, tool := range []string{"", "acme"} {
 				out = append(out, goldenCase{service: svc, platform: platform, tool: tool})

@@ -460,7 +460,7 @@ func installBinary(svc Service, source, platform string) string {
 }
 
 // sourceReleaseOnMachine is a release that ctl install downloads.
-const sourceReleaseOnMachine = "release, downloaded on the machine,"
+const sourceReleaseOnMachine = "install-time release"
 
 // releaseOnMachine is the shell that downloads the release on the machine
 // and unpacks the binary into bin/. "latest" is looked up there, when

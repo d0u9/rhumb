@@ -1,0 +1,75 @@
+schema: 1
+node: node-1
+instance: example-01
+service: example
+runtime: docker
+platform: linux/amd64
+download: install
+profile: example-profile
+routes:
+  - example-route
+root: /srv/example
+dir: /opt/example
+files:
+  - path: run.sh
+    executable: true
+    place: tools/run.sh
+    mode: "0700"
+ports:
+  - name: web
+    port: 8443
+    bind:
+      - 192.0.2.10
+    host_port: 9443
+    published: web.example.com
+    transport: tcp
+networks:
+  - name: example-net
+    subnet: 10.0.0.0/24
+    gateway: 10.0.0.1
+    address: 10.0.0.2
+accounts:
+  alice:
+    uid: 1001
+    gid: 1002
+    group: example
+deploy:
+  image: example:1
+container:
+  dir: /srv/example
+  name: example-01
+  hostname: host-a
+  image: example:1
+  restart: unless-stopped
+  user: 1001:1002
+  dns:
+    - 192.0.2.53
+  env_files:
+    - example.env
+  environment:
+    EXAMPLE: value
+  mounts:
+    - source: /srv/example/conf
+      target: /etc/example
+      ro: true
+      propagation: rslave
+      create: true
+      mode: "0700"
+      owner: 1001:1002
+  volumes:
+    example-data: /data
+  privileges:
+    read_only: true
+  reload:
+    - kill
+    - -HUP
+    - "1"
+  restart_on:
+    - run.sh
+  check:
+    - example
+    - check
+  setup: setup.sh
+  compose: custom.yaml
+  oneshot: true
+  teardown: teardown.sh

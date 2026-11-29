@@ -18,7 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-tunnel'
 LABEL=rhumb.node-1.example-tunnel-01
 UNIT="/etc/systemd/system/$LABEL.service"
-# The program comes from its release, downloaded on the machine, source; BIN is its directory.
+# The program comes from its install-time release source; BIN is its directory.
 BIN="$DIR/bin"
 # requires fails install when a program the bundle runs with is missing.
 requires() {

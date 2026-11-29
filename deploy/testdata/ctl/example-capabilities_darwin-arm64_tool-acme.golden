@@ -1,0 +1,1 @@
+build refused: service "example-capabilities": capabilities are Linux's; darwin/arm64 has none to give
