@@ -44,7 +44,8 @@ type Docker struct {
 	// named here is still installed, into the instance's directory.
 	Files map[string]DockerFile `yaml:"files"`
 	// Mounts are directories of the instance's directory mounted into the
-	// container, by subdirectory name, each holding some rendered files.
+	// container, by their path there, which is their path among the
+	// service's outputs: a mount holds every output below it.
 	Mounts map[string]DockerMount `yaml:"mounts"`
 	// State is what the program keeps between runs, by name: a directory
 	// of the instance's directory, or a named volume. Reinstalling leaves
@@ -109,8 +110,7 @@ type DockerFile struct {
 // DockerMount is one directory of rendered files mounted into the
 // container.
 type DockerMount struct {
-	Target string   `yaml:"target"`
-	Files  []string `yaml:"files"`
+	Target string `yaml:"target"`
 	// Writable mounts it read-write, for a program that writes its own
 	// configuration back.
 	Writable bool `yaml:"writable"`
@@ -146,12 +146,26 @@ func loadDocker(path string) (*Docker, error) {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
+		if strings.Contains(err.Error(), "field files not found in type confgen.DockerMount") {
+			return nil, fmt.Errorf("parsing %s: %w: a mount no longer lists its files; it holds every output below its directory, so write each output as <mount>/<file>", path, err)
+		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if err := d.check(); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	return &d, nil
+}
+
+// MountOf is the mount an output is placed in: the one whose directory
+// holds it, or "" for none.
+func (d Docker) MountOf(output string) string {
+	for name := range d.Mounts {
+		if strings.HasPrefix(output, name+"/") {
+			return name
+		}
+	}
+	return ""
 }
 
 func (d Docker) check() error {
@@ -165,14 +179,6 @@ func (d Docker) check() error {
 			return fmt.Errorf("ports.%s: %q is not tcp, udp or both", name, t)
 		}
 	}
-	placed := map[string]string{}
-	place := func(file, where string) error {
-		if other, ok := placed[file]; ok {
-			return fmt.Errorf("%s is placed twice: %s and %s", file, other, where)
-		}
-		placed[file] = where
-		return nil
-	}
 	for name, f := range d.Files {
 		n := 0
 		for _, set := range []bool{f.Target != "", f.EnvFile, f.Host != ""} {
@@ -183,19 +189,20 @@ func (d Docker) check() error {
 		if n > 1 {
 			return fmt.Errorf("files.%s: target, env_file and host exclude each other", name)
 		}
-		if n == 1 {
-			if err := place(name, "files."+name); err != nil {
-				return err
-			}
+		if m := d.MountOf(name); n == 1 && m != "" {
+			return fmt.Errorf("files.%s: in mount %s, and placed elsewhere too", name, m)
 		}
 	}
 	for name, m := range d.Mounts {
+		if err := CheckOutput(name); err != nil {
+			return fmt.Errorf("mounts.%s: %w", name, err)
+		}
 		if m.Target == "" {
 			return fmt.Errorf("mounts.%s: target is required", name)
 		}
-		for _, f := range m.Files {
-			if err := place(f, "mounts."+name); err != nil {
-				return err
+		for other := range d.Mounts {
+			if strings.HasPrefix(name, other+"/") {
+				return fmt.Errorf("mounts.%s: inside mounts.%s; one directory is one mount", name, other)
 			}
 		}
 	}
@@ -218,16 +225,18 @@ func (d Docker) check() error {
 		if f, ok := d.Files[d.Setup]; ok && (f.Target != "" || f.EnvFile || f.Host != "") {
 			return fmt.Errorf("setup: %s is placed elsewhere; it runs from the instance's directory", d.Setup)
 		}
-		if _, ok := placed[d.Setup]; ok {
-			return fmt.Errorf("setup: %s is in a mount; it runs from the instance's directory", d.Setup)
+		if m := d.MountOf(d.Setup); m != "" {
+			return fmt.Errorf("setup: %s is in mounts.%s; it runs from the instance's directory", d.Setup, m)
 		}
 	}
 	for name, s := range d.State {
 		if s.Target == "" {
 			return fmt.Errorf("state.%s: target is required", name)
 		}
-		if _, ok := d.Mounts[name]; ok {
-			return fmt.Errorf("state.%s: also a mount; the two share the instance's directory", name)
+		for mount := range d.Mounts {
+			if mount == name || strings.HasPrefix(mount, name+"/") {
+				return fmt.Errorf("state.%s: mounts.%s is inside it; the two share the instance's directory", name, mount)
+			}
 		}
 	}
 	for key := range d.Privileges {

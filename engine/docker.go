@@ -208,21 +208,21 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 
 	// Files: each rendered file's place in the instance's directory, or on
 	// the machine, and the mounts that reach them.
-	mountOf := map[string]string{}
-	for name, mt := range docker.Mounts {
-		for _, f := range mt.Files {
-			mountOf[f] = name
-		}
-	}
 	for i, f := range man.Files {
 		spec := docker.Files[f.Path]
 		mode := spec.Mode
 		place := f.Path
+		mount := docker.MountOf(f.Path)
+		if f.Path == "compose.yaml" {
+			return fail("compose.yaml is the compose file install writes; name the output otherwise")
+		}
+		if first, _, _ := strings.Cut(f.Path, "/"); docker.State[first].Target != "" && !docker.State[first].Named {
+			return fail("%s is inside state.%s, which is the program's own", f.Path, first)
+		}
 		switch {
-		case mountOf[f.Path] != "":
-			place = mountOf[f.Path] + "/" + f.Path
+		case mount != "":
 			if mode == "" {
-				mode = docker.Mounts[mountOf[f.Path]].Mode
+				mode = docker.Mounts[mount].Mode
 			}
 		case spec.EnvFile:
 			c.EnvFiles = append(c.EnvFiles, f.Path)
@@ -243,11 +243,8 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		case spec.Target != "":
 			c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, f.Path), Target: spec.Target, ReadOnly: true})
 		}
-		if mode == "" {
-			mode = "0644"
-		}
 		man.Files[i].Place = place
-		man.Files[i].Mode = mode
+		man.Files[i].Mode = fileMode(mode, f.Executable)
 	}
 	for name := range docker.Files {
 		if !hasFile(man.Files, name) {
@@ -256,10 +253,14 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 	}
 	for _, name := range sortedKeys(docker.Mounts) {
 		mt := docker.Mounts[name]
-		for _, f := range mt.Files {
-			if !hasFile(man.Files, f) {
-				return fail("mounts.%s: the service renders no file %s", name, f)
+		held := false
+		for _, f := range man.Files {
+			if docker.MountOf(f.Path) == name {
+				held = true
 			}
+		}
+		if !held {
+			return fail("mounts.%s: the service renders no file below %s/", name, name)
 		}
 		dirMode := ""
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
@@ -353,12 +354,8 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 			// Installed as compose.yaml, as every instance's is.
 			place = ""
 		}
-		mode := spec.Mode
-		if mode == "" {
-			mode = "0644"
-		}
 		man.Files[i].Place = place
-		man.Files[i].Mode = mode
+		man.Files[i].Mode = fileMode(spec.Mode, f.Executable)
 	}
 	c.Compose = docker.Compose
 	c.OneShot = docker.OneShot
@@ -410,6 +407,24 @@ func volumeOf(v any, view dockerView) (manifestMount, error) {
 		return mv, fmt.Errorf("target is required")
 	}
 	return mv, nil
+}
+
+// fileMode is the mode a file is placed with: the one written, or 0644;
+// for an executable file, with an execute bit wherever it has a read bit,
+// so 0644 is 0755 and 0600 is 0700.
+func fileMode(written string, executable bool) string {
+	if written == "" {
+		written = "0644"
+	}
+	if !executable {
+		return written
+	}
+	m, err := strconv.ParseUint(written, 8, 32)
+	if err != nil {
+		return written
+	}
+	m |= (m & 0o444) >> 2
+	return fmt.Sprintf("%04o", m)
 }
 
 func hasFile(files []manifestFile, name string) bool {

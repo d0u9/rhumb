@@ -17,7 +17,7 @@ func TestLoadDocker_ReadsEveryShape(t *testing.T) {
 	d, err := loadDockerYAML(t, `
 ports: {web: tcp, dns: both}
 mounts:
-  conf: {target: /etc/app, files: [app.conf], mode: "0600"}
+  conf: {target: /etc/app, mode: "0600"}
 files:
   app.env: {env_file: true}
   config.json: {target: /etc/app/config.json}
@@ -52,9 +52,14 @@ func TestLoadDocker_OwnCompose(t *testing.T) {
 func TestLoadDocker_Refuses(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, want string }{
 		{"a transport", `ports: {web: http}`, "not tcp, udp or both"},
-		{"a file placed twice", "mounts: {conf: {target: /c, files: [a]}}\nfiles: {a: {env_file: true}}", "placed twice"},
+		{"a file of a mount placed elsewhere", "mounts: {conf: {target: /c}}\nfiles: {conf/a: {env_file: true}}", "in mount conf, and placed elsewhere"},
+		{"a mount of the whole directory", "mounts: {.: {target: /c}}", "directory itself"},
+		{"a mount inside a mount", "mounts: {conf: {target: /c}, conf/sub: {target: /d}}", "inside mounts.conf"},
+		{"a mount that leaves the directory", "mounts: {../x: {target: /c}}", "leaves the instance's directory"},
+		{"a mount inside state", "state: {data: /data}\nmounts: {data/conf: {target: /c}}", "mounts.data/conf is inside it"},
+		{"a mount listing files", "mounts: {conf: {target: /c, files: [a]}}", "write each output as <mount>/<file>"},
 		{"two places for one file", `files: {a: {env_file: true, target: /a}}`, "exclude each other"},
-		{"a mount without a target", `mounts: {conf: {files: [a]}}`, "target is required"},
+		{"a mount without a target", `mounts: {conf: {mode: "0600"}}`, "target is required"},
 		{"a privilege not allowed", `privileges: {network_mode: host}`, "not one of"},
 		{"a deploy key not known", `defaults: {root: /srv}`, "unknown root"},
 		{"an unknown key", `start: always`, "not found"},
@@ -62,7 +67,7 @@ func TestLoadDocker_Refuses(t *testing.T) {
 		{"oneshot without its own compose", `oneshot: true`, "only for a service that writes its own compose"},
 		{"its own compose placed elsewhere", "compose: c.yaml\nfiles: {c.yaml: {host: /etc}}", "placed elsewhere"},
 		{"reload beside restart_on_change", "reload: [x]\nrestart_on_change: true", "reload and restart_on_change exclude each other"},
-		{"setup inside a mount", "mounts: {c: {target: /c, files: [s.sh]}}\nsetup: s.sh", "in a mount"},
+		{"setup inside a mount", "mounts: {c: {target: /c}}\nsetup: c/s.sh", "is in mounts.c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := loadDockerYAML(t, tc.yaml)

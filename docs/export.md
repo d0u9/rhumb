@@ -129,9 +129,9 @@ off any particular spelling. The two lists are in
 | `secret` | The shape of a generated credential for this service: `kind` and its size. Omitted, a printable random string. |
 | `auth` | Whether this service's inbound side authenticates each principal separately: `per-principal` or `none`. Its own credentials are `self`'s business, not this key's. See [inventory](inventory.md#how-a-service-says-what-it-needs). |
 | `template` | The template rendered for this service, relative to the service directory. The one-file form, written with `output`. |
-| `files` | What this service writes when one file is not enough: a list of `template` and `output` pairs, in the order written. A manifest declares this or `template` and `output`, never both. See [a service that reads more than one file](#a-service-that-reads-more-than-one-file). |
+| `files` | What this service writes when one file is not enough: a list of `template` and `output` pairs, and of `tree` entries, in the order written. A manifest declares this or `template` and `output`, never both. See [a service that reads more than one file](#a-service-that-reads-more-than-one-file) and [a directory of files](#a-directory-of-files). |
 | `defaults` | How `defaults.yaml` applies: `document` or `element`. See below. |
-| `output` | The name the rendered file is written under — the name the program expects where it runs, such as `config.json` or `server.env`. |
+| `output` | The path the rendered file is written under, relative to the instance's directory — the name the program expects where it runs, such as `config.json` or `server.env`, or a path through directories such as `conf/app.conf`. See [output paths](#output-paths). |
 | `accounts` | `person` when the account name a server sees is the person's username alone, rather than `<username>-<credential>`. Written only beside `auth: per-principal`. See [the account name](#the-account-name). |
 | `rotation` | `disruptive` when this service's template cannot emit two accounts for one principal, so rotating it drops the connection instead of overlapping old and new. Omitted, it can. See [rotation](inventory.md#rotation). |
 | `self` | This service's own secrets — credentials belonging to the instance rather than to anything reaching it — declared by name, each with its shape (`kind`, `bytes`), and optionally `set: true` for a family of values whose keys an instance declares, or `fields` for a credential made of several generated parts. One file per leaf, under `<instance>/self/`. It is the only place they are named, so `secret sync` generates what is declared and reports what is not. See [a service's own secrets](inventory.md#a-services-own-secrets). |
@@ -188,6 +188,60 @@ with the execute bit.
 Writing `files` together with `template` or `output` is an error: the two say
 the same thing, and a manifest holding both leaves which one renders up to
 whoever reads the code.
+
+### Output paths
+
+An output is a path relative to the instance's directory, and the directories
+in it are kept: `conf/app.conf` is written to `conf/` in the export and placed
+in `conf/` of the instance's directory, which is what a [mount](#how-a-container-is-started-dockeryaml)
+of `conf` then holds. The layout of the export is the layout on the machine.
+
+An output is refused where the manifest is when it is absolute, leaves the
+directory (`..`), is not written the one clean way, holds a control character,
+or is named `manifest.yaml` at any depth, the name of the
+[manifest](#the-manifest) a reader finds instances by. Two outputs are refused
+when they are the same path, differ only in case — an export may be written to
+a filesystem that ignores it — or when one is a file and another needs it to be
+a directory.
+
+### A directory of files
+
+A program may read more than configuration: a package of code a setup step
+runs, an image a page shows, a directory of rules it loads whole. Listing each
+as a template would make a template of what holds no variable — code an editor
+then cannot check, `{{` written as `{{"{{"}}` — and a binary file could not be
+written at all. So an entry of `files` may name a directory of the service:
+
+```yaml
+files:
+  - template: templates/app.env.tmpl
+    output: app.env
+  - tree: bundle                  # every file below services/app/bundle
+    output: ""                    # the prefix they are written under; "" is the top
+    exclude: ["*.md", __pycache__]
+```
+
+Every regular file below `tree` is part of the render, in path order. One
+ending in `.tmpl` is rendered with the same context as any template and
+written without the suffix; any other is copied byte for byte, binary or not,
+and nothing reformats it — the JSON layout below applies only to what a
+template wrote. A copied file is executable when its source has an execute
+bit, which git keeps. A symbolic link, or a tree with no file left once
+`exclude` has run, is refused.
+
+`exclude` takes patterns in a small part of gitignore's form: one without `/`
+matches the last element of a path at any depth, such as `*.md` or
+`__pycache__`; one with `/` matches the whole path inside the tree; one ending
+in `/` matches a directory and everything below it. An excluded directory is
+not read. A pattern matching nothing is not an error, since a cache directory
+is there or not depending on what last ran. What a tree leaves out is said here
+and nowhere else, so a README beside the code is out of the bundle because a
+pattern says so, not because nothing happened to list it.
+
+A tree is expanded when the root is loaded, so validation, the preview and the
+export see the same files. Only a service's own `files` takes `tree`: an
+export is one file by construction, and a `deploy/` directory writes the
+files a deployment tool reads.
 
 ### The account name
 
@@ -299,7 +353,7 @@ a compose template:
 # services/caddy/docker.yaml
 ports: {http: tcp, https: tcp}          # every port the instance declares
 mounts:                                 # a directory of the instance's, mounted
-  conf: {target: /etc/caddy, files: [Caddyfile]}
+  conf: {target: /etc/caddy}            # holds the output conf/Caddyfile
 files:
   caddy.env: {env_file: true}           # the container's environment, 0600
   index.html: {host: "{{ (instance).values.static_root }}"}
@@ -316,16 +370,55 @@ defaults:                               # what an instance's deploy overrides
 | Key | Meaning |
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
-| `files` | Where a rendered file goes, by output name: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory and mounts nothing. `mode` is its permission bits, `0644` unless written, `0600` for an env file. A file named nowhere is installed into the instance's directory. |
-| `mounts` | Directories of the instance's directory, by name, mounted at `target` and holding the named `files`; read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. |
+| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it, and one holding none is an error, as is a mount inside another or inside a `state` directory. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. |
 | `state` | What the program keeps between runs, by name: a container path, kept in that directory of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on_change` | `true` restarts an existing container after `ctl install` when install placed a new or changed file, for a program that reads its configuration only at start and has no `reload`; defaults to `false`. An absent container reads the files when created and needs no extra restart. Excludes `reload`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
-| `setup` | A rendered file of the service, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name: what only this program needs done once it is up, such as creating its accounts. |
+| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name: what only this program needs done once it is up, such as creating its accounts. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
+
+**A mount over part of a named volume owns that part.** A program that keeps
+its state in a volume at `/data` can still read `/data/conf` from the service:
+mount `conf` there, and the bind mount sits over that path of the volume.
+Whatever the volume held at that path is then hidden in the container, and
+nothing the program or a person would write there survives, so mount only a
+directory the program does not write.
+
+**A file mounted alone is seen anew only after a restart.** Install replaces
+a file with a new one, and a running container keeps reading the one it was
+started with. So a file placed with `files.<path>.target` suits one whose
+change restarts the program anyway; a program that rereads a file while
+running wants the directory holding it mounted instead. Such a file is
+read-only in the container, like every mount that is not `writable`.
+
+**Code is copied, data is rendered.** A setup step that is a program of
+several files is a directory of a [tree](#a-directory-of-files), copied as it
+is and mounted where the container can run it; what varies per instance is
+one rendered data file beside it, outside every mount, with mode `0600`, that
+the setup script hands the program on stdin:
+
+```yaml
+# docker.yaml
+mounts:
+  tools/app_setup: {target: /opt/app_setup}
+files:
+  input.json: {mode: "0600"}
+setup: tools/setup.sh
+```
+
+```sh
+# tools/setup.sh, copied, not a template
+docker exec -i -w /opt "$CONTAINER" python3 -m app_setup "$@" < input.json
+```
+
+The program's modules import one another, report their own line numbers, and
+can be checked where they are written; the secret input reaches no other
+container. `"$@"` is what `./ctl setup ARGS` passes on, so the same program
+can answer questions about the running instance.
 
 **Only a string value may hold an expression.** It is rendered with the view a
 configuration template has, plus the instance's `deploy` over the defaults as
@@ -340,8 +433,12 @@ The export writes the rendered files and the [manifest](#the-manifest), which
 carries the resolved `container`; no compose file and no script are exported.
 `rhumb deploy build <export-dir> --to <bundle>` writes them from the manifest
 alone: `compose.yaml`, the files, and a `ctl` whose `install` creates the
-networks and directories, places the files (keeping a replaced one as `.bak`),
-and starts the container. The instance's directory is the compose project's, so
+networks and directories, places the files, removes from each read-only mount
+whatever the bundle does not hold, and starts the container. A replaced or
+removed file of the instance's directory is kept in its `.<tool>-backup/`,
+outside every mount, so a program reading a whole directory never reads an old
+copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
+A file placed outside the instance's directory is kept beside itself as `.bak`. The instance's directory is the compose project's, so
 its name is the project's name and a named volume's prefix.
 
 With `restart_on_change`, install records pending changes in
@@ -713,7 +810,7 @@ missing and where it was looked for.
 
 ## What is written
 
-A file whose output name ends in `.json` is indented two spaces per level,
+A rendered file whose output name ends in `.json` is indented two spaces per level,
 keeping its keys in the order the template wrote them. This applies to the
 page, Show and the command line alike. A template writes JSON the way that is
 easiest to template; an export is read by a person first. Output that does not

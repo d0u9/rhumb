@@ -1,0 +1,134 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// treeRoot is one containerised instance of a service whose files are a
+// tree, and whose docker.yaml is docker.
+func treeRoot(t *testing.T, docker string) Renderer {
+	t.Helper()
+	root := t.TempDir()
+	write := func(path, body string, mode os.FileMode) {
+		t.Helper()
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("services/app/confgen.yaml", "auth: none\ndefaults: document\nfiles: [{tree: bundle}]\n", 0o644)
+	write("services/app/defaults.yaml", "{}\n", 0o644)
+	write("services/app/bundle/conf/app.json.tmpl", `{"id":"{{ (instance).id }}"}`, 0o644)
+	write("services/app/bundle/conf/raw.json", `{"a":1}`, 0o644)
+	write("services/app/bundle/conf/logo.png", "\x89PNG\r\n\x00\xff", 0o644)
+	write("services/app/bundle/tools/run.sh", "echo run\n", 0o644)
+	write("services/app/bundle/tools/helper", "#!/bin/sh\n", 0o755)
+	write("services/app/bundle/input.json.tmpl", "{}", 0o644)
+	write("services/app/docker.yaml", docker, 0o644)
+	write("nodes/srv.yaml", "id: srv\nhost: host-a\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n", 0o644)
+	write("networks.yaml", "networks: [{name: internet}]\nuniversal: internet\n", 0o644)
+	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n", 0o644)
+	l, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Renderer{Data: l, RootPath: root}
+}
+
+const treeDocker = `
+mounts:
+  conf: {target: /etc/app}
+  tools: {target: /opt/tools, mode: "0600"}
+files:
+  input.json: {mode: "0600"}
+defaults: {image: example:1}
+`
+
+// A tree's files reach the export at their paths: a template rendered, a
+// copied file byte for byte with no JSON layout applied. A mount holds the
+// outputs below its directory, each placed at its own path there, and an
+// executable file gets an execute bit wherever its mode reads.
+func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
+	m := treeRoot(t, treeDocker)
+	files, err := m.RenderAll([]string{"srv/app-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]File{}
+	for _, f := range files {
+		got[filepath.ToSlash(f.Path)] = f
+	}
+	base := "srv/app/app-01/"
+	if b := string(got[base+"conf/raw.json"].Bytes); b != `{"a":1}` {
+		t.Errorf("copied JSON was changed: %q", b)
+	}
+	if b := string(got[base+"conf/logo.png"].Bytes); b != "\x89PNG\r\n\x00\xff" {
+		t.Errorf("binary file was changed: %q", b)
+	}
+	if b := string(got[base+"conf/app.json"].Bytes); !strings.Contains(b, "\n  \"id\": \"app-01\"") {
+		t.Errorf("rendered JSON = %q", b)
+	}
+	if !got[base+"tools/helper"].Executable || got[base+"tools/helper"].Mode() != 0o700 {
+		t.Errorf("helper is not executable: %+v", got[base+"tools/helper"])
+	}
+
+	var man struct {
+		Files []struct {
+			Path, Place, Mode string
+		} `yaml:"files"`
+		Container struct {
+			Mounts []struct {
+				Source, Target string
+				RO             bool `yaml:"ro"`
+			} `yaml:"mounts"`
+		} `yaml:"container"`
+	}
+	if err := yaml.Unmarshal(got[base+"manifest.yaml"].Bytes, &man); err != nil {
+		t.Fatal(err)
+	}
+	placed := map[string]string{}
+	for _, f := range man.Files {
+		placed[f.Path] = f.Place + " " + f.Mode
+	}
+	for path, want := range map[string]string{
+		"conf/app.json": "conf/app.json 0644",
+		"conf/logo.png": "conf/logo.png 0644",
+		"tools/run.sh":  "tools/run.sh 0700",
+		"tools/helper":  "tools/helper 0700",
+		"input.json":    "input.json 0600",
+	} {
+		if placed[path] != want {
+			t.Errorf("%s placed %q, want %q", path, placed[path], want)
+		}
+	}
+	mounts := map[string]string{}
+	for _, mt := range man.Container.Mounts {
+		mounts[mt.Target] = mt.Source
+	}
+	if mounts["/etc/app"] != "/srv/docker/app/conf" || mounts["/opt/tools"] != "/srv/docker/app/tools" {
+		t.Errorf("mounts = %v", mounts)
+	}
+}
+
+func TestRenderAll_RefusesWhatPlacementCannotDo(t *testing.T) {
+	empty := strings.Replace(treeDocker, "tools: {", "empty: {", 1)
+	for _, tc := range []struct{ name, docker, want string }{
+		{"a mount holding nothing", empty, "renders no file below"},
+		{"an output inside state", "state: {conf: /etc/app}\ndefaults: {image: example:1}\n", "inside state.conf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := treeRoot(t, tc.docker).RenderAll([]string{"srv/app-01"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

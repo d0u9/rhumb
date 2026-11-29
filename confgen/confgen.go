@@ -176,6 +176,9 @@ type Manifest struct {
 	// an instance writing `deploy` values for a service that deploys
 	// nothing has written a mapping nothing renders.
 	Deploys bool `yaml:"-"`
+	// Expanded is Files with every Tree replaced by the files it holds,
+	// filled by Load; nil when Files holds no Tree. Renders reads it.
+	Expanded []File `yaml:"-"`
 	// Self declares this service's own secrets: credentials belonging to
 	// the instance rather than to anything reaching it, such as an
 	// administrative password or a server PSK. They are what `secret sync`
@@ -278,6 +281,9 @@ func (m Manifest) Terminates() bool { return !m.Forwards }
 // written. It is the one place the two forms of the declaration meet, so
 // nothing downstream has to ask which one a manifest used.
 func (m Manifest) Renders() []File {
+	if m.Expanded != nil {
+		return m.Expanded
+	}
 	if len(m.Files) > 0 {
 		return m.Files
 	}
@@ -466,17 +472,32 @@ type File struct {
 	// Template is the template rendered, relative to the declaring
 	// directory.
 	Template string `yaml:"template"`
-	// Output is the name the rendered file is written under, beside the
-	// others of the same render.
+	// Output is the path the rendered file is written under, relative to
+	// the instance's directory: a name, or a path through directories such
+	// as conf/app.conf. See CheckOutput.
 	Output string `yaml:"output"`
+	// Tree is a directory of the service whose every file is part of the
+	// render: a .tmpl file rendered and written without the suffix, any
+	// other copied byte for byte. Output is then the prefix they are
+	// written under, empty for the top. Load expands it into one File per
+	// file; see Manifest.Renders.
+	Tree string `yaml:"tree"`
+	// Exclude names what a Tree leaves out; see MatchExclude.
+	Exclude []string `yaml:"exclude"`
+	// Copy is the file copied byte for byte, relative to the declaring
+	// directory, for a file of a Tree that is not a template. It is set
+	// by Load, never written.
+	Copy string `yaml:"-"`
+	// SourceExecutable is set by Load for a file of a Tree whose source
+	// has an execute bit.
+	SourceExecutable bool `yaml:"-"`
 }
 
-// Executable reports whether this file is written with the execute bit. It
-// is derived from the output name rather than declared: a deployment writes
-// a script because the name says .sh, and a key saying so a second time is
-// the kind of second truth this directory exists to remove.
+// Executable reports whether this file is written with the execute bit: a
+// rendered file because its output name says .sh, and a copied one because
+// its source has the bit, which git keeps.
 func (f File) Executable() bool {
-	return strings.EqualFold(filepath.Ext(f.Output), ".sh")
+	return f.SourceExecutable || strings.EqualFold(filepath.Ext(f.Output), ".sh")
 }
 
 // DeployFile is what a deployment's files list holds. It is File: the two
@@ -560,6 +581,9 @@ func Load(root string) (*Root, error) {
 	if err := eachManifest(root, ServicesDir, func(name, dir, path string) error {
 		svc := Service{Name: name, Dir: dir}
 		manifest, err := loadManifest(path)
+		if err == nil {
+			err = expand(filepath.Join(root, dir), path, manifest)
+		}
 		if err != nil {
 			svc.Broken = err.Error()
 		} else {
@@ -742,7 +766,7 @@ func loadDeploy(path string) (*Deploy, error) {
 	if len(d.Files) == 0 {
 		return nil, fmt.Errorf("parsing %s: files is empty: a deployment writes at least one file", path)
 	}
-	if err := checkFiles(path, d.Files); err != nil {
+	if err := checkFiles(path, d.Files, false); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -753,14 +777,36 @@ func loadDeploy(path string) (*Deploy, error) {
 // the first in a folder and duplicating an entry in a zip, and which of the
 // two survived would depend on the writer. Every check is where the manifest
 // is rather than once per instance at render time.
-func checkFiles(path string, files []File) error {
+func checkFiles(path string, files []File, trees bool) error {
 	seen := map[string]bool{}
 	for i, f := range files {
+		if f.Tree != "" || len(f.Exclude) > 0 {
+			switch {
+			case !trees:
+				return fmt.Errorf("parsing %s: files[%d]: tree is only for a service's own files", path, i)
+			case f.Tree == "":
+				return fmt.Errorf("parsing %s: files[%d]: exclude without tree", path, i)
+			case f.Template != "":
+				return fmt.Errorf("parsing %s: files[%d]: tree and template exclude each other", path, i)
+			}
+			if err := checkTreeDir(f.Tree); err != nil {
+				return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
+			}
+			if f.Output != "" {
+				if err := CheckOutput(f.Output); err != nil {
+					return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
+				}
+			}
+			continue
+		}
 		if f.Template == "" {
 			return fmt.Errorf("parsing %s: files[%d] names no template", path, i)
 		}
 		if f.Output == "" {
 			return fmt.Errorf("parsing %s: files[%d] names no output", path, i)
+		}
+		if err := CheckOutput(f.Output); err != nil {
+			return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
 		}
 		if seen[f.Output] {
 			return fmt.Errorf("parsing %s: files[%d]: output %q is written twice", path, i, f.Output)
@@ -843,7 +889,7 @@ func loadManifest(path string) (*Manifest, error) {
 	if len(m.Files) > 0 && (m.Template != "" || m.Output != "") {
 		return nil, fmt.Errorf("parsing %s: files together with template or output: a service declares one or the other", path)
 	}
-	if err := checkFiles(path, m.Files); err != nil {
+	if err := checkFiles(path, m.Files, true); err != nil {
 		return nil, err
 	}
 	if err := checkUpstream(path, m.Upstream); err != nil {

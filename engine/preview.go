@@ -141,6 +141,16 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	names, namesErr := m.names(t.Node)
 	out := make([]artefact, 0, len(files))
 	for _, file := range files {
+		if file.Copy != "" {
+			// A file of a tree that is not a template is the service's
+			// own bytes, which no render reads or changes.
+			copied, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file.Copy)))
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", filepath.Join(dir, file.Copy), err)
+			}
+			out = append(out, artefact{Output: file.Output, Bytes: copied, Executable: file.Executable(), Copied: true})
+			continue
+		}
 		templatePath := filepath.Join(dir, file.Template)
 		templateBytes, err := os.ReadFile(templatePath)
 		if err != nil {
@@ -820,6 +830,9 @@ type artefact struct {
 	Output     string
 	Bytes      []byte
 	Executable bool
+	// Copied is set for a file copied byte for byte rather than rendered,
+	// which nothing reformats.
+	Copied bool
 }
 
 // deployArtefact is what a deployment's render returns. It is artefact: the

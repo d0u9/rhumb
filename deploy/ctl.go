@@ -216,8 +216,12 @@ const ctlDocker = `#!/bin/sh
 #
 #   ./ctl install      create networks and directories, install files, start
 #   ./ctl up | down | status | logs
+{{- if .C.Setup}}
+#   ./ctl setup [ARGS]  run the setup script again, with ARGS
+{{- end}}
 #   ./ctl uninstall    stop and remove the container; {{.C.Dir}} is kept
 #
+# A replaced or removed file of {{.C.Dir}} is kept in its .{{.Tool}}-backup/.
 # COMPOSE overrides the compose command, docker compose by default.
 set -eu
 
@@ -241,19 +245,68 @@ networks() {
 	:
 }
 
-# place FILE TO MODE installs one file, keeping the replaced one as .bak
-# when it differs.
+# backup FILE keeps a copy of FILE before it is replaced or removed: in
+# BACKUP for a file of the instance's directory, where a program reading a
+# whole mounted directory does not see it, and as FILE.bak elsewhere.
+BACKUP="$DIR/.{{.Tool}}-backup"
+backup() {
+	case $1 in
+	"$DIR"/*)
+		b="$BACKUP/${1#"$DIR"/}"
+		mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
+		;;
+	*) b="$1.bak" ;;
+	esac
+	mkdir -p "$(dirname "$b")"
+	rm -rf -- "$b"
+	cp -pRP -- "$1" "$b"
+}
+
+# changed records that install changed a file the program reads.
+changed() {
+{{- if .C.RestartOnChange}}
+	# Keep restart intent if this install or its restart fails.
+	touch "$DIR/.{{.Tool}}-restart-pending"
+{{- else}}
+	:
+{{- end}}
+}
+
+# place FILE TO MODE installs one file, keeping the replaced one when it
+# differs.
 place() {
 	mkdir -p "$(dirname "$2")"
 	if ! cmp -s "$HERE/files/$1" "$2"; then
-		[ ! -f "$2" ] || cp -p -- "$2" "$2.bak"
-{{- if .C.RestartOnChange}}
-		# Keep restart intent if this install or its restart fails.
-		touch "$DIR/.{{.Tool}}-restart-pending"
-{{- end}}
+		[ ! -f "$2" ] || backup "$2"
+		changed
 	fi
 	install -m "$3" "$HERE/files/$1" "$2"
 }
+{{- if .Prunes}}
+
+# kept says whether install places FILE.
+kept() {
+	case $1 in
+	{{.Kept}}) return 0 ;;
+	esac
+	return 1
+}
+
+# prune DIR removes from a read-only mounted directory every file install
+# does not place there: one gone from the bundle, a stray, an old .bak. The
+# directory holds what the bundle holds and nothing else.
+prune() {
+	[ -d "$1" ] || return 0
+	find "$1" ! -type d | while IFS= read -r f; do
+		kept "$f" && continue
+		backup "$f"
+		rm -f -- "$f"
+		changed
+		echo "removed ${f#"$DIR"/}; a copy is in $BACKUP"
+	done
+	find "$1" -mindepth 1 -type d -empty -delete
+}
+{{- end}}
 
 install_files() {
 	mkdir -p "$DIR"
@@ -265,6 +318,9 @@ install_files() {
 {{- end}}
 {{- range .Places}}
 	place {{q .From}} {{q .To}} {{.Mode}}
+{{- end}}
+{{- range .Prunes}}
+	prune {{q .}}
 {{- end}}
 	install -m 0644 "$HERE/compose.yaml" "$DIR/compose.yaml"
 }
@@ -301,6 +357,12 @@ install)
 	echo "{{.C.Name}} started from $DIR"
 {{- end}}
 	;;
+{{- with .C.Setup}}
+setup)
+	shift
+	(cd "$DIR" && {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
+	;;
+{{- end}}
 up) compose up -d --remove-orphans ;;
 down) compose down ;;
 status) compose ps ;;
@@ -313,7 +375,7 @@ uninstall)
 	echo "stopped; $DIR and what the container kept in it are left in place"
 	;;
 *)
-	sed -n '2,9p' "$0" >&2
+	awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" >&2
 	exit 2
 	;;
 esac

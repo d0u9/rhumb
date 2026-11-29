@@ -205,6 +205,11 @@ func buildDocker(m Manifest, src, dst, prefix, tool string, relabel bool) error 
 	if err := checkReplace(dst, m, Label(m, prefix), relabel); err != nil {
 		return err
 	}
+	for _, f := range m.Files {
+		if strings.HasPrefix(f.Path, "."+tool+"-") {
+			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
+		}
+	}
 	if err := os.RemoveAll(filepath.Join(dst, "files")); err != nil {
 		return err
 	}
@@ -249,10 +254,23 @@ func renderDockerCtl(m Manifest, prefix, tool string) ([]byte, error) {
 		}
 	}
 	sort.Slice(creates, func(i, j int) bool { return creates[i].Dir < creates[j].Dir })
+	// A read-only directory of the instance's own holds the bundle's
+	// files and nothing else; a writable one is the program's too.
+	var prunes, kept []string
+	for _, mt := range m.Container.Mounts {
+		if mt.Create && mt.ReadOnly {
+			prunes = append(prunes, mt.Source)
+		}
+	}
+	sort.Strings(prunes)
+	for _, p := range places {
+		kept = append(kept, shQuote(p.To))
+	}
 	var out bytes.Buffer
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
 		"Tool": tool, "Writer": toolWriter(tool),
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
+		"Prunes": prunes, "Kept": strings.Join(kept, "|"),
 		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
 	})
 	return out.Bytes(), err

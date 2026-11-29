@@ -57,7 +57,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		}
 		for _, a := range rendered {
 			bytes := a.Bytes
-			if strings.EqualFold(filepath.Ext(a.Output), ".json") {
+			if !a.Copied && strings.EqualFold(filepath.Ext(a.Output), ".json") {
 				bytes = IndentJSON(bytes)
 			}
 			files = append(files, File{
