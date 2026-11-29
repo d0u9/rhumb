@@ -219,9 +219,17 @@ const ctlDocker = `#!/bin/sh
 {{- if .C.Setup}}
 #   ./ctl setup [ARGS]  run the setup script again, with ARGS
 {{- end}}
+{{- if .Owners}}
+#
+# install runs as root, through sudo when needed: some mounts belong to the
+# program's user in the container. What it writes elsewhere stays the
+# invoking user's.
+{{- end}}
 #   ./ctl uninstall    stop and remove the container; {{.C.Dir}} is kept
 #
 # A replaced or removed file of {{.C.Dir}} is kept in its .{{.Tool}}-backup/.
+# install prints each output it changed or removed{{if .C.Setup}}; setup reads
+# them, one per line, from the file CHANGED names{{end}}.
 # COMPOSE overrides the compose command, docker compose by default.
 set -eu
 
@@ -245,6 +253,40 @@ networks() {
 	:
 }
 
+# give PATH hands what an install run through sudo wrote in the instance's
+# directory back to the user who ran it. Anything outside that directory
+# keeps the owner root gives it: a machine directory is not the user's.
+give() {
+	[ -n "${SUDO_UID:-}" ] || return 0
+	case $1 in "$DIR" | "$DIR"/*) chown -h "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$1" ;; esac
+}
+
+# give_dirs DIR gives DIR and every directory above it inside the
+# instance's directory.
+give_dirs() {
+	case $1 in "$DIR"/*) ;; *) return 0 ;; esac
+	d=$1
+	while [ "$d" != "$DIR" ] && [ "$d" != / ] && [ "$d" != . ]; do
+		give "$d"
+		d=$(dirname "$d")
+	done
+}
+
+# CHANGED_LIST holds, one per line, the output paths install changed or
+# removed since setup last succeeded; setup reads it as CHANGED.
+CHANGED_LIST="$DIR/.{{.Tool}}-changed"
+# as_user runs env ARGS as the user who ran sudo, when install runs through
+# it, so setup does what it did before install needed root, and what it
+# writes stays that user's.
+as_user() {
+	if [ -n "${SUDO_UID:-}" ] && [ "$(id -u)" = 0 ]; then
+		sudo -u "#$SUDO_UID" -g "#${SUDO_GID:-$SUDO_UID}" env "$@"
+	else
+		env "$@"
+	fi
+}
+changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo /dev/null; fi; }
+
 # backup FILE keeps a copy of FILE before it is replaced or removed: in
 # BACKUP for a file of the instance's directory, where a program reading a
 # whole mounted directory does not see it, and as FILE.bak elsewhere.
@@ -254,19 +296,31 @@ backup() {
 	"$DIR"/*)
 		b="$BACKUP/${1#"$DIR"/}"
 		mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
+		give "$BACKUP"
 		;;
 	*) b="$1.bak" ;;
 	esac
 	mkdir -p "$(dirname "$b")"
+	give_dirs "$(dirname "$b")"
 	rm -rf -- "$b"
 	cp -pRP -- "$1" "$b"
+	give "$b"
 }
 
-# changed records that install changed a file the program reads.
+# changed OUTPUT records that install changed or removed an output.
 changed() {
-{{- if .C.RestartOnChange}}
-	# Keep restart intent if this install or its restart fails.
-	touch "$DIR/.{{.Tool}}-restart-pending"
+{{- if .RestartOn}}
+	case $1 in
+	{{.RestartOn}})
+		# Kept until the restart, if this install or its restart fails.
+		touch "$DIR/.{{.Tool}}-restart-pending"
+		give "$DIR/.{{.Tool}}-restart-pending"
+		;;
+	esac
+{{- end}}
+{{- if .C.Setup}}
+	grep -qxF -- "$1" "$CHANGED_LIST" 2>/dev/null || printf '%s\n' "$1" >>"$CHANGED_LIST"
+	give "$CHANGED_LIST"
 {{- else}}
 	:
 {{- end}}
@@ -276,11 +330,14 @@ changed() {
 # differs.
 place() {
 	mkdir -p "$(dirname "$2")"
+	give_dirs "$(dirname "$2")"
 	if ! cmp -s "$HERE/files/$1" "$2"; then
 		[ ! -f "$2" ] || backup "$2"
-		changed
+		echo "changed $1"
+		changed "$1"
 	fi
 	install -m "$3" "$HERE/files/$1" "$2"
+	give "$2"
 }
 {{- if .Prunes}}
 
@@ -301,8 +358,8 @@ prune() {
 		kept "$f" && continue
 		backup "$f"
 		rm -f -- "$f"
-		changed
 		echo "removed ${f#"$DIR"/}; a copy is in $BACKUP"
+		changed "${f#"$DIR"/}"
 	done
 	find "$1" -mindepth 1 -type d -empty -delete
 }
@@ -310,8 +367,10 @@ prune() {
 
 install_files() {
 	mkdir -p "$DIR"
+	give "$DIR"
 {{- range .Creates}}
 	mkdir -p {{q .Dir}}
+	give_dirs {{q .Dir}}
 {{- if .Mode}}
 	chmod {{.Mode}} {{q .Dir}}
 {{- end}}
@@ -322,14 +381,31 @@ install_files() {
 {{- range .Prunes}}
 	prune {{q .}}
 {{- end}}
+{{- range .Owners}}
+	chown -R {{q .Owner}} {{q .Source}}
+{{- end}}
 	install -m 0644 "$HERE/compose.yaml" "$DIR/compose.yaml"
+	give "$DIR/compose.yaml"
 }
 
 case ${1:-} in
 install)
+{{- if .Owners}}
+	if [ "$(id -u)" != 0 ]; then
+		{
+			echo "install needs root: these mounts must be owned by the program's user in the container"
+{{- range .Owners}}
+			echo {{q .Line}}
+{{- end}}
+			echo "running: sudo $0 $*"
+		} >&2
+		command -v sudo >/dev/null 2>&1 || { echo "install needs root and sudo is not available; run $0 install as root" >&2; exit 1; }
+		exec sudo env COMPOSE="$COMPOSE" "$0" "$@"
+	fi
+{{- end}}
 	networks
 	install_files
-{{- if .C.RestartOnChange}}
+{{- if .RestartOn}}
 	# Only an absent container is guaranteed to read the files on first start.
 	container=
 	if [ -f "$DIR/.{{.Tool}}-restart-pending" ]; then
@@ -339,7 +415,7 @@ install)
 {{- if not .C.OneShot}}
 	compose up -d --remove-orphans
 {{- end}}
-{{- if .C.RestartOnChange}}
+{{- if .RestartOn}}
 	if [ -n "$container" ]; then
 		compose restart {{q .C.Name}}
 	fi
@@ -349,7 +425,8 @@ install)
 	compose exec {{q .C.Name}} {{.Reload}}
 {{- end}}
 {{- with .C.Setup}}
-	(cd "$DIR" && {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
+	(cd "$DIR" && as_user CHANGED="$(changed_env)" {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
+	rm -f "$CHANGED_LIST"
 {{- end}}
 {{- if .C.OneShot}}
 	echo "installed into $DIR; nothing there runs until started"
@@ -360,7 +437,7 @@ install)
 {{- with .C.Setup}}
 setup)
 	shift
-	(cd "$DIR" && {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
+	(cd "$DIR" && CHANGED=$(changed_env) {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
 	;;
 {{- end}}
 up) compose up -d --remove-orphans ;;

@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -127,7 +126,7 @@ func TestBuild_DockerBundle(t *testing.T) {
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{
 		"docker network create --subnet '172.31.0.0/24' --gateway '172.31.0.1' 'dmz'",
-		"mkdir -p '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
+		"mkdir -p '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
 		"place 'app.conf' '/srv/docker/app/conf/app.conf' 0600",
 		"compose exec 'srv.app' 'app' 'reload'",
 		"CONTAINER='srv.app' sh ./'setup.sh'",
@@ -202,7 +201,7 @@ container:
 	for _, want := range []string{
 		"docker network create --subnet '172.29.0.0/24' 'apps'",
 		"place 'run' '/srv/docker/job/run' 0700",
-		"(cd \"$DIR\" && sh ./'setup.sh')",
+		"(cd \"$DIR\" && as_user CHANGED=\"$(changed_env)\" sh ./'setup.sh')",
 		"(cd \"$DIR\" && sh ./'teardown.sh')\n\tcompose down",
 	} {
 		if !strings.Contains(string(ctl), want) {
@@ -233,8 +232,14 @@ container:
   hostname: srv.example-dns
   image: example:1
   user: alice
-  restart_on_change: ` + strconv.FormatBool(restart) + `
-`
+` + restartOn(restart)
+}
+
+func restartOn(restart bool) string {
+	if !restart {
+		return ""
+	}
+	return "  restart_on: [dns.conf]\n"
 }
 
 func buildRestartBundle(t *testing.T, dir string, restart bool) string {
@@ -249,7 +254,7 @@ func buildRestartBundle(t *testing.T, dir string, restart bool) string {
 	return dst
 }
 
-func TestBuild_RestartOnChangeOnlyWhenSet(t *testing.T) {
+func TestBuild_RestartOnlyWithRestartOn(t *testing.T) {
 	const branch = "compose restart 'srv.example-dns'"
 	on, _ := os.ReadFile(filepath.Join(buildRestartBundle(t, "/srv/docker/dns", true), "ctl"))
 	if !strings.Contains(string(on), branch) {
@@ -257,7 +262,7 @@ func TestBuild_RestartOnChangeOnlyWhenSet(t *testing.T) {
 	}
 	off, _ := os.ReadFile(filepath.Join(buildRestartBundle(t, "/srv/docker/dns", false), "ctl"))
 	if strings.Contains(string(off), "compose restart") {
-		t.Errorf("ctl restarts without restart_on_change")
+		t.Errorf("ctl restarts without restart_on")
 	}
 }
 

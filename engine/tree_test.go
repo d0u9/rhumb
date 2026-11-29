@@ -46,7 +46,7 @@ func treeRoot(t *testing.T, docker string) Renderer {
 const treeDocker = `
 mounts:
   conf: {target: /etc/app}
-  tools: {target: /opt/tools, mode: "0600"}
+  tools: {target: /opt/tools, mode: "0600", owner: "1000:1000"}
 files:
   input.json: {mode: "0600"}
 defaults: {image: example:1}
@@ -88,6 +88,7 @@ func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
 			Mounts []struct {
 				Source, Target string
 				RO             bool `yaml:"ro"`
+				Owner          string
 			} `yaml:"mounts"`
 		} `yaml:"container"`
 	}
@@ -112,6 +113,9 @@ func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
 	mounts := map[string]string{}
 	for _, mt := range man.Container.Mounts {
 		mounts[mt.Target] = mt.Source
+		if (mt.Owner == "1000:1000") != (mt.Target == "/opt/tools") {
+			t.Errorf("mount %s owner %q", mt.Target, mt.Owner)
+		}
 	}
 	if mounts["/etc/app"] != "/srv/docker/app/conf" || mounts["/opt/tools"] != "/srv/docker/app/tools" {
 		t.Errorf("mounts = %v", mounts)
@@ -122,6 +126,7 @@ func TestRenderAll_RefusesWhatPlacementCannotDo(t *testing.T) {
 	empty := strings.Replace(treeDocker, "tools: {", "empty: {", 1)
 	for _, tc := range []struct{ name, docker, want string }{
 		{"a mount holding nothing", empty, "renders no file below"},
+		{"restart_on naming no output", treeDocker + "restart_on: [conf/nothing.json, gone/]\n", "restart_on \"conf/nothing.json\" names no output"},
 		{"an output inside state", "state: {conf: /etc/app}\ndefaults: {image: example:1}\n", "inside state.conf"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

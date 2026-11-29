@@ -36,11 +36,11 @@ type manifestContainer struct {
 	Environment map[string]string `yaml:"environment,omitempty"`
 	Mounts      []manifestMount   `yaml:"mounts,omitempty"`
 	// Volumes are named volumes, by name, to the container path.
-	Volumes         map[string]string `yaml:"volumes,omitempty"`
-	Privileges      map[string]any    `yaml:"privileges,omitempty"`
-	Reload          []string          `yaml:"reload,omitempty"`
-	RestartOnChange bool              `yaml:"restart_on_change,omitempty"`
-	Setup           string            `yaml:"setup,omitempty"`
+	Volumes    map[string]string `yaml:"volumes,omitempty"`
+	Privileges map[string]any    `yaml:"privileges,omitempty"`
+	Reload     []string          `yaml:"reload,omitempty"`
+	RestartOn  []string          `yaml:"restart_on,omitempty"`
+	Setup      string            `yaml:"setup,omitempty"`
 	// Compose names the rendered file that is the compose file, when the
 	// service writes its own; the fields above it are then empty but Dir.
 	Compose  string `yaml:"compose,omitempty"`
@@ -61,6 +61,9 @@ type manifestMount struct {
 	// Mode is a created directory's permission bits, when not the
 	// default.
 	Mode string `yaml:"mode,omitempty"`
+	// Owner is the uid or uid:gid a created directory and its files
+	// belong to.
+	Owner string `yaml:"owner,omitempty"`
 }
 
 // dockerView renders the expressions of one instance's docker.yaml: each
@@ -266,7 +269,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
 			dirMode = "0700"
 		}
-		c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode})
+		c.Mounts = append(c.Mounts, manifestMount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode, Owner: mt.Owner})
 	}
 	for _, name := range sortedKeys(docker.State) {
 		s := docker.State[name]
@@ -310,7 +313,18 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 
 	c.Privileges = docker.Privileges
 	c.Reload = docker.Reload
-	c.RestartOnChange = docker.RestartOnChange
+	for _, e := range docker.RestartOn {
+		matched := false
+		for _, f := range man.Files {
+			if confgen.RestartOnMatches(e, f.Path) {
+				matched = true
+			}
+		}
+		if !matched {
+			return fail("restart_on %q names no output of the service", e)
+		}
+	}
+	c.RestartOn = docker.RestartOn
 	if docker.Setup != "" {
 		if !hasFile(man.Files, docker.Setup) {
 			return fail("setup: the service renders no file %s", docker.Setup)

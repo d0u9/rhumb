@@ -371,14 +371,14 @@ defaults:                               # what an instance's deploy overrides
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
 | `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. |
-| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it, and one holding none is an error, as is a mount inside another or inside a `state` directory. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it, and one holding none is an error, as is a mount inside another or inside a `state` directory. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in that directory of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
-| `restart_on_change` | `true` restarts an existing container after `ctl install` when install placed a new or changed file, for a program that reads its configuration only at start and has no `reload`; defaults to `false`. An absent container reads the files when created and needs no extra restart. Excludes `reload`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
-| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name: what only this program needs done once it is up, such as creating its accounts. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
+| `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming at least one output. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
+| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
 
 **A mount over part of a named volume owns that part.** A program that keeps
@@ -441,12 +441,41 @@ copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
 A file placed outside the instance's directory is kept beside itself as `.bak`. The instance's directory is the compose project's, so
 its name is the project's name and a named volume's prefix.
 
-With `restart_on_change`, install records pending changes in
-`.rhumb-restart-pending` (named after the tool that wrote the bundle) inside
-the instance's directory before replacing a file. It clears the marker only after starting or restarting succeeds, so a
-failed installation can be retried even when the files already match. Container
-state, rather than the presence of an installed compose file, determines whether
-an extra restart is needed.
+Install prints every output it changed or removed. With `restart_on`, a change
+to an output it names is recorded in `.<tool>-restart-pending` inside the
+instance's directory before the file is replaced, and the marker is cleared
+only after starting or restarting succeeds, so a failed installation can be
+retried even when the files already match. Container state, rather than the
+presence of an installed compose file, determines whether an extra restart is
+needed. With `setup`, every change is appended to `.<tool>-changed`, which setup
+reads as `CHANGED` and install removes only once setup has succeeded: a setup
+that fails sees the same changes, and any made since, on the next install.
+The restart marker and the list are consumed separately, so a restart that
+succeeded is not repeated while setup keeps failing.
+
+#### An owned mount
+
+A mount with an `owner` makes `ctl install` run as root. Run by anyone else,
+install first prints why and what it will run, then runs itself again through
+`sudo`, before it has created or placed anything:
+
+```text
+install needs root: these mounts must be owned by the program's user in the container
+  conf -> /etc/app  owner 1000:1000
+running: sudo ./ctl install
+```
+
+It prints this on every install that escalates, even when sudo asks for no
+password, so a privileged run is never silent. Without `sudo`, or when it
+fails, install stops having changed nothing; it never installs without the
+owners. As root it gives each owned mount's directory and files to their
+owner, and everything else it writes in the instance's directory — placed
+files, `compose.yaml`, backups, the changed list — back to the user who ran
+`sudo`, and it runs `setup` as that user, so setup and the other commands
+work as they did before install needed root. A file it places outside the
+instance's directory, with `host`, is left as root wrote it. A bundle with no owned mount never
+escalates. Chowning from a throwaway container instead would leave files the
+invoking user can neither compare nor replace on the next install.
 
 A service holds a `docker.yaml` or a [`deploy/`](#a-second-file-what-deploys-it),
 never both.
@@ -470,7 +499,7 @@ rhumb still owns the rest: it creates the networks the instance joins, the
 instance's directory (`deploy.dir`, the only key its `deploy` then takes),
 places the files and runs `setup`. Everything the compose file says is the
 service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
-`privileges`, `reload`, `restart_on_change`, a file's `target` or
+`privileges`, `reload`, `restart_on`, a file's `target` or
 `env_file`, and any default but `dir` are refused beside `compose`: they
 would be ignored.
 
@@ -896,8 +925,8 @@ For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
 container `name` and `hostname`, `image`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
-`create` for the ones inside `dir` that installing makes), named `volumes`,
-`privileges`, `reload`, `restart_on_change` and `setup`, with no expression
+`create` and any `owner` for the ones inside `dir` that installing makes), named `volumes`,
+`privileges`, `reload`, `restart_on` and `setup`, with no expression
 left in any of them. Each port gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`. It is
 everything `rhumb deploy` needs, and all it reads.

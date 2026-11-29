@@ -66,7 +66,11 @@ func TestLoadDocker_Refuses(t *testing.T) {
 		{"a field its own compose would ignore", "compose: c.yaml\nports: {web: tcp}\ndefaults: {image: x}", "defaults.image, ports would be ignored"},
 		{"oneshot without its own compose", `oneshot: true`, "only for a service that writes its own compose"},
 		{"its own compose placed elsewhere", "compose: c.yaml\nfiles: {c.yaml: {host: /etc}}", "placed elsewhere"},
-		{"reload beside restart_on_change", "reload: [x]\nrestart_on_change: true", "reload and restart_on_change exclude each other"},
+		{"reload beside restart_on", "reload: [x]\nrestart_on: [a]", "reload and restart_on exclude each other"},
+		{"the old restart_on_change", "restart_on_change: true", "restart_on_change is now restart_on"},
+		{"restart_on leaving the directory", "restart_on: [../a]", "leaves the instance's directory"},
+		{"restart_on with oneshot", "compose: c.yaml\noneshot: true\nrestart_on: [a]", "restart_on"},
+		{"an owner by name", "mounts: {conf: {target: /c, owner: mosq}}", "not a numeric uid"},
 		{"setup inside a mount", "mounts: {c: {target: /c}}\nsetup: c/s.sh", "is in mounts.c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -16,21 +16,21 @@ import (
 // Container is how a containerised instance is started, as the manifest
 // resolved it: nothing in it is left to interpret.
 type Container struct {
-	Dir             string            `yaml:"dir"`
-	Name            string            `yaml:"name"`
-	Hostname        string            `yaml:"hostname"`
-	Image           string            `yaml:"image"`
-	Restart         string            `yaml:"restart"`
-	User            string            `yaml:"user"`
-	DNS             []string          `yaml:"dns"`
-	EnvFiles        []string          `yaml:"env_files"`
-	Environment     map[string]string `yaml:"environment"`
-	Mounts          []Mount           `yaml:"mounts"`
-	Volumes         map[string]string `yaml:"volumes"`
-	Privileges      map[string]any    `yaml:"privileges"`
-	Reload          []string          `yaml:"reload"`
-	RestartOnChange bool              `yaml:"restart_on_change"`
-	Setup           string            `yaml:"setup"`
+	Dir         string            `yaml:"dir"`
+	Name        string            `yaml:"name"`
+	Hostname    string            `yaml:"hostname"`
+	Image       string            `yaml:"image"`
+	Restart     string            `yaml:"restart"`
+	User        string            `yaml:"user"`
+	DNS         []string          `yaml:"dns"`
+	EnvFiles    []string          `yaml:"env_files"`
+	Environment map[string]string `yaml:"environment"`
+	Mounts      []Mount           `yaml:"mounts"`
+	Volumes     map[string]string `yaml:"volumes"`
+	Privileges  map[string]any    `yaml:"privileges"`
+	Reload      []string          `yaml:"reload"`
+	RestartOn   []string          `yaml:"restart_on"`
+	Setup       string            `yaml:"setup"`
 	// Compose names the file of the bundle that is the compose file, when
 	// the service wrote its own; nothing above but Dir is then set.
 	Compose  string `yaml:"compose"`
@@ -47,6 +47,7 @@ type Mount struct {
 	Propagation string `yaml:"propagation"`
 	Create      bool   `yaml:"create"`
 	Mode        string `yaml:"mode"`
+	Owner       string `yaml:"owner"`
 }
 
 // Port is one port the instance listens on and where the machine publishes
@@ -266,8 +267,26 @@ func renderDockerCtl(m Manifest, prefix, tool string) ([]byte, error) {
 	for _, p := range places {
 		kept = append(kept, shQuote(p.To))
 	}
+	type owner struct{ Source, Owner, Line string }
+	var owners []owner
+	for _, mt := range m.Container.Mounts {
+		if mt.Owner == "" {
+			continue
+		}
+		rel := strings.TrimPrefix(mt.Source, m.Container.Dir+"/")
+		owners = append(owners, owner{Source: mt.Source, Owner: mt.Owner, Line: fmt.Sprintf("  %s -> %s  owner %s", rel, mt.Target, mt.Owner)})
+	}
+	var restartOn []string
+	for _, e := range m.Container.RestartOn {
+		if strings.HasSuffix(e, "/") {
+			restartOn = append(restartOn, shQuote(e)+"*")
+		} else {
+			restartOn = append(restartOn, shQuote(e))
+		}
+	}
 	var out bytes.Buffer
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
+		"Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
 		"Tool": tool, "Writer": toolWriter(tool),
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Prunes": prunes, "Kept": strings.Join(kept, "|"),

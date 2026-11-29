@@ -3,6 +3,7 @@ package confgen
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -63,10 +64,11 @@ type Docker struct {
 	// Reload is run in the container after it is started, for a program
 	// that does not reread its configuration on its own.
 	Reload []string `yaml:"reload"`
-	// RestartOnChange restarts the container after install when install
-	// changed a file it placed, for a program that reads its configuration
-	// only at start and has no Reload. It excludes Reload.
-	RestartOnChange bool `yaml:"restart_on_change"`
+	// RestartOn names the outputs whose change restarts a running
+	// container after install, for a program that reads them only at
+	// start: an output path, or a directory ending in / for every output
+	// below it. It excludes Reload.
+	RestartOn []string `yaml:"restart_on"`
 	// Setup names a rendered file, a shell script, run on the machine
 	// after the container is started, from the instance's directory, with
 	// CONTAINER set to the container's name: what only this program needs
@@ -117,6 +119,21 @@ type DockerMount struct {
 	// Mode is the permission bits of the files in it, 0644 unless written.
 	// A directory whose files no one else may read is itself 0700.
 	Mode string `yaml:"mode"`
+	// Owner is the numeric uid, or uid:gid, the directory and its files
+	// belong to: the program's user inside the image, for a program that
+	// refuses files it does not own. Setting it makes install run as root.
+	Owner string `yaml:"owner"`
+}
+
+var ownerForm = regexp.MustCompile(`^[0-9]+(:[0-9]+)?$`)
+
+// RestartOnMatches reports whether a restart_on entry names output: the
+// path itself, or a directory holding it.
+func RestartOnMatches(entry, output string) bool {
+	if strings.HasSuffix(entry, "/") {
+		return strings.HasPrefix(output, entry)
+	}
+	return entry == output
 }
 
 // DockerState is one place the program keeps state. Written as a bare
@@ -146,6 +163,9 @@ func loadDocker(path string) (*Docker, error) {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
+		if strings.Contains(err.Error(), "field restart_on_change not found") {
+			return nil, fmt.Errorf("parsing %s: %w: restart_on_change is now restart_on, a list of the outputs whose change restarts the program (a path, or a directory ending in /)", path, err)
+		}
 		if strings.Contains(err.Error(), "field files not found in type confgen.DockerMount") {
 			return nil, fmt.Errorf("parsing %s: %w: a mount no longer lists its files; it holds every output below its directory, so write each output as <mount>/<file>", path, err)
 		}
@@ -169,8 +189,16 @@ func (d Docker) MountOf(output string) string {
 }
 
 func (d Docker) check() error {
-	if len(d.Reload) > 0 && d.RestartOnChange {
-		return fmt.Errorf("reload and restart_on_change exclude each other: a program either rereads its configuration on reload or is restarted")
+	if len(d.Reload) > 0 && len(d.RestartOn) > 0 {
+		return fmt.Errorf("reload and restart_on exclude each other: a program either rereads its configuration on reload or is restarted")
+	}
+	for _, e := range d.RestartOn {
+		if err := CheckOutput(strings.TrimSuffix(e, "/")); err != nil {
+			return fmt.Errorf("restart_on %q: %w", e, err)
+		}
+	}
+	if len(d.RestartOn) > 0 && d.OneShot {
+		return fmt.Errorf("restart_on with oneshot: nothing runs, so nothing is restarted")
 	}
 	for name, t := range d.Ports {
 		switch t {
@@ -199,6 +227,9 @@ func (d Docker) check() error {
 		}
 		if m.Target == "" {
 			return fmt.Errorf("mounts.%s: target is required", name)
+		}
+		if m.Owner != "" && !ownerForm.MatchString(m.Owner) {
+			return fmt.Errorf("mounts.%s: owner %q is not a numeric uid or uid:gid", name, m.Owner)
 		}
 		for other := range d.Mounts {
 			if strings.HasPrefix(name, other+"/") {
@@ -255,7 +286,7 @@ func (d Docker) checkCompose() error {
 		"ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
-		"restart_on_change": d.RestartOnChange,
+		"restart_on": len(d.RestartOn) > 0,
 	} {
 		if on {
 			set = append(set, key)
