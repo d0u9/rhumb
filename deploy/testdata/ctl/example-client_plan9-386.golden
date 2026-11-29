@@ -1,0 +1,1 @@
+build refused: platform plan9/386: only darwin (launchd) and linux (systemd) bundles are supported

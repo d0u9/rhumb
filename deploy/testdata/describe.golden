@@ -1,0 +1,33 @@
+example-apt_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="apt package example-apt-pkg" err=<nil>
+example-apt_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="apt package example-apt-pkg" err=<nil>
+example-apt_linux-amd64: manager="systemd" platform="linux/amd64" binary="apt package example-apt-pkg" err=<nil>
+example-apt_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="apt package example-apt-pkg" err=<nil>
+example-client_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_darwin-arm64_carried: manager="launchd" platform="darwin/arm64" binary="local /bin/sh" err=<nil>
+example-client_darwin-arm64_dir: manager="launchd" platform="darwin/arm64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_linux-amd64_carried: manager="systemd" platform="linux/amd64" binary="local /bin/sh" err=<nil>
+example-client_linux-amd64_dir: manager="systemd" platform="linux/amd64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="example-client 1.0.0 release, downloaded on the machine" err=<nil>
+example-client_plan9-386: manager="" platform="plan9/386" binary="" err=platform plan9/386 has no service manager rhumb registers with
+example-hooks_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="/usr/bin/example-hooks on the machine" err=<nil>
+example-hooks_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="/usr/bin/example-hooks on the machine" err=<nil>
+example-hooks_linux-amd64: manager="systemd" platform="linux/amd64" binary="/usr/bin/example-hooks on the machine" err=<nil>
+example-hooks_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="/usr/bin/example-hooks on the machine" err=<nil>
+example-path_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="/bin/sh on the machine" err=<nil>
+example-path_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="/bin/sh on the machine" err=<nil>
+example-path_linux-amd64: manager="systemd" platform="linux/amd64" binary="/bin/sh on the machine" err=<nil>
+example-path_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="/bin/sh on the machine" err=<nil>
+example-proxy_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="example-proxy latest release, downloaded on the machine" err=service "example-proxy": env_files is not supported by launchd bundles yet
+example-proxy_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-proxy latest release, downloaded on the machine" err=service "example-proxy": env_files is not supported by launchd bundles yet
+example-proxy_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-proxy latest release, downloaded on the machine" err=<nil>
+example-proxy_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="example-proxy latest release, downloaded on the machine" err=<nil>
+example-tunnel_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="example-tunnel latest release, downloaded on the machine" err=service "example-tunnel": capabilities are Linux's; darwin/arm64 has none to give
+example-tunnel_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-tunnel latest release, downloaded on the machine" err=service "example-tunnel": capabilities are Linux's; darwin/arm64 has none to give
+example-tunnel_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-tunnel latest release, downloaded on the machine" err=<nil>
+example-tunnel_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="example-tunnel latest release, downloaded on the machine" err=<nil>
+example-web_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="example-web latest release, downloaded on the machine" err=service "example-web": env_files is not supported by launchd bundles yet
+example-web_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="example-web latest release, downloaded on the machine" err=service "example-web": env_files is not supported by launchd bundles yet
+example-web_linux-amd64: manager="systemd" platform="linux/amd64" binary="example-web latest release, downloaded on the machine" err=<nil>
+example-web_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="example-web latest release, downloaded on the machine" err=<nil>

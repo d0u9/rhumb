@@ -1,0 +1,196 @@
+package deploy
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// update rewrites the golden files from what the code writes now:
+// go test ./deploy -run Golden -update. Review the diff before committing.
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+func writeGoldenInput(t *testing.T, name string, data []byte, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(name, data, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// goldenDefs is the host definitions the golden tests build: those in
+// testdata/services, plus one for each binary source they do not use.
+func goldenDefs(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	entries, err := os.ReadDir(testDefs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(testDefs, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(dir, e.Name()), data, 0o600)
+	}
+	writeGoldenInput(t, filepath.Join(dir, "example-apt.yaml"), []byte(`binary:
+  name: example-apt
+  apt: example-apt-pkg
+command: ["{bin}/example-apt", "--conf", "{conf}/config.json"]
+requires: [curl]
+notice: ["{conf}/notice.sh"]
+`), 0o600)
+	writeGoldenInput(t, filepath.Join(dir, "example-path.yaml"), []byte(`binary:
+  name: sh
+  path: /bin/sh
+command: ["/bin/sh", "{conf}/run.sh"]
+expose: [example-path]
+`), 0o600)
+	writeGoldenInput(t, filepath.Join(dir, "example-hooks.yaml"), []byte(`binary:
+  name: example-hooks
+  path: /usr/bin/example-hooks
+command: ["/usr/bin/example-hooks"]
+hooks:
+  start: ["{conf}/run.sh", "up"]
+`), 0o600)
+	return dir
+}
+
+// goldenCase is one host bundle the golden tests build.
+type goldenCase struct {
+	service, platform, tool, dir string
+	carried                      bool // the bundle carries a local binary
+}
+
+func (c goldenCase) name() string {
+	n := c.service + "_" + strings.ReplaceAll(c.platform, "/", "-")
+	if c.tool != "" {
+		n += "_tool-" + c.tool
+	}
+	if c.dir != "" {
+		n += "_dir"
+	}
+	if c.carried {
+		n += "_carried"
+	}
+	return n
+}
+
+func goldenCases() []goldenCase {
+	var out []goldenCase
+	for _, svc := range []string{"example-client", "example-proxy", "example-tunnel", "example-web", "example-apt", "example-path", "example-hooks"} {
+		for _, platform := range []string{"linux/amd64", "darwin/arm64"} {
+			for _, tool := range []string{"", "acme"} {
+				out = append(out, goldenCase{service: svc, platform: platform, tool: tool})
+			}
+		}
+	}
+	for _, platform := range []string{"linux/amd64", "darwin/arm64"} {
+		out = append(out,
+			goldenCase{service: "example-client", platform: platform, dir: "/opt/example client"},
+			goldenCase{service: "example-client", platform: platform, carried: true},
+		)
+	}
+	return append(out, goldenCase{service: "example-client", platform: "plan9/386"})
+}
+
+func goldenManifest(c goldenCase) string {
+	m := "schema: 1\nnode: node-1\ninstance: " + c.service + "-01\nservice: " + c.service + "\nruntime: host\n"
+	if c.dir != "" {
+		m += "dir: " + c.dir + "\n"
+	}
+	return m + `ports:
+  - {name: web, port: 8443, bind: [0.0.0.0], published: web.example.com}
+files:
+  - path: config.json
+  - path: run.sh
+    executable: true
+`
+}
+
+func goldenBuild(t *testing.T, defs string, c goldenCase) string {
+	t.Helper()
+	src := t.TempDir()
+	writeGoldenInput(t, filepath.Join(src, "config.json"), []byte("{}\n"), 0o600)
+	writeGoldenInput(t, filepath.Join(src, "run.sh"), []byte("echo run\n"), 0o700)
+	writeGoldenInput(t, filepath.Join(src, ManifestFile), []byte(goldenManifest(c)), 0o600)
+	opt := Options{Services: defs, Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
+	if c.carried {
+		opt.Binary = "/bin/sh"
+	}
+	dst := filepath.Join(t.TempDir(), "b")
+	if err := Build(src, dst, opt); err != nil {
+		return "build refused: " + err.Error() + "\n"
+	}
+	ctl := filepath.Join(dst, "ctl")
+	if out, err := exec.Command("sh", "-n", ctl).CombinedOutput(); err != nil {
+		t.Errorf("%s: ctl does not parse: %s", c.name(), out)
+	}
+	return readString(t, ctl)
+}
+
+func checkGolden(t *testing.T, file, got string) {
+	t.Helper()
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("%v; run with -update to write it", err)
+	}
+	if string(want) != got {
+		t.Errorf("%s differs from what the code writes now; run with -update and review the diff", file)
+	}
+}
+
+// Every host bundle's ctl, or why Build refuses it, is what it was: a change
+// to a golden file is a change in behaviour and must be meant.
+func TestHostCtl_Golden(t *testing.T) {
+	defs := goldenDefs(t)
+	seen := map[string]bool{}
+	for _, c := range goldenCases() {
+		file := filepath.Join("testdata", "ctl", c.name()+".golden")
+		seen[filepath.Base(file)] = true
+		checkGolden(t, file, goldenBuild(t, defs, c))
+	}
+	stale, err := filepath.Glob(filepath.Join("testdata", "ctl", "*.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range stale {
+		if !seen[filepath.Base(f)] {
+			t.Errorf("%s belongs to no case", f)
+		}
+	}
+}
+
+// What Describe says of every case, one line each, is what it was.
+func TestDescribe_Golden(t *testing.T) {
+	defs := goldenDefs(t)
+	var lines []string
+	for _, c := range goldenCases() {
+		m, err := ParseManifest([]byte(goldenManifest(c)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opt := Options{Services: defs, Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
+		if c.carried {
+			opt.Binary = "/bin/sh"
+		}
+		d := Describe(m, opt)
+		lines = append(lines, fmt.Sprintf("%s: manager=%q platform=%q binary=%q err=%v", c.name(), d.Manager, d.Platform, d.Binary, d.Err))
+	}
+	sort.Strings(lines)
+	checkGolden(t, filepath.Join("testdata", "describe.golden"), strings.Join(lines, "\n")+"\n")
+}

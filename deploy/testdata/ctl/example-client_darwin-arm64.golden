@@ -1,0 +1,202 @@
+#!/bin/sh
+# ctl for node-1/example-client-01 (example-client), written by rhumb deploy.
+#
+#   ./ctl install      put the program in place; nothing starts
+#   ./ctl start | stop     run under launchd until stopped or logged out
+#   ./ctl enable | disable start at every login, or no longer
+#   ./ctl uninstall    stop, disable, unlink; --purge also deletes var/
+#   ./ctl reload | status | logs
+#   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
+#   ./ctl run          run in the foreground, for debugging
+#
+# The bundle may be unpacked anywhere. With a dir in its manifest, install
+# copies it there and keeps var/; without, it stays where it is.
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+DIR="$HERE"
+LABEL=rhumb.node-1.example-client-01
+# Enabled, the plist is in LaunchAgents and launchd loads it at login;
+# started only, it is in var/ and nothing loads it again.
+AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
+SESSION="$DIR/var/$LABEL.plist"
+# The program comes from its release, downloaded on the machine, source; BIN is its directory.
+BIN="$DIR/bin"
+# requires fails install when a program the bundle runs with is missing.
+requires() {
+	for p in ; do
+		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+	done
+}
+install_binary() {
+	[ -x "$DIR/bin/"'example-client' ] && return 0
+	command -v curl >/dev/null 2>&1 || { echo "downloading the release needs curl" >&2; exit 1; }
+	VERSION='1.0.0'
+	[ -n "$VERSION" ] || { echo "could not look up the latest release" >&2; exit 1; }
+	tmp=$(mktemp -d)
+	curl -fsSL 'https://github.com/example/client/releases/download/v'"$VERSION"'/client-'"$VERSION"'.darwin-arm64.tar.gz' -o "$tmp/archive"
+	tar -xf "$tmp/archive" -C "$tmp" 'example-client'
+	mkdir -p "$DIR/bin" && install -m 755 "$tmp/"'example-client' "$DIR/bin/"'example-client'
+	rm -rf "$tmp"
+	echo "installed example-client $VERSION"
+}
+OWNER=$(id -un)
+GROUP=$(id -gn)
+self_signed() {
+	:
+}
+DOMAIN="gui/$(id -u)"
+SHIMS="$HOME/.local/bin"
+EXPOSE="example-client"
+# A shim carries this line, which is how unlink and rhumb deploy gc know it
+# is this bundle's.
+MARK="# rhumb-bundle: $DIR"
+
+# notice tells what only the running program knows; it never fails ctl.
+notice() {
+	set -- 
+	[ $# -gt 0 ] && [ -x "$1" ] || return 0
+	"$@" || true
+}
+command_line() { set -- "$BIN"'/example-client' '-c' "$DIR/conf"'/config.json'; for a; do printf '%s\n' "$a"; done; }
+
+xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+copy_in() {
+	[ "$HERE" != "$DIR" ] || return 0
+	mkdir -p "$DIR"
+	rm -rf "$DIR/bin" "$DIR/conf"
+	for f in ctl manifest.yaml bin conf; do
+		[ ! -e "$HERE/$f" ] || cp -R "$HERE/$f" "$DIR/$f"
+	done
+	mkdir -p "$DIR/bin"
+	echo "installed into $DIR; $HERE may be deleted"
+}
+
+enabled() { [ -f "$AGENT" ]; }
+
+# plist is the file launchd loads this program from.
+plist() { if enabled; then echo "$AGENT"; else echo "$SESSION"; fi; }
+
+write_plist() {
+	PLIST=$1
+	mkdir -p "$DIR/var/log" "$(dirname "$PLIST")"
+	{
+		cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>$LABEL</string>
+	<key>RhumbBundle</key><string>$(printf %s "$DIR" | xml)</string>
+	<key>ProgramArguments</key>
+	<array>
+EOF
+		command_line | while IFS= read -r a; do
+			printf '\t\t<string>%s</string>\n' "$(printf %s "$a" | xml)"
+		done
+		cat <<EOF
+	</array>
+	<key>WorkingDirectory</key><string>$(printf %s "$DIR/var" | xml)</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key><string>$(printf %s "$PATH" | xml)</string>
+	</dict>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>StandardOutPath</key><string>$(printf %s "$DIR/var/log/out.log" | xml)</string>
+	<key>StandardErrorPath</key><string>$(printf %s "$DIR/var/log/err.log" | xml)</string>
+</dict>
+</plist>
+EOF
+	} >"$PLIST.tmp"
+	mv "$PLIST.tmp" "$PLIST"
+}
+
+loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
+
+start() {
+	[ -f "$DIR/ctl" ] || { echo "not installed; run ./ctl install" >&2; exit 1; }
+	loaded && return 0
+	write_plist "$(plist)"
+	launchctl bootstrap "$DOMAIN" "$(plist)"
+}
+
+# bootout returns before the service is gone. Wait for it: a start right after
+# would still see it loaded and do nothing, and reload would leave it stopped.
+stop() {
+	loaded || return 0
+	launchctl bootout "$DOMAIN/$LABEL"
+	n=0
+	while loaded && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+}
+
+status() {
+	if loaded; then
+		launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'
+	elif [ -f "$DIR/ctl" ]; then
+		echo "installed, stopped"
+	else
+		echo "not installed"
+	fi
+	if enabled; then echo "starts at login"; else echo "does not start at login"; fi
+}
+
+link() {
+	mkdir -p "$SHIMS"
+	for name in $EXPOSE; do
+		shim="$SHIMS/$name"
+		if [ -e "$shim" ] && ! grep -qxF "$MARK" "$shim"; then
+			echo "$shim exists and is not this bundle's; not replacing it" >&2
+			exit 1
+		fi
+		printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" >"$shim"
+		chmod 755 "$shim"
+	done
+}
+
+unlink_shims() {
+	for name in $EXPOSE; do
+		shim="$SHIMS/$name"
+		if [ -f "$shim" ] && grep -qxF "$MARK" "$shim"; then rm -f "$shim"; fi
+	done
+}
+
+case "${1:-}" in
+install)
+	requires; copy_in; install_binary; self_signed
+	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
+	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
+	;;
+uninstall)
+	stop
+	rm -f "$AGENT" "$SESSION"
+	unlink_shims
+	if [ "${2:-}" = --purge ]; then rm -rf "$DIR/var"; fi
+	;;
+start) start; notice ;;
+stop) stop ;;
+enable)
+	was=$(loaded && echo 1 || true)
+	stop
+	write_plist "$AGENT"
+	rm -f "$SESSION"
+	# Enabling does not start what was stopped.
+	[ -z "$was" ] || start
+	echo "starts at every login; ./ctl start runs it now"
+	;;
+disable)
+	was=$(loaded && echo 1 || true)
+	stop
+	rm -f "$AGENT"
+	[ -z "$was" ] || start
+	echo "no longer starts at login"
+	;;
+reload) if loaded; then stop; start; fi ;;
+status) status; if loaded; then notice; fi ;;
+logs) tail -n 100 "$DIR"/var/log/*.log ;;
+link) link ;;
+unlink) unlink_shims ;;
+run) mkdir -p "$DIR/var"; cd "$DIR/var"; set -- "$BIN"'/example-client' '-c' "$DIR/conf"'/config.json'; exec "$@" ;;
+*) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
