@@ -2,15 +2,12 @@ package deploy
 
 import (
 	"fmt"
-	"runtime"
-	"strings"
 )
 
 // Description is what building an instance's bundle would make, said
 // before anything is built or downloaded.
 type Description struct {
-	// Manager is what runs the program: "docker compose", "systemd" or
-	// "launchd".
+	// Manager is what runs the program.
 	Manager string
 	// Platform is the GOOS/GOARCH the bundle is for; empty for a container.
 	Platform string
@@ -31,32 +28,20 @@ func Describe(m Manifest, opt Options) Description {
 		d.Err = fmt.Errorf("runs in %s, and its service holds no docker.yaml", m.Runtime)
 		return d
 	}
-	d.Platform = opt.Platform
-	if d.Platform == "" {
-		d.Platform = m.Platform
-	}
-	if d.Platform == "" {
-		d.Platform = runtime.GOOS + "/" + runtime.GOARCH
-	}
-	switch strings.SplitN(d.Platform, "/", 2)[0] {
-	case "linux":
-		d.Manager = "systemd"
-	case "darwin":
-		d.Manager = "launchd"
-	default:
-		d.Err = fmt.Errorf("platform %s has no service manager rhumb registers with", d.Platform)
+	d.Platform = platformFor(m, opt)
+	mgr, err := managerFor(d.Platform)
+	if err != nil {
+		d.Err = err
 		return d
 	}
+	d.Manager = mgr.name()
 	svc, err := LoadService(m.Service, opt.Services)
 	if err != nil {
 		d.Err = err
 		return d
 	}
-	switch {
-	case len(svc.EnvFiles) > 0 && d.Manager == "launchd":
-		d.Err = fmt.Errorf("service %q: env_files is not supported by launchd bundles yet", m.Service)
-	case len(svc.Capabilities) > 0 && d.Manager != "systemd":
-		d.Err = fmt.Errorf("service %q: capabilities are Linux's; %s has none to give", m.Service, d.Platform)
+	if err := mgr.check(svc, d.Platform); err != nil {
+		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	switch {
 	case opt.Binary != "":
@@ -69,7 +54,7 @@ func Describe(m Manifest, opt Options) Description {
 		} else {
 			d.Binary += "now"
 		}
-		if _, err := r.URLFor(d.Platform); err != nil {
+		if _, err := r.URLFor(d.Platform); err != nil && d.Err == nil {
 			d.Err = err
 		}
 	case svc.Binary.Apt != "":

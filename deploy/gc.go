@@ -4,15 +4,12 @@ import (
 	"bufio"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 )
 
 // Leftover is something an installed bundle registered outside itself that
-// outlived the bundle: a launchd entry or a shim whose bundle directory is
+// outlived the bundle: a service entry or a shim whose bundle directory is
 // gone, because someone deleted it rather than running ./ctl uninstall.
 type Leftover struct {
 	Kind   string // "launchd" or "shim"
@@ -21,7 +18,7 @@ type Leftover struct {
 	Bundle string
 }
 
-// Leftovers lists what gc would remove under home, looking for launchd
+// Leftovers lists what gc would remove under home, looking for service
 // entries under the label prefix bundles were built with (Options.
 // LabelPrefix; DefaultLabelPrefix when empty). A shim is found by its
 // mark for tool (DefaultTool when empty), whatever the prefix.
@@ -37,24 +34,11 @@ func Leftovers(home, prefix, tool string) ([]Leftover, error) {
 	if err != nil {
 		return nil, err
 	}
-	bundleKey := regexp.MustCompile(`<key>` + regexp.QuoteMeta(toolBundleKey(tool)) + `</key><string>([^<]*)</string>`)
-	mark := "# " + tool + "-bundle: "
-	var out []Leftover
-	plists, _ := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", prefix+".*.plist"))
-	for _, p := range plists {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		m := bundleKey.FindSubmatch(data)
-		if m == nil {
-			continue
-		}
-		bundle := unescapeXML(string(m[1]))
-		if gone(bundle) {
-			out = append(out, Leftover{Kind: "launchd", Path: p, Label: strings.TrimSuffix(filepath.Base(p), ".plist"), Bundle: bundle})
-		}
+	out, err := hostLeftovers(home, prefix, tool)
+	if err != nil {
+		return nil, err
 	}
+	mark := "# " + tool + "-bundle: "
 	shims, err := os.ReadDir(filepath.Join(home, ".local", "bin"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -70,18 +54,13 @@ func Leftovers(home, prefix, tool string) ([]Leftover, error) {
 
 // Remove unregisters and deletes one leftover.
 func (l Leftover) Remove() error {
-	if l.Kind == "launchd" {
-		domain := "gui/" + strconv.Itoa(os.Getuid()) + "/" + l.Label
-		if exec.Command("launchctl", "print", domain).Run() == nil {
-			if out, err := exec.Command("launchctl", "bootout", domain).CombinedOutput(); err != nil {
-				return errors.New(strings.TrimSpace(string(out)))
-			}
-		}
+	if err := removeHostLeftover(l); err != nil {
+		return err
 	}
 	return os.Remove(l.Path)
 }
 
-// gone looks for the bundle's ctl rather than its directory: launchd creates
+// gone looks for the bundle's ctl rather than its directory: a manager creates
 // the log paths it was given, so a deleted bundle whose service kept running
 // comes back as an empty var/log.
 func gone(bundle string) bool {
@@ -107,8 +86,4 @@ func shimBundle(path, mark string) string {
 		}
 	}
 	return ""
-}
-
-func unescapeXML(s string) string {
-	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }

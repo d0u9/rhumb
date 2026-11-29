@@ -119,18 +119,28 @@ files:
 `
 }
 
-func goldenBuild(t *testing.T, defs string, c goldenCase) string {
+// goldenSrc is the export directory of case c.
+func goldenSrc(t *testing.T, c goldenCase) string {
 	t.Helper()
 	src := t.TempDir()
 	writeGoldenInput(t, filepath.Join(src, "config.json"), []byte("{}\n"), 0o600)
 	writeGoldenInput(t, filepath.Join(src, "run.sh"), []byte("echo run\n"), 0o700)
 	writeGoldenInput(t, filepath.Join(src, ManifestFile), []byte(goldenManifest(c)), 0o600)
+	return src
+}
+
+func goldenOptions(defs string, c goldenCase) Options {
 	opt := Options{Services: defs, Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
 	if c.carried {
 		opt.Binary = "/bin/sh"
 	}
+	return opt
+}
+
+func goldenBuild(t *testing.T, defs string, c goldenCase) string {
+	t.Helper()
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, opt); err != nil {
+	if err := Build(goldenSrc(t, c), dst, goldenOptions(defs, c)); err != nil {
 		return "build refused: " + err.Error() + "\n"
 	}
 	ctl := filepath.Join(dst, "ctl")
@@ -181,7 +191,8 @@ func TestHostCtl_Golden(t *testing.T) {
 	}
 }
 
-// What Describe says of every case, one line each, is what it was.
+// What Describe says of every case, one line each, is what it was, and its
+// error is the one Build returns.
 func TestDescribe_Golden(t *testing.T) {
 	defs := goldenDefs(t)
 	var lines []string
@@ -190,11 +201,11 @@ func TestDescribe_Golden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opt := Options{Services: defs, Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
-		if c.carried {
-			opt.Binary = "/bin/sh"
-		}
+		opt := goldenOptions(defs, c)
 		d := Describe(m, opt)
+		if err := Build(goldenSrc(t, c), filepath.Join(t.TempDir(), "b"), opt); fmt.Sprint(err) != fmt.Sprint(d.Err) {
+			t.Errorf("%s: Build: %v; Describe: %v", c.name(), err, d.Err)
+		}
 		lines = append(lines, fmt.Sprintf("%s: manager=%q platform=%q binary=%q err=%v", c.name(), d.Manager, d.Platform, d.Binary, d.Err))
 	}
 	sort.Strings(lines)

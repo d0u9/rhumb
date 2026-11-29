@@ -1,1 +1,1 @@
-build refused: platform plan9/386: only darwin (launchd) and linux (systemd) bundles are supported
+build refused: platform plan9/386 has no service manager rhumb registers with

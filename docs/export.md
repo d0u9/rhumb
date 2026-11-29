@@ -966,7 +966,9 @@ left in any of them. Each port gains its `transport`, and each file its
 everything `rhumb deploy` needs, and all it reads.
 
 A host instance's bundle picks its release and its service manager by
-`platform`: `darwin` launchd, `linux` a systemd system service.
+`platform`: `darwin` launchd, `linux` a systemd system service. Each platform's
+manager decides what the bundle may contain; see the refusals for
+[hooks](#host-bundle-refusals), environment files and capabilities below.
 
 `ctl install` copies the bundle into the instance's `deploy.dir` when there is
 one: `ctl`, `bin/`, `conf/` and `manifest.yaml` are replaced and `var/` is
@@ -1009,6 +1011,8 @@ which install checks for; a launchd plist keeps the `$PATH` it was written
 with, so a program found through a version manager is found again. A release
 whose binary is not at the top of its archive names it with `member`.
 
+<a id="host-bundle-refusals"></a>
+
 A definition may name `hooks`, a `start` and a `stop` command that systemd
 runs as root, before the program starts and after it stops; uninstall runs
 `stop` once more, for a unit that was not running. A hook whose program is
@@ -1026,7 +1030,7 @@ existing pair is never replaced.
 `--platform` overrides it, and a node that writes none gets the
 building machine's. A service's deploy definition may name `env_files`,
 rendered files handed to the service manager as the program's environment, so
-no secret is written into the unit.
+no secret is written into the unit. Launchd bundles refuse `env_files`.
 
 A Linux unit gives the program no capability unless the definition names it
 under `capabilities`, such as `CAP_NET_BIND_SERVICE` for a server on 80 and

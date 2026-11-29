@@ -55,6 +55,31 @@ anywhere else in the repository.**
   rendering, engine, secret storage, publication, deployment and CLI. Reuse
   existing computations rather than copying them into callers.
 
+- One concern lives in one place, named for what varies.
+- Define a rule once; callers reuse it.
+- Dependencies point toward the domain, never back toward consumers.
+- Lock behavior in characterization tests before moving code; keep those
+  tests unchanged through the refactor.
+- Guard mechanically checkable rules with tests rather than prose alone.
+
+## Host service managers — mandatory
+
+- `deploy/host.go` holds the internal manager interface, `managerFor`,
+  shared `hostCtl` data and shell template blocks: `requires`, `notice`,
+  `install_binary`, `self_signed`, `command_line`, `unlink_shims`, `link`.
+- `deploy/systemd.go` owns systemd refusals, its ctl template and service unit.
+  `deploy/launchd.go` owns launchd refusals, its ctl template and plist,
+  and discovery and bootout of its leftover entries.
+- `deploy/build.go`, `describe.go` and `gc.go` are generic. Manager and
+  GOOS string literals belong outside them; `boundary_test.go` enforces
+  this boundary. Move code instead of weakening the guard.
+- Refusal rules are defined once in each manager's `check`; Build and
+  Describe use the same checks in the same order.
+- Docker is a runtime, outside this interface; its code remains in
+  `deploy/docker.go` and `ctl.go`.
+- Golden changes require a commit explaining each intended behavior change.
+  Preserve control-script bytes during refactors and run syntax checks.
+
 ## Configuration, secrets and output
 
 - Resolve roots and secret directories through the existing explicit settings

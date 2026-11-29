@@ -30,7 +30,7 @@ func runDeploy(args []string, out, errOut io.Writer) error {
 		fs.StringVar(&opt.InstallRoot, "install-root", "", "where a Linux host bundle with no dir is installed, as <root>/<service>; "+deploy.DefaultInstallRoot+" by default")
 		fs.BoolVar(&opt.Relabel, "relabel", false, "replace a bundle of the same instance built under another label prefix; not for a macOS bundle")
 		fs.StringVar(&opt.Tool, "tool", "", "tool name for bundle ownership markers; rhumb by default")
-		fs.StringVar(&opt.LabelPrefix, "label-prefix", "", "prefix of the systemd unit and launchd label, <prefix>.<node>.<instance>; "+deploy.DefaultLabelPrefix+" by default")
+		fs.StringVar(&opt.LabelPrefix, "label-prefix", "", "prefix of the service manager label, <prefix>.<node>.<instance>; "+deploy.DefaultLabelPrefix+" by default")
 		if err := fs.Parse(interleaved(fs, args[1:])); err != nil {
 			return err
 		}
