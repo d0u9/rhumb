@@ -1,0 +1,2 @@
+{"downstreams":null,"instance":{"bind":"127.0.0.1","id":"ss-home","ports":{"users":8388},"service":"ssserver"},"links":null,"members":null,"node":{"id":"home","networks":{"lan":"10.0.0.20"}},"upstream":null,"upstreams":null}
+{"port":"users","principals":[{"Name":"alice-default","Secret":"home/ss-home/users/alice/default","User":"alice","Credential":"default"}]}

@@ -1,0 +1,16 @@
+schema: 1
+node: sea1
+instance: caddy-sea01
+service: caddy
+runtime: host
+files:
+  - path: Caddyfile
+ports:
+  - name: http
+    port: 80
+    bind:
+      - 0.0.0.0
+  - name: https
+    port: 443
+    bind:
+      - 0.0.0.0

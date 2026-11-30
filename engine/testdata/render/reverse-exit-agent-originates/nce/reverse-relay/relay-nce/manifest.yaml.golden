@@ -1,0 +1,17 @@
+schema: 1
+node: nce
+instance: relay-nce
+service: reverse-relay
+runtime: host
+files:
+  - path: context.txt
+ports:
+  - name: agents
+    port: 40000
+    bind:
+      - 0.0.0.0
+  - name: home
+    port: 40001
+    bind:
+      - 0.0.0.0
+    published: nce.example.net

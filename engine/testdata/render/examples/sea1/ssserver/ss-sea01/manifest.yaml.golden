@@ -1,0 +1,17 @@
+schema: 1
+node: sea1
+instance: ss-sea01
+service: ssserver
+runtime: host
+files:
+  - path: config.json
+ports:
+  - name: relays
+    port: 52146
+    bind:
+      - 0.0.0.0
+  - name: users
+    port: 38250
+    bind:
+      - 0.0.0.0
+    published: ss.example.net

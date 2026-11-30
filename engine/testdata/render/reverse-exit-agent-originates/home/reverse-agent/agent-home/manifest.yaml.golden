@@ -1,0 +1,12 @@
+schema: 1
+node: home
+instance: agent-home
+service: reverse-agent
+runtime: host
+files:
+  - path: context.txt
+ports:
+  - name: socks
+    port: 1080
+    bind:
+      - 10.0.0.20

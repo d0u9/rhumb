@@ -1,0 +1,12 @@
+schema: 1
+node: sea
+instance: ss-sea
+service: ssserver
+runtime: host
+files:
+  - path: context.txt
+ports:
+  - name: users
+    port: 8388
+    bind:
+      - 127.0.0.1

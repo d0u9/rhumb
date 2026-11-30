@@ -1,0 +1,56 @@
+[global]
+    disable spoolss = yes
+    host msdfs = no
+    load printers = no
+    log level = 1
+    logging = stdout
+    map to guest = Never
+    printcap name = /dev/null
+    printing = bsd
+    restrict anonymous = 2
+    server max protocol = SMB3
+    server min protocol = SMB2_10
+    server role = standalone server
+
+[homes]
+    comment = Home Directories
+    path = /mnt/vault/11-home/%S
+    valid users = %S
+    force group = svcuser
+    browseable = no
+    create mask = 0640
+    delete veto files = yes
+    directory mask = 0750
+    guest ok = no
+    hide special files = yes
+    hide unreadable = yes
+    public = no
+    read only = no
+    recycle:directory_mode = 0770
+    recycle:keeptree = yes
+    recycle:maxsize = 0
+    recycle:repository = .deleted
+    recycle:versions = yes
+    veto files = /.apdisk/.DS_Store/.TemporaryItems/.Trashes/desktop.ini/ehthumbs.db/Network Trash Folder/Temporary Items/Thumbs.db/
+    vfs objects = catia fruit streams_xattr recycle
+[vault]
+    comment = Vault storage
+    path = /mnt/vault/00-vault
+    valid users = alice carol
+    force user = svcuser
+    force group = svcuser
+    browseable = yes
+    create mask = 0664
+    delete veto files = yes
+    directory mask = 0775
+    guest ok = no
+    hide special files = yes
+    public = no
+    read only = no
+    recycle:directory_mode = 0770
+    recycle:keeptree = yes
+    recycle:maxsize = 0
+    recycle:repository = .deleted
+    recycle:versions = yes
+    veto files = /.apdisk/.DS_Store/.TemporaryItems/.Trashes/desktop.ini/ehthumbs.db/Network Trash Folder/Temporary Items/Thumbs.db/
+    vfs objects = catia fruit streams_xattr recycle

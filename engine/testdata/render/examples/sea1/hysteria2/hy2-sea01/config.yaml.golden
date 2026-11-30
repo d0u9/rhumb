@@ -1,0 +1,21 @@
+
+listen: ":443"
+
+tls:
+  cert: /etc/hysteria/tls/fullchain.pem
+  key: /etc/hysteria/tls/privkey.pem
+
+ignoreClientBandwidth: false
+speedTest: false
+
+auth:
+  type: userpass
+  userpass:
+    alice-default: "sea1/hy2-sea01/users/alice/default"
+    bob-default: "sea1/hy2-sea01/users/bob/default"
+
+masquerade:
+  type: proxy
+  proxy:
+    url: https://www.example.com/
+    rewriteHost: true

@@ -1,0 +1,10 @@
+schema: 1
+node: home
+instance: agent-home
+service: reverse-agent
+runtime: docker
+files:
+  - path: context.txt
+networks:
+  - name: apps
+    subnet: 172.29.0.0/24

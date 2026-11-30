@@ -1,0 +1,20 @@
+services:
+  samba-nas:
+    image: ghcr.io/example/samba:latest
+    container_name: ser.samba
+    restart: unless-stopped
+    environment:
+      CONFIG_FILE: /config/smb.conf
+      GROUP_FILE: /config/groups.txt
+      USER_FILE: /config/users.txt
+      PASSDB_FILE: /config/smbpasswd
+    ports:
+      - "10.0.0.10:445:445/tcp"
+    volumes:
+      - type: bind
+        source: /srv/docker/samba/config
+        target: /config
+        read_only: true
+      - type: bind
+        source: /mnt/vault
+        target: /mnt/vault

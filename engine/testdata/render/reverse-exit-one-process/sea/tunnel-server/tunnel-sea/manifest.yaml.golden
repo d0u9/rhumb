@@ -1,0 +1,12 @@
+schema: 1
+node: sea
+instance: tunnel-sea
+service: tunnel-server
+runtime: host
+files:
+  - path: context.txt
+ports:
+  - name: tunnel
+    port: 443
+    bind:
+      - 0.0.0.0
