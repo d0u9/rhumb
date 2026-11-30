@@ -1,0 +1,15 @@
+[log]
+level = "warn"
+
+[network]
+use_udp = true
+use_tcp = true
+
+# hel-sea-01-eq
+[[endpoints]]
+listen = "0.0.0.0:443"
+remote = "sea1.example.net:443"
+# hel-sea-01-xs
+[[endpoints]]
+listen = "0.0.0.0:38250"
+remote = "sea1.example.net:38250"

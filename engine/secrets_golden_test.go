@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -16,7 +17,7 @@ func TestSecretsGolden(t *testing.T) {
 	roots := goldenRoots(t)
 	expected := map[string][]byte{}
 	for name, root := range roots {
-		l, err := Load(root)
+		l, err := Load(fakeRoot(t, root))
 		if err != nil {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
 			continue
@@ -59,5 +60,5 @@ func TestSecretsGolden(t *testing.T) {
 		}
 		expected[name+".golden"] = []byte(rows.String())
 	}
-	checkGoldenDir(t, filepath.Join("testdata", "secrets"), expected)
+	golden.CheckDir(t, filepath.Join("testdata", "secrets"), expected, *updateRender)
 }

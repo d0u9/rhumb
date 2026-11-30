@@ -1,0 +1,18 @@
+schema: 1
+node: hel1
+instance: fwd-hel01
+service: example-relay
+runtime: host
+files:
+  - path: config.toml
+ports:
+  - name: eq
+    port: 443
+    bind:
+      - 0.0.0.0
+    published: relay.example.net
+  - name: xs
+    port: 38250
+    bind:
+      - 0.0.0.0
+    published: relay.example.net

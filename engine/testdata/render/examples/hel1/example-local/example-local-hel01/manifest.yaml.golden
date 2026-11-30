@@ -1,0 +1,12 @@
+schema: 1
+node: hel1
+instance: example-local-hel01
+service: example-local
+runtime: host
+files:
+  - path: config.json
+ports:
+  - name: socks
+    port: 1080
+    bind:
+      - 0.0.0.0

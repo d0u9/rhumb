@@ -1,0 +1,12 @@
+schema: 1
+node: sea
+instance: xs-sea
+service: example-server
+runtime: host
+files:
+  - path: context.txt
+ports:
+  - name: users
+    port: 8388
+    bind:
+      - 127.0.0.1

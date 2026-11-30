@@ -1,0 +1,12 @@
+# name:password:uid:groups — the POSIX accounts Example-share maps onto.
+#
+# The password field is empty, and that is the point: the accounts here exist
+# so the kernel has a uid to own files with, and the passwords are NT hashes
+# in the sharepasswd file beside this one. A deployed file on the file server
+# holds no plaintext credential.
+#
+# One entry per person, never one per credential: two of someone's credentials
+# are two ways into one home directory.
+svcuser::1000:svcuser
+alice::3001:svcuser
+carol::3002:svcuser

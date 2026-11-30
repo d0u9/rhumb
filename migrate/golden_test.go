@@ -14,6 +14,7 @@ import (
 
 	"github.com/d0u9/rhumb/cli"
 	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/migrate"
 )
 
@@ -113,20 +114,14 @@ func TestMigrateGolden(t *testing.T) {
 			expected[scenario+"/apply.golden"] = normalize(applied.String())
 		})
 	}
-	checkMigrationGoldenDir(t, filepath.Join("testdata"), expected)
+	golden.CheckDir(t, "testdata", expected, *updateMigrate)
 }
 
 func migrationGoldenRoot(t *testing.T) (string, string) {
 	t.Helper()
 	root, secrets := t.TempDir(), t.TempDir()
-	for name, data := range migrationGoldenFiles(t, filepath.Join("testdata", "root")) {
-		p := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", "root"))); err != nil {
+		t.Fatal(err)
 	}
 	l, err := engine.Load(root)
 	if err != nil {
@@ -143,6 +138,7 @@ func migrationGoldenRoot(t *testing.T) (string, string) {
 	}
 	return root, secrets
 }
+
 func migrationGoldenFiles(t *testing.T, root string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
@@ -169,49 +165,6 @@ func migrationGoldenFiles(t *testing.T, root string) map[string][]byte {
 	}
 	return files
 }
-func checkMigrationGoldenDir(t *testing.T, base string, expected map[string][]byte) {
-	t.Helper()
-	for name, want := range expected {
-		path := filepath.Join(base, name)
-		if *updateMigrate {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, want, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Errorf("%s: %v", name, err)
-			} else if !bytes.Equal(got, want) {
-				t.Errorf("%s differs\nwant:\n%s\ngot:\n%s", name, got, want)
-			}
-		}
-	}
-	if err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if path == filepath.Join(base, "root") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(base, path)
-		if err != nil {
-			return err
-		}
-		if _, ok := expected[rel]; !ok {
-			t.Errorf("stale golden: %s", path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestApplyConfirmsThePreparedPreview(t *testing.T) {
 	root, secrets := migrationGoldenRoot(t)
 	before, err := migrate.InputDigest(root)

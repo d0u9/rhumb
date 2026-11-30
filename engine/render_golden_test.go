@@ -1,13 +1,15 @@
 package engine
 
 import (
-	"bytes"
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
@@ -18,6 +20,7 @@ func TestRenderGolden(t *testing.T) {
 	roots := goldenRoots(t)
 	expected := map[string][]byte{}
 	for name, root := range roots {
+		root = fakeRoot(t, root)
 		l, err := Load(root)
 		if err != nil {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
@@ -25,12 +28,7 @@ func TestRenderGolden(t *testing.T) {
 		}
 		if name != "examples" {
 			// Graph-only fixtures intentionally declare no templates. Give
-			// only those services a synthetic context template in a copy.
-			copyRoot := t.TempDir()
-			if err := os.CopyFS(copyRoot, os.DirFS(root)); err != nil {
-				t.Fatal(err)
-			}
-			root = copyRoot
+			// only those services a synthetic context template.
 			for service, manifest := range l.Manifests {
 				if len(manifest.Renders()) != 0 {
 					continue
@@ -83,7 +81,7 @@ func TestRenderGolden(t *testing.T) {
 			expected[filepath.Join(name, f.Path+".golden")] = f.Bytes
 		}
 	}
-	checkGoldenDir(t, filepath.Join("testdata", "render"), expected)
+	golden.CheckDir(t, filepath.Join("testdata", "render"), expected, *updateRender)
 }
 
 // goldenRoots names every inventory root the engine golden tests read:
@@ -104,44 +102,54 @@ func goldenRoots(t *testing.T) map[string]string {
 	return roots
 }
 
-// checkGoldenDir compares expected, by path under base, with the files
-// there, or rewrites them under -update. A file nothing expects is stale.
-func checkGoldenDir(t *testing.T, base string, expected map[string][]byte) {
+// realNames are the programs the fixtures and examples are written for.
+// fakeRoot renames them, so no golden names a real program.
+var realNames = regexp.MustCompile(`MICROBIN|microbin|Caddyfile|caddy|hysteria2|hysteria|hy2|ssserver|sslocal|\bss\b|smbpasswd|smbd|\bsmb\b|SMB|Samba|samba|realm|xray|sing-box|singbox|Shadowsocks|shadowsocks|ghcr\.io`)
+
+var fakeNames = map[string]string{
+	"MICROBIN": "PASTE", "microbin": "example-paste",
+	"Caddyfile": "Proxyfile", "caddy": "example-proxy",
+	"hysteria2": "example-quic", "hysteria": "example-quic", "hy2": "eq",
+	"ssserver": "example-server", "sslocal": "example-local", "ss": "xs",
+	"smbpasswd": "sharepasswd", "smbd": "shared", "smb": "share", "SMB": "SHARE",
+	"Samba": "Example-share", "samba": "example-share",
+	"realm": "example-relay", "xray": "example-tunnel",
+	"sing-box": "example-app", "singbox": "example-app",
+	"Shadowsocks": "Example-tunnel", "shadowsocks": "example-tunnel",
+	"ghcr.io": "registry.example.com",
+}
+
+// fakeRoot copies root with every real program name in its paths and
+// text files replaced by an invented one.
+func fakeRoot(t *testing.T, root string) string {
 	t.Helper()
-	for name, want := range expected {
-		file := filepath.Join(base, name)
-		if *updateRender {
-			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, want, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(file)
-		if err != nil {
-			t.Errorf("%s: %v; use -update for the initial baseline", name, err)
-			continue
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("%s differs\nwant:\n%s\ngot:\n%s", name, got, want)
-		}
+	rename := func(s string) string {
+		return realNames.ReplaceAllStringFunc(s, func(m string) string { return fakeNames[m] })
 	}
-	err := filepath.WalkDir(base, func(path string, e os.DirEntry, err error) error {
+	dst := t.TempDir()
+	err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err
 		}
-		name, err := filepath.Rel(base, path)
+		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		if _, ok := expected[name]; !ok {
-			t.Errorf("stale golden: %s", path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
 		}
-		return nil
+		if utf8.Valid(data) {
+			data = []byte(rename(string(data)))
+		}
+		out := filepath.Join(dst, rename(rel))
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(out, data, 0o600)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return dst
 }

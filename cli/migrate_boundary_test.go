@@ -24,11 +24,7 @@ func TestMigrateIsOnlyWiring(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines := strings.Count(string(data), "\n")
-		if len(data) > 0 && data[len(data)-1] != '\n' {
-			lines++
-		}
-		if lines > 250 {
+		if lines := strings.Count(string(data), "\n"); lines > 250 {
 			t.Errorf("%s: %d lines; limit is 250", file, lines)
 		}
 	}

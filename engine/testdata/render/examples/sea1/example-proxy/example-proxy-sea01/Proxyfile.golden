@@ -1,0 +1,40 @@
+{
+	email admin@example.com
+}
+
+
+paste.example.com {
+	# route paste -> example-paste-sea01:web
+	reverse_proxy 127.0.0.1:8080
+	request_body {
+		max_size 128MB
+	}
+	header {
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}
+
+www.example.com, example.com {
+	root * /srv/www/example/current
+	file_server
+	log {
+		output file /var/log/example-proxy/example-sites.log
+	}
+	header {
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}
+
+:80, :443 {
+	root * /srv/www/placeholder/current
+	file_server
+	header {
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}

@@ -1,0 +1,13 @@
+{
+  "local_address": "127.0.0.1",
+  "local_port": 2080,
+  "servers": [
+    {
+      "method": "2022-blake3-aes-256-gcm",
+      "mode": "tcp_and_udp",
+      "password": "sea1/xs-sea01/self/psk/users:sea1/xs-sea01/users/alice/laptop",
+      "server": "xs.example.net",
+      "server_port": 38250
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+schema: 1
+node: nas
+instance: example-share-nas
+service: example-share
+runtime: docker
+files:
+  - path: share.conf
+  - path: sharepasswd
+  - path: compose.yaml
+  - path: groups.txt
+  - path: users.txt
+  - path: install.sh
+    executable: true
+  - path: uninstall.sh
+    executable: true
+ports:
+  - name: share
+    port: 445
+    bind:
+      - 10.0.0.10
+deploy:
+  container_name: ser.example-share
+  image: registry.example.com/example/example-share:latest
+  paths:
+    container_config: /config
+    host_config: /srv/docker/example-share/config
+  restart: unless-stopped
+  volumes:
+    - source: /mnt/vault
+      target: /mnt/vault

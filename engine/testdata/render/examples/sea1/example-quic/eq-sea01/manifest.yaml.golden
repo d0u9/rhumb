@@ -1,0 +1,13 @@
+schema: 1
+node: sea1
+instance: eq-sea01
+service: example-quic
+runtime: host
+files:
+  - path: config.yaml
+ports:
+  - name: users
+    port: 443
+    bind:
+      - 0.0.0.0
+    published: eq.example.net

@@ -1,0 +1,20 @@
+services:
+  example-share-nas:
+    image: registry.example.com/example/example-share:latest
+    container_name: ser.example-share
+    restart: unless-stopped
+    environment:
+      CONFIG_FILE: /config/share.conf
+      GROUP_FILE: /config/groups.txt
+      USER_FILE: /config/users.txt
+      PASSDB_FILE: /config/sharepasswd
+    ports:
+      - "10.0.0.10:445:445/tcp"
+    volumes:
+      - type: bind
+        source: /srv/docker/example-share/config
+        target: /config
+        read_only: true
+      - type: bind
+        source: /mnt/vault
+        target: /mnt/vault

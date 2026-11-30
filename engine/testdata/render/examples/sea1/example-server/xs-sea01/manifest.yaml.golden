@@ -1,0 +1,17 @@
+schema: 1
+node: sea1
+instance: xs-sea01
+service: example-server
+runtime: host
+files:
+  - path: config.json
+ports:
+  - name: relays
+    port: 52146
+    bind:
+      - 0.0.0.0
+  - name: users
+    port: 38250
+    bind:
+      - 0.0.0.0
+    published: xs.example.net

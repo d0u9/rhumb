@@ -1,0 +1,10 @@
+schema: 1
+node: laptop
+instance: laptop-browser
+service: example-local
+runtime: host
+profile: browser
+routes:
+  - sea-01-xs
+files:
+  - path: config.json
