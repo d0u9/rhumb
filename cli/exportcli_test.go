@@ -7,14 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	yaml "gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/internal/testfixture"
 )
 
 // exportCLIRoot is the exportable root plus a selector that matches every
 // target in it.
 func exportCLIRoot(t *testing.T) (root, secretsDir string) {
 	t.Helper()
-	return buildExportableRoot(t)
+	return testfixture.BuildExportableRoot(t)
 }
 
 // A second export into the same directory asks, instead of failing, and

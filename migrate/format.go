@@ -1,11 +1,11 @@
-package cli
+package migrate
 
 import (
 	"bytes"
 	"strings"
 	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
+	yaml "gopkg.in/yaml.v3"
 )
 
 // encodeMigrationYAML writes doc back over original. When the edit left the

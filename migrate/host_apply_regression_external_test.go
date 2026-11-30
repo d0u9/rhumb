@@ -1,4 +1,4 @@
-package cli
+package migrate_test
 
 import (
 	"bytes"
@@ -8,15 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/cli"
+	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/inventory"
 )
 
 func hostApplyRoot(t *testing.T, hosts, bound string) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: home}]\n")
-	writeFile(t, filepath.Join(root, "nodes", "node-a.yaml"), "id: node-a\nhost: "+bound+"\n")
-	writeFile(t, filepath.Join(root, "hosts.yaml"), hosts)
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: home}]\n")
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-a.yaml"), "id: node-a\nhost: "+bound+"\n")
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), hosts)
 	return root
 }
 
@@ -160,7 +162,7 @@ func TestMissingEndpointEditIsRejectedWithoutWriting(t *testing.T) {
 	path := filepath.Join(root, "hosts.yaml")
 	before, _ := os.ReadFile(path)
 	var out bytes.Buffer
-	err := Migrate(nil, &out, []string{"node"}, map[string]string{"node": "from=node-a,to=node-a", "host-edit": `[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`, "apply": "true", "yes": "true"}, Settings{Root: root})
+	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{"node": "from=node-a,to=node-a", "host-edit": `[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`, "apply": "true", "yes": "true"}, cli.Settings{Root: root})
 	after, _ := os.ReadFile(path)
 	if err == nil || !bytes.Equal(before, after) {
 		t.Fatalf("missing authored source: error=%v changed=%t", err, !bytes.Equal(before, after))

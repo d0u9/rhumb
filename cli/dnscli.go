@@ -8,6 +8,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -26,7 +27,7 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])
 	}
-	if broken := BrokenFiles(l.Inv); len(broken) > 0 {
+	if broken := inventory.BrokenFiles(l.Inv); len(broken) > 0 {
 		return fmt.Errorf("invalid inventory: %s", broken[0])
 	}
 	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) > 0 {

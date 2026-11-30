@@ -1,270 +1,65 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
-	"sort"
 	"strings"
 
-	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/validate"
+	"github.com/d0u9/rhumb/migrate"
 )
 
-// Migrate builds the report for a plan a caller encodes as flags;
-// "apply" writes it through the same validated plan. It is an embedding
-// entry point, not a registered command-line action.
+// Migrate parses the embedding entry point's flags and wires confirmation and output.
 func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings) error {
-	if flags["apply"] == "true" {
-		return migrateApplyAction(in, out, args, flags, s)
+	applying := flags["apply"] == "true"
+	if applying && (len(args) != 1 || args[0] != "node" || flags["node"] == "") {
+		return fmt.Errorf("apply needs a migration plan with a source node")
 	}
-	if flags["yes"] == "true" {
+	if !applying && flags["yes"] == "true" {
 		return fmt.Errorf("confirmation given without apply")
 	}
-	return MigrateSnapshot(in, out, args, flags, s, nil)
-}
-
-// MigrateSnapshot lets a caller inspect the same validated before/after
-// inventory used by the report. Returning true stops before report rendering.
-func MigrateSnapshot(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings, snapshot func(before, after engine.Loaded) bool) error {
 	if len(args) != 1 || args[0] != "node" {
 		return fmt.Errorf("usage: rhumb migrate node [--node from=<old>,to=<new> --network ... --instance ... --route ... --published ...]")
 	}
-	root := s.Root
-	if root == "" {
+	if s.Root == "" {
 		return fmt.Errorf("no generator root given")
 	}
 	if flags["node"] == "" {
 		return fmt.Errorf("migration plan names no source node")
 	}
-	oldID, newID, err := parseNodeChange(flags["node"])
+	o := migrate.Options{Root: s.Root, Secrets: s.Secrets, Scenario: flags["scenario"], ExpectedInputs: flags["expected-inputs"]}
+	var err error
+	o.Node.From, o.Node.To, err = parseNodeChange(flags["node"])
 	if err != nil {
 		return err
 	}
-	networkChanges, err := parseNetworkChanges(flags["network"])
-	if err != nil {
+	if o.Networks, err = parseNetworkChanges(flags["network"]); err != nil {
 		return err
 	}
-	instanceChanges, err := parseInstanceChanges(flags["instance"])
-	if err != nil {
+	if o.Instances, err = parseInstanceChanges(flags["instance"]); err != nil {
 		return err
 	}
-	routeChanges, err := parseRouteChanges(flags["route"])
-	if err != nil {
+	if o.Routes, err = parseRouteChanges(flags["route"]); err != nil {
 		return err
 	}
-	publishedChanges, err := parsePublishedChanges(flags["published"])
-	if err != nil {
+	if o.Published, err = parsePublishedChanges(flags["published"]); err != nil {
 		return err
 	}
-	hostChanges, err := parseHostChanges(flags["host-edit"])
-	if err != nil {
+	if o.Hosts, err = parseHostChanges(flags["host-edit"]); err != nil {
 		return err
 	}
-	if oldID == newID && len(networkChanges) == 0 && len(instanceChanges) == 0 && len(routeChanges) == 0 && len(publishedChanges) == 0 && len(hostChanges) == 0 {
-		return fmt.Errorf("give a new node ID, network name, or address")
+	if in == nil {
+		in = strings.NewReader("")
 	}
-
-	l, err := engine.Load(root)
-	if err != nil {
-		return err
+	o.Confirm = func(prompt string) (bool, error) { return Confirm(in, out, prompt) }
+	if flags["yes"] == "true" {
+		o.Confirm = func(string) (bool, error) { return true, nil }
 	}
-	if broken := BrokenFiles(l.Inv); len(broken) != 0 {
-		return fmt.Errorf("current inventory is broken:\n  %s", strings.Join(broken, "\n  "))
+	if applying {
+		return migrate.Apply(out, o)
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
-		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
-	}
-
-	// Copy the containers that can change. No change to this preview can
-	// reach the loaded snapshot, which is the source for the before/after diff.
-	inv := *l.Inv
-	inv.Nodes = append([]inventory.Node(nil), l.Inv.Nodes...)
-	inv.Hosts = cloneHosts(l.Inv.Hosts)
-	index := -1
-	for i := range inv.Nodes {
-		if inv.Nodes[i].ID == oldID {
-			index = i
-		}
-		if newID != oldID && inv.Nodes[i].ID == newID {
-			return fmt.Errorf("node %q already exists", newID)
-		}
-	}
-	if index < 0 {
-		return fmt.Errorf("node %q not found", oldID)
-	}
-	before := inv.Nodes[index]
-	// Validate the whole set against the original names before any rename.
-	// This rejects ambiguous chains and swaps such as A -> B, B -> C.
-	for _, change := range networkChanges {
-		if !migrationNodeNetworks(&inv, before)[change.From] {
-			return fmt.Errorf("node %q has no address on network %q", oldID, change.From)
-		}
-		if change.From != change.To {
-			for _, name := range l.Inv.Networks {
-				if name == change.To {
-					return fmt.Errorf("network %q already exists", change.To)
-				}
-			}
-		}
-	}
-	if err := applyHostChanges(&inv, index, hostChanges); err != nil {
-		return err
-	}
-	renamedRefs := map[string][]string{}
-	for _, change := range networkChanges {
-		if change.From != change.To {
-			renamedRefs[change.From], err = renameInventoryNetwork(&inv, change.From, change.To)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	inv.Nodes[index].ID = newID
-	// A node's file is named after it, so a renamed node moves to a new file.
-	if oldPath := inv.Nodes[index].Path; oldID != newID && oldPath != "" {
-		newPath := filepath.Join(filepath.Dir(oldPath), newID+".yaml")
-		inv.Nodes[index].Path = newPath
-		instances := append([]inventory.Instance(nil), inv.Nodes[index].Instances...)
-		for i := range instances {
-			if instances[i].Path == oldPath {
-				instances[i].Path = newPath
-			}
-		}
-		inv.Nodes[index].Instances = instances
-	}
-	if err := renameMigrationNode(&inv, index, oldID, newID); err != nil {
-		return err
-	}
-	publishedRefs, err := renameMigrationPublished(&inv, index, publishedChanges)
-	if err != nil {
-		return err
-	}
-	instanceRefs, err := renameMigrationInstances(&inv, index, instanceChanges)
-	if err != nil {
-		return err
-	}
-	routeRefs, err := renameMigrationRoutes(&inv, routeChanges)
-	if err != nil {
-		return err
-	}
-
-	inv.ResolveHosts()
-	after, err := derive.Derive(&inv, l.Manifests)
-	if err != nil {
-		return fmt.Errorf("target inventory cannot derive routes: %w", err)
-	}
-	if issues := validate.Validate(&inv, l.Manifests, l.Exports, after, nil); len(issues) != 0 {
-		return fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
-	}
-	newLoaded := l
-	newLoaded.Inv, newLoaded.Derived = &inv, after
-	if snapshot != nil && snapshot(l, newLoaded) {
-		return nil
-	}
-
-	if _, err := parseMigrationScenario(flags["scenario"]); err != nil {
-		return err
-	}
-	rep := &migrationReport{OldID: oldID, NewID: newID, Root: root, Inventory: before.Path, Apply: flags["apply"] == "true"}
-	if oldID != newID {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Node ID", Before: oldID, After: newID})
-	}
-	for _, c := range hostChanges {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Host " + c.Kind + " " + hostChangeTarget(c), Before: c.From, After: c.To, Refs: []string{inventory.HostSource(before.Host)}})
-	}
-	for _, change := range networkChanges {
-		if change.From != change.To {
-			rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Network name", Before: change.From, After: change.To, Refs: renamedRefs[change.From]})
-		}
-
-	}
-	renames := map[string]string{}
-	for _, change := range instanceChanges {
-		renames[change.From] = change.To
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Instance ID", Before: change.From, After: change.To, Refs: instanceRefs[change.From]})
-	}
-	for _, change := range routeChanges {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Route name", Before: change.From, After: change.To, Refs: routeRefs[change.From]})
-		rep.NodeMatches = append(rep.NodeMatches, migrationTextMatch{Path: "routes.yaml", Kind: "route key", Term: change.From,
-			Text: "opaque instance values, deploy settings and service templates may use this route name as a key"})
-	}
-	for _, change := range publishedChanges {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Published name " + change.Instance + ":" + change.Port, Before: publishedRefs[change.key()], After: change.To})
-	}
-
-	// The edge key denotes the same route connection across a node rename.
-	// A derived client ID starts with its node ID, so normalize that prefix.
-	oldEdges := map[string]derive.Edge{}
-	for _, edge := range l.Derived.Edges {
-		oldEdges[edgeKey(edge, oldID, newID)] = edge
-	}
-	newEdges := map[string]derive.Edge{}
-	for _, edge := range after.Edges {
-		newEdges[edgeKey(edge, newID, newID)] = edge
-	}
-	keys := map[string]bool{}
-	for key := range oldEdges {
-		keys[key] = true
-	}
-	for key := range newEdges {
-		keys[key] = true
-	}
-	for _, key := range sortedKeys(keys) {
-		old, was := oldEdges[key]
-		new, is := newEdges[key]
-		if !was || !is || old.Address != new.Address || old.Network != new.Network || old.Port != new.Port {
-			rep.Edges = append(rep.Edges, migrationEdgeChange{Key: key, Before: edgeAddress(old, was), After: edgeAddress(new, is)})
-		}
-	}
-	rep.Work = compareMigrationTargets(rep, l, newLoaded, root, s.Secrets, oldID, newID)
-	compareMigrationSecrets(rep, l, newLoaded)
-	migrationDNSReview(rep, l, newLoaded, oldID, newID, oldID != newID || len(networkChanges) != 0 || len(hostChanges) != 0, instanceChanges)
-	if err := reportServiceReferences(rep, root, oldID, before, networkChanges, instanceChanges, routeChanges, hostChanges); err != nil {
-		return err
-	}
-	rep.Procedure = buildMigrationProcedure(l, newLoaded, oldID, newID, root, s.Secrets, flags, renames)
-	_, err = out.Write(rep.markdown())
-	return err
-}
-
-func MigrationReport(flags map[string]string, s Settings) ([]byte, error) {
-	var report bytes.Buffer
-	if err := Migrate(nil, &report, []string{"node"}, flags, s); err != nil {
-		return nil, err
-	}
-	return report.Bytes(), nil
-}
-
-func edgeKey(edge derive.Edge, sourceID, targetID string) string {
-	from := edge.FromInstance
-	if from == "" {
-		from = edge.From.Instance + ":" + edge.From.Port
-	} else if sourceID != targetID && strings.HasPrefix(from, sourceID+"-") {
-		from = targetID + strings.TrimPrefix(from, sourceID)
-	}
-	return edge.Route + " " + from + " -> " + edge.To.Instance + ":" + edge.To.Port
-}
-
-func edgeAddress(edge derive.Edge, exists bool) string {
-	if !exists {
-		return "(absent)"
-	}
-	if edge.Link != "" {
-		// Adding a link changes an edge without changing its route, so
-		// which link and who now dials is part of what changed.
-		return fmt.Sprintf("%s:%d [%s] via %s, dialled by %s", edge.Address, edge.Port, edge.Network, edge.Link, edge.Dialer)
-	}
-	return fmt.Sprintf("%s:%d [%s]", edge.Address, edge.Port, edge.Network)
-}
-
-type NetworkChange struct {
-	From string
-	To   string
+	return migrate.Snapshot(out, o, nil)
 }
 
 func parseNodeChange(spec string) (string, string, error) {
@@ -282,140 +77,139 @@ func parseNodeChange(spec string) (string, string, error) {
 	return fields["from"], fields["to"], nil
 }
 
-// parseNetworkChanges keeps each repeated --network occurrence together.
-// The named fields avoid positional pairing between several networks.
-func parseNetworkChanges(encoded string) ([]NetworkChange, error) {
+// renames decodes flag's JSON list of from=<old>,to=<new> specs. check
+// vets one change and may rewrite its To; a name given twice on either
+// side is refused, and with dropSame a change to the same name is left out.
+func renames(flag, encoded string, dropSame bool, check func(r *migrate.Rename, spec string) error) ([]migrate.Rename, error) {
 	if encoded == "" {
 		return nil, nil
 	}
 	var specs []string
 	if err := json.Unmarshal([]byte(encoded), &specs); err != nil {
-		return nil, fmt.Errorf("--network values: %w", err)
+		return nil, fmt.Errorf("--%s values: %w", flag, err)
 	}
-	changes := make([]NetworkChange, 0, len(specs))
+	var changes []migrate.Rename
 	fromSeen, toSeen := map[string]bool{}, map[string]bool{}
 	for _, spec := range specs {
 		fields := map[string]string{}
 		for _, part := range strings.Split(spec, ",") {
 			key, value, ok := strings.Cut(part, "=")
 			if !ok || value == "" || (key != "from" && key != "to") || fields[key] != "" {
-				return nil, fmt.Errorf("--network %q: want from=<old>,to=<new>", spec)
+				return nil, fmt.Errorf("--%s %q: want from=<old>,to=<new>", flag, spec)
 			}
 			fields[key] = value
 		}
-		change := NetworkChange{From: fields["from"], To: fields["to"]}
-		if change.From == "" || change.To == "" {
-			return nil, fmt.Errorf("--network %q: give from and to", spec)
+		r := migrate.Rename{From: fields["from"], To: fields["to"]}
+		if err := check(&r, spec); err != nil {
+			return nil, err
 		}
-		if fromSeen[change.From] || toSeen[change.To] {
-			return nil, fmt.Errorf("--network %q: network given more than once", spec)
+		if fromSeen[r.From] || toSeen[r.To] {
+			return nil, fmt.Errorf("--%s %q: %s given more than once", flag, spec, flag)
 		}
-		fromSeen[change.From], toSeen[change.To] = true, true
+		fromSeen[r.From], toSeen[r.To] = true, true
+		if !dropSame || r.From != r.To {
+			changes = append(changes, r)
+		}
+	}
+	return changes, nil
+}
+
+func parseNetworkChanges(encoded string) ([]migrate.Rename, error) {
+	return renames("network", encoded, false, func(r *migrate.Rename, spec string) error {
+		if r.From == "" || r.To == "" {
+			return fmt.Errorf("--network %q: give from and to", spec)
+		}
+		return nil
+	})
+}
+
+func parseInstanceChanges(encoded string) ([]migrate.Rename, error) {
+	return renames("instance", encoded, true, func(r *migrate.Rename, spec string) error {
+		if r.From == "" || r.To == "" || strings.ContainsAny(r.To, "/:\\") {
+			return fmt.Errorf("--instance %q: want from=<old>,to=<new> with a plain instance ID", spec)
+		}
+		return nil
+	})
+}
+
+func parseRouteChanges(encoded string) ([]migrate.Rename, error) {
+	return renames("route", encoded, true, func(r *migrate.Rename, spec string) error {
+		if r.From == "" || r.To == "" || strings.ContainsAny(r.To, ":\\") || strings.Count(r.To, inventory.QualifiedSep) > 1 {
+			return fmt.Errorf("--route %q: want from=<old>,to=<new> with a route name, or <scope>/<name> to move it", spec)
+		}
+		r.To = r.Target()
+		return nil
+	})
+}
+
+func parsePublishedChanges(encoded string) ([]migrate.PublishedChange, error) {
+	if encoded == "" {
+		return nil, nil
+	}
+	var specs []string
+	if err := json.Unmarshal([]byte(encoded), &specs); err != nil {
+		return nil, fmt.Errorf("--published values: %w", err)
+	}
+	var changes []migrate.PublishedChange
+	seen := map[string]bool{}
+	for _, spec := range specs {
+		fields := map[string]string{}
+		for _, part := range strings.Split(spec, ",") {
+			key, value, ok := strings.Cut(part, "=")
+			if !ok || value == "" || (key != "instance" && key != "port" && key != "to") || fields[key] != "" {
+				return nil, fmt.Errorf("--published %q: want instance=<id>,port=<name>,to=<hostname>", spec)
+			}
+			fields[key] = value
+		}
+		change := migrate.PublishedChange{Instance: fields["instance"], Port: fields["port"], To: fields["to"]}
+		if change.Instance == "" || change.Port == "" || change.To == "" || strings.ContainsAny(change.To, "/:\\") {
+			return nil, fmt.Errorf("--published %q: want instance=<id>,port=<name>,to=<bare hostname>", spec)
+		}
+		if seen[change.Instance+":"+change.Port] {
+			return nil, fmt.Errorf("--published %q: port given more than once", spec)
+		}
+		seen[change.Instance+":"+change.Port] = true
 		changes = append(changes, change)
 	}
 	return changes, nil
 }
 
-// renameInventoryNetwork changes every schema-defined reference in the
-// in-memory snapshot. It does not infer meaning from opaque values or text.
-func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]string, error) {
-	found := false
-	for _, name := range inv.Networks {
-		if name == newName {
-			return nil, fmt.Errorf("network %q already exists", newName)
+func parseHostChanges(raw string) ([]migrate.HostChange, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var changes []migrate.HostChange
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&changes); err != nil {
+		return nil, fmt.Errorf("host edits: %w", err)
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("host edits must contain one JSON array")
+	}
+	seen := map[string]bool{}
+	for _, c := range changes {
+		key := c.Kind + "/" + c.Interface + "/" + c.Address + "/" + c.Network
+		if seen[key] || c.To == "" || c.From == "" {
+			return nil, fmt.Errorf("duplicate or empty host edit %q", key)
 		}
-		if name == oldName {
-			found = true
-		}
-	}
-	if !found {
-		return nil, fmt.Errorf("network %q is not in networks.yaml", oldName)
-	}
-	inv.Networks = append([]string(nil), inv.Networks...)
-	refs := []string{"networks.yaml: networks"}
-	for i, name := range inv.Networks {
-		if name == oldName {
-			inv.Networks[i] = newName
-		}
-	}
-	if info, ok := inv.NetworkInfo[oldName]; ok {
-		infos := make(map[string]inventory.Network, len(inv.NetworkInfo))
-		for name, value := range inv.NetworkInfo {
-			infos[name] = value
-		}
-		delete(infos, oldName)
-		info.Name = newName
-		infos[newName] = info
-		inv.NetworkInfo = infos
-	}
-	if inv.Universal == oldName {
-		inv.Universal = newName
-		refs = append(refs, "networks.yaml: universal")
-	}
-	if len(inv.Hosts) > 0 {
-		inv.Hosts = cloneHosts(inv.Hosts)
-		for key, h := range inv.Hosts {
-			if e, ok := h.Endpoints[oldName]; ok {
-				delete(h.Endpoints, oldName)
-				h.Endpoints[newName] = e
-				refs = append(refs, inventory.HostSource(key)+".endpoints."+oldName)
+		seen[key] = true
+		switch c.Kind {
+		case "ip":
+			if c.Interface == "" || c.Address == "" || c.Network != "" {
+				return nil, fmt.Errorf("ip edit needs interface and address")
 			}
-			for name, targets := range h.Names {
-				for i, ref := range targets {
-					if ref.Endpoint == oldName {
-						targets[i].Endpoint = newName
-						refs = append(refs, inventory.HostSource(key)+".names."+name)
-					}
-				}
-				h.Names[name] = targets
+		case "mac":
+			if c.Interface == "" || c.Address != "" || c.Network != "" {
+				return nil, fmt.Errorf("mac edit needs only interface")
 			}
-			for name, iface := range h.Interfaces {
-				for aid, a := range iface.Addresses {
-					if a.Network == oldName {
-						a.Network = newName
-						iface.Addresses[aid] = a
-						refs = append(refs, inventory.AddressSource(key, name, aid))
-					}
-				}
-				h.Interfaces[name] = iface
+		case "endpoint", "target":
+			if c.Network == "" || c.Interface != "" || c.Address != "" {
+				return nil, fmt.Errorf("endpoint edit needs only network")
 			}
-			for i, network := range h.Reaches {
-				if network == oldName {
-					h.Reaches[i] = newName
-					refs = append(refs, inventory.HostSource(key)+".reaches")
-				}
-			}
-			inv.Hosts[key] = h
+		default:
+			return nil, fmt.Errorf("unknown host edit kind %q", c.Kind)
 		}
 	}
-
-	inv.ResolveHosts()
-	if len(inv.Users) > 0 {
-		users := make(map[string]inventory.User, len(inv.Users))
-		for key, user := range inv.Users {
-			users[key] = user
-		}
-		inv.Users = users
-		for key, user := range inv.Users {
-			credentials := make(map[string]inventory.Credential, len(user.Credentials))
-			for name, value := range user.Credentials {
-				credentials[name] = value
-			}
-			for credentialName, credential := range user.Credentials {
-				for i, name := range credential.Reaches {
-					if name == oldName {
-						credential.Reaches = append([]string(nil), credential.Reaches...)
-						credential.Reaches[i] = newName
-						credentials[credentialName] = credential
-						refs = append(refs, "users.yaml: users."+key+".credentials."+credentialName+".reaches")
-						break
-					}
-				}
-			}
-			user.Credentials = credentials
-			inv.Users[key] = user
-		}
-	}
-	sort.Strings(refs)
-	return refs, nil
+	return changes, nil
 }

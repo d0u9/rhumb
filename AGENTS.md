@@ -60,6 +60,9 @@ anywhere else in the repository.**
   a test guards this.
 - derive computes graph facts — grants, principals, edges, what authenticates.
   engine only assembles template context from them and never re-decides one.
+- cli is wiring: flags, stdin, prompts, exit codes. Domain logic lives in its
+  package — migration in migrate. A test holds cli/migrate*.go to the wiring
+  file.
 - secretstore is storage: paths, files, sync, generate. It imports no inventory
   or derive. What an inventory implies is engine's.
 - `bundle` defines the manifest schema once and imports no other rhumb

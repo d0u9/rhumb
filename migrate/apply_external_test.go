@@ -1,29 +1,31 @@
-package cli
+package migrate_test
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/d0u9/rhumb/engine"
-
+	"github.com/d0u9/rhumb/cli"
+	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/inventory"
 )
 
+type migrationConfirmReader struct {
+	change func() error
+	done   bool
+}
+
 func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	nodePath := filepath.Join(root, "nodes", "srv.yaml")
 	oldNode, err := os.ReadFile(nodePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, nodePath, "# preserve this note\n"+string(oldNode))
+	testfixture.WriteFile(t, nodePath, "# preserve this note\n"+string(oldNode))
 	oldNode, err = os.ReadFile(nodePath)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +36,7 @@ func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
 		"route": `["from=sea,to=sea08"]`,
 	}
 	var out bytes.Buffer
-	if err := Migrate(nil, &out, []string{"node"}, flags, Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Migrate(nil, &out, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "Applied 5 local inventory file(s)") {
@@ -73,7 +75,7 @@ func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
 		t.Fatal("backup does not contain exact original bytes")
 	}
 	var again bytes.Buffer
-	if err := Migrate(nil, &again, []string{"node"}, flags, Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Migrate(nil, &again, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(again.String(), "already present") {
@@ -86,7 +88,7 @@ func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
 }
 
 func TestMigrationApplyCopiesRenamedSecretsAndKeepsOriginals(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	path := filepath.Join(root, "nodes", "srv.yaml")
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -99,10 +101,10 @@ func TestMigrationApplyCopiesRenamedSecretsAndKeepsOriginals(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = Migrate(nil, &out, []string{"node"}, map[string]string{
+	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
 		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
 		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("err = %v\n%s", err, out.String())
 	}
@@ -126,18 +128,18 @@ func TestMigrationApplyCopiesRenamedSecretsAndKeepsOriginals(t *testing.T) {
 }
 
 func TestMigrationApplyRejectsConflictingSecretDestination(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	path := filepath.Join(root, "nodes", "srv.yaml")
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(secrets, "srv08", "u-node-group-0908", "main", "friend-a", "default"), "different")
+	testfixture.WriteFile(t, filepath.Join(secrets, "srv08", "u-node-group-0908", "main", "friend-a", "default"), "different")
 	var out bytes.Buffer
-	err = Migrate(nil, &out, []string{"node"}, map[string]string{
+	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
 		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
 		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "different content") {
 		t.Fatalf("err = %v", err)
 	}
@@ -147,51 +149,17 @@ func TestMigrationApplyRejectsConflictingSecretDestination(t *testing.T) {
 	}
 }
 
-func TestMigrationSecretCopyRetriesAfterPartialFailure(t *testing.T) {
-	root := t.TempDir()
-	first, second := []byte("first secret\n"), []byte("second secret\n")
-	writeFile(t, filepath.Join(root, "old-one", "self", "key"), string(first))
-	writeFile(t, filepath.Join(root, "old-two", "self", "key"), string(second))
-	writeFile(t, filepath.Join(root, "new-two"), "blocks directory")
-	copies := []migrationSecretCopy{
-		{from: "old-one/self/key", to: "new-one/self/key", digest: sha256.Sum256(first)},
-		{from: "old-two/self/key", to: "new-two/self/key", digest: sha256.Sum256(second)},
-	}
-	if err := applyMigrationSecretCopies(root, copies); err == nil {
-		t.Fatal("expected second copy to fail")
-	}
-	newFirst, err := os.ReadFile(filepath.Join(root, "new-one", "self", "key"))
-	if err != nil || !bytes.Equal(newFirst, first) {
-		t.Fatal("first verified copy was lost")
-	}
-	if err := os.Remove(filepath.Join(root, "new-two")); err != nil {
-		t.Fatal(err)
-	}
-	if err := applyMigrationSecretCopies(root, copies); err != nil {
-		t.Fatalf("retry: %v", err)
-	}
-	for _, pair := range []struct {
-		name string
-		want []byte
-	}{{"old-one/self/key", first}, {"new-one/self/key", first}, {"old-two/self/key", second}, {"new-two/self/key", second}} {
-		data, err := os.ReadFile(filepath.Join(root, pair.name))
-		if err != nil || !bytes.Equal(data, pair.want) {
-			t.Fatalf("wrong bytes in %s: %v", pair.name, err)
-		}
-	}
-}
-
 func TestMigrationApplyDeclinedDoesNotWrite(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	path := filepath.Join(root, "nodes", "srv.yaml")
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = Migrate(strings.NewReader("n\n"), &out, []string{"node"}, map[string]string{
+	err = cli.Migrate(strings.NewReader("n\n"), &out, []string{"node"}, map[string]string{
 		"apply": "true", "node": "from=srv,to=srv08",
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,25 +177,25 @@ func TestMigrationApplyDeclinedDoesNotWrite(t *testing.T) {
 }
 
 func TestMigrationApplyUpdatesSeparateInstanceFileAndPublishedName(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
-	writeFile(t, filepath.Join(root, "nodes", "srv.yaml"), `
+	root, secrets := testfixture.BuildExportableRoot(t)
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "srv.yaml"), `
 id: srv
 host: host-a
 instances:
   directory: srv.instances
 `)
 	instancePath := filepath.Join(root, "nodes", "srv.instances", "one.yaml")
-	writeFile(t, instancePath, `# keep instance note
+	testfixture.WriteFile(t, instancePath, `# keep instance note
 id: u-node-group-09
 service: hysteria2
 ports:
   main: {port: 443, published: old.example.test}
 `)
 	var out bytes.Buffer
-	err := Migrate(nil, &out, []string{"node"}, map[string]string{
+	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
 		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
 		"published": `["instance=u-node-group-09,port=main,to=new.example.test"]`,
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
@@ -241,18 +209,18 @@ ports:
 }
 
 func TestMigrationApplyRenamesNetworkAcrossNodesAndCredentials(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
-	writeTestHost(t, root, "host-a", inventory.Host{
+	root, secrets := testfixture.BuildExportableRoot(t)
+	testfixture.WriteTestHost(t, root, "host-a", inventory.Host{
 		Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:04", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.4", DHCPReservation: true}}}},
 		Endpoints:  map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "primary"}}, "internet": {Address: "203.0.113.10"}},
 	})
-	writeFile(t, filepath.Join(root, "nodes", "guest.yaml"), `id: guest
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "guest.yaml"), `id: guest
 host: host-guest
 `)
-	writeTestHost(t, root, "host-guest", inventory.Host{Reaches: []string{"home"}})
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks:\n  - name: home\n    subnet: 10.0.1.0/24\n    gateway: 10.0.1.1\n  - name: internet\nuniversal: internet\n")
-	writeTestHost(t, root, "printer", inventory.Host{Interfaces: map[string]inventory.Interface{"wired": {Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.9", Names: []string{"printer.home.test"}}}}}})
-	writeFile(t, filepath.Join(root, "users.yaml"), `users:
+	testfixture.WriteTestHost(t, root, "host-guest", inventory.Host{Reaches: []string{"home"}})
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks:\n  - name: home\n    subnet: 10.0.1.0/24\n    gateway: 10.0.1.1\n  - name: internet\nuniversal: internet\n")
+	testfixture.WriteTestHost(t, root, "printer", inventory.Host{Interfaces: map[string]inventory.Interface{"wired": {Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.9", Names: []string{"printer.home.test"}}}}}})
+	testfixture.WriteFile(t, filepath.Join(root, "users.yaml"), `users:
   friend-a:
     username: yak
     devices: none
@@ -262,10 +230,10 @@ host: host-guest
         reaches: [home]
 `)
 	var out bytes.Buffer
-	err := Migrate(nil, &out, []string{"node"}, map[string]string{
+	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
 		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
 		"network": `["from=home,to=network-8"]`, "host-edit": `[{"kind":"ip","interface":"wired","address":"primary","from":"10.0.1.4","to":"10.0.1.8"}]`,
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
@@ -298,11 +266,6 @@ host: host-guest
 	}
 }
 
-type migrationConfirmReader struct {
-	change func() error
-	done   bool
-}
-
 func (r *migrationConfirmReader) Read(p []byte) (int, error) {
 	if r.done {
 		return 0, io.EOF
@@ -315,7 +278,7 @@ func (r *migrationConfirmReader) Read(p []byte) (int, error) {
 }
 
 func TestMigrationApplyRejectsStaleInputAfterConfirmation(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	path := filepath.Join(root, "nodes", "srv.yaml")
 	reader := &migrationConfirmReader{change: func() error {
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -329,90 +292,14 @@ func TestMigrationApplyRejectsStaleInputAfterConfirmation(t *testing.T) {
 		return file.Close()
 	}}
 	var out bytes.Buffer
-	err := Migrate(reader, &out, []string{"node"}, map[string]string{
+	err := cli.Migrate(reader, &out, []string{"node"}, map[string]string{
 		"apply": "true", "node": "from=srv,to=srv08",
-	}, Settings{Root: root, Secrets: secrets})
+	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("err = %v\n%s", err, out.String())
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !bytes.Contains(data, []byte("# external edit")) || bytes.Contains(data, []byte("srv08")) {
 		t.Fatal("stale apply wrote over external edit")
-	}
-}
-
-func TestMigrationApplyRestoresAfterSecondReplacementFails(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
-	flags := map[string]string{"node": "from=srv,to=srv08", "network": `["from=internet,to=wan"]`, "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`}
-	var before, after engine.Loaded
-	err := MigrateSnapshot(nil, io.Discard, []string{"node"}, flags, Settings{Root: root, Secrets: secrets}, func(old, next engine.Loaded) bool {
-		before, after = old, next
-		return true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	networks, err := parseNetworkChanges(flags["network"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	edits, err := buildMigrationEdits(root, before, after, networks, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(edits) < 2 {
-		t.Fatalf("need two files, got %d", len(edits))
-	}
-	calls := 0
-	backupDir, err := applyMigrationEdits(root, edits, after, func(from, to string) error {
-		calls++
-		if calls == 2 {
-			return errors.New("injected replacement failure")
-		}
-		return os.Rename(from, to)
-	})
-	if err == nil || !strings.Contains(err.Error(), "injected replacement failure") || backupDir == "" {
-		t.Fatalf("backup %q, err %v", backupDir, err)
-	}
-	for _, edit := range edits {
-		got, readErr := os.ReadFile(filepath.Join(root, edit.path))
-		if readErr != nil || !bytes.Equal(got, edit.original) {
-			t.Errorf("%s was not restored: %v", edit.path, readErr)
-		}
-	}
-	if calls != 2 {
-		t.Fatal(fmt.Sprintf("replacement calls = %d", calls))
-	}
-}
-
-func TestMigrationApplyRestoresAfterPostWriteMismatch(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
-	flags := map[string]string{"node": "from=srv,to=srv08"}
-	var before, after engine.Loaded
-	err := MigrateSnapshot(nil, io.Discard, []string{"node"}, flags, Settings{Root: root, Secrets: secrets}, func(old, next engine.Loaded) bool {
-		before, after = old, next
-		return true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edits, err := buildMigrationEdits(root, before, after, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	incorrect := after
-	copyOf := *after.Inv
-	copyOf.Nodes = append([]inventory.Node(nil), after.Inv.Nodes...)
-	copyOf.Nodes[0].ID = "unexpected"
-	incorrect.Inv = &copyOf
-	_, err = applyMigrationEdits(root, edits, incorrect, os.Rename)
-	if err == nil || !strings.Contains(err.Error(), "differs from the validated plan") {
-		t.Fatalf("error = %v", err)
-	}
-	for _, edit := range edits {
-		got, readErr := os.ReadFile(filepath.Join(root, edit.path))
-		if readErr != nil || !bytes.Equal(got, edit.original) {
-			t.Errorf("%s was not restored: %v", edit.path, readErr)
-		}
 	}
 }

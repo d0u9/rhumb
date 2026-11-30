@@ -1,4 +1,4 @@
-package cli
+package migrate_test
 
 import (
 	"bytes"
@@ -9,12 +9,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/cli"
+	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/inventory"
+	. "github.com/d0u9/rhumb/migrate"
 )
 
+func applyHostMigration(t *testing.T, root, secrets string, flags map[string]string) string {
+	t.Helper()
+	flags["apply"], flags["yes"] = "true", "true"
+	var out bytes.Buffer
+	if err := cli.Migrate(nil, &out, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+		t.Fatalf("migration: %v\n%s", err, out.String())
+	}
+	return out.String()
+}
+
 func TestHostMigrationExplicitEmptyMAC(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
-	writeFile(t, filepath.Join(root, "hosts.yaml"), `hosts:
+	root, secrets := testfixture.BuildExportableRoot(t)
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), `hosts:
   host-a:
     interfaces:
       lan:
@@ -31,47 +44,10 @@ func TestHostMigrationExplicitEmptyMAC(t *testing.T) {
 		t.Fatalf("MAC edit lost source structure: %s (%v)", data, err)
 	}
 }
-
-func applyHostMigration(t *testing.T, root, secrets string, flags map[string]string) string {
-	t.Helper()
-	flags["apply"], flags["yes"] = "true", "true"
-	var out bytes.Buffer
-	if err := Migrate(nil, &out, []string{"node"}, flags, Settings{Root: root, Secrets: secrets}); err != nil {
-		t.Fatalf("migration: %v\n%s", err, out.String())
-	}
-	return out.String()
-}
-
-func TestHostMigrationInputDigests(t *testing.T) {
-	for _, operation := range []string{"create", "change", "delete"} {
-		t.Run(operation, func(t *testing.T) {
-			root, _ := buildExportableRoot(t)
-			path := filepath.Join(root, "hosts.yaml")
-			if operation != "create" {
-				writeFile(t, path, "hosts: {}\n")
-			}
-			digests, err := migrationInputDigests(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if operation == "delete" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				writeFile(t, path, "# changed\nhosts: {}\n")
-			}
-			if err := checkMigrationInputDigests(root, digests); err == nil {
-				t.Fatal("host mutation not detected")
-			}
-		})
-	}
-}
-
 func TestHostTypedEditsAndNetworkRename(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	path := filepath.Join(root, "hosts.yaml")
-	writeFile(t, path, `hosts:
+	testfixture.WriteFile(t, path, `hosts:
   host-a:
     interfaces:
       wired:
@@ -85,7 +61,7 @@ func TestHostTypedEditsAndNetworkRename(t *testing.T) {
       home: {address: host-a.home.test}
     reaches: [home]
 `)
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
 	changes := []HostChange{{Kind: "ip", Interface: "wired", Address: "primary", From: "203.0.113.10", To: "203.0.113.20"}, {Kind: "mac", Interface: "wired", From: "02:00:00:00:00:11", To: "02:00:00:00:00:21"}, {Kind: "target", Network: "internet", From: "wired/primary", To: "wired/secondary"}, {Kind: "endpoint", Network: "home", From: "host-a.home.test", To: "host-b.home.test"}}
 	raw, _ := json.Marshal(changes)
 	flags := map[string]string{"node": "from=srv,to=srv", "host-edit": string(raw)}

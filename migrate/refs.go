@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"bufio"
@@ -15,7 +15,7 @@ import (
 // reportServiceReferences finds literal old facts in authored service and
 // node files. These are review candidates: the same string may be a comment,
 // a historical example, or a hostname which intentionally stays unchanged.
-func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, changes []NetworkChange, instances []instanceChange, routes []routeChange, hostChanges []HostChange) error {
+func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, changes []Rename, instances []Rename, routes []Rename, hostChanges []HostChange) error {
 	terms := map[string]bool{oldID: true}
 	for _, change := range changes {
 		if change.From != change.To {
@@ -126,7 +126,7 @@ func scanMigrationText(root, subtree string, terms map[string]bool) ([]migration
 // the plan already rewrites or reports elsewhere: an ID (instance IDs have
 // their own attention item), the instance directory, a renamed network's
 // key, or reaches.
-func migrationTypedLine(text string, changes []NetworkChange) bool {
+func migrationTypedLine(text string, changes []Rename) bool {
 	key, _, ok := strings.Cut(strings.TrimPrefix(text, "- "), ":")
 	if !ok || strings.HasPrefix(text, "#") {
 		return false

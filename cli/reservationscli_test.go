@@ -2,14 +2,17 @@ package cli
 
 import (
 	"bytes"
-	"github.com/d0u9/rhumb/inventory"
-	"gopkg.in/yaml.v3"
 	"strings"
 	"testing"
+
+	yaml "gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/inventory"
 )
 
 func TestReservationsRejectsDuplicateDHCPAssignmentsWithoutOutput(t *testing.T) {
-	root, secrets := buildExportableRoot(t)
+	root, secrets := testfixture.BuildExportableRoot(t)
 	const hostYAML = `hosts:
   host-a:
     interfaces:
@@ -25,7 +28,7 @@ func TestReservationsRejectsDuplicateDHCPAssignmentsWithoutOutput(t *testing.T) 
 	if err := yaml.Unmarshal([]byte(hostYAML), &doc); err != nil {
 		t.Fatal(err)
 	}
-	writeTestHost(t, root, "host-b", doc.Hosts["host-a"])
+	testfixture.WriteTestHost(t, root, "host-b", doc.Hosts["host-a"])
 	var out bytes.Buffer
 	err := Reservations(nil, &out, []string{"internet"}, nil, Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "multiple IPv4") {

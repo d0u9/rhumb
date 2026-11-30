@@ -4,11 +4,11 @@ package cli
 
 import (
 	"fmt"
-	"github.com/d0u9/rhumb/engine"
 	"io"
 	"time"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
@@ -47,7 +47,7 @@ func Check(out io.Writer, global Settings) error {
 	// A file that would not parse. These come first: everything below them
 	// is computed from what did parse, so a rule failing underneath may be
 	// a consequence rather than a fault of its own.
-	problems = append(problems, BrokenFiles(l.Inv)...)
+	problems = append(problems, inventory.BrokenFiles(l.Inv)...)
 	problems = append(problems, l.ServiceProblems...)
 	for _, n := range l.Inv.Nodes {
 		for _, inst := range n.Instances {
@@ -103,37 +103,6 @@ func Check(out io.Writer, global Settings) error {
 	// The count is the error's own message: printing it here as well would
 	// put the same line on stdout and on stderr.
 	return ErrProblems{Count: len(problems)}
-}
-
-// BrokenFiles names every inventory file that would not parse. inventory.Load
-// keeps them rather than dropping them, so that an instance which silently
-// stopped appearing is reported instead.
-func BrokenFiles(inv *inventory.Root) []string {
-	out := append([]string(nil), inv.HostProblems...)
-	if inv.NamesBroken != "" {
-		out = append(out, "names.yaml: "+inv.NamesBroken)
-	}
-	if inv.HostsBroken != "" {
-		out = append(out, "hosts.yaml: "+inv.HostsBroken)
-	}
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			out = append(out, fmt.Sprintf("%s: %s", n.Path, n.Broken))
-		}
-	}
-	if inv.UsersBroken != "" {
-		out = append(out, "users.yaml: "+inv.UsersBroken)
-	}
-	if inv.RoutesBroken != "" {
-		out = append(out, "routes.yaml: "+inv.RoutesBroken)
-	}
-	if inv.LinksBroken != "" {
-		out = append(out, "links.yaml: "+inv.LinksBroken)
-	}
-	if inv.NetworksBroken != "" {
-		out = append(out, "networks.yaml: "+inv.NetworksBroken)
-	}
-	return out
 }
 
 // previousModTimes reads the store's rotation leftovers, or nothing at all

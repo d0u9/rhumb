@@ -1,7 +1,6 @@
-package cli
+package migrate
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -9,48 +8,7 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
-type routeChange struct{ From, To string }
-
-func parseRouteChanges(encoded string) ([]routeChange, error) {
-	if encoded == "" {
-		return nil, nil
-	}
-	var specs []string
-	if err := json.Unmarshal([]byte(encoded), &specs); err != nil {
-		return nil, fmt.Errorf("--route values: %w", err)
-	}
-	var changes []routeChange
-	fromSeen, toSeen := map[string]bool{}, map[string]bool{}
-	for _, spec := range specs {
-		fields := map[string]string{}
-		for _, part := range strings.Split(spec, ",") {
-			key, value, ok := strings.Cut(part, "=")
-			if !ok || value == "" || (key != "from" && key != "to") || fields[key] != "" {
-				return nil, fmt.Errorf("--route %q: want from=<old>,to=<new>", spec)
-			}
-			fields[key] = value
-		}
-		if fields["from"] == "" || fields["to"] == "" || strings.ContainsAny(fields["to"], ":\\") || strings.Count(fields["to"], inventory.QualifiedSep) > 1 {
-			return nil, fmt.Errorf("--route %q: want from=<old>,to=<new> with a route name, or <scope>/<name> to move it", spec)
-		}
-		// A plain new name keeps the route in the scope it is in.
-		if !strings.Contains(fields["to"], inventory.QualifiedSep) {
-			if scope, _ := inventory.RouteScope(fields["from"]); scope != "" {
-				fields["to"] = scope + inventory.QualifiedSep + fields["to"]
-			}
-		}
-		if fromSeen[fields["from"]] || toSeen[fields["to"]] {
-			return nil, fmt.Errorf("--route %q: route given more than once", spec)
-		}
-		fromSeen[fields["from"]], toSeen[fields["to"]] = true, true
-		if fields["from"] != fields["to"] {
-			changes = append(changes, routeChange{fields["from"], fields["to"]})
-		}
-	}
-	return changes, nil
-}
-
-func renameMigrationRoutes(inv *inventory.Root, changes []routeChange) (map[string][]string, error) {
+func renameMigrationRoutes(inv *inventory.Root, changes []Rename) (map[string][]string, error) {
 	refs := map[string][]string{}
 	if len(changes) == 0 {
 		return refs, nil
@@ -158,4 +116,14 @@ func cloneUsersForRoutes(users map[string]inventory.User) map[string]inventory.U
 		copyOf[key] = user
 	}
 	return copyOf
+}
+
+// Target resolves a plain new route name within the source route's scope.
+func (c Rename) Target() string {
+	if !strings.Contains(c.To, inventory.QualifiedSep) {
+		if scope, _ := inventory.RouteScope(c.From); scope != "" {
+			return scope + inventory.QualifiedSep + c.To
+		}
+	}
+	return c.To
 }

@@ -1,7 +1,6 @@
-package cli
+package migrate
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -11,45 +10,10 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
-type instanceChange struct{ From, To string }
-
-func parseInstanceChanges(encoded string) ([]instanceChange, error) {
-	if encoded == "" {
-		return nil, nil
-	}
-	var specs []string
-	if err := json.Unmarshal([]byte(encoded), &specs); err != nil {
-		return nil, fmt.Errorf("--instance values: %w", err)
-	}
-	var changes []instanceChange
-	fromSeen, toSeen := map[string]bool{}, map[string]bool{}
-	for _, spec := range specs {
-		fields := map[string]string{}
-		for _, part := range strings.Split(spec, ",") {
-			key, value, ok := strings.Cut(part, "=")
-			if !ok || value == "" || (key != "from" && key != "to") || fields[key] != "" {
-				return nil, fmt.Errorf("--instance %q: want from=<old>,to=<new>", spec)
-			}
-			fields[key] = value
-		}
-		if fields["from"] == "" || fields["to"] == "" || strings.ContainsAny(fields["to"], "/:\\") {
-			return nil, fmt.Errorf("--instance %q: want from=<old>,to=<new> with a plain instance ID", spec)
-		}
-		if fromSeen[fields["from"]] || toSeen[fields["to"]] {
-			return nil, fmt.Errorf("--instance %q: instance given more than once", spec)
-		}
-		fromSeen[fields["from"]], toSeen[fields["to"]] = true, true
-		if fields["from"] != fields["to"] {
-			changes = append(changes, instanceChange{fields["from"], fields["to"]})
-		}
-	}
-	return changes, nil
-}
-
 // renameMigrationInstances changes authored IDs, process members and typed
 // route-hop and dial references in the preview snapshot. Opaque values,
 // paths and secrets remain manual work.
-func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []instanceChange) (map[string][]string, error) {
+func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rename) (map[string][]string, error) {
 	refs := map[string][]string{}
 	if len(changes) == 0 {
 		return refs, nil
@@ -217,11 +181,11 @@ func renameMigrationNode(inv *inventory.Root, nodeIndex int, oldID, newID string
 		inv.Routes[name] = route
 	}
 	// Routes scoped to the node move with it.
-	var scoped []routeChange
+	var scoped []Rename
 	for name, route := range inv.Routes {
 		if route.Scope == oldID {
 			_, local := inventory.RouteScope(name)
-			scoped = append(scoped, routeChange{From: name, To: newID + inventory.QualifiedSep + local})
+			scoped = append(scoped, Rename{From: name, To: newID + inventory.QualifiedSep + local})
 		}
 	}
 	_, err := renameMigrationRoutes(inv, scoped)

@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"fmt"
@@ -66,7 +66,7 @@ func validateStagedMigration(root string, edits []migrationEdit, expected engine
 	if err != nil {
 		return fmt.Errorf("staged migration: %w", err)
 	}
-	if broken := BrokenFiles(loaded.Inv); len(broken) != 0 {
+	if broken := inventory.BrokenFiles(loaded.Inv); len(broken) != 0 {
 		return fmt.Errorf("staged migration has broken inventory: %s", broken[0])
 	}
 	if issues := validate.Validate(loaded.Inv, loaded.Manifests, loaded.Exports, loaded.Derived, nil); len(issues) != 0 {

@@ -1,0 +1,153 @@
+package migrate
+
+import (
+	"github.com/d0u9/rhumb/internal/testfixture"
+	yaml "gopkg.in/yaml.v3"
+
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/d0u9/rhumb/engine"
+
+	"github.com/d0u9/rhumb/inventory"
+)
+
+func TestCompareExportFilesDistinguishesNestedOutputs(t *testing.T) {
+	oldFiles := []engine.File{{Path: "srv/service/instance/a/config.yaml", Bytes: []byte("old")}, {Path: "srv/service/instance/b/config.yaml", Bytes: []byte("same")}}
+	newFiles := []engine.File{{Path: "srv/service/instance/a/config.yaml", Bytes: []byte("new")}, {Path: "srv/service/instance/b/config.yaml", Bytes: []byte("same")}}
+	changes := compareExportFiles(oldFiles, newFiles)
+	if len(changes) != 1 || changes[0] != "update srv/service/instance/a/config.yaml (content or mode changed)" {
+		t.Fatalf("changes = %v", changes)
+	}
+}
+
+func TestCompareExportFilesExplainsPathOnlyChange(t *testing.T) {
+	changes := compareExportFiles(
+		[]engine.File{{Path: "node-4/samba/samba-network-4-01/smbpasswd", Bytes: []byte("same")}},
+		[]engine.File{{Path: "node-8/samba/samba-network-4-01/smbpasswd", Bytes: []byte("same")}},
+	)
+	if len(changes) != 1 || changes[0] != "export path node-4/samba/samba-network-4-01/smbpasswd -> node-8/samba/samba-network-4-01/smbpasswd (content unchanged)" {
+		t.Fatalf("changes = %v", changes)
+	}
+}
+
+func TestReportServiceReferencesFlagsUnchangedInstanceID(t *testing.T) {
+	root := t.TempDir()
+	rep := &migrationReport{}
+	err := reportServiceReferences(rep, root, "node-4-server-linux-01", inventory.Node{
+		Path:      "nodes/home/server.yaml",
+		Instances: []inventory.Instance{{ID: "samba-network-4-01", Path: "nodes/home/server.yaml"}},
+	}, []Rename{{From: "network-4", To: "network-8"}}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.InstanceIDs) != 1 || !strings.Contains(rep.InstanceIDs[0], "`samba-network-4-01` contains `network-4`") {
+		t.Fatalf("instance IDs = %v", rep.InstanceIDs)
+	}
+}
+
+func TestMigrateInstanceRenameRejectsCollision(t *testing.T) {
+	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "srv", Instances: []inventory.Instance{
+		{ID: "old", Service: "samba"}, {ID: "taken", Service: "samba"},
+	}}}}
+	_, err := renameMigrationInstances(inv, 0, []Rename{{From: "old", To: "taken"}})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRouteRenameUpdatesTypedReferencesWithoutMutatingSource(t *testing.T) {
+	old := &inventory.Root{
+		Routes: map[string]inventory.Route{"network-4-rss": {Hops: []string{"caddy:http", "rss:web"}}},
+		Users:  map[string]inventory.User{"dana": {Access: []string{"network-4-rss"}, Credentials: map[string]inventory.Credential{"default": {Access: []string{"network-4-rss"}}}}},
+		Nodes:  []inventory.Node{{ID: "laptop", Path: "nodes/laptop.yaml", Profiles: map[string]inventory.Profile{"browser": {Access: []string{"network-4-rss"}}}}},
+	}
+	copyOf := *old
+	copyOf.Nodes = append([]inventory.Node(nil), old.Nodes...)
+	refs, err := renameMigrationRoutes(&copyOf, []Rename{{From: "network-4-rss", To: "network-8-rss"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs["network-4-rss"]) != 4 || copyOf.Users["dana"].Access[0] != "network-8-rss" || copyOf.Users["dana"].Credentials["default"].Access[0] != "network-8-rss" || copyOf.Nodes[0].Profiles["browser"].Access[0] != "network-8-rss" {
+		t.Fatalf("renamed snapshot = %+v, refs = %v", copyOf, refs)
+	}
+	if old.Users["dana"].Access[0] != "network-4-rss" || old.Nodes[0].Profiles["browser"].Access[0] != "network-4-rss" {
+		t.Fatal("source inventory was mutated")
+	}
+}
+
+func TestRenameInventoryNetworkUpdatesAllTypedReferencesWithoutMutatingSource(t *testing.T) {
+	old := &inventory.Root{
+		Networks: []string{"network-4", "internet"},
+		Nodes: []inventory.Node{{ID: "server", Path: "nodes/home/server.yaml", Host: "host-a"},
+			{ID: "phone", Path: "nodes/alice/phone.yaml", Host: "host-b"}},
+		Hosts: map[string]inventory.Host{"host-a": {Names: map[string][]inventory.NameRef{"host-a.example.test": {{Endpoint: "network-4"}}}, Endpoints: map[string]inventory.Endpoint{"network-4": {Address: "10.0.1.4"}}}, "host-b": {Reaches: []string{"network-4"}}},
+		Users: map[string]inventory.User{"alice": {Credentials: map[string]inventory.Credential{
+			"first": {Reaches: []string{"network-4"}}, "second": {Reaches: []string{"network-4"}},
+		}}},
+	}
+	copyOf := *old
+	copyOf.Nodes = append([]inventory.Node(nil), old.Nodes...)
+	refs, err := renameInventoryNetwork(&copyOf, "network-4", "network-8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 6 || copyOf.Hosts["host-a"].Names["host-a.example.test"][0].Endpoint != "network-8" || copyOf.Networks[0] != "network-8" || copyOf.Hosts["host-a"].Endpoints["network-8"].Address != "10.0.1.4" || copyOf.Hosts["host-b"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["first"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["second"].Reaches[0] != "network-8" {
+		t.Fatalf("renamed snapshot = %+v, refs = %v", copyOf, refs)
+	}
+	if old.Hosts["host-a"].Names["host-a.example.test"][0].Endpoint != "network-4" || old.Networks[0] != "network-4" || old.Hosts["host-a"].Endpoints["network-4"].Address != "10.0.1.4" || old.Hosts["host-b"].Reaches[0] != "network-4" || old.Users["alice"].Credentials["first"].Reaches[0] != "network-4" {
+		t.Fatal("source inventory was mutated")
+	}
+}
+
+func TestMigrateInstanceRenameRewritesDialsOnEveryNode(t *testing.T) {
+	inv := &inventory.Root{Nodes: []inventory.Node{
+		{ID: "srv", Instances: []inventory.Instance{
+			{ID: "srv/rss-old", Service: "freshrss", Path: "nodes/srv.yaml"},
+			{ID: "srv/digest", Service: "ai-digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-old:http", "llm": "srv/llm:api"}},
+		}},
+		{ID: "other", Instances: []inventory.Instance{
+			{ID: "other/reader", Service: "reader", Path: "nodes/other.yaml", Dials: map[string]string{"feed": "srv/rss-old:http"}},
+		}},
+	}}
+	original := inv.Nodes[1].Instances[0].Dials
+	refs, err := renameMigrationInstances(inv, 0, []Rename{{From: "rss-old", To: "rss-new"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inv.Nodes[0].Instances[1].Dials; got["rss"] != "srv/rss-new:http" || got["llm"] != "srv/llm:api" {
+		t.Fatalf("digest dials = %v", got)
+	}
+	if got := inv.Nodes[1].Instances[0].Dials["feed"]; got != "srv/rss-new:http" {
+		t.Fatalf("reader dial = %q", got)
+	}
+	if original["feed"] != "srv/rss-old:http" {
+		t.Fatal("rename changed the source inventory's dials")
+	}
+	if !strings.Contains(strings.Join(refs["rss-old"], "\n"), "nodes/other.yaml: reader.dials.feed") {
+		t.Fatalf("refs = %v", refs["rss-old"])
+	}
+}
+
+func TestMigrationEditsRewriteDialValue(t *testing.T) {
+	root := t.TempDir()
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "srv.yaml"), `id: srv
+instances:
+  - id: digest
+    service: ai-digest
+    dials:
+      rss: rss-old:http # the reader
+`)
+	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
+	source := []inventory.Instance{{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-old:http"}}}
+	target := []inventory.Instance{{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-new:http"}}}
+	if err := m.patchInstances(source, target); err != nil {
+		t.Fatal(err)
+	}
+	file := m.files["nodes/srv.yaml"]
+	data, err := yaml.Marshal(&file.doc)
+	if err != nil || !file.changed || !strings.Contains(string(data), "rss: rss-new:http # the reader") {
+		t.Fatalf("changed %v, err %v:\n%s", file.changed, err, data)
+	}
+}

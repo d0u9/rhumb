@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/internal/testfixture"
 )
 
 func TestDNSJSONUsesAccessEndpoint(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
-	writeFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    names:\n      host-a.dev.example.test: [{endpoint: internet}]\n    endpoints:\n      internet: {address: origin.example.net}\n")
-	writeFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    names:\n      host-a.dev.example.test: [{endpoint: internet}]\n    endpoints:\n      internet: {address: origin.example.net}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
 host: host-a
 instances:
   - id: web
@@ -20,7 +22,7 @@ instances:
     ports:
       main: {port: 443, published: [web.example.test, files.example.test]}
 `)
-	writeFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\n")
 	var out bytes.Buffer
 	if err := DNS(nil, &out, []string{"internet"}, nil, Settings{Root: root}); err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ instances:
 	if err := DNS(nil, &out, []string{"missing"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
 		t.Fatal("unknown network accepted")
 	}
-	writeFile(t, filepath.Join(root, "names.yaml"), "names: {web.example.test: files.example.test}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {web.example.test: files.example.test}\n")
 	out.Reset()
 	if err := DNS(nil, &out, []string{"internet"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
 		t.Fatal("conflict emitted JSON")
@@ -67,12 +69,12 @@ instances:
 
 func TestOrdinaryDNSExportRejectsConflictsWithoutOutput(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}]\nuniversal: internet\n")
-	writeFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    endpoints:\n      internet: {address: origin.example.net}\n")
-	writeFile(t, filepath.Join(root, "nodes", "node-1.yaml"), "id: node-1\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    ports:\n      main: {port: 53, published: service.example.test}\n")
-	writeFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: dns.tmpl\noutput: dns.txt\n")
-	writeFile(t, filepath.Join(root, "services", "dns", "dns.tmpl"), "partial {{range names \"internet\"}}{{.Name}} {{.Type}} {{.Value}}{{end}}")
-	writeFile(t, filepath.Join(root, "names.yaml"), "names: {service.example.test: missing.example.test}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}]\nuniversal: internet\n")
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    endpoints:\n      internet: {address: origin.example.net}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-1.yaml"), "id: node-1\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    ports:\n      main: {port: 53, published: service.example.test}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: dns.tmpl\noutput: dns.txt\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "dns.tmpl"), "partial {{range names \"internet\"}}{{.Name}} {{.Type}} {{.Value}}{{end}}")
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {service.example.test: missing.example.test}\n")
 	var out bytes.Buffer
 	err := Export(nil, &out, []string{"*"}, map[string]string{"to": "-", "yes": "true"}, Settings{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "duplicate") || out.Len() != 0 {

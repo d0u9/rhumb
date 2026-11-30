@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"bytes"
@@ -7,10 +7,9 @@ import (
 	"sort"
 	"strings"
 
+	yaml "gopkg.in/yaml.v3"
+
 	"github.com/d0u9/rhumb/engine"
-
-	"gopkg.in/yaml.v3"
-
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/target"
 )
@@ -18,27 +17,27 @@ import (
 // The two kinds of move a node migration is. The inventory cannot tell them
 // apart, so the operator names one when the migration starts.
 const (
-	// MigrationRelocate moves the same machine somewhere else: its disks,
+	// Relocate moves the same machine somewhere else: its disks,
 	// Docker volumes and bind paths come along.
-	MigrationRelocate = "relocate"
-	// MigrationReplace moves the node onto another machine, which starts
+	Relocate = "relocate"
+	// Replace moves the node onto another machine, which starts
 	// empty: the data travels as an archive.
-	MigrationReplace = "replace"
+	Replace = "replace"
 )
 
-var MigrationScenarios = []struct{ ID, Label, Detail string }{
-	{MigrationRelocate, "Relocate this machine", "Same hardware at a new place; data stays on its disks"},
-	{MigrationReplace, "Replace with a new machine", "Old hardware retires; data is archived and imported"},
+var Scenarios = []struct{ ID, Label, Detail string }{
+	{Relocate, "Relocate this machine", "Same hardware at a new place; data stays on its disks"},
+	{Replace, "Replace with a new machine", "Old hardware retires; data is archived and imported"},
 }
 
 func parseMigrationScenario(value string) (string, error) {
 	switch value {
-	case MigrationRelocate, MigrationReplace:
+	case Relocate, Replace:
 		return value, nil
 	case "":
-		return MigrationRelocate, nil
+		return Relocate, nil
 	}
-	return "", fmt.Errorf("migration scenario %q: want %s or %s", value, MigrationRelocate, MigrationReplace)
+	return "", fmt.Errorf("migration scenario %q: want %s or %s", value, Relocate, Replace)
 }
 
 // migrationProcedure is what the report's operator steps need beyond the
@@ -94,8 +93,8 @@ type migrationProbe struct {
 	Port                              int
 }
 
-func buildMigrationProcedure(before, after engine.Loaded, oldID, newID, root, secrets string, flags map[string]string, renames map[string]string) migrationProcedure {
-	scenario, _ := parseMigrationScenario(flags["scenario"])
+func buildMigrationProcedure(before, after engine.Loaded, oldID, newID, root, secrets string, scenario string, renames map[string]string) migrationProcedure {
+	scenario, _ = parseMigrationScenario(scenario)
 	p := migrationProcedure{
 		Scenario:     scenario,
 		OldBundle:    "migration-old-" + oldID,
@@ -297,7 +296,7 @@ func migrationArchiveName(target string) string {
 
 func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationAttentionItem) {
 	p := r.Procedure
-	replace := p.Scenario == MigrationReplace
+	replace := p.Scenario == Replace
 	label := func(run migrationRuntime) string {
 		return mdCode(run.Service + "/" + inventory.LocalName(run.Instance))
 	}

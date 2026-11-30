@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"slices"
@@ -46,7 +46,7 @@ func TestMigrationInstanceRenameUpdatesProcessMembers(t *testing.T) {
 			if err := renameMigrationNode(inv, 0, "node-1", targetNode); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := renameMigrationInstances(inv, 0, []instanceChange{{From: "app-a", To: "app-c"}}); err != nil {
+			if _, err := renameMigrationInstances(inv, 0, []Rename{{From: "app-a", To: "app-c"}}); err != nil {
 				t.Fatal(err)
 			}
 			process := inv.Nodes[0].Instances[2]

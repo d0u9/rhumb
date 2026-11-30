@@ -1,10 +1,10 @@
-package cli
+package migrate
 
 import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	yaml "gopkg.in/yaml.v3"
 )
 
 func renameScalars(n *yaml.Node, from, to string) {

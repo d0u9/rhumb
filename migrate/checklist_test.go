@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ func TestMigrationProcedureNamesRenderedUninstallAndInstallPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := &migrationReport{OldID: "nas", NewID: "nas"}
-	rep.Procedure = buildMigrationProcedure(l, l, "nas", "nas", root, "", map[string]string{"node": "from=nas,to=nas"}, nil)
+	rep.Procedure = buildMigrationProcedure(l, l, "nas", "nas", root, "", "", nil)
 	var out bytes.Buffer
 	rep.writeProcedure(&out, nil)
 	got := out.String()
@@ -38,7 +38,7 @@ func TestMigrationProcedureNamesRenderedUninstallAndInstallPaths(t *testing.T) {
 			l.Inv.Nodes[ni].Instances[0].Runtime = "" // host runtime: deploy/ is not rendered
 		}
 	}
-	rep.Procedure = buildMigrationProcedure(l, l, "nas", "nas", root, "", map[string]string{"node": "from=nas,to=nas"}, nil)
+	rep.Procedure = buildMigrationProcedure(l, l, "nas", "nas", root, "", "", nil)
 	out.Reset()
 	rep.writeProcedure(&out, nil)
 	if !strings.Contains(out.String(), "no generated uninstall.sh") {
@@ -79,7 +79,7 @@ func TestMigrationComposeFactsFindsUnnamedContainerByLabel(t *testing.T) {
 func TestMigrationProcedureImportsOnlyWhenReplacing(t *testing.T) {
 	run := migrationRuntime{Service: "freshrss", Instance: "rss", Script: true, Containers: []migrationContainer{migrationNamedContainer("rss")}, Mounts: []migrationMount{{"volume", "/data"}}}
 	rep := &migrationReport{OldID: "network-4-linux-01", NewID: "network-4-linux-02"}
-	rep.Procedure = migrationProcedure{Scenario: MigrationReplace, Old: []migrationRuntime{run}, New: []migrationRuntime{run}, Pair: map[string]string{"rss": "rss"}}
+	rep.Procedure = migrationProcedure{Scenario: Replace, Old: []migrationRuntime{run}, New: []migrationRuntime{run}, Pair: map[string]string{"rss": "rss"}}
 	var out bytes.Buffer
 	rep.writeProcedure(&out, nil)
 	got := out.String()
@@ -93,7 +93,7 @@ func TestMigrationProcedureImportsOnlyWhenReplacing(t *testing.T) {
 			t.Errorf("missing %q in procedure:\n%s", want, got)
 		}
 	}
-	rep.Procedure.Scenario = MigrationRelocate
+	rep.Procedure.Scenario = Relocate
 	out.Reset()
 	rep.writeProcedure(&out, nil)
 	if strings.Contains(out.String(), "-xzpf") || !strings.Contains(out.String(), `(cd "$M/new/network-4-linux-02/freshrss/rss" && ./install.sh)`) {
@@ -124,7 +124,7 @@ func TestMigrationProcedureSkipsOnDemandServices(t *testing.T) {
 	}
 	run := migrationRuntime{Service: "ai-digest", Instance: "digest", Script: true, Containers: containers, Mounts: mounts, OnDemand: onDemand}
 	rep := &migrationReport{OldID: "network-4", NewID: "network-8"}
-	rep.Procedure = migrationProcedure{Scenario: MigrationRelocate, Old: []migrationRuntime{run}, New: []migrationRuntime{run}, Pair: map[string]string{"digest": "digest"}}
+	rep.Procedure = migrationProcedure{Scenario: Relocate, Old: []migrationRuntime{run}, New: []migrationRuntime{run}, Pair: map[string]string{"digest": "digest"}}
 	var out bytes.Buffer
 	rep.writeProcedure(&out, nil)
 	got := out.String()

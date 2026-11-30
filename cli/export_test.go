@@ -2,81 +2,18 @@ package cli
 
 import (
 	"archive/zip"
-	"github.com/d0u9/rhumb/engine"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
-	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/target"
 )
 
-// buildExportableRoot is buildRenderableRoot plus a second, unmanaged-user
-// target, so an export exercises both a node's directory and a bundle named
-// for the person instead.
-func buildExportableRoot(t *testing.T) (root, secretsDir string) {
-	t.Helper()
-	root, secretsDir = buildRenderableRoot(t)
-
-	writeFile(t, filepath.Join(root, "services", "hysteria2", "confgen.yaml"), `
-template: templates/server.yaml.tmpl
-defaults: document
-output: config.yaml
-auth: per-principal
-`)
-	writeFile(t, filepath.Join(root, "services", "hysteria2", "exports", "link", "confgen.yaml"), `
-template: templates/link.tmpl
-defaults: element
-output: share.txt
-`)
-	writeFile(t, filepath.Join(root, "services", "hysteria2", "exports", "link", "templates", "link.tmpl"),
-		"hysteria2://{{ (upstream).address }}:{{ (upstream).port }}\n")
-	writeFile(t, filepath.Join(root, "users.yaml"), `
-users:
-  friend-a:
-    username: yak
-    devices: none
-    access: [sea]
-`)
-	writeFile(t, filepath.Join(root, "routes.yaml"), `
-routes:
-  sea:
-    hops: [srv/u-node-group-09:main]
-`)
-	writeFile(t, filepath.Join(root, "networks.yaml"), `
-networks: [{name: internet}]
-universal: internet
-`)
-
-	inv, err := inventory.Load(root)
-	if err != nil {
-		t.Fatalf("inventory.Load: %v", err)
-	}
-	confRoot, err := confgen.Load(root)
-	if err != nil {
-		t.Fatalf("confgen.Load: %v", err)
-	}
-	manifests := map[string]confgen.Manifest{}
-	for _, svc := range confRoot.Services {
-		manifests[svc.Name] = svc.Manifest
-	}
-	model, err := derive.Derive(inv, manifests)
-	if err != nil {
-		t.Fatalf("derive.Derive: %v", err)
-	}
-	implied := engine.ImpliedSecrets(inv, manifests, model)
-	if err := engine.GenerateSecrets(secretsDir, implied, inv, manifests); err != nil {
-		t.Fatalf("secretstore.Generate: %v", err)
-	}
-
-	return root, secretsDir
-}
-
 func TestExportFolder_WritesUnderEachNodeAndUnmanagedUserDirectory(t *testing.T) {
-	root, secretsDir := buildExportableRoot(t)
+	root, secretsDir := testfixture.BuildExportableRoot(t)
 	r, instances := exportAll(t, root, secretsDir)
 	dest := t.TempDir()
 	if err := ExportFolder(r, instances, dest, false); err != nil {
@@ -103,12 +40,12 @@ func TestExportFolder_WritesUnderEachNodeAndUnmanagedUserDirectory(t *testing.T)
 }
 
 func TestExportFolder_RenderFailureWritesNothing(t *testing.T) {
-	root, secretsDir := buildExportableRoot(t)
+	root, secretsDir := testfixture.BuildExportableRoot(t)
 	// Break the server template so rendering u-node-group-09 fails, after yak-default-sea-hysteria2-link
 	// would already have rendered if instances were processed in the other
 	// order — exportAll sorts, so u-node-group-09 (the broken one) comes
 	// first and yak-default-sea-hysteria2-link must still not be written.
-	writeFile(t, filepath.Join(root, "services", "hysteria2", "templates", "server.yaml.tmpl"),
+	testfixture.WriteFile(t, filepath.Join(root, "services", "hysteria2", "templates", "server.yaml.tmpl"),
 		"{{ required .nonexistent \"required field\" }}")
 	r, instances := exportAll(t, root, secretsDir)
 	dest := t.TempDir()
@@ -123,7 +60,7 @@ func TestExportFolder_RenderFailureWritesNothing(t *testing.T) {
 }
 
 func TestExportFolder_RefusesAnExistingFile(t *testing.T) {
-	root, secretsDir := buildExportableRoot(t)
+	root, secretsDir := testfixture.BuildExportableRoot(t)
 	r, instances := exportAll(t, root, secretsDir)
 
 	dest := t.TempDir()
@@ -136,7 +73,7 @@ func TestExportFolder_RefusesAnExistingFile(t *testing.T) {
 }
 
 func TestExportZip_WritesOneArchiveWithBothEntries(t *testing.T) {
-	root, secretsDir := buildExportableRoot(t)
+	root, secretsDir := testfixture.BuildExportableRoot(t)
 	r, instances := exportAll(t, root, secretsDir)
 
 	zipPath := filepath.Join(t.TempDir(), "export.zip")
@@ -165,8 +102,8 @@ func TestExportZip_WritesOneArchiveWithBothEntries(t *testing.T) {
 }
 
 func TestExportZip_RenderFailureWritesNothing(t *testing.T) {
-	root, secretsDir := buildExportableRoot(t)
-	writeFile(t, filepath.Join(root, "services", "hysteria2", "templates", "server.yaml.tmpl"),
+	root, secretsDir := testfixture.BuildExportableRoot(t)
+	testfixture.WriteFile(t, filepath.Join(root, "services", "hysteria2", "templates", "server.yaml.tmpl"),
 		"{{ required .nonexistent \"required field\" }}")
 	r, instances := exportAll(t, root, secretsDir)
 

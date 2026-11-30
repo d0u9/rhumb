@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/internal/testfixture"
 )
 
 // secretRoot is a generator root with one per-principal service, one person
 // granted a route into it, and a secrets root of its own.
 func secretRoot(t *testing.T) (root, secretsDir string) {
 	t.Helper()
-	return buildSharedRoot(t)
+	return testfixture.BuildSharedRoot(t)
 }
 
 // A path the inventory implies and the tree does not hold is generated, and

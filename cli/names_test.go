@@ -7,13 +7,15 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/migrate"
 )
 
 func TestDNSNamesLoadCheckAndRender(t *testing.T) {
 	root := t.TempDir()
 	secrets := t.TempDir()
-	writeFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: home}, {name: lab}]\nuniversal: home\n")
-	writeFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
+	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: home}, {name: lab}]\nuniversal: home\n")
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
 host: host-a
 instances:
   - id: resolver
@@ -21,7 +23,7 @@ instances:
     ports:
       main: {port: 53, published: service.example.test}
 `)
-	writeFile(t, filepath.Join(root, "hosts.yaml"), `hosts:
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), `hosts:
   host-a:
     names:
       device.example.test:
@@ -38,9 +40,9 @@ instances:
       home: {from: {interface: en, address: home-v4}}
       lab: {from: {interface: en2, address: lab-v4}}
 `)
-	writeFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: device.example.test}\n")
-	writeFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n")
-	writeFile(t, filepath.Join(root, "services", "dns", "templates", "dns.tmpl"), `{{ range names "home" }}{{ .Name }} {{ .Type }} {{ .Value }}
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: device.example.test}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "templates", "dns.tmpl"), `{{ range names "home" }}{{ .Name }} {{ .Type }} {{ .Value }}
 {{ end }}{{ range flatnames "lab" }}{{ .Name }} {{ .Type }} {{ .Value }}
 {{ end }}`)
 	var check bytes.Buffer
@@ -60,12 +62,12 @@ instances:
 	if len(files) != 1 || string(files[0].Bytes) != want {
 		t.Fatalf("rendered %v, want %q", files, want)
 	}
-	before, err := MigrationInputDigest(root)
+	before, err := migrate.InputDigest(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: absent.example.test}\n")
-	after, err := MigrationInputDigest(root)
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: absent.example.test}\n")
+	after, err := migrate.InputDigest(root)
 	if err != nil || before == after {
 		t.Fatalf("DNS alias edit did not invalidate migration inputs: %v", err)
 	}
@@ -73,7 +75,7 @@ instances:
 	if err := Check(&check, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "absent from every network") {
 		t.Fatalf("bad DNS accepted: %v: %s", err, &check)
 	}
-	writeFile(t, filepath.Join(root, "names.yaml"), "names: [")
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: [")
 	check.Reset()
 	if err := Check(&check, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "names.yaml") {
 		t.Fatalf("bad DNS YAML accepted: %v: %s", err, &check)

@@ -573,6 +573,9 @@ one scope; no DNS balancing, PTR or general RRsets are added.
 
 ### Existing machine moves
 
+Migration planning, YAML edits, apply, impact analysis and checklists live in
+the `migrate` package. `cli.Migrate` wires flags and confirmation to that
+package.
 A front end's migrate flow can edit current Host fields for machine moves.
 Interface-IP, MAC, literal endpoint and endpoint-selection edits are separate
 intents. It does not convert configuration formats. Plans record the source host

@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"bytes"
@@ -23,7 +23,7 @@ type migrationSecretCopy struct {
 	digest [32]byte
 }
 
-func planMigrationSecretCopies(before, after engine.Loaded, flags map[string]string, root string) ([]migrationSecretCopy, error) {
+func planMigrationSecretCopies(before, after engine.Loaded, o Options, root string) ([]migrationSecretCopy, error) {
 	oldPaths := engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived)
 	newPaths := engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
 	oldSet, newSet := map[secretstore.Path]bool{}, map[secretstore.Path]bool{}
@@ -33,11 +33,9 @@ func planMigrationSecretCopies(before, after engine.Loaded, flags map[string]str
 	for _, path := range newPaths {
 		newSet[path] = true
 	}
-	changes, err := parseInstanceChanges(flags["instance"])
-	if err != nil {
-		return nil, err
-	}
-	nodeFrom, nodeTo, _ := parseNodeChange(flags["node"])
+	changes := o.Instances
+	nodeFrom, nodeTo := o.Node.From, o.Node.To
+
 	renames := map[string]string{}
 	for _, change := range changes {
 		renames[change.From] = change.To

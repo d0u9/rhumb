@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"bytes"
@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/d0u9/rhumb/engine"
+	yaml "gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
-	"gopkg.in/yaml.v3"
 )
 
 type migrationEdit struct {
@@ -228,7 +228,7 @@ func migrationPublishedEqual(old, next inventory.Ports) bool {
 	return true
 }
 
-func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []NetworkChange) error {
+func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename) error {
 	if len(old.Nodes) != len(next.Nodes) {
 		return fmt.Errorf("migration changed node count")
 	}
@@ -505,7 +505,7 @@ func patchHostYAML(current, before, after *yaml.Node) error {
 	return nil
 }
 
-func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []routeChange) error {
+func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename) error {
 	if reflect.DeepEqual(old.Routes, next.Routes) || len(old.Routes) == 0 && len(next.Routes) == 0 {
 		return nil
 	}
@@ -707,7 +707,7 @@ func (m *migrationYAML) patchUsers(old, next *inventory.Root) error {
 	return nil
 }
 
-func buildMigrationEdits(root string, before, after engine.Loaded, networks []NetworkChange, routes []routeChange) ([]migrationEdit, error) {
+func buildMigrationEdits(root string, before, after engine.Loaded, networks []Rename, routes []Rename) ([]migrationEdit, error) {
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
 	if err := m.patchNodes(before.Inv, after.Inv, networks); err != nil {
 		return nil, err

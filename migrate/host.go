@@ -1,9 +1,7 @@
-package cli
+package migrate
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -20,46 +18,6 @@ type HostChange struct {
 	Network   string `json:"network,omitempty"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-}
-
-func parseHostChanges(raw string) ([]HostChange, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	var changes []HostChange
-	d := json.NewDecoder(strings.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&changes); err != nil {
-		return nil, fmt.Errorf("host edits: %w", err)
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("host edits must contain one JSON array")
-	}
-	seen := map[string]bool{}
-	for _, c := range changes {
-		key := c.Kind + "/" + c.Interface + "/" + c.Address + "/" + c.Network
-		if seen[key] || c.To == "" || c.From == "" {
-			return nil, fmt.Errorf("duplicate or empty host edit %q", key)
-		}
-		seen[key] = true
-		switch c.Kind {
-		case "ip":
-			if c.Interface == "" || c.Address == "" || c.Network != "" {
-				return nil, fmt.Errorf("ip edit needs interface and address")
-			}
-		case "mac":
-			if c.Interface == "" || c.Address != "" || c.Network != "" {
-				return nil, fmt.Errorf("mac edit needs only interface")
-			}
-		case "endpoint", "target":
-			if c.Network == "" || c.Interface != "" || c.Address != "" {
-				return nil, fmt.Errorf("endpoint edit needs only network")
-			}
-		default:
-			return nil, fmt.Errorf("unknown host edit kind %q", c.Kind)
-		}
-	}
-	return changes, nil
 }
 
 func cloneHosts(hosts map[string]inventory.Host) map[string]inventory.Host {
@@ -95,8 +53,8 @@ func cloneHosts(hosts map[string]inventory.Host) map[string]inventory.Host {
 	return out
 }
 
-// HostChangeValue is shared by planning, retry checks and callers.
-func HostChangeValue(h inventory.Host, c HostChange) (string, error) {
+// HostValue is shared by planning, retry checks and callers.
+func HostValue(h inventory.Host, c HostChange) (string, error) {
 	switch c.Kind {
 	case "ip":
 		i, ok := h.Interfaces[c.Interface]
@@ -142,7 +100,7 @@ func applyHostChanges(inv *inventory.Root, index int, changes []HostChange) erro
 	}
 	h := inv.Hosts[n.Host]
 	for _, c := range changes {
-		value, err := HostChangeValue(h, c)
+		value, err := HostValue(h, c)
 		if err != nil {
 			return err
 		}

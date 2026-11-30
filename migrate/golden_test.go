@@ -1,4 +1,4 @@
-package cli_test
+package migrate_test
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/d0u9/rhumb/cli"
 	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/migrate"
 )
 
 var updateMigrate = flag.Bool("update", false, "write the initial migration golden baseline")
@@ -44,7 +45,7 @@ func TestMigrateGolden(t *testing.T) {
 				t.Fatal("report contains no migration checklist")
 			}
 			var snapshot bytes.Buffer
-			err := cli.MigrateSnapshot(nil, &snapshot, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}, func(before, after engine.Loaded) bool {
+			err := migrate.Snapshot(&snapshot, migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{"node-1", "node-0"}, Networks: []migrate.Rename{{"internet", "wan"}}, Instances: []migrate.Rename{{"example-server", "example-renamed"}}, Published: []migrate.PublishedChange{{Instance: "example-server", Port: "main", To: "new.example.com"}}, Hosts: []migrate.HostChange{{Kind: "ip", Interface: "wired", Address: "primary", From: "192.0.2.10", To: "192.0.2.30"}, {Kind: "mac", Interface: "wired", From: "02:00:00:00:00:11", To: "02:00:00:00:00:31"}}, Scenario: scenario}, func(before, after engine.Loaded) bool {
 				for _, side := range []struct {
 					name   string
 					loaded engine.Loaded
@@ -112,13 +113,13 @@ func TestMigrateGolden(t *testing.T) {
 			expected[scenario+"/apply.golden"] = normalize(applied.String())
 		})
 	}
-	checkMigrationGoldenDir(t, filepath.Join("testdata", "migrate"), expected)
+	checkMigrationGoldenDir(t, filepath.Join("testdata"), expected)
 }
 
 func migrationGoldenRoot(t *testing.T) (string, string) {
 	t.Helper()
 	root, secrets := t.TempDir(), t.TempDir()
-	for name, data := range migrationGoldenFiles(t, filepath.Join("testdata", "migrate", "root")) {
+	for name, data := range migrationGoldenFiles(t, filepath.Join("testdata", "root")) {
 		p := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -208,5 +209,32 @@ func checkMigrationGoldenDir(t *testing.T, base string, expected map[string][]by
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestApplyConfirmsThePreparedPreview(t *testing.T) {
+	root, secrets := migrationGoldenRoot(t)
+	before, err := migrate.InputDigest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	confirmed := false
+	o := migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{From: "node-1", To: "node-0"}, Confirm: func(prompt string) (bool, error) {
+		confirmed = true
+		if prompt != "Apply these local inventory edits? [y/N] " || !strings.Contains(out.String(), "> Preview before apply.") {
+			t.Fatal("confirmation did not receive the prepared apply preview")
+		}
+		return false, nil
+	}}
+	if err := migrate.Apply(&out, o); err != nil {
+		t.Fatal(err)
+	}
+	after, err := migrate.InputDigest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !confirmed || before != after || !strings.Contains(out.String(), "Migration cancelled; no files changed.") {
+		t.Fatal("declining the typed plan changed inventory or skipped confirmation")
 	}
 }

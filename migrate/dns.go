@@ -1,4 +1,4 @@
-package cli
+package migrate
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 
 // migrationDNSReview describes inventory evidence only. DNS zones and their
 // current answers are external to conf, so every record action remains a check.
-func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID, newID string, nodeChanged bool, instances []instanceChange) {
+func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID, newID string, nodeChanged bool, instances []Rename) {
 	// Facts are keyed by the instance's ID before the migration, so the
 	// same service compares with itself across a node or instance rename.
 	renamed := map[string]string{}

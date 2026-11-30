@@ -3,15 +3,16 @@ package cli
 import (
 	"bytes"
 	"fmt"
-	"github.com/d0u9/rhumb/bundle"
-	"github.com/d0u9/rhumb/deploy"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	yaml "gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/deploy"
 )
 
 // TestManifest_AgreesWithCompose is the proof that a manifest is enough:

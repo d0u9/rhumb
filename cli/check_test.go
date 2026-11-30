@@ -3,12 +3,14 @@ package cli
 import (
 	"bytes"
 	"errors"
-	"github.com/d0u9/rhumb/engine"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/internal/testfixture"
 )
 
 func checkConfig(root, secrets string) Settings {
@@ -19,8 +21,8 @@ func checkConfig(root, secrets string) Settings {
 // printed the whole inventory when nothing is wrong is a report nobody reads
 // the top of, so success is one line and no error.
 func TestCheckReport_CleanInventory(t *testing.T) {
-	root, secrets := buildInspectRoot(t), t.TempDir()
-	// buildInspectRoot carries a node file that will not parse, on purpose;
+	root, secrets := testfixture.BuildInspectRoot(t), t.TempDir()
+	// testfixture.BuildInspectRoot carries a node file that will not parse, on purpose;
 	// this case is the inventory without it.
 	if err := os.Remove(filepath.Join(root, "nodes", "bad.yaml")); err != nil {
 		t.Fatal(err)
@@ -49,12 +51,12 @@ func TestCheckReport_CleanInventory(t *testing.T) {
 // secret fails mid-export, and an orphaned one is never regenerated and
 // never deleted.
 func TestCheckReport_NamesEveryKindOfProblem(t *testing.T) {
-	root, secrets := buildInspectRoot(t), t.TempDir()
+	root, secrets := testfixture.BuildInspectRoot(t), t.TempDir()
 	if err := writeImplied(t, root, secrets); err != nil {
 		t.Fatal(err)
 	}
 
-	// A node file that will not parse is already in buildInspectRoot.
+	// A node file that will not parse is already in testfixture.BuildInspectRoot.
 	// Add an access list naming a route that does not exist.
 	users := filepath.Join(root, "users.yaml")
 	body, err := os.ReadFile(users)
@@ -113,7 +115,7 @@ func TestCheckReport_NamesEveryKindOfProblem(t *testing.T) {
 // worth one line rather than a clean bill of health.
 func TestCheckReport_WithoutASecretsStore(t *testing.T) {
 	var out bytes.Buffer
-	err := Check(&out, checkConfig(buildInspectRoot(t), ""))
+	err := Check(&out, checkConfig(testfixture.BuildInspectRoot(t), ""))
 	if err == nil {
 		t.Fatalf("report = %q, want an unset the secrets root to count as a problem", out.String())
 	}
@@ -136,7 +138,7 @@ func TestCheckReport_WithoutARoot(t *testing.T) {
 // which is what docs/export.md#targets-and-selectors asks of it.
 func TestTargetReport(t *testing.T) {
 	var out bytes.Buffer
-	if err := Targets(&out, checkConfig(buildInspectRoot(t), "")); err != nil {
+	if err := Targets(&out, checkConfig(testfixture.BuildInspectRoot(t), "")); err != nil {
 		t.Fatalf("Targets: %v", err)
 	}
 	report := out.String()
@@ -178,7 +180,7 @@ func writeImplied(t *testing.T, root, secrets string) error {
 // missing whatever `secret sync` does, so the report must not send someone
 // to a command that will list it and write nothing.
 func TestCheckReport_AnOpaqueSecretIsNotSyncsToGenerate(t *testing.T) {
-	root, secrets := buildInspectRoot(t), t.TempDir()
+	root, secrets := testfixture.BuildInspectRoot(t), t.TempDir()
 	manifest := filepath.Join(root, "services", "ssserver", "confgen.yaml")
 	body, err := os.ReadFile(manifest)
 	if err != nil {
