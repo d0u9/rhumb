@@ -139,6 +139,16 @@ func Build(src, dst string, opt Options) error {
 	if err := mgr.check(svc, platform); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
+	download := downloadFor(m, opt)
+	source := svc.Source()
+	if source == SourceRelease && opt.Binary == "" && download == DownloadInstall {
+		source = sourceReleaseOnMachine
+	}
+	if source == sourceReleaseOnMachine {
+		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
+			return err
+		}
+	}
 	label := Label(m, prefix)
 	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
 		return err
@@ -176,15 +186,11 @@ func Build(src, dst string, opt Options) error {
 			return err
 		}
 	}
-	download := downloadFor(m, opt)
-	source := svc.Source()
 	bin := filepath.Join(dst, "bin", svc.Binary.Name)
 	switch {
 	case opt.Binary != "":
 		source = SourceRelease // carried in the bundle like a release
 		err = copyFile(opt.Binary, bin, 0o755)
-	case source == SourceRelease && download == DownloadInstall:
-		source = sourceReleaseOnMachine
 	case source == SourceRelease && download == DownloadBuild:
 		err = fetch(svc, platform, bin)
 	case source == SourceRelease:

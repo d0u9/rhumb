@@ -158,10 +158,7 @@ func releaseOnMachine(svc Service, platform string) string {
 		version = `$(TAG=$(curl -fsSL https://api.github.com/repos/` + rel.GitHub + `/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1); TAG=${TAG#` + shQuote(prefix) + `}; printf %s "${TAG%` + shQuote(suffix) + `}")`
 	}
 	rel.Version = mark
-	url, err := rel.URLFor(platform)
-	if err != nil {
-		return fmt.Sprintf("echo %s >&2; exit 1", shQuote(err.Error()))
-	}
+	url, _ := rel.URLFor(platform) // Build validated this release and platform.
 	url = strings.ReplaceAll(shQuote(url), mark, `'"$VERSION"'`)
 	name := shQuote(svc.Binary.Name)
 	member := strings.ReplaceAll(shQuote(rel.MemberFor(platform, svc.Binary.Name)), mark, `'"$VERSION"'`)

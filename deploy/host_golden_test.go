@@ -72,6 +72,15 @@ capabilities: [CAP_NET_BIND_SERVICE]
 command: ["/bin/sh", "{conf}/run.sh"]
 schedule: "*:0/15"
 `), 0o600)
+	writeGoldenInput(t, filepath.Join(dir, "example-limited.yaml"), []byte(`binary:
+  name: example-limited
+  release:
+    github: example/limited
+    version: 1.0.0
+    url: example-{target}.tar.gz
+    targets: {linux/amd64: linux-amd64}
+command: ["{bin}/example-limited"]
+`), 0o600)
 	return dir
 }
 
@@ -218,4 +227,24 @@ func TestDescribe_Golden(t *testing.T) {
 	}
 	sort.Strings(lines)
 	checkGolden(t, filepath.Join("testdata", "describe.golden"), strings.Join(lines, "\n")+"\n")
+}
+
+func TestBuildDescribeRefuseUnsupportedRelease(t *testing.T) {
+	defs := goldenDefs(t)
+	c := goldenCase{service: "example-limited", platform: "darwin/arm64"}
+	src := goldenSrc(t, c)
+	opt := goldenOptions(defs, c)
+	m, err := bundle.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "bundle")
+	buildErr := Build(src, dst, opt)
+	describeErr := Describe(m, opt).Err
+	if buildErr == nil || fmt.Sprint(buildErr) != fmt.Sprint(describeErr) {
+		t.Fatalf("Build: %v; Describe: %v", buildErr, describeErr)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("refusal changed the destination: %v", err)
+	}
 }
