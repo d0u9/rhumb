@@ -67,7 +67,7 @@ instances:
       https: 443
     values:
       # Per-route options this reverse proxy adds for its downstream. The
-      # address, the port and the site name are not here: dgs resolves those
+      # address, the port and the site name are not here: rhumb resolves those
       # three from `hops` and the downstream port's `published`.
       sites:
         paste:
@@ -86,7 +86,7 @@ instances:
   # site block on it, and MicroBin writes the same string into
   # MICROBIN_PUBLIC_PATH, so the name is written once and read twice.
   #
-  # `runtime` says what delivers the process, and dgs branches on none of it:
+  # `runtime` says what delivers the process, and rhumb branches on none of it:
   # it is here so that the `bind` below reads correctly. Inside a container
   # 0.0.0.0 is the container's own interfaces, not an open listener — what
   # may actually arrive is the publish address of the port mapping, and this

@@ -1,6 +1,6 @@
 // This file is `rhumb secret sync`: keeping the secrets tree in step with
-// what the inventory implies. The Secrets tab of the inspect page shows the
-// same comparison and writes nothing; this is the half that writes. See
+// what the inventory implies. A front end can show the same comparison
+// without writing; this command applies it. See
 // docs/inventory.md#keeping-the-tree-in-step.
 package cli
 

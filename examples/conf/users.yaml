@@ -2,7 +2,7 @@
 #
 #   access        the routes this person may use, by name
 #   credentials   their credentials, each against a note saying where it is
-#                 used — free text dgs never reads. Omitted, they have one
+#                 used — free text rhumb never reads. Omitted, they have one
 #                 called `default`. A device names which one it uses, and two
 #                 devices naming the same one share a password.
 #   username      the account name services see. Defaults to the key here.

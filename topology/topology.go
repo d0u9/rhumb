@@ -1,7 +1,7 @@
 // Package topology turns an inventory and its derivation into the
 // connectivity graph an embedding program draws: one container per node, one shape per instance, one edge per
-// resolved connection. It reads no filesystem and knows nothing of the TUI
-// or the web page that render it.
+// resolved connection. It reads no filesystem and knows nothing of the
+// front end that renders it.
 package topology
 
 import (

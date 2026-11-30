@@ -1,6 +1,5 @@
-// This file is `rhumb check`: the whole of what the TUI would tell you
-// about an inventory being wrong, written to stdout without opening it. A TUI
-// embedding this package shows the same problems interactively.
+// This file is `rhumb check`: inventory problems written to stdout.
+// A front end can show the same problems interactively.
 package cli
 
 import (
@@ -26,9 +25,8 @@ func (e ErrProblems) Error() string {
 }
 
 // Check runs every check the inventory has and writes what failed.
-// It is the report form of what the TUI shows across its four tabs: a broken
-// file listed rather than dropped, the validation rules, and the secrets
-// store compared against the paths the inventory implies.
+// It lists broken files rather than dropping them, checks validation rules,
+// and compares the secrets store against the paths the inventory implies.
 //
 // It writes nothing on success beyond one line, because a report that prints
 // the whole inventory when the inventory is fine is a report nobody reads

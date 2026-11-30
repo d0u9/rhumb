@@ -13,7 +13,7 @@
 # one thing — the relay serves whoever dials in, this serves the machine.
 #
 # What puts traffic on the relay's port, and any firewall in front of it, is
-# the operator's: dgs renders the configuration and stops there.
+# the operator's: rhumb renders the configuration and stops there.
 
 id: hel1
 instances:

@@ -24,6 +24,7 @@ func TestMigrationProcedureNamesRenderedUninstallAndInstallPaths(t *testing.T) {
 		`(cd "$M/old/nas/samba/samba-nas" && ./uninstall.sh)`,
 		`(cd "$M/new/nas/samba/samba-nas" && ./install.sh)`,
 		"**Scenario: relocate this machine.**",
+		"- [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in procedure:\n%s", want, got)

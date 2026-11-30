@@ -15,9 +15,9 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-// Migrate builds the report for a plan the Migrate tab encodes as
-// flags; "apply" writes it through the same validated plan. It is not a
-// command-line action: the TUI is the only interface.
+// Migrate builds the report for a plan a caller encodes as flags;
+// "apply" writes it through the same validated plan. It is an embedding
+// entry point, not a registered command-line action.
 func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings) error {
 	if flags["apply"] == "true" {
 		return migrateApplyAction(in, out, args, flags, s)
@@ -28,7 +28,7 @@ func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string
 	return MigrateSnapshot(in, out, args, flags, s, nil)
 }
 
-// MigrateSnapshot lets the TUI inspect the same validated before/after
+// MigrateSnapshot lets a caller inspect the same validated before/after
 // inventory used by the report. Returning true stops before report rendering.
 func MigrateSnapshot(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings, snapshot func(before, after engine.Loaded) bool) error {
 	if len(args) != 1 || args[0] != "node" {

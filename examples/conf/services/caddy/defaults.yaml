@@ -13,7 +13,7 @@ default_root: /srv/www/placeholder/current
 
 # Per-route options for the services behind this proxy, by route name. An
 # instance merges its own over these; the address, the port and the site name
-# are not here, because dgs resolves those from the routes.
+# are not here, because rhumb resolves those from the routes.
 sites: {}
 
 # Static sites: each entry a set of names sharing one root.

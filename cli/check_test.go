@@ -45,7 +45,7 @@ func TestCheckReport_CleanInventory(t *testing.T) {
 }
 
 // TestCheckReport_NamesEveryKindOfProblem covers the report's reason to
-// exist: one command that finds what four tabs would have shown. Each of
+// exist: one command that reports every kind of inventory problem. Each of
 // these is silent in a different way — a node file that will not parse drops
 // its instances, a route that does not exist renders nothing, a missing
 // secret fails mid-export, and an orphaned one is never regenerated and

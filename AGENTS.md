@@ -55,6 +55,9 @@ anywhere else in the repository.**
   derivation, rendering, engine, bundle, secret storage, publication,
   deployment and CLI. Reuse existing computations rather than copying them
   into callers.
+- rhumb never names the tools that embed it or a user's private configuration.
+  Output, comments, docs and examples say "a front end" or "a caller";
+  a test guards this.
 - `bundle` defines the manifest schema once and imports no other rhumb
   package. `deploy` imports only `bundle` from rhumb; the manifest is the
   whole contract between export and deployment.

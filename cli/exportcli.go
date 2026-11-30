@@ -1,7 +1,6 @@
-// This file is `rhumb export`: the command-line half of exporting. The
-// TUI half lives on the inspect page (exportflow.go), where the selection is
-// what is marked, or the row under the cursor; here it is a selector, which is what makes an export
-// repeatable. See docs/export.md#exporting-from-the-command-line.
+// This file is `rhumb export`: exporting targets chosen by a selector,
+// which makes an export repeatable. See
+// docs/export.md#exporting-from-the-command-line.
 package cli
 
 import (

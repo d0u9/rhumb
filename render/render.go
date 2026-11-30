@@ -1,7 +1,7 @@
 // Package render turns one target into rendered bytes: a role's defaults,
 // the render context docs/inventory.md#the-render-context pins,
-// and the target itself, run through a template. It knows nothing of the
-// TUI or the filesystem layout — Input carries everything it needs as
+// and the target itself, run through a template. It knows nothing of a
+// front end or the filesystem layout — Input carries everything it needs as
 // already-decoded values and bytes.
 //
 // The rules are in docs/export.md#rendering.

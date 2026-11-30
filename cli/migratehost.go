@@ -95,7 +95,7 @@ func cloneHosts(hosts map[string]inventory.Host) map[string]inventory.Host {
 	return out
 }
 
-// HostChangeValue is shared by planning, retry checks and the TUI.
+// HostChangeValue is shared by planning, retry checks and callers.
 func HostChangeValue(h inventory.Host, c HostChange) (string, error) {
 	switch c.Kind {
 	case "ip":

@@ -407,7 +407,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	for _, address := range p.NewAddresses {
 		fmt.Fprintf(b, "  - %s\n", mdCode(address))
 	}
-	fmt.Fprintf(b, "- [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or open it in a front end such as the `dgs conf` Migrate tab. Then check it and export the new bundle:\n\n  ```sh\n  rhumb check\n  rhumb export node:%s --to %s --yes\n  ssh NEW_HOST 'mkdir -p ~/rhumb-migration/new'\n  rsync -a %s/ NEW_HOST:rhumb-migration/new/\n  ```\n\n",
+	fmt.Fprintf(b, "- [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:\n\n  ```sh\n  rhumb check\n  rhumb export node:%s --to %s --yes\n  ssh NEW_HOST 'mkdir -p ~/rhumb-migration/new'\n  rsync -a %s/ NEW_HOST:rhumb-migration/new/\n  ```\n\n",
 		shellQuote(r.NewID), shellQuote(p.NewBundle), shellQuote(p.NewBundle))
 	b.WriteString("  Keep the `.rhumb-migration-backup-*` path the apply result prints; it is the inventory rollback.\n")
 	if replace {

@@ -573,7 +573,7 @@ one scope; no DNS balancing, PTR or general RRsets are added.
 
 ### Existing machine moves
 
-The dgs Migrate page continues to edit current Host fields for machine moves.
+A front end's migrate flow can edit current Host fields for machine moves.
 Interface-IP, MAC, literal endpoint and endpoint-selection edits are separate
 intents. It does not convert configuration formats. Plans record the source host
 in one current schema; there is no older-plan adapter.

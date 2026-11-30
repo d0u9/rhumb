@@ -16,7 +16,7 @@ import (
 // generated from it by the deployment tool — so every service's containers
 // are started the same way and a service author writes no compose at all.
 // Only a string value may hold an expression, and it is rendered with the
-// instance's view. See plans/deploy.md in the conf repository.
+// instance's view.
 const DockerFilename = "docker.yaml"
 
 // Transports a port may declare in DockerFilename.
