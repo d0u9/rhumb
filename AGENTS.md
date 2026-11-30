@@ -60,6 +60,8 @@ anywhere else in the repository.**
   a test guards this.
 - derive computes graph facts — grants, principals, edges, what authenticates.
   engine only assembles template context from them and never re-decides one.
+- secretstore is storage: paths, files, sync, generate. It imports no inventory
+  or derive. What an inventory implies is engine's.
 - `bundle` defines the manifest schema once and imports no other rhumb
   package. `deploy` imports only `bundle` from rhumb; the manifest is the
   whole contract between export and deployment.

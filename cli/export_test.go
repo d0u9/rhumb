@@ -11,7 +11,6 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -68,8 +67,8 @@ universal: internet
 	if err != nil {
 		t.Fatalf("derive.Derive: %v", err)
 	}
-	implied := secretstore.ImpliedPaths(inv, manifests, model)
-	if err := secretstore.Generate(secretsDir, implied, inv, manifests); err != nil {
+	implied := engine.ImpliedSecrets(inv, manifests, model)
+	if err := engine.GenerateSecrets(secretsDir, implied, inv, manifests); err != nil {
 		t.Fatalf("secretstore.Generate: %v", err)
 	}
 

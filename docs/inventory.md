@@ -2137,6 +2137,11 @@ of credentials.
 
 ## Secrets
 
+`engine.ImpliedSecrets` decides which secret paths should exist, and
+`engine.SecretShape` decides their value shapes and whether they can be
+generated. `secretstore` only stores and retrieves caller-supplied paths and
+values.
+
 One credential is one file. The path is the identity:
 
 ```text
@@ -3092,7 +3097,8 @@ message naming what it read and where it read it.
 ### 5. `secretstore`
 
 The path layout, reading, `sync`, `mv` and `.previous`. Generated values take
-the shape the service declares.
+the shape supplied by the caller; `engine.SecretShape` resolves service
+declarations.
 
 Its tests run over a temporary directory, and the case that matters most is a
 rename: equal counts of new and orphaned paths must produce the `secret mv`

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/d0u9/rhumb/secretstore"
 )
 
 func checkConfig(root, secrets string) Settings {
@@ -169,7 +167,7 @@ func writeImplied(t *testing.T, root, secrets string) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range secretstore.ImpliedPaths(l.Inv, l.Manifests, l.Derived) {
+	for _, p := range engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived) {
 		writeSecret(t, secrets, p.String(), "value")
 	}
 	return nil

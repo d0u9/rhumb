@@ -9,6 +9,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/validate"
@@ -57,7 +58,7 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 
 	// The two files written into the secrets root are not credentials, so
 	// the store is in step rather than holding two orphans.
-	res, err := secretstore.Sync(secrets, secretstore.ImpliedPaths(inv, manifests, model))
+	res, err := secretstore.Sync(secrets, engine.ImpliedSecrets(inv, manifests, model))
 	if err != nil {
 		t.Fatalf("Sync: %v", err)
 	}

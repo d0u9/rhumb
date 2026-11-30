@@ -150,7 +150,7 @@ func previousModTimes(secretsDir string) (map[string]time.Time, error) {
 // missing path is `secret sync`'s to generate, and an orphaned one is a
 // person's to remove or to rename.
 func checkSecrets(l engine.Loaded, secretsDir string) ([]string, error) {
-	implied := secretstore.ImpliedPaths(l.Inv, l.Manifests, l.Derived)
+	implied := engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
 	res, err := secretstore.Sync(secretsDir, implied)
 	if err != nil {
 		return nil, err
@@ -161,7 +161,7 @@ func checkSecrets(l engine.Loaded, secretsDir string) ([]string, error) {
 	// sync` for it is sending them to a command that will list it and write
 	// nothing, so the two are reported apart, as `secret sync` itself
 	// already reports them.
-	generated, opaque := secretstore.Generated(l.Inv, l.Manifests, res.Missing)
+	generated, opaque := engine.GeneratedSecrets(l.Inv, l.Manifests, res.Missing)
 
 	var out []string
 	for _, p := range generated {

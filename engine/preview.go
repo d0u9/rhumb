@@ -336,7 +336,7 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 	// table and no credential under any of its ports: a grant on one of
 	// them implies nothing. Grants still exist — they are who may reach
 	// here, which is a separate fact from who holds a secret — so this
-	// mirrors the same filter secretstore.ImpliedPaths applies, rather than
+	// mirrors the same filter ImpliedSecrets applies, rather than
 	// asking the secrets tree for files nothing ever generates. A web
 	// service behind a reverse proxy is the case: the proxy holds a grant
 	// on its port and no credential for it.

@@ -10,7 +10,6 @@ import (
 	"github.com/d0u9/rhumb/engine"
 
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -114,7 +113,7 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 }
 
 func missingMigrationSecret(before, after engine.Loaded, secrets string) string {
-	paths := append(secretstore.ImpliedPaths(before.Inv, before.Manifests, before.Derived), secretstore.ImpliedPaths(after.Inv, after.Manifests, after.Derived)...)
+	paths := append(engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived), engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)...)
 	if len(paths) == 0 {
 		return ""
 	}
@@ -217,8 +216,8 @@ func exportOutputName(path string) string {
 }
 
 func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) {
-	oldPaths := secretstore.ImpliedPaths(before.Inv, before.Manifests, before.Derived)
-	newPaths := secretstore.ImpliedPaths(after.Inv, after.Manifests, after.Derived)
+	oldPaths := engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived)
+	newPaths := engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
 	oldSet, newSet := map[string]bool{}, map[string]bool{}
 	for _, path := range oldPaths {
 		oldSet[path.String()] = true

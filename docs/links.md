@@ -252,7 +252,7 @@ its `self` and reaches the dialling end through `shared`. A forwarding service
 may not declare `self` today, which [is open](#open-questions).
 
 Today, whether a port authenticates is read from the service alone:
-`secretstore.ImpliedPaths` and the renderer's `principalsFor` both check the
+`engine.ImpliedSecrets` and the renderer's `principalsFor` both check the
 service's top-level `auth`. On the xray manifest above that is `none`, so a
 derived grant alone would make no account secret and no account table for the
 link port. Both have to read the port's own declaration, which is a step of
@@ -438,7 +438,7 @@ fixtures come before step 1 is [open](#open-questions).
    than `From`. A link's `to` port publishes as an entrance does; an edge
    riding a link asks for loopback or nothing, and publication stays the union
    of every caller's need.
-5. **Secrets and accounts**: `secretstore.ImpliedPaths` and `shapeOf`, and the
+5. **Secrets and accounts**: `engine.ImpliedSecrets` and `engine.SecretShape`, and the
    renderer's `principalsFor`, read a link port's own `auth` instead of only
    the service's. Tests: a per-principal link port on a forwarding service
    gets account secrets and an account table, and renaming a link changes no

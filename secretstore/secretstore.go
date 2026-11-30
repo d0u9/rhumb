@@ -1,21 +1,9 @@
-// Package secretstore reads and writes the secrets root: one credential, one
-// file, at <instance>/<port>/<group>/<name>. The group is whose the
-// credential is — a person, or whoever hosts a relaying machine — and the
-// name is which of their identities holds it, so every credential under a
-// port is a <group>/<name> pair and a reader sees whose is whose without
-// knowing what kind of principal each one is. It computes which paths an
-// inventory's derivation implies, compares that against what is on disk,
-// generates what is missing, and never deletes what sync no longer implies.
-//
-// The rules are in docs/inventory.md#secrets.
-//
-// Two things imply a path. A role whose auth is confgen.AuthPerPrincipal
-// implies one per (principal, port) pair derive.Derive already computed. A
-// role's own list implies one <instance>/own/<name> per name, for every
-// instance of that role. Together they are the whole set, so a file under an
-// own/ directory that no name in the list accounts for is reported orphaned
-// like any other — it is a credential a template may still read and sync
-// will never regenerate.
+// Package secretstore reads and writes credentials under a secrets root:
+// <instance>/<port>/<group>/<name> for accounts and <instance>/self/<name>
+// (optionally followed by set keys and fields) for an instance's own values.
+// Sync compares caller-supplied paths with files and never deletes files.
+// Generate accepts value shapes from its caller and refuses to overwrite files.
+// What is implied is the caller's; see engine.ImpliedSecrets.
 package secretstore
 
 import (
@@ -31,8 +19,6 @@ import (
 	"time"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/inventory"
 )
 
 // SelfPort is the reserved port segment an instance's own secrets sit under,
@@ -67,115 +53,6 @@ type Path struct {
 // String is the path relative to the secrets root.
 func (p Path) String() string {
 	return filepath.Join(p.Instance, p.Port, p.Group, p.Name, p.Key, p.Field)
-}
-
-// ImpliedPaths computes every secret path a derivation implies: one file per
-// (principal, port) grant for a role whose auth is per-principal, plus one
-// <instance>/own/<name> file for every name in its role's own list. A role's
-// shared names one of those, so it implies nothing on its own. See the
-// package doc for what it deliberately leaves out beyond that.
-func ImpliedPaths(inv *inventory.Root, manifests map[string]confgen.Manifest, model *derive.Model) []Path {
-	roleOf := map[string]confgen.Manifest{}    // instance ID -> its service's manifest
-	namesOf := map[string][]string{}           // instance ID -> the own secrets it holds
-	keysOf := map[string]map[string][]string{} // instance ID -> set secret -> its keys
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, inst := range n.Instances {
-			if inst.Service == "" {
-				continue // an override, not a real instance.
-			}
-			manifest, ok := manifests[inst.Service]
-			if !ok {
-				continue
-			}
-			roleOf[inst.ID] = manifest
-			// Which of its service's own secrets an instance holds, and
-			// which keys each set has, are both the instance's. See
-			// inventory.Instance.SelfNames and SelfKeys.
-			namesOf[inst.ID] = inst.SelfNames(manifest.Self.Names())
-			keysOf[inst.ID] = inst.SelfKeys()
-		}
-	}
-
-	seen := map[Path]bool{}
-	var out []Path
-	add := func(p Path) {
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-
-	for _, g := range model.Grants {
-		if !derive.PortAuthenticates(roleOf[g.Instance], model, g.Instance, g.Port) {
-			continue
-		}
-		add(Path{Instance: g.Instance, Port: g.Port, Group: g.Principal.Group, Name: g.Principal.Slot})
-	}
-	for id, manifest := range roleOf {
-		for _, name := range namesOf[id] {
-			decl := manifest.Self[name]
-			leaves := func(key string) {
-				fields := decl.FieldNames()
-				if len(fields) == 0 {
-					add(Path{Instance: id, Port: SelfPort, Name: name, Key: key})
-					return
-				}
-				for _, field := range fields {
-					add(Path{Instance: id, Port: SelfPort, Name: name, Key: key, Field: field})
-				}
-			}
-			if !decl.Set {
-				leaves("")
-				continue
-			}
-			// A set with no key declared anywhere implies nothing: the
-			// instance holds none of them yet, which is a thing to say
-			// rather than a thing to guess a name for.
-			for _, key := range keysOf[id][name] {
-				leaves(key)
-			}
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
-	return out
-}
-
-// shapeOf returns the shape one path's value takes, and whether rhumb
-// generates it at all. A principal's credential takes the service's own
-// Secret block; one of an instance's own takes its declaration's, falling
-// back to the service's, and a field takes the field's. A confgen.KindOpaque
-// shape is never generated: see confgen.KindOpaque.
-func shapeOf(inv *inventory.Root, manifests map[string]confgen.Manifest, p Path) (confgen.Secret, bool) {
-	var manifest confgen.Manifest
-	found := false
-	for _, n := range inv.Nodes {
-		for _, inst := range n.Instances {
-			if inst.ID == p.Instance {
-				manifest, found = manifests[inst.Service], true
-			}
-		}
-	}
-	if !found || p.Port != SelfPort {
-		return manifest.Secret, manifest.Secret.Kind != confgen.KindOpaque
-	}
-	decl, ok := manifest.Self[p.Name]
-	if !ok {
-		return manifest.Secret, manifest.Secret.Kind != confgen.KindOpaque
-	}
-	shape := decl.Secret
-	if p.Field != "" {
-		if field, ok := decl.Fields[p.Field]; ok {
-			shape = field
-		}
-	}
-	if shape.Kind == "" && shape.Bytes == 0 {
-		shape = manifest.Secret
-	}
-	return shape, shape.Kind != confgen.KindOpaque
 }
 
 // Result is what Sync found comparing implied paths against a secrets root.
@@ -310,40 +187,21 @@ func isCredentialFile(rel string) bool {
 	return true
 }
 
-// Generated splits missing into the paths Generate would write and the ones
-// it would leave alone: a confgen.KindOpaque shape is a private key or a
-// vendor's keyfile, which nothing here can invent. Both are returned in the
-// order given, so a caller can say what it is about to write before writing
-// it, and name the rest as still missing.
-func Generated(inv *inventory.Root, manifests map[string]confgen.Manifest, missing []Path) (generated, opaque []Path) {
+// Generate writes a fresh value for every path whose shape callback returns
+// true: base64 of Secret.Bytes, or a printable random string otherwise.
+// It skips paths whose callback returns false and never overwrites a file.
+func Generate(root string, missing []Path, shape func(Path) (confgen.Secret, bool)) error {
 	for _, p := range missing {
-		if _, ok := shapeOf(inv, manifests, p); ok {
-			generated = append(generated, p)
-		} else {
-			opaque = append(opaque, p)
-		}
-	}
-	return generated, opaque
-}
-
-// Generate writes a fresh value for every path in missing, taking the shape
-// its instance's service declares — base64 of Secret.Bytes, or a printable
-// random string when the service declares no Secret. It refuses to
-// overwrite a file that already exists.
-func Generate(root string, missing []Path, inv *inventory.Root, manifests map[string]confgen.Manifest) error {
-	for _, p := range missing {
-		shape, generated := shapeOf(inv, manifests, p)
+		spec, generated := shape(p)
 		if !generated {
-			// An opaque value is one nothing but a certificate authority
-			// or a vendor can produce. Its path stays missing, which is
-			// the report someone acts on.
+			// The caller leaves this path for external provisioning.
 			continue
 		}
 		full := filepath.Join(root, p.String())
 		if _, err := os.Stat(full); err == nil {
 			return fmt.Errorf("secretstore: %s already exists, refusing to overwrite", full)
 		}
-		value, err := generateValue(shape)
+		value, err := generateValue(spec)
 		if err != nil {
 			return err
 		}

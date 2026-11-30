@@ -15,17 +15,7 @@ import (
 var updateRender = flag.Bool("update", false, "rewrite render golden files")
 
 func TestRenderGolden(t *testing.T) {
-	roots := map[string]string{
-		"reverse-exit": filepath.Join("..", "docs", "fixtures", "reverse-exit", "conf"),
-		"examples":     filepath.Join("..", "examples", "conf"),
-	}
-	variants, err := filepath.Glob(filepath.Join("..", "docs", "fixtures", "reverse-exit", "variants", "*", "conf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, root := range variants {
-		roots["reverse-exit-"+filepath.Base(filepath.Dir(root))] = root
-	}
+	roots := goldenRoots(t)
 	expected := map[string][]byte{}
 	for name, root := range roots {
 		l, err := Load(root)
@@ -60,7 +50,7 @@ func TestRenderGolden(t *testing.T) {
 			}
 		}
 		secrets := t.TempDir()
-		paths := secretstore.ImpliedPaths(l.Inv, l.Manifests, l.Derived)
+		paths := ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
 		for i, p := range paths {
 			file := filepath.Join(secrets, p.String())
 			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -93,7 +83,31 @@ func TestRenderGolden(t *testing.T) {
 			expected[filepath.Join(name, f.Path+".golden")] = f.Bytes
 		}
 	}
-	base := filepath.Join("testdata", "render")
+	checkGoldenDir(t, filepath.Join("testdata", "render"), expected)
+}
+
+// goldenRoots names every inventory root the engine golden tests read:
+// the reverse-exit fixture, each of its variants, and the examples.
+func goldenRoots(t *testing.T) map[string]string {
+	t.Helper()
+	roots := map[string]string{
+		"reverse-exit": filepath.Join("..", "docs", "fixtures", "reverse-exit", "conf"),
+		"examples":     filepath.Join("..", "examples", "conf"),
+	}
+	variants, err := filepath.Glob(filepath.Join("..", "docs", "fixtures", "reverse-exit", "variants", "*", "conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range variants {
+		roots["reverse-exit-"+filepath.Base(filepath.Dir(root))] = root
+	}
+	return roots
+}
+
+// checkGoldenDir compares expected, by path under base, with the files
+// there, or rewrites them under -update. A file nothing expects is stale.
+func checkGoldenDir(t *testing.T, base string, expected map[string][]byte) {
+	t.Helper()
 	for name, want := range expected {
 		file := filepath.Join(base, name)
 		if *updateRender {
@@ -103,30 +117,27 @@ func TestRenderGolden(t *testing.T) {
 			if err := os.WriteFile(file, want, 0o644); err != nil {
 				t.Fatal(err)
 			}
-		} else {
-			got, err := os.ReadFile(file)
-			if err != nil {
-				t.Errorf("%s: %v; use -update for the initial baseline", name, err)
-				continue
-			}
-			if !bytes.Equal(got, want) {
-				t.Errorf("%s differs\nwant:\n%s\ngot:\n%s", name, got, want)
-			}
+			continue
+		}
+		got, err := os.ReadFile(file)
+		if err != nil {
+			t.Errorf("%s: %v; use -update for the initial baseline", name, err)
+			continue
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s differs\nwant:\n%s\ngot:\n%s", name, got, want)
 		}
 	}
-	err = filepath.WalkDir(base, func(path string, e os.DirEntry, err error) error {
-		if err != nil {
+	err := filepath.WalkDir(base, func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
 			return err
-		}
-		if e.IsDir() {
-			return nil
 		}
 		name, err := filepath.Rel(base, path)
 		if err != nil {
 			return err
 		}
 		if _, ok := expected[name]; !ok {
-			t.Errorf("stale render golden: %s", name)
+			t.Errorf("stale golden: %s", path)
 		}
 		return nil
 	})

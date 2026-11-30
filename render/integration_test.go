@@ -11,6 +11,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/secretstore"
@@ -49,8 +50,8 @@ func TestEndToEnd_OneTargetRenders(t *testing.T) {
 	}
 
 	secretsRoot := t.TempDir()
-	implied := secretstore.ImpliedPaths(inv, manifests, model)
-	if err := secretstore.Generate(secretsRoot, implied, inv, manifests); err != nil {
+	implied := engine.ImpliedSecrets(inv, manifests, model)
+	if err := engine.GenerateSecrets(secretsRoot, implied, inv, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 

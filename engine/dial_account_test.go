@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -123,7 +122,7 @@ func TestDial_AccountOnAuthenticatingPort(t *testing.T) {
 
 	// Secret sync and --check see each client's account as any grant's.
 	implied := map[string]bool{}
-	for _, p := range secretstore.ImpliedPaths(l.Inv, l.Manifests, l.Derived) {
+	for _, p := range ImpliedSecrets(l.Inv, l.Manifests, l.Derived) {
 		implied[p.Instance+"/"+p.Port+"/"+p.Group] = true
 	}
 	for _, group := range []string{"srv-app-01", "srv-hub-01", "yak"} {

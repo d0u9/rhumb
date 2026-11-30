@@ -24,8 +24,8 @@ type migrationSecretCopy struct {
 }
 
 func planMigrationSecretCopies(before, after engine.Loaded, flags map[string]string, root string) ([]migrationSecretCopy, error) {
-	oldPaths := secretstore.ImpliedPaths(before.Inv, before.Manifests, before.Derived)
-	newPaths := secretstore.ImpliedPaths(after.Inv, after.Manifests, after.Derived)
+	oldPaths := engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived)
+	newPaths := engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
 	oldSet, newSet := map[secretstore.Path]bool{}, map[secretstore.Path]bool{}
 	for _, path := range oldPaths {
 		oldSet[path] = true

@@ -10,7 +10,6 @@ import (
 	"github.com/d0u9/rhumb/engine"
 
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/secretstore"
 	"gopkg.in/yaml.v3"
 )
 
@@ -223,7 +222,7 @@ func TestMigratePreviewMarksMissingSecretsUncompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := secretstore.ImpliedPaths(l.Inv, l.Manifests, l.Derived)
+	paths := engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
 	if len(paths) == 0 {
 		t.Fatal("fixture has no implied secrets")
 	}
