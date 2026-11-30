@@ -1,0 +1,6 @@
+id: node-2
+host: host-b
+instances:
+  - id: example-client
+    service: example-client
+    dials: {backend: node-1/example-server:main}

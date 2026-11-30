@@ -1,0 +1,12 @@
+before
+node=node-1 host=host-a networks=map[internet:192.0.2.10]
+ instance=node-1/example-server service=example-server dials=map[] ports=map[main:{8080  [] old.example.com [old.example.com]   map[]}]
+node=node-2 host=host-b networks=map[internet:192.0.2.20]
+ instance=node-2/example-client service=example-client dials=map[backend:node-1/example-server:main] ports=map[]
+host={"Names":null,"Interfaces":{"wired":{"MAC":"02:00:00:00:00:11","Addresses":{"primary":{"Network":"internet","IP":"192.0.2.10","DHCPReservation":false,"Names":null}}}},"Endpoints":{"internet":{"From":{"Interface":"wired","Address":"primary"},"Address":""}},"Reaches":null}
+after
+node=node-0 host=host-a networks=map[wan:192.0.2.30]
+ instance=node-0/example-renamed service=example-server dials=map[] ports=map[main:{8080  [] new.example.com [new.example.com]   map[]}]
+node=node-2 host=host-b networks=map[wan:192.0.2.20]
+ instance=node-2/example-client service=example-client dials=map[backend:node-0/example-renamed:main] ports=map[]
+host={"Names":null,"Interfaces":{"wired":{"MAC":"02:00:00:00:00:31","Addresses":{"primary":{"Network":"wan","IP":"192.0.2.30","DHCPReservation":false,"Names":null}}}},"Endpoints":{"wan":{"From":{"Interface":"wired","Address":"primary"},"Address":""}},"Reaches":null}

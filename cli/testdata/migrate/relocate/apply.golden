@@ -1,0 +1,43 @@
+--- hosts.yaml
+hosts:
+  host-a:
+    interfaces:
+      wired:
+        mac: "02:00:00:00:00:31"
+        addresses:
+          primary: {network: wan, ip: 192.0.2.30}
+    endpoints:
+      wan: {from: {interface: wired, address: primary}}
+  host-b:
+    endpoints:
+      wan: {address: 192.0.2.20}
+--- networks.yaml
+networks: [{name: wan}]
+universal: wan
+--- nodes/node-0.yaml
+id: node-0
+host: host-a
+runtime: docker
+instances:
+  - id: example-renamed
+    service: example-server
+    ports:
+      main: {port: 8080, published: new.example.com}
+--- nodes/node-1.yaml
+(deleted)
+--- nodes/node-2.yaml
+id: node-2
+host: host-b
+instances:
+  - id: example-client
+    service: example-client
+    dials: {backend: node-0/example-renamed:main}
+--- routes.yaml
+routes:
+  example-route:
+    hops: [node-0/example-renamed:main]
+--- secrets
+node-0/example-renamed/main/alice/default
+node-0/example-renamed/main/node-2-example-client/default
+node-1/example-server/main/alice/default
+node-1/example-server/main/node-2-example-client/default

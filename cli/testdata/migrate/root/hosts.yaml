@@ -1,0 +1,12 @@
+hosts:
+  host-a:
+    interfaces:
+      wired:
+        mac: "02:00:00:00:00:11"
+        addresses:
+          primary: {network: internet, ip: 192.0.2.10}
+    endpoints:
+      internet: {from: {interface: wired, address: primary}}
+  host-b:
+    endpoints:
+      internet: {address: 192.0.2.20}

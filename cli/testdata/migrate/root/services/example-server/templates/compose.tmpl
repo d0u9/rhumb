@@ -1,0 +1,7 @@
+services:
+  example-server:
+    image: example/server:1
+    container_name: example-server
+    volumes: ["example-data:/data"]
+volumes:
+  example-data: {}

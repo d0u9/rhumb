@@ -1,0 +1,4 @@
+users:
+  alice:
+    devices: none
+    access: [example-route]

@@ -1,0 +1,8 @@
+auth: per-principal
+secret: {kind: base64, bytes: 32}
+defaults: document
+files:
+  - {template: templates/config.tmpl, output: config.txt}
+  - {template: templates/compose.tmpl, output: compose.yaml}
+  - {template: templates/install.tmpl, output: install.sh}
+  - {template: templates/uninstall.tmpl, output: uninstall.sh}

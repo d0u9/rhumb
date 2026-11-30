@@ -1,0 +1,125 @@
+## 3. Procedure
+
+**Scenario: replace with a new machine.** The new host starts empty; data travels as an archive and phase 4 imports it.
+
+Commands run on the **workstation** holding the generator root, the **old host** and the **new host**. `$M` is the working directory on the hosts:
+
+```sh
+M=~/rhumb-migration
+```
+
+Inventory addresses — before: `internet 192.0.2.10`; after: `wan 192.0.2.30`.
+
+### Phase 1 — Take services offline (old host)
+
+On the workstation, check the inventory and export the bundle the old host runs from:
+
+```sh
+rhumb check
+rhumb export node:'node-1' --to 'migration-old-node-1' --yes
+ssh OLD_HOST 'mkdir -p ~/rhumb-migration/old'
+rsync -a 'migration-old-node-1'/ OLD_HOST:rhumb-migration/old/
+```
+
+Do this before applying the plan: once applied, the inventory no longer has the old node to export. Keep the trailing `/` on the rsync source, or the bundle lands one directory deeper than the paths below.
+
+On the old host, record what runs, then stop each instance. Jobs stop before the services they read. Each block saves the container's mounts first: `uninstall.sh` removes the container, and with it Docker's record of where the data lives.
+
+```sh
+mkdir -p "$M/data"
+docker ps --format '{{.Names}}\t{{.Status}}' > "$M/data/docker-ps.txt"
+```
+
+- [ ] `example-server/example-server`: no generated uninstall.sh; the instance is not containerised or its service has no deployment. Stop it with its own service manager.
+- [ ] `docker ps` lists none of the stopped containers.
+- [ ] Check what each `uninstall.sh` left behind. Each prints a `Preserved:` line naming what it did not delete. Phase 2 archives container mounts only, so compare each path on that line with the mount sources:
+
+  ```sh
+  cut -d'|' -f2 "$M"/data/*/*.mounts | sort -u
+  ```
+
+  A path in this list is archived in phase 2. A path not in it, such as a deploy key under `~/.ssh` or a web root outside the container, is not; copy it to the new host yourself, or the new host starts without it.
+
+### Phase 2 — Back up data (old host)
+
+Archive every mount under its path inside the container, which is the same on both sides. A bind mount of large shared storage (media, home directories) can be left out when the new host mounts the same storage.
+
+Check sizes first, then delete the lines for anything you will not carry:
+
+```sh
+cat "$M"/data/*/*.mounts | cut -d'|' -f2 | sort -u | sudo xargs -r du -sh
+```
+
+No container mount is known. Back up each service's data by hand.
+
+Pack it, then copy the archive off this machine:
+
+```sh
+sudo tar -C ~ -czpf ~/rhumb-migration-data.tgz rhumb-migration/data
+sha256sum ~/rhumb-migration-data.tgz
+```
+
+### Phase 3 — Manual work
+
+- [ ] Resolve each item in [Needs attention](#2.%20Needs%20attention):
+  - [ ] 2.1 Render comparison unavailable
+  - [ ] 2.2 Inventory filename keeps the old node ID
+  - [ ] 2.3 Secret paths change
+  - [ ] 2.4 Instance IDs still contain an old name
+  - [ ] 2.5 DNS records to inspect
+  - [ ] 2.6 Old names in node files
+- [ ] Bring up the new machine: install Docker, and create the external networks, mounts and directories the old host had. `$M/data/*/*.mounts` records what the old containers used.
+- [ ] Configure its interfaces so `ip -brief address` shows:
+  - `wan 192.0.2.30`
+- [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:
+
+  ```sh
+  rhumb check
+  rhumb export node:'node-0' --to 'migration-new-node-0' --yes
+  ssh NEW_HOST 'mkdir -p ~/rhumb-migration/new'
+  rsync -a 'migration-new-node-0'/ NEW_HOST:rhumb-migration/new/
+  ```
+
+  Keep the `.rhumb-migration-backup-*` path the apply result prints; it is the inventory rollback.
+- [ ] Copy `~/rhumb-migration-data.tgz` to the new host, compare its `sha256sum`, and unpack it: `tar -C ~ -xzpf ~/rhumb-migration-data.tgz`.
+- [ ] Review each generated `compose.yaml` and configuration file in the new bundle before running anything.
+
+### Phase 4 — Import data (new host)
+
+`install.sh` creates the volumes and starts the container. Stop it at once, before it fills an empty data set, then unpack each archive into the new mount with the same container path.
+
+No container mount to import.
+
+### Phase 5 — Start services (new host)
+
+Listening services start before the jobs that read them.
+
+- [ ] `example-server/example-renamed`: no generated install.sh; the instance is not containerised or its service has no deployment. Start it with its own service manager.
+
+Other machines whose files change — once the new host works:
+
+- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`. Render not compared: inspect it first.
+
+### Phase 6 — Verify
+
+On the new host:
+
+- [ ] `example-server/example-renamed` runs
+
+DNS, from the networks clients use; section 2 names the expected ingress:
+
+- [ ] `dig +short new.example.com`
+
+- [ ] Each job ran once and wrote what it should; check its logs.
+- [ ] Data is complete: log in, open recent items, compare counts with `$M/data/docker-ps.txt` and what you remember of the old host.
+- [ ] `rhumb check` reports nothing unexpected.
+
+### Rollback
+
+1. Stop the new services with their `uninstall.sh`.
+2. Restore the inventory from the `.rhumb-migration-backup-*` directory the apply result printed.
+3. Bring the old machine back; its disks were not touched.
+4. Reinstall from the old bundle in `$M/old`.
+5. Revert any DNS change you made.
+
+Remove `~/rhumb-migration`, the data archive and retained old secret paths only once rollback is no longer needed.

@@ -1,0 +1,6 @@
+auth: none
+defaults: document
+template: templates/client.tmpl
+output: config.txt
+dials:
+  backend: {service: example-server, port: main}

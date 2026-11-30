@@ -1,0 +1,263 @@
+# Node migration: `node-1` → `node-0`
+
+> Proposed plan. No inventory, secret or DNS change has been made. External DNS was not checked.
+
+- Generator root: `<root>`
+- Inventory file: `nodes/node-1.yaml`
+- Needs attention: 6 item(s)
+
+## Contents
+
+1. [Changes](#1.%20Changes)
+2. [Needs attention](#2.%20Needs%20attention)
+3. [Procedure](#3.%20Procedure)
+
+## 1. Changes
+
+### Inventory
+
+| Change | Before | After |
+|---|---|---|
+| Node ID | `node-1` | `node-0` |
+| Host ip wired/primary | `192.0.2.10` | `192.0.2.30` |
+| Host mac wired | `02:00:00:00:00:11` | `02:00:00:00:00:31` |
+| Network name | `internet` | `wan` |
+| Instance ID | `example-server` | `example-renamed` |
+| Published name example-server:main | `old.example.com` | `new.example.com` |
+
+Host ip wired/primary `192.0.2.10` → `192.0.2.30` rewrites 1 typed reference(s):
+
+- `hosts.yaml: hosts.host-a`
+
+Host mac wired `02:00:00:00:00:11` → `02:00:00:00:00:31` rewrites 1 typed reference(s):
+
+- `hosts.yaml: hosts.host-a`
+
+Network name `internet` → `wan` rewrites 5 typed reference(s):
+
+- `hosts.yaml: hosts.host-a.endpoints.internet`
+- `hosts.yaml: hosts.host-a.interfaces.wired.addresses.primary.ip`
+- `hosts.yaml: hosts.host-b.endpoints.internet`
+- `networks.yaml: networks`
+- `networks.yaml: universal`
+
+Instance ID `example-server` → `example-renamed` rewrites 3 typed reference(s):
+
+- `nodes/node-0.yaml: id`
+- `nodes/node-2.yaml: example-client.dials.backend`
+- `routes.yaml: example-route.hops`
+
+### Route edges
+
+No route edge changes its address, network or port.
+
+### Rendered output
+
+Grouped by the machine each file is installed on or handed to.
+
+#### `node-0`
+
+| Instance | File | Change |
+|---|---|---|
+| `example-server/example-renamed` | — | **not compared**: before: absent; after: secretstore: reading node-1/example-renamed/main/alice/default: open <secrets>/node-1/example-renamed/main/alice/default: no such file or directory |
+
+#### `node-1`
+
+| Instance | File | Change |
+|---|---|---|
+| `example-server/example-server` | `config.txt` | no longer rendered |
+| `example-server/example-server` | `compose.yaml` | no longer rendered |
+| `example-server/example-server` | `install.sh` | no longer rendered |
+| `example-server/example-server` | `uninstall.sh` | no longer rendered |
+| `example-server/example-server` | `manifest.yaml` | no longer rendered |
+
+#### `node-2`
+
+| Instance | File | Change |
+|---|---|---|
+| `example-client/example-client` | — | **not compared**: before: rendered; after: node-2/example-client: dial "backend": secretstore: reading node-1/example-renamed/main/node-2-example-client/default: open <secrets>/node-1/example-renamed/main/node-2-example-client/default: no such file or directory |
+
+### Secret paths
+
+- added: `node-0/example-renamed/main/alice/default`
+- added: `node-0/example-renamed/main/node-2-example-client/default`
+- removed: `node-1/example-server/main/alice/default`
+- removed: `node-1/example-server/main/node-2-example-client/default`
+
+## 2. Needs attention
+
+### 2.1 Render comparison unavailable
+
+These targets could not be rendered, so the plan cannot say whether they change. Treat each as changed: export, inspect and redeploy it.
+
+When an instance is renamed, its secrets reach the new ID only when the plan is applied, so before that `no own secret named` or a missing file under the new ID is expected. Export the target again after applying; only an error that remains then needs fixing.
+
+- `example-server/example-renamed` on `node-0`: before: absent; after: secretstore: reading node-1/example-renamed/main/alice/default: open <secrets>/node-1/example-renamed/main/alice/default: no such file or directory
+- `example-client/example-client` on `node-2`: before: rendered; after: node-2/example-client: dial "backend": secretstore: reading node-1/example-renamed/main/node-2-example-client/default: open <secrets>/node-1/example-renamed/main/node-2-example-client/default: no such file or directory
+
+### 2.2 Inventory filename keeps the old node ID
+
+Apply changes the `id` inside `nodes/node-1.yaml` but keeps the filename. Rename the file by hand afterwards if the name matters to you; nothing reads it as the ID.
+
+### 2.3 Secret paths change
+
+Apply copies each secret to its new path and verifies it; the old files stay for rollback. Until you retire them, `rhumb check` reports the old paths as orphaned and exits non-zero. Investigate every other problem it reports.
+
+- added: `node-0/example-renamed/main/alice/default`
+- added: `node-0/example-renamed/main/node-2-example-client/default`
+- removed: `node-1/example-server/main/alice/default`
+- removed: `node-1/example-server/main/node-2-example-client/default`
+
+### 2.4 Instance IDs still contain an old name
+
+These IDs are not renamed by this plan. Container names, data directories and secret paths are derived from them, so renaming one later is a second migration. Rename them in this plan if they should change.
+
+- `node-1/example-server` contains `node-1` (`nodes/node-1.yaml`)
+
+### 2.5 DNS records to inspect
+
+The inventory has no DNS zone, so every item is a check, not a known change. A backend's private address is a candidate only; the answer normally points at the ingress.
+
+**`new.example.com`** — `example-server/example-server` on port `main`
+
+- Published name: `old.example.com` → `new.example.com`
+- Hosted on: `node-1` → `node-0`
+- Ingress: route `example-route` via `node-1` → route `example-route` via `node-0`
+- Ingress `node-1 → node-0`: `internet 192.0.2.10` → `wan 192.0.2.30`
+
+### 2.6 Old names in node files
+
+Typed fields in this list are already covered by the inventory changes above. Check the opaque `values`, `deploy` settings and comments.
+
+| File | Kind | Found | Line |
+|---|---|---|---|
+| `nodes/node-1.yaml:6` | 配置/模板内容 | `example-server` | `service: example-server` |
+| `nodes/node-2.yaml:6` | 配置/模板内容 | `example-server` | `dials: {backend: node-1/example-server:main}` |
+| `nodes/node-2.yaml:6` | 配置/模板内容 | `node-1` | `dials: {backend: node-1/example-server:main}` |
+
+
+## 3. Procedure
+
+**Scenario: relocate this machine.** The same hardware moves; Docker volumes and bind paths stay on its disks, so phase 4 has nothing to import. The archive from phase 2 is the rollback.
+
+Commands run on the **workstation** holding the generator root and on the **host**, before and after the move. `$M` is the working directory on the hosts:
+
+```sh
+M=~/rhumb-migration
+```
+
+Inventory addresses — before: `internet 192.0.2.10`; after: `wan 192.0.2.30`.
+
+### Phase 1 — Take services offline (old host)
+
+On the workstation, check the inventory and export the bundle the old host runs from:
+
+```sh
+rhumb check
+rhumb export node:'node-1' --to 'migration-old-node-1' --yes
+ssh OLD_HOST 'mkdir -p ~/rhumb-migration/old'
+rsync -a 'migration-old-node-1'/ OLD_HOST:rhumb-migration/old/
+```
+
+Do this before applying the plan: once applied, the inventory no longer has the old node to export. Keep the trailing `/` on the rsync source, or the bundle lands one directory deeper than the paths below.
+
+On the old host, record what runs, then stop each instance. Jobs stop before the services they read. Each block saves the container's mounts first: `uninstall.sh` removes the container, and with it Docker's record of where the data lives.
+
+```sh
+mkdir -p "$M/data"
+docker ps --format '{{.Names}}\t{{.Status}}' > "$M/data/docker-ps.txt"
+```
+
+- [ ] `example-server/example-server`: no generated uninstall.sh; the instance is not containerised or its service has no deployment. Stop it with its own service manager.
+- [ ] `docker ps` lists none of the stopped containers.
+- [ ] Check what each `uninstall.sh` left behind. Each prints a `Preserved:` line naming what it did not delete. Phase 2 archives container mounts only, so compare each path on that line with the mount sources:
+
+  ```sh
+  cut -d'|' -f2 "$M"/data/*/*.mounts | sort -u
+  ```
+
+  A path in this list is archived in phase 2. A path not in it, such as a deploy key under `~/.ssh` or a web root outside the container, is not; it stays where it is on this machine, so a copy is only a safeguard against a damaged disk.
+
+### Phase 2 — Back up data (old host)
+
+Archive every mount under its path inside the container, which is the same on both sides. Nothing here is deleted; this archive is what you restore from if the move damages a disk.
+
+Check sizes first, then delete the lines for anything you will not carry:
+
+```sh
+cat "$M"/data/*/*.mounts | cut -d'|' -f2 | sort -u | sudo xargs -r du -sh
+```
+
+No container mount is known. Back up each service's data by hand.
+
+Pack it, then copy the archive off this machine:
+
+```sh
+sudo tar -C ~ -czpf ~/rhumb-migration-data.tgz rhumb-migration/data
+sha256sum ~/rhumb-migration-data.tgz
+```
+
+### Phase 3 — Manual work
+
+- [ ] Resolve each item in [Needs attention](#2.%20Needs%20attention):
+  - [ ] 2.1 Render comparison unavailable
+  - [ ] 2.2 Inventory filename keeps the old node ID
+  - [ ] 2.3 Secret paths change
+  - [ ] 2.4 Instance IDs still contain an old name
+  - [ ] 2.5 DNS records to inspect
+  - [ ] 2.6 Old names in node files
+- [ ] Shut the machine down, move it and boot it. Configure its interfaces so `ip -brief address` shows:
+  - `wan 192.0.2.30`
+- [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:
+
+  ```sh
+  rhumb check
+  rhumb export node:'node-0' --to 'migration-new-node-0' --yes
+  ssh NEW_HOST 'mkdir -p ~/rhumb-migration/new'
+  rsync -a 'migration-new-node-0'/ NEW_HOST:rhumb-migration/new/
+  ```
+
+  Keep the `.rhumb-migration-backup-*` path the apply result prints; it is the inventory rollback.
+- [ ] Review each generated `compose.yaml` and configuration file in the new bundle before running anything.
+
+### Phase 4 — Import data (new host)
+
+Nothing to import: the data is still on this machine. Confirm the volumes survived the move:
+
+```sh
+docker volume ls
+```
+
+### Phase 5 — Start services (new host)
+
+Listening services start before the jobs that read them.
+
+- [ ] `example-server/example-renamed`: no generated install.sh; the instance is not containerised or its service has no deployment. Start it with its own service manager.
+
+Other machines whose files change — once the new host works:
+
+- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`. Render not compared: inspect it first.
+
+### Phase 6 — Verify
+
+On the new host:
+
+- [ ] `example-server/example-renamed` runs
+
+DNS, from the networks clients use; section 2 names the expected ingress:
+
+- [ ] `dig +short new.example.com`
+
+- [ ] Each job ran once and wrote what it should; check its logs.
+- [ ] Data is complete: log in, open recent items, compare counts with `$M/data/docker-ps.txt` and what you remember of the old host.
+- [ ] `rhumb check` reports nothing unexpected.
+
+### Rollback
+
+1. Stop the new services with their `uninstall.sh`.
+2. Restore the inventory from the `.rhumb-migration-backup-*` directory the apply result printed.
+3. Restore the old network settings.
+4. Reinstall from the old bundle in `$M/old`; if a disk was damaged, import `~/rhumb-migration-data.tgz` first as in the replace procedure.
+5. Revert any DNS change you made.
+
+Remove `~/rhumb-migration`, the data archive and retained old secret paths only once rollback is no longer needed.

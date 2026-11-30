@@ -1,0 +1,3 @@
+{{ (node).id }}
+{{ range principals "main" }}{{ .Name }}={{ .Secret }}
+{{ end }}
