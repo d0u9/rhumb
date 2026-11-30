@@ -53,9 +53,13 @@ func scheduleTestPath(t *testing.T) string {
 }
 
 func TestHostCtlUsage(t *testing.T) {
-	for _, svc := range []string{"example-path", "example-schedule"} {
-		t.Run(svc, func(t *testing.T) {
-			ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: svc, platform: "linux/amd64"})
+	for _, c := range []goldenCase{
+		{service: "example-path", platform: "linux/amd64"},
+		{service: "example-schedule", platform: "linux/amd64"},
+		{service: "example-path", platform: "darwin/arm64"},
+	} {
+		t.Run(c.name(), func(t *testing.T) {
+			ctl := goldenBuild(t, goldenDefs(t), c)
 			file := filepath.Join(t.TempDir(), "ctl")
 			writeGoldenInput(t, file, []byte(ctl), 0o700)
 			cmd := exec.Command("sh", file, "unknown-verb")
@@ -70,20 +74,18 @@ func TestHostCtlUsage(t *testing.T) {
 			if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 2 {
 				t.Fatalf("usage: %v, %s", err, out)
 			}
-			scheduled := svc == "example-schedule"
-			if scheduled {
-				var want strings.Builder
-				for _, line := range strings.Split(ctl, "\n")[1:] {
-					if strings.HasPrefix(line, "# The bundle may") {
-						break
-					}
-					want.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "#"), " ") + "\n")
+			scheduled := c.service == "example-schedule"
+			var want strings.Builder
+			for _, line := range strings.Split(ctl, "\n")[1:] {
+				if strings.HasPrefix(line, "# The bundle may") {
+					break
 				}
-				if string(out) != want.String() {
-					t.Fatalf("usage=%q, want %q", out, want.String())
-				}
+				want.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "#"), " ") + "\n")
 			}
-			if strings.Contains(string(out), "set -eu") || (scheduled && strings.Contains(string(out), "The bundle may")) || strings.Contains(string(out), "trigger") != scheduled {
+			if string(out) != want.String() {
+				t.Fatalf("usage=%q, want %q", out, want.String())
+			}
+			if strings.Contains(string(out), "set -eu") || strings.Contains(string(out), "The bundle may") || strings.Contains(string(out), "trigger") != scheduled {
 				t.Fatalf("wrong usage: %s", out)
 			}
 		})

@@ -205,5 +205,5 @@ link) link
 	done ;;
 unlink) unlink_shims ;;
 run) mkdir -p "$DIR/var"; cd "$DIR/var"; set -- "$BIN"'/example-client' '-c' "$DIR/conf"'/config.json'; exec "$@" ;;
-*) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) sed -n '2,$ { p; /^#$/ { x; /./q; s/^$/header/; x; }; }' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
