@@ -63,13 +63,6 @@ func (t Target) String() string {
 // and carrying its parse error, since a node file that will not parse names
 // no instances to list individually.
 func List(inv *inventory.Root, model *derive.Model) []Target {
-	owner := map[string]string{}
-	for _, n := range inv.Nodes {
-		if n.Broken == "" {
-			owner[n.ID] = n.Owner
-		}
-	}
-
 	var out []Target
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
@@ -102,7 +95,7 @@ func List(inv *inventory.Root, model *derive.Model) []Target {
 	for _, ci := range model.ExportInstances {
 		out = append(out, Target{
 			Node:     ci.Node,
-			User:     valueOr(ci.User, owner[ci.Node]),
+			User:     ci.User,
 			Service:  ci.Service,
 			Export:   ci.Export,
 			Profile:  ci.Profile,

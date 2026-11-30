@@ -55,7 +55,7 @@ func TestUpstreamGrantPrincipal(t *testing.T) {
 				}
 				if tc.derived != "" {
 					for _, ci := range model.ExportInstances {
-						if e.FromInstance == ci.ID && (ci.Node == tc.derived || ci.User == tc.derived) {
+						if e.FromInstance == ci.ID && (ci.Node == tc.derived || ci.Node == "" && ci.User == tc.derived) {
 							edge = e
 							break
 						}

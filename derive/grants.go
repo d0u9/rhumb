@@ -45,20 +45,11 @@ func (m *Model) bindUpstreamGrants(inv *inventory.Root, instances map[string]ins
 			if !ok {
 				continue
 			}
-			owner := ci.User
-			if ci.Node != "" {
-				for _, n := range inv.Nodes {
-					if n.ID == ci.Node && n.Broken == "" {
-						owner = n.Owner
-						break
-					}
-				}
-			}
-			user, ok := inv.Users[owner]
+			user, ok := inv.Users[ci.User]
 			if !ok {
 				continue
 			}
-			principal = credentialPrincipal(user, owner, ci.Credential, manifests[to.inst.Service])
+			principal = credentialPrincipal(user, ci.User, ci.Credential, manifests[to.inst.Service])
 		} else {
 			from, ok := instances[e.From.Instance]
 			if !ok || forwards(e.From.Instance, instances, manifests) {

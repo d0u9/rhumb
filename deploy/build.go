@@ -143,8 +143,6 @@ func Build(src, dst string, opt Options) error {
 	source := svc.Source()
 	if source == SourceRelease && opt.Binary == "" && download == DownloadInstall {
 		source = sourceReleaseOnMachine
-	}
-	if source == sourceReleaseOnMachine {
 		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
 			return err
 		}

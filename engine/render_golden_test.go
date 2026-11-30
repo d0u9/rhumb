@@ -5,8 +5,6 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -29,13 +27,7 @@ func TestRenderGolden(t *testing.T) {
 		roots["reverse-exit-"+filepath.Base(filepath.Dir(root))] = root
 	}
 	expected := map[string][]byte{}
-	names := make([]string, 0, len(roots))
-	for name := range roots {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		root := roots[name]
+	for name, root := range roots {
 		l, err := Load(root)
 		if err != nil {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
@@ -94,24 +86,11 @@ func TestRenderGolden(t *testing.T) {
 			ids = append(ids, tg.Instance)
 		}
 		files, err := renderer.RenderAll(ids)
-		if err == nil {
-			for _, f := range files {
-				expected[filepath.Join(name, f.Path+".golden")] = f.Bytes
-			}
-		} else {
-			// Keep the aggregate failure and still pin every target's own result.
-			normalize := func(err error) []byte { return []byte(strings.ReplaceAll(err.Error(), secrets, "<secrets>") + "\n") }
-			expected[filepath.Join(name, "render-error.golden")] = normalize(err)
-			for _, id := range ids {
-				files, err := renderer.RenderAll([]string{id})
-				if err != nil {
-					expected[filepath.Join(name, "errors", id+".golden")] = normalize(err)
-					continue
-				}
-				for _, f := range files {
-					expected[filepath.Join(name, f.Path+".golden")] = f.Bytes
-				}
-			}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, f := range files {
+			expected[filepath.Join(name, f.Path+".golden")] = f.Bytes
 		}
 	}
 	base := filepath.Join("testdata", "render")

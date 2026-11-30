@@ -81,12 +81,10 @@ type Graph struct {
 func Build(inv *inventory.Root, model *derive.Model) *Graph {
 	g := &Graph{}
 
-	owner := map[string]string{}
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
 			continue
 		}
-		owner[n.ID] = n.Owner
 		g.Containers = append(g.Containers, Container{ID: n.ID, Owner: n.Owner, Group: n.Group})
 
 		for _, inst := range n.Instances {
@@ -103,15 +101,11 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 	}
 
 	for _, ci := range model.ExportInstances {
-		shapeOwner := ci.User
-		if shapeOwner == "" {
-			shapeOwner = owner[ci.Node]
-		}
 		g.Shapes = append(g.Shapes, Shape{
 			Instance:  ci.ID,
 			Service:   ci.Export,
 			Container: ci.Node,
-			Owner:     shapeOwner,
+			Owner:     ci.User,
 		})
 	}
 

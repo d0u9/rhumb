@@ -215,7 +215,7 @@ link) link{{/* Only a custom tool renames plist keys: a default build keeps
 	done{{end}} ;;
 unlink) unlink_shims ;;
 run) mkdir -p "$DIR/var"; cd "$DIR/var"; set -- {{.Args}}; exec "$@" ;;
-*) sed -n '2,$ { p; /^#$/ { x; /./q; s/^$/header/; x; }; }' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 `
 

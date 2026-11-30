@@ -482,15 +482,10 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 		creds = edge.To
 	}
 
-	// A hop into a service whose inbound side does not authenticate has no
-	// credential to read: a grant on one of its ports implies nothing, and
-	// there is no file under it. Asking anyway is how a reverse proxy in
-	// front of a web service used to fail — it dials a port that
-	// authenticates nobody.
-	authenticates := granted && !relaying
-
+	// derive grants nothing to a forwarder or at a port that authenticates
+	// nobody, so there is a credential to read exactly when there is a grant.
 	var secret string
-	if m.SecretsDir != "" && slot != "" && authenticates {
+	if m.SecretsDir != "" && granted {
 		v, err := secretstore.ReadValue(m.SecretsDir, secretstore.Path{
 			Instance: m.secretID(creds.Instance), Port: creds.Port, Group: group, Name: slot,
 		})

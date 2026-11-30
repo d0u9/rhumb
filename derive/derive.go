@@ -89,8 +89,8 @@ type ExportInstance struct {
 	// would otherwise write one file over the other.
 	ID string
 	// Node is the owning node's ID, empty for an unmanaged user (who has no
-	// node file). User is the owning unmanaged user's map key, empty for a
-	// managed device. Exactly one of the two is set.
+	// node file). User is the owning user's map key, set for both: for a
+	// managed device it is the node's owner.
 	Node string
 	User string
 	// Export is how this file is written: one of the ways the entry hop's
@@ -476,7 +476,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 						}
 						if !found {
 							ci := ExportInstance{
-								ID: derivedID, Node: nodeID, Credential: credential,
+								ID: derivedID, Node: nodeID, User: key, Credential: credential,
 								Service: use.runs, Routes: []string{routeName},
 								Profile: use.profile, Values: use.values,
 								Ports: use.ports, Bind: use.bind,
@@ -506,7 +506,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 							derivedID += "-" + use.profile
 						}
 						ci := ExportInstance{
-							ID: derivedID, Node: nodeID, Credential: credential,
+							ID: derivedID, Node: nodeID, User: key, Credential: credential,
 							Service: terminal.inst.Service, Export: export, Routes: []string{routeName},
 							Profile: use.profile, Values: use.values,
 						}
