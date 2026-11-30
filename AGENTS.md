@@ -58,6 +58,8 @@ anywhere else in the repository.**
 - rhumb never names the tools that embed it or a user's private configuration.
   Output, comments, docs and examples say "a front end" or "a caller";
   a test guards this.
+- derive computes graph facts — grants, principals, edges, what authenticates.
+  engine only assembles template context from them and never re-decides one.
 - `bundle` defines the manifest schema once and imports no other rhumb
   package. `deploy` imports only `bundle` from rhumb; the manifest is the
   whole contract between export and deployment.

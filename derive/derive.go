@@ -3,6 +3,8 @@
 // their resolved addresses, grants and per-port principal tables. It is a
 // pure function of an already-parsed inventory and the service manifests
 // its routes' entry hops name — it touches no filesystem itself.
+// UpstreamGrant answers which credential an edge uses; DialGrant answers
+// which account an instance holds on a port it dials.
 //
 // The rules are in docs/inventory.md#what-is-derived and
 // docs/inventory.md#networks-and-how-an-address-is-chosen.
@@ -120,7 +122,9 @@ type ExportInstance struct {
 // Edge is one resolved hop-to-hop connection: either between two adjacent
 // hops of a route, or from an export instance to the route's entry hop.
 type Edge struct {
-	Route string
+	// upstreamGrant is bound from the generated grants after deduplication.
+	upstreamGrant *Grant
+	Route         string
 	// From is the empty Hop for the edge out of an export instance;
 	// FromInstance names it instead.
 	From         Hop
@@ -413,11 +417,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 				if !user.OpensRoute(credential, routeName) {
 					continue
 				}
-				principal := Principal{
-					Kind: PrincipalUser, ID: key + "/" + credential,
-					Name:  accountName(user, key, credential, manifest),
-					Group: key, Slot: credential,
-				}
+				principal := credentialPrincipal(user, key, credential, manifest)
 				m.Grants = append(m.Grants, Grant{Principal: principal, Instance: terminalHop.Instance, Port: terminalHop.Port})
 			}
 
@@ -658,6 +658,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 
 	dialGrants(instances, manifests, m)
 	m.Grants = dedupeGrants(m.Grants)
+	m.bindUpstreamGrants(inv, instances, manifests)
 	sort.SliceStable(m.LinkMappings, func(i, j int) bool {
 		a, b := m.LinkMappings[i], m.LinkMappings[j]
 		if a.Link != b.Link {
@@ -676,12 +677,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 func upstreamPrincipal(inv *inventory.Root, inst inventory.Instance, terminal confgen.Manifest) Principal {
 	if inst.Principal != "" {
 		if user, ok := inv.Users[inst.Principal]; ok {
-			return Principal{
-				Kind:  PrincipalUser,
-				ID:    inst.Principal + "/" + inventory.DefaultCredential,
-				Name:  accountName(user, inst.Principal, inventory.DefaultCredential, terminal),
-				Group: inst.Principal, Slot: inventory.DefaultCredential,
-			}
+			return credentialPrincipal(user, inst.Principal, inventory.DefaultCredential, terminal)
 		}
 	}
 	return Principal{
@@ -786,4 +782,11 @@ func accountName(user inventory.User, key, credential string, terminal confgen.M
 		return user.UsernameOr(key)
 	}
 	return user.Account(key, credential)
+}
+
+// credentialPrincipal is the identity used both when granting a user's
+// credential and when selecting that credential for a derived export edge.
+func credentialPrincipal(user inventory.User, key, credential string, terminal confgen.Manifest) Principal {
+	return Principal{Kind: PrincipalUser, ID: key + "/" + credential,
+		Name: accountName(user, key, credential, terminal), Group: key, Slot: credential}
 }

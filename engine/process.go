@@ -13,7 +13,7 @@ import (
 // would for an instance that is its own process.
 func (m Renderer) memberFor(id string) (render.Member, error) {
 	inst, node := m.realInstance(id)
-	if inst == nil {
+	if inst == nil || inst.Service == "" {
 		return render.Member{}, fmt.Errorf("process member %s: not found", id)
 	}
 	manifest, ok := m.Data.Manifests[inst.Service]

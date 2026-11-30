@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -320,12 +321,8 @@ func containerValues(c inventory.ContainerNetwork, address string) map[string]an
 // instance.
 func (m Renderer) principalsFor(instance string) (map[string][]render.Principal, error) {
 	var ports inventory.Ports
-	for _, n := range m.Data.Inv.Nodes {
-		for _, inst := range n.Instances {
-			if inst.ID == instance {
-				ports = inst.Ports
-			}
-		}
+	if inst := m.InstanceByID(instance); inst != nil {
+		ports = inst.Ports
 	}
 	if len(ports) == 0 {
 		return nil, nil
@@ -472,28 +469,8 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 		relaying = m.Data.Manifests[inst.Service].Forwards
 	}
 
-	var group, slot string
-	if e := edge; e.FromInstance != "" {
-		// A derived client instance's principal is a device or an unmanaged
-		// user — found the same way secretstore paths are.
-		group, slot = principalFor(m, instance)
-	} else {
-		// An authored instance normally owns its upstream identity. A
-		// principal binding makes it carry that user's default identity
-		// instead; derive has already made the same choice for the grant.
-		//
-		// A principal naming nobody falls back to the instance's own
-		// identity, which is the fallback derive takes too: validate
-		// reports the name, and the two must agree on the path until it
-		// is fixed, or the check report shows a credential missing from
-		// somewhere it was never going to be written.
-		group, slot = instance, inventory.DefaultCredential
-		if inst := m.InstanceByID(instance); inst != nil && inst.Principal != "" {
-			if _, ok := m.Data.Inv.Users[inst.Principal]; ok {
-				group = inst.Principal
-			}
-		}
-	}
+	g, granted := m.Data.Derived.UpstreamGrant(edge)
+	group, slot, account := g.Principal.Group, g.Principal.Slot, g.Principal.Name
 
 	// Where the credential comes from. It is the hop this instance dials for
 	// every ordinary edge, and the hop behind it when that one forwards: a
@@ -510,10 +487,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// there is no file under it. Asking anyway is how a reverse proxy in
 	// front of a web service used to fail — it dials a port that
 	// authenticates nobody.
-	var authenticates bool
-	if to := m.InstanceByID(creds.Instance); to != nil && !relaying {
-		authenticates = m.Data.Manifests[to.Service].Auth == confgen.AuthPerPrincipal
-	}
+	authenticates := granted && !relaying
 
 	var secret string
 	if m.SecretsDir != "" && slot != "" && authenticates {
@@ -524,19 +498,6 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 			return nil, err
 		}
 		secret = v
-	}
-
-	// The account name the upstream's own table calls this principal. A
-	// protocol whose client sends a user name as well as a secret —
-	// Hysteria2's userpass, a share URI's userinfo — needs the name the
-	// server will match, not the path segment the secret is filed under.
-	account := slot
-	for _, g := range m.Data.Derived.Grants {
-		if g.Instance == creds.Instance && g.Port == creds.Port &&
-			g.Principal.Group == group && g.Principal.Slot == slot {
-			account = g.Principal.Name
-			break
-		}
 	}
 
 	out := map[string]any{"address": edge.Address, "port": edge.Port, "secret": secret, "account": account}
@@ -618,15 +579,11 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 // it, in the order it writes them, or nil when it hands out nothing. See
 // docs/inventory.md#a-secret-several-people-hold.
 func destinationSelf(m Renderer, instance, port string) []string {
-	for _, n := range m.Data.Inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, inst := range n.Instances {
-			if inst.ID == instance {
-				return inst.Ports[port].Self
-			}
-		}
+	inst, node := m.realInstance(instance)
+	// Retain this read's Broken exclusion; diagnostic lookups elsewhere
+	// intentionally still find instances from broken nodes.
+	if inst != nil && node.Broken == "" {
+		return inst.Ports[port].Self
 	}
 	return nil
 }
@@ -646,26 +603,6 @@ func lookupSelf(self map[string]any, ref inventory.SelfRef) (string, bool) {
 		return s, ok
 	}
 	return "", false
-}
-
-// principalFor finds the principal kind and identifier a derived client
-// instance grants as, on its own entry edge.
-func principalFor(m Renderer, instance string) (group, slot string) {
-	for _, ci := range m.Data.Derived.ExportInstances {
-		if ci.ID != instance {
-			continue
-		}
-		if ci.Node == "" {
-			return ci.User, ci.Credential
-		}
-		for _, n := range m.Data.Inv.Nodes {
-			if n.ID == ci.Node && n.Broken == "" {
-				return n.Owner, ci.Credential
-			}
-		}
-		return "", ""
-	}
-	return "", ""
 }
 
 // Renderer is everything rendering one target needs and nothing else: the
@@ -700,22 +637,13 @@ func (m Renderer) routesOf(instance string) []string {
 		}
 		var out []string
 		for _, r := range ci.Routes {
-			if containsString(only, r) {
+			if slices.Contains(only, r) {
 				out = append(out, r)
 			}
 		}
 		return out
 	}
 	return nil
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // storedAt is where p is stored, after secretInstance.
@@ -810,16 +738,11 @@ func (m Renderer) publishedAt(instance, port string) string {
 	return inst.Ports[port].Published
 }
 
-// InstanceByID finds a real instance in the inventory.
+// InstanceByID finds an authored instance or override in the inventory.
+// Keep broken nodes visible here for diagnostic callers.
 func (m Renderer) InstanceByID(instance string) *inventory.Instance {
-	for _, n := range m.Data.Inv.Nodes {
-		for i := range n.Instances {
-			if n.Instances[i].ID == instance {
-				return &n.Instances[i]
-			}
-		}
-	}
-	return nil
+	inst, _ := m.realInstance(instance)
+	return inst
 }
 
 // artefact is one file a render writes: the rendered bytes, the name they
@@ -949,7 +872,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error) {
 	from, fromNode := m.realInstance(instance)
-	if from == nil || len(from.Dials) == 0 {
+	if from == nil || from.Service == "" || len(from.Dials) == 0 {
 		return nil, nil
 	}
 	out := map[string]render.Downstream{}
@@ -959,7 +882,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
 		to, toNode := m.realInstance(hop.Instance)
-		if to == nil {
+		if to == nil || to.Service == "" {
 			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)
 		}
 		addr, _, err := derive.ResolveAddress(m.Data.Inv, *from, fromNode, *to, toNode)
@@ -977,7 +900,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 		// own account, derived from the dial itself. A missing secret fails
 		// the render as any other grant's does.
 		// Without a secrets root, as for any upstream, the secret is empty.
-		if g, ok := m.dialGrant(instance, hop); ok {
+		if g, ok := m.Data.Derived.DialGrant(instance, hop); ok {
 			var v string
 			if m.SecretsDir != "" {
 				v, err = secretstore.ReadValue(m.SecretsDir, m.storedAt(secretstore.Path{
@@ -994,22 +917,12 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 	return out, nil
 }
 
-// dialGrant is the grant instance holds, as itself, on the port hop dials.
-func (m Renderer) dialGrant(instance string, hop derive.Hop) (derive.Grant, bool) {
-	for _, g := range m.Data.Derived.Grants {
-		if g.Instance == hop.Instance && g.Port == hop.Port &&
-			g.Principal.Kind == derive.PrincipalInstance && g.Principal.ID == instance {
-			return g, true
-		}
-	}
-	return derive.Grant{}, false
-}
-
-// realInstance finds a real instance and the node it runs on.
+// realInstance finds an authored instance or override and its node.
+// Like InstanceByID, it retains broken nodes for diagnostic callers.
 func (m Renderer) realInstance(instance string) (*inventory.Instance, inventory.Node) {
 	for _, n := range m.Data.Inv.Nodes {
 		for i := range n.Instances {
-			if n.Instances[i].ID == instance && n.Instances[i].Service != "" {
+			if n.Instances[i].ID == instance {
 				return &n.Instances[i], n
 			}
 		}
