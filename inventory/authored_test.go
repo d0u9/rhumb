@@ -1,0 +1,73 @@
+package inventory
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// authoredOnly lists every inventory field no file writes directly. Each is
+// parse bookkeeping or a normalised form of what a file says. A derived fact
+// does not belong here: it lives in derive.Model. Growing this list is a
+// design change; see AGENTS.md "Model integrity".
+var authoredOnly = map[string]bool{
+	"Credential.AccessWritten": true,
+	"Instance.ID":              true,
+	"Instance.Members":         true,
+	"Instance.Path":            true,
+	"Node.Broken":              true,
+	"Node.Group":               true,
+	"Node.Instances":           true,
+	"Node.Networks":            true,
+	"Node.Path":                true,
+	"Node.Reaches":             true,
+	"Port.Names":               true,
+	"Port.Published":           true,
+	"Profile.AccessWritten":    true,
+	"Route.Scope":              true,
+	"User.AccessWritten":       true,
+	// Known violations: derive fills these into authored data. Remove each
+	// line with the change that moves its fact into derive.Model.
+	"Instance.DialsDerived":     true,
+	"Instance.PrincipalDerived": true,
+}
+
+func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {
+	set := token.NewFileSet()
+	pkgs, err := parser.ParseDir(set, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, pkg := range pkgs {
+		ast.Inspect(pkg, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			st, ok := spec.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, f := range st.Fields.List {
+				if f.Tag == nil || !strings.Contains(f.Tag.Value, `yaml:"-"`) {
+					continue
+				}
+				for _, name := range f.Names {
+					found = append(found, spec.Name.Name+"."+name.Name)
+				}
+			}
+			return true
+		})
+	}
+	sort.Strings(found)
+	for _, f := range found {
+		if !authoredOnly[f] {
+			t.Errorf("%s is not written by any file: a derived fact belongs in derive.Model, not in inventory", f)
+		}
+	}
+}
