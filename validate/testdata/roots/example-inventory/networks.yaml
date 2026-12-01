@@ -1,0 +1,3 @@
+networks:
+  - {name: example-lan, subnet: example-invalid}
+universal: example-undefined

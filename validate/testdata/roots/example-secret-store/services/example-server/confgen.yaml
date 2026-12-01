@@ -1,0 +1,3 @@
+auth: per-principal
+template: example.txt.tmpl
+output: example.txt

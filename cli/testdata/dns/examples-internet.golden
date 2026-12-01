@@ -1,0 +1,35 @@
+{
+  "network": "internet",
+  "records": [
+    {
+      "name": "eq.example.net",
+      "type": "CNAME",
+      "value": "sea1.example.net",
+      "source": "sea1/eq-sea01:users"
+    },
+    {
+      "name": "host-a.dev.example.net",
+      "type": "CNAME",
+      "value": "host-a.example.net",
+      "source": "hosts.yaml: hosts.host-a.names.host-a.dev.example.net"
+    },
+    {
+      "name": "paste.example.com",
+      "type": "CNAME",
+      "value": "sea1.example.net",
+      "source": "sea1/example-paste-sea01:web"
+    },
+    {
+      "name": "relay.example.net",
+      "type": "CNAME",
+      "value": "hel1.example.net",
+      "source": "hel1/fwd-hel01:eq"
+    },
+    {
+      "name": "xs.example.net",
+      "type": "CNAME",
+      "value": "sea1.example.net",
+      "source": "sea1/xs-sea01:users"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[edges]
+{"Route":"home-exit","From":{"Instance":"nce/relay-nce","Port":"home"},"FromInstance":"","To":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Network":"","Container":"","Port":8388,"Link":"home-nce","Dialer":"home/agent-home","Terminal":{"Instance":"home/xs-home","Port":"users"}}
+{"Route":"sea-exit","From":{"Instance":"nce/tunnel-nce","Port":"sea"},"FromInstance":"","To":{"Instance":"sea/xs-sea","Port":"users"},"Address":"127.0.0.1","Network":"","Container":"","Port":8388,"Link":"nce-sea","Dialer":"sea/tunnel-sea","Terminal":{"Instance":"sea/xs-sea","Port":"users"}}
+[grants]
+{"Principal":{"Kind":"instance","ID":"home/agent-home","Name":"home-agent-home","Group":"home-agent-home","Slot":"default"},"Instance":"nce/relay-nce","Port":"agents"}
+{"Principal":{"Kind":"instance","ID":"nce/tunnel-nce","Name":"nce-tunnel-nce","Group":"nce-tunnel-nce","Slot":"default"},"Instance":"sea/tunnel-sea","Port":"tunnel"}
+{"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"home/xs-home","Port":"users"}
+{"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"sea/xs-sea","Port":"users"}
+[export instances]
+[links]
+{"Name":"home-nce","From":"home/agent-home","To":{"Instance":"nce/relay-nce","Port":"agents"},"Address":"nce.example.net","Network":"internet","Port":40000}
+{"Name":"nce-sea","From":"nce/tunnel-nce","To":{"Instance":"sea/tunnel-sea","Port":"tunnel"},"Address":"sea.example.net","Network":"internet","Port":443}
+[link mappings]
+{"Link":"home-nce","Key":"relay-nce.home--xs-home.users","Entrance":{"Instance":"nce/relay-nce","Port":"home"},"Target":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["home-exit"]}
+{"Link":"nce-sea","Key":"tunnel-nce.sea--xs-sea.users","Entrance":{"Instance":"nce/tunnel-nce","Port":"sea"},"Target":{"Instance":"sea/xs-sea","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["sea-exit"]}

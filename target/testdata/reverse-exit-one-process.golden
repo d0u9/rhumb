@@ -1,0 +1,63 @@
+[
+  {
+    "Node": "home",
+    "User": "",
+    "Service": "reverse-agent",
+    "Export": "",
+    "Profile": "",
+    "Instance": "home/agent-home",
+    "Routes": [
+      "home-exit"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "home",
+    "User": "",
+    "Service": "example-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "home/xs-home",
+    "Routes": [
+      "home-exit"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "nce",
+    "User": "",
+    "Service": "example-tunnel",
+    "Export": "",
+    "Profile": "",
+    "Instance": "nce/example-tunnel-nce",
+    "Routes": [
+      "home-exit",
+      "sea-exit"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea",
+    "User": "",
+    "Service": "tunnel-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea/tunnel-sea",
+    "Routes": [
+      "sea-exit"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea",
+    "User": "",
+    "Service": "example-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea/xs-sea",
+    "Routes": [
+      "sea-exit"
+    ],
+    "Broken": ""
+  }
+]

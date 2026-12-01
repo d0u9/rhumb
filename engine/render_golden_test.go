@@ -4,9 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/golden"
@@ -17,10 +15,10 @@ import (
 var updateRender = flag.Bool("update", false, "rewrite render golden files")
 
 func TestRenderGolden(t *testing.T) {
-	roots := goldenRoots(t)
+	roots := golden.Roots(t)
 	expected := map[string][]byte{}
 	for name, root := range roots {
-		root = fakeRoot(t, root)
+		root = golden.FakeRoot(t, root)
 		l, err := Load(root)
 		if err != nil {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
@@ -82,74 +80,4 @@ func TestRenderGolden(t *testing.T) {
 		}
 	}
 	golden.CheckDir(t, filepath.Join("testdata", "render"), expected, *updateRender)
-}
-
-// goldenRoots names every inventory root the engine golden tests read:
-// the reverse-exit fixture, each of its variants, and the examples.
-func goldenRoots(t *testing.T) map[string]string {
-	t.Helper()
-	roots := map[string]string{
-		"reverse-exit": filepath.Join("..", "docs", "fixtures", "reverse-exit", "conf"),
-		"examples":     filepath.Join("..", "examples", "conf"),
-	}
-	variants, err := filepath.Glob(filepath.Join("..", "docs", "fixtures", "reverse-exit", "variants", "*", "conf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, root := range variants {
-		roots["reverse-exit-"+filepath.Base(filepath.Dir(root))] = root
-	}
-	return roots
-}
-
-// realNames are the programs the fixtures and examples are written for.
-// fakeRoot renames them, so no golden names a real program.
-var realNames = regexp.MustCompile(`MICROBIN|microbin|Caddyfile|caddy|hysteria2|hysteria|hy2|ssserver|sslocal|\bss\b|smbpasswd|smbd|\bsmb\b|SMB|Samba|samba|realm|xray|sing-box|singbox|Shadowsocks|shadowsocks|ghcr\.io`)
-
-var fakeNames = map[string]string{
-	"MICROBIN": "PASTE", "microbin": "example-paste",
-	"Caddyfile": "Proxyfile", "caddy": "example-proxy",
-	"hysteria2": "example-quic", "hysteria": "example-quic", "hy2": "eq",
-	"ssserver": "example-server", "sslocal": "example-local", "ss": "xs",
-	"smbpasswd": "sharepasswd", "smbd": "shared", "smb": "share", "SMB": "SHARE",
-	"Samba": "Example-share", "samba": "example-share",
-	"realm": "example-relay", "xray": "example-tunnel",
-	"sing-box": "example-app", "singbox": "example-app",
-	"Shadowsocks": "Example-tunnel", "shadowsocks": "example-tunnel",
-	"ghcr.io": "registry.example.com",
-}
-
-// fakeRoot copies root with every real program name in its paths and
-// text files replaced by an invented one.
-func fakeRoot(t *testing.T, root string) string {
-	t.Helper()
-	rename := func(s string) string {
-		return realNames.ReplaceAllStringFunc(s, func(m string) string { return fakeNames[m] })
-	}
-	dst := t.TempDir()
-	err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if utf8.Valid(data) {
-			data = []byte(rename(string(data)))
-		}
-		out := filepath.Join(dst, rename(rel))
-		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(out, data, 0o600)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dst
 }

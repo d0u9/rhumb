@@ -1,0 +1,52 @@
+[
+  {
+    "Node": "home",
+    "User": "",
+    "Service": "reverse-agent",
+    "Export": "",
+    "Profile": "",
+    "Instance": "home/agent-home",
+    "Routes": [
+      "home-exit",
+      "home-out-nce"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "home",
+    "User": "",
+    "Service": "example-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "home/xs-home",
+    "Routes": [
+      "home-exit"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "nce",
+    "User": "",
+    "Service": "reverse-relay",
+    "Export": "",
+    "Profile": "",
+    "Instance": "nce/relay-nce",
+    "Routes": [
+      "home-exit",
+      "home-out-nce"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "nce",
+    "User": "",
+    "Service": "example-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "nce/xs-nce",
+    "Routes": [
+      "home-out-nce"
+    ],
+    "Broken": ""
+  }
+]

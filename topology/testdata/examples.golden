@@ -1,0 +1,286 @@
+{
+  "Containers": [
+    {
+      "ID": "hel1",
+      "Owner": "",
+      "Group": "cloud"
+    },
+    {
+      "ID": "laptop",
+      "Owner": "alice",
+      "Group": "alice"
+    },
+    {
+      "ID": "nas",
+      "Owner": "",
+      "Group": "home"
+    },
+    {
+      "ID": "phone",
+      "Owner": "alice",
+      "Group": "alice"
+    },
+    {
+      "ID": "sea1",
+      "Owner": "",
+      "Group": "cloud"
+    }
+  ],
+  "Shapes": [
+    {
+      "Instance": "bob-default-hel-sea-01-eq-example-quic-link",
+      "Service": "link",
+      "Container": "",
+      "Owner": "bob"
+    },
+    {
+      "Instance": "bob-default-hel-sea-01-xs-example-server-link",
+      "Service": "link",
+      "Container": "",
+      "Owner": "bob"
+    },
+    {
+      "Instance": "bob-default-sea-01-eq-example-quic-link",
+      "Service": "link",
+      "Container": "",
+      "Owner": "bob"
+    },
+    {
+      "Instance": "bob-default-sea-01-xs-example-server-link",
+      "Service": "link",
+      "Container": "",
+      "Owner": "bob"
+    },
+    {
+      "Instance": "guest-default-sea-01-xs-example-server-link",
+      "Service": "link",
+      "Container": "",
+      "Owner": "guest"
+    },
+    {
+      "Instance": "hel1/example-local-hel01",
+      "Service": "example-local",
+      "Container": "hel1",
+      "Owner": ""
+    },
+    {
+      "Instance": "hel1/fwd-hel01",
+      "Service": "example-relay",
+      "Container": "hel1",
+      "Owner": ""
+    },
+    {
+      "Instance": "laptop-browser",
+      "Service": "",
+      "Container": "laptop",
+      "Owner": "alice"
+    },
+    {
+      "Instance": "laptop-sea-01-xs-example-server-json-example-app",
+      "Service": "json",
+      "Container": "laptop",
+      "Owner": "alice"
+    },
+    {
+      "Instance": "nas/example-share-nas",
+      "Service": "example-share",
+      "Container": "nas",
+      "Owner": ""
+    },
+    {
+      "Instance": "phone-sea-01-eq-example-quic-link",
+      "Service": "link",
+      "Container": "phone",
+      "Owner": "alice"
+    },
+    {
+      "Instance": "phone-sea-01-xs-example-server-link",
+      "Service": "link",
+      "Container": "phone",
+      "Owner": "alice"
+    },
+    {
+      "Instance": "sea1/eq-sea01",
+      "Service": "example-quic",
+      "Container": "sea1",
+      "Owner": ""
+    },
+    {
+      "Instance": "sea1/example-paste-sea01",
+      "Service": "example-paste",
+      "Container": "sea1",
+      "Owner": ""
+    },
+    {
+      "Instance": "sea1/example-proxy-sea01",
+      "Service": "example-proxy",
+      "Container": "sea1",
+      "Owner": ""
+    },
+    {
+      "Instance": "sea1/xs-sea01",
+      "Service": "example-server",
+      "Container": "sea1",
+      "Owner": ""
+    }
+  ],
+  "Edges": [
+    {
+      "Route": "hel-sea-01-eq",
+      "From": "bob-default-hel-sea-01-eq-example-quic-link",
+      "To": "hel1/fwd-hel01",
+      "ToPort": "eq",
+      "Address": "hel1.example.net",
+      "Port": 443,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "hel-sea-01-xs",
+      "From": "bob-default-hel-sea-01-xs-example-server-link",
+      "To": "hel1/fwd-hel01",
+      "ToPort": "xs",
+      "Address": "hel1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-eq",
+      "From": "bob-default-sea-01-eq-example-quic-link",
+      "To": "sea1/eq-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 443,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-xs",
+      "From": "bob-default-sea-01-xs-example-server-link",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-xs",
+      "From": "guest-default-sea-01-xs-example-server-link",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "hel-local-sea-01-xs",
+      "From": "hel1/example-local-hel01",
+      "To": "sea1/xs-sea01",
+      "ToPort": "relays",
+      "Address": "sea1.example.net",
+      "Port": 52146,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "hel-sea-01-eq",
+      "From": "hel1/fwd-hel01",
+      "To": "sea1/eq-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 443,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "hel-sea-01-xs",
+      "From": "hel1/fwd-hel01",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-xs",
+      "From": "laptop-browser",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-xs",
+      "From": "laptop-sea-01-xs-example-server-json-example-app",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-eq",
+      "From": "phone-sea-01-eq-example-quic-link",
+      "To": "sea1/eq-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 443,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "sea-01-xs",
+      "From": "phone-sea-01-xs-example-server-link",
+      "To": "sea1/xs-sea01",
+      "ToPort": "users",
+      "Address": "sea1.example.net",
+      "Port": 38250,
+      "Network": "internet",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "paste",
+      "From": "sea1/example-proxy-sea01",
+      "To": "sea1/example-paste-sea01",
+      "ToPort": "web",
+      "Address": "127.0.0.1",
+      "Port": 8080,
+      "Network": "",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    }
+  ],
+  "Links": null
+}

@@ -1,0 +1,35 @@
+{
+  "network": "home",
+  "records": [
+    {
+      "name": "files.home.test",
+      "type": "CNAME",
+      "value": "nas.home.test",
+      "source": "names.yaml: names.files.home.test"
+    },
+    {
+      "name": "nas-wifi.home.test",
+      "type": "A",
+      "value": "10.0.0.11",
+      "source": "hosts.yaml: hosts.nas.interfaces.wifi.addresses.home-v4.names"
+    },
+    {
+      "name": "nas-wired.home.test",
+      "type": "A",
+      "value": "10.0.0.10",
+      "source": "hosts.yaml: hosts.nas.interfaces.wired.addresses.home-v4.names"
+    },
+    {
+      "name": "nas.home.test",
+      "type": "CNAME",
+      "value": "nas-wired.home.test",
+      "source": "hosts.yaml: hosts.nas.names.nas.home.test"
+    },
+    {
+      "name": "printer.home.test",
+      "type": "A",
+      "value": "10.0.0.20",
+      "source": "hosts.yaml: hosts.printer.interfaces.lan.addresses.home-v4.names"
+    }
+  ]
+}

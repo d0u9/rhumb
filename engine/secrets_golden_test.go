@@ -14,10 +14,10 @@ import (
 
 // Uses the render golden suite's -update flag; random values never enter a golden.
 func TestSecretsGolden(t *testing.T) {
-	roots := goldenRoots(t)
+	roots := golden.Roots(t)
 	expected := map[string][]byte{}
 	for name, root := range roots {
-		l, err := Load(fakeRoot(t, root))
+		l, err := Load(golden.FakeRoot(t, root))
 		if err != nil {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
 			continue

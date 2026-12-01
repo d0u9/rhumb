@@ -1,0 +1,1 @@
+derive: route "home-exit": nce and home share no reachable network (nce reaches internet, home reaches lan, internet)

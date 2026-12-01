@@ -1,0 +1,2 @@
+networks: [{name: example-lan}]
+universal: example-lan

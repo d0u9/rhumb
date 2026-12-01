@@ -1,0 +1,11 @@
+hosts:
+  host-a:
+    interfaces:
+      example-lan:
+        addresses:
+          example-ip: {network: example-lan, ip: 192.0.2.10}
+  host-b:
+    interfaces:
+      example-lan:
+        addresses:
+          example-ip: {network: example-lan, ip: 192.0.2.10}

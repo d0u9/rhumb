@@ -1,0 +1,108 @@
+{
+  "Containers": [
+    {
+      "ID": "home",
+      "Owner": "",
+      "Group": "home"
+    },
+    {
+      "ID": "nce",
+      "Owner": "",
+      "Group": "cloud"
+    },
+    {
+      "ID": "phone",
+      "Owner": "alice",
+      "Group": "alice"
+    },
+    {
+      "ID": "sea",
+      "Owner": "",
+      "Group": "cloud"
+    }
+  ],
+  "Shapes": [
+    {
+      "Instance": "home/agent-home",
+      "Service": "reverse-agent",
+      "Container": "home",
+      "Owner": ""
+    },
+    {
+      "Instance": "home/xs-home",
+      "Service": "example-server",
+      "Container": "home",
+      "Owner": ""
+    },
+    {
+      "Instance": "nce/example-tunnel-nce",
+      "Service": "example-tunnel",
+      "Container": "nce",
+      "Owner": ""
+    },
+    {
+      "Instance": "nce/relay-nce",
+      "Service": "reverse-relay",
+      "Container": "nce",
+      "Owner": ""
+    },
+    {
+      "Instance": "nce/tunnel-nce",
+      "Service": "tunnel-client",
+      "Container": "nce",
+      "Owner": ""
+    },
+    {
+      "Instance": "sea/tunnel-sea",
+      "Service": "tunnel-server",
+      "Container": "sea",
+      "Owner": ""
+    },
+    {
+      "Instance": "sea/xs-sea",
+      "Service": "example-server",
+      "Container": "sea",
+      "Owner": ""
+    }
+  ],
+  "Edges": [
+    {
+      "Route": "home-exit",
+      "From": "nce/relay-nce",
+      "To": "home/xs-home",
+      "ToPort": "users",
+      "Address": "127.0.0.1",
+      "Port": 8388,
+      "Network": "",
+      "Container": "",
+      "Link": "home-nce",
+      "Dialer": "home/agent-home"
+    },
+    {
+      "Route": "sea-exit",
+      "From": "nce/tunnel-nce",
+      "To": "sea/xs-sea",
+      "ToPort": "users",
+      "Address": "127.0.0.1",
+      "Port": 8388,
+      "Network": "",
+      "Container": "",
+      "Link": "nce-sea",
+      "Dialer": "sea/tunnel-sea"
+    }
+  ],
+  "Links": [
+    {
+      "Name": "home-nce",
+      "From": "home/agent-home",
+      "To": "nce/relay-nce",
+      "ToPort": "agents"
+    },
+    {
+      "Name": "nce-sea",
+      "From": "nce/tunnel-nce",
+      "To": "sea/tunnel-sea",
+      "ToPort": "tunnel"
+    }
+  ]
+}

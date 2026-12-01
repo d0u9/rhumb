@@ -1,0 +1,4 @@
+hosts:
+  host-a:
+    endpoints:
+      example-lan: {address: 192.0.2.10}

@@ -1,0 +1,9 @@
+instance "host-a/example-by-name" needs the shared secrets of host-a/example-backend-a:web, which hands out none
+instance "host-a/example-by-name" reaches host-a/example-backend-a:web in route "example-named", which declares no published name to tell it apart from the other downstreams
+instance "host-a/example-by-port" dispatches by port, and its port "web" has different successors in routes "example-forward-a" and "example-forward-b": a port listens for one next hop
+instance "host-a/example-single" has different successors in routes "example-single-a" and "example-single-b" — rule-based routing is not supported; a service that is one entrance for several routes declares downstreams: many
+node "host-a": host-a/example-collision-a:web, host-a/example-collision-b:web bind the same address, port and protocol (:8005/tcp)
+published name "example-collision.test" is declared by host-a/example-collision-a:web and host-a/example-collision-b:web, both on 8005/tcp
+route "example-forward-terminal" ends on "host-a/example-by-port", which forwards: a relay terminates nothing, so the route needs a hop after it
+route "example-missing-port": hop "host-a/example-backend-a:example-missing": instance "host-a/example-backend-a" has no port "example-missing"
+route "example-repeat" names instance "host-a/example-backend-a" twice

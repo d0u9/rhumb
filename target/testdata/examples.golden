@@ -1,0 +1,198 @@
+[
+  {
+    "Node": "",
+    "User": "bob",
+    "Service": "example-quic",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "bob-default-hel-sea-01-eq-example-quic-link",
+    "Routes": [
+      "hel-sea-01-eq"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "",
+    "User": "bob",
+    "Service": "example-server",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "bob-default-hel-sea-01-xs-example-server-link",
+    "Routes": [
+      "hel-sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "",
+    "User": "bob",
+    "Service": "example-quic",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "bob-default-sea-01-eq-example-quic-link",
+    "Routes": [
+      "sea-01-eq"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "",
+    "User": "bob",
+    "Service": "example-server",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "bob-default-sea-01-xs-example-server-link",
+    "Routes": [
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "",
+    "User": "guest",
+    "Service": "example-server",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "guest-default-sea-01-xs-example-server-link",
+    "Routes": [
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "hel1",
+    "User": "",
+    "Service": "example-local",
+    "Export": "",
+    "Profile": "",
+    "Instance": "hel1/example-local-hel01",
+    "Routes": [
+      "hel-local-sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "hel1",
+    "User": "",
+    "Service": "example-relay",
+    "Export": "",
+    "Profile": "",
+    "Instance": "hel1/fwd-hel01",
+    "Routes": [
+      "hel-sea-01-eq",
+      "hel-sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "laptop",
+    "User": "alice",
+    "Service": "example-local",
+    "Export": "",
+    "Profile": "browser",
+    "Instance": "laptop-browser",
+    "Routes": [
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "laptop",
+    "User": "alice",
+    "Service": "example-server",
+    "Export": "json",
+    "Profile": "example-app",
+    "Instance": "laptop-sea-01-xs-example-server-json-example-app",
+    "Routes": [
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "nas",
+    "User": "",
+    "Service": "example-share",
+    "Export": "",
+    "Profile": "",
+    "Instance": "nas/example-share-nas",
+    "Routes": [
+      "files"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "phone",
+    "User": "alice",
+    "Service": "example-quic",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "phone-sea-01-eq-example-quic-link",
+    "Routes": [
+      "sea-01-eq"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "phone",
+    "User": "alice",
+    "Service": "example-server",
+    "Export": "link",
+    "Profile": "",
+    "Instance": "phone-sea-01-xs-example-server-link",
+    "Routes": [
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea1",
+    "User": "",
+    "Service": "example-quic",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea1/eq-sea01",
+    "Routes": [
+      "hel-sea-01-eq",
+      "sea-01-eq"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea1",
+    "User": "",
+    "Service": "example-paste",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea1/example-paste-sea01",
+    "Routes": [
+      "paste"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea1",
+    "User": "",
+    "Service": "example-proxy",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea1/example-proxy-sea01",
+    "Routes": [
+      "paste"
+    ],
+    "Broken": ""
+  },
+  {
+    "Node": "sea1",
+    "User": "",
+    "Service": "example-server",
+    "Export": "",
+    "Profile": "",
+    "Instance": "sea1/xs-sea01",
+    "Routes": [
+      "hel-local-sea-01-xs",
+      "hel-sea-01-xs",
+      "sea-01-xs"
+    ],
+    "Broken": ""
+  }
+]

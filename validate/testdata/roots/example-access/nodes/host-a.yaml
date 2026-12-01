@@ -1,0 +1,6 @@
+id: host-a
+host: host-a
+instances:
+  - id: example-server
+    service: example-server
+    ports: {web: 8080}

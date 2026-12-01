@@ -1,0 +1,23 @@
+id: host-a
+instances:
+  - id: example-single
+    service: example-backend
+    ports: {web: 8000}
+  - id: example-by-name
+    service: example-proxy
+    ports: {web: 8001}
+  - id: example-by-port
+    service: example-forwarder
+    ports: {web: 8002}
+  - id: example-backend-a
+    service: example-backend
+    ports: {web: 8003}
+  - id: example-backend-b
+    service: example-backend
+    ports: {web: 8004}
+  - id: example-collision-a
+    service: example-backend
+    ports: {web: {port: 8005, published: example-collision.test}}
+  - id: example-collision-b
+    service: example-backend
+    ports: {web: {port: 8005, published: example-collision.test}}

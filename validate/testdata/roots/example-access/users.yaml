@@ -1,0 +1,8 @@
+users:
+  alice:
+    devices: none
+    access: [example-route]
+    export: example-undefined
+    credentials:
+      default: {reaches: [example-undefined]}
+      example-alt: {}

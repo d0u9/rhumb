@@ -1,0 +1,4 @@
+host-a/example-server, port web: account "alice" is rendered by more than one principal
+node "host-b": profiles belong to a device, and this node has no owner
+user "alice": credential "default" reaches unknown network "example-undefined"
+user "alice": export "example-undefined" is not one of the ways example-server is written out

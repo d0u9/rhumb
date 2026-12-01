@@ -1,0 +1,19 @@
+id: host-a
+host: example-missing
+containers:
+  - {name: example-containers, subnet: 192.0.2.0/24}
+  - {name: example-containers, subnet: 198.51.100.0/24}
+instances:
+  - id: example-unknown
+    service: example-undefined
+    runtime: example-runtime
+    ports: {self: 8080}
+    dials: {example-target: 'host-a/example-missing:web'}
+  - id: example-host
+    service: example-service
+    principal: example-missing
+    deploy: {dir: example-relative}
+  - id: example-container
+    service: example-service
+    runtime: docker
+    deploy: {ports: []}

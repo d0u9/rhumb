@@ -1,0 +1,17 @@
+routes:
+  example-missing-port:
+    hops: [host-a/example-backend-a:example-missing]
+  example-repeat:
+    hops: [host-a/example-backend-a:web, host-a/example-backend-a:web]
+  example-single-a:
+    hops: [host-a/example-single:web, host-a/example-backend-a:web]
+  example-single-b:
+    hops: [host-a/example-single:web, host-a/example-backend-b:web]
+  example-named:
+    hops: [host-a/example-by-name:web, host-a/example-backend-a:web]
+  example-forward-a:
+    hops: [host-a/example-by-port:web, host-a/example-backend-a:web]
+  example-forward-b:
+    hops: [host-a/example-by-port:web, host-a/example-backend-b:web]
+  example-forward-terminal:
+    hops: [host-a/example-by-port:web]
