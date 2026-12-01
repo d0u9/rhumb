@@ -230,118 +230,115 @@ func checkHostMappings(data []byte) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return errors.New("hosts document must be a mapping")
 	}
-	root := doc.Content[0]
-	// Resolve merges before checking values: explicit keys and earlier merge
-	// sources shadow later sources, just as the YAML decoder does.
-	merging := map[*yaml.Node]bool{}
-	var entries func(*yaml.Node) (map[string]*yaml.Node, error)
-	entries = func(node *yaml.Node) (map[string]*yaml.Node, error) {
-		if node.Kind == yaml.AliasNode && node.Alias != nil {
-			node = node.Alias
-		}
-		if node.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("host records must be mappings (line %d)", node.Line)
-		}
-		if merging[node] {
-			return nil, fmt.Errorf("cyclic host mapping at line %d", node.Line)
-		}
-		merging[node] = true
-		defer delete(merging, node)
-		out := map[string]*yaml.Node{}
-		var merges []*yaml.Node
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			key, value := node.Content[i], node.Content[i+1]
-			if key.Value == "<<" && key.Tag == "!!merge" {
-				if value.Kind == yaml.AliasNode && value.Alias != nil {
-					value = value.Alias
-				}
-				if value.Kind == yaml.SequenceNode {
-					merges = append(merges, value.Content...)
-				} else {
-					merges = append(merges, value)
-				}
-			} else {
-				out[key.Value] = value
-			}
-		}
-		for _, merge := range merges {
-			inherited, err := entries(merge)
-			if err != nil {
-				return nil, err
-			}
-			for key, value := range inherited {
-				if _, exists := out[key]; !exists {
-					out[key] = value
-				}
-			}
-		}
-		return out, nil
+	return walkHostMappings(doc.Content[0], -1, map[*yaml.Node]bool{}, map[*yaml.Node]bool{})
+}
+
+func walkHostMappings(node *yaml.Node, level int, active, merging map[*yaml.Node]bool) error {
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
 	}
-	active := map[*yaml.Node]bool{}
-	var walk func(*yaml.Node, int) error
-	walk = func(node *yaml.Node, level int) error {
-		if node.Kind == yaml.AliasNode && node.Alias != nil {
-			node = node.Alias
+	if active[node] {
+		return fmt.Errorf("cyclic host mapping at line %d", node.Line)
+	}
+	active[node] = true
+	defer delete(active, node)
+	if level == 10 {
+		if node.Kind != yaml.SequenceNode {
+			return fmt.Errorf("host names references must be a sequence (line %d)", node.Line)
 		}
-		if active[node] {
-			return fmt.Errorf("cyclic host mapping at line %d", node.Line)
-		}
-		active[node] = true
-		defer delete(active, node)
-		if level == 10 {
-			if node.Kind != yaml.SequenceNode {
-				return fmt.Errorf("host names references must be a sequence (line %d)", node.Line)
-			}
-			for _, ref := range node.Content {
-				if err := walk(ref, 11); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		fields, err := entries(node)
-		if err != nil {
-			return err
-		}
-		for _, key := range slices.Sorted(maps.Keys(fields)) {
-			value := fields[key]
-			if level == -1 {
-				if key == "hosts" {
-					if err := walk(value, 0); err != nil {
-						return err
-					}
-				}
-				continue
-			}
-			if level == 0 || level == 2 || level == 4 || level == 6 || level == 9 {
-				if err := walk(value, level+1); err != nil {
-					return err
-				}
-				continue
-			}
-			next := -1
-			if level == 1 && key == "names" {
-				next = 9
-			}
-			if level == 1 && key == "interfaces" {
-				next = 2
-			}
-			if level == 1 && key == "endpoints" {
-				next = 6
-			}
-			if level == 3 && key == "addresses" {
-				next = 4
-			}
-			if level == 7 && key == "from" {
-				next = 8
-			}
-			if next >= 0 {
-				if err := walk(value, next); err != nil {
-					return err
-				}
+		for _, ref := range node.Content {
+			if err := walkHostMappings(ref, 11, active, merging); err != nil {
+				return err
 			}
 		}
 		return nil
 	}
-	return walk(root, -1)
+	fields, err := hostMappingEntries(node, merging)
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		value := fields[key]
+		if level == -1 {
+			if key == "hosts" {
+				if err := walkHostMappings(value, 0, active, merging); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if level == 0 || level == 2 || level == 4 || level == 6 || level == 9 {
+			if err := walkHostMappings(value, level+1, active, merging); err != nil {
+				return err
+			}
+			continue
+		}
+		next := -1
+		if level == 1 && key == "names" {
+			next = 9
+		}
+		if level == 1 && key == "interfaces" {
+			next = 2
+		}
+		if level == 1 && key == "endpoints" {
+			next = 6
+		}
+		if level == 3 && key == "addresses" {
+			next = 4
+		}
+		if level == 7 && key == "from" {
+			next = 8
+		}
+		if next >= 0 {
+			if err := walkHostMappings(value, next, active, merging); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Resolve merges before checking values: explicit keys and earlier merge
+// sources shadow later sources, just as the YAML decoder does.
+func hostMappingEntries(node *yaml.Node, merging map[*yaml.Node]bool) (map[string]*yaml.Node, error) {
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	if node.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("host records must be mappings (line %d)", node.Line)
+	}
+	if merging[node] {
+		return nil, fmt.Errorf("cyclic host mapping at line %d", node.Line)
+	}
+	merging[node] = true
+	defer delete(merging, node)
+	out := map[string]*yaml.Node{}
+	var merges []*yaml.Node
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if key.Value == "<<" && key.Tag == "!!merge" {
+			if value.Kind == yaml.AliasNode && value.Alias != nil {
+				value = value.Alias
+			}
+			if value.Kind == yaml.SequenceNode {
+				merges = append(merges, value.Content...)
+			} else {
+				merges = append(merges, value)
+			}
+		} else {
+			out[key.Value] = value
+		}
+	}
+	for _, merge := range merges {
+		inherited, err := hostMappingEntries(merge, merging)
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range inherited {
+			if _, exists := out[key]; !exists {
+				out[key] = value
+			}
+		}
+	}
+	return out, nil
 }

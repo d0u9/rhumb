@@ -19,7 +19,6 @@ var lengthAllowlist = map[string]int{
 	"migrate.plan":                         190,
 	"cli.Export":                           141,
 	"migrate.Apply":                        128,
-	"inventory.checkHostMappings":          123,
 	"migrate.(*migrationYAML).patchRoutes": 109,
 	"migrate.applyMigrationEdits":          107,
 	"engine.(Renderer).manifestFor":        104,
