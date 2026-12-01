@@ -157,7 +157,7 @@ func migrationNodeAddresses(l engine.Loaded, nodeID string) []string {
 // (jobs first) and start order for install.sh (jobs last): a job commonly
 // reads what a listening service holds.
 func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []migrationRuntime {
-	r := engine.Renderer{Data: l, RootPath: root, SecretsDir: secrets}
+	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secrets)}
 	var out []migrationRuntime
 	for _, item := range target.List(l.Resolved, l.Derived) {
 		if item.Node != nodeID || item.Export != "" || item.Broken != "" {

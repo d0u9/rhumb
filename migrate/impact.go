@@ -10,13 +10,11 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/engine"
-
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
 
-// compareMigrationTargets uses the export renderer on each side. A failed
-// render is reported as unknown, never mistaken for an unchanged target.
 type migrationTargetWork struct {
 	Target  target.Target
 	Present bool
@@ -24,6 +22,36 @@ type migrationTargetWork struct {
 	Files   []engine.File
 }
 
+// migrationSecretSource reads a renamed node's secrets under the old ID
+// until apply moves them.
+type migrationSecretSource struct {
+	source       engine.SecretSource
+	oldID, newID string
+}
+
+func (s migrationSecretSource) Value(p secretstore.Path) (string, error) {
+	p.Instance = s.storedInstance(p.Instance)
+	return s.source.Value(p)
+}
+
+func (s migrationSecretSource) Previous(p secretstore.Path) (string, bool, error) {
+	p.Instance = s.storedInstance(p.Instance)
+	return s.source.Previous(p)
+}
+
+func (s migrationSecretSource) Self(instance string) (map[string]any, error) {
+	return s.source.Self(s.storedInstance(instance))
+}
+
+func (s migrationSecretSource) storedInstance(id string) string {
+	if rest, ok := strings.CutPrefix(id, s.newID+inventory.QualifiedSep); s.oldID != s.newID && ok {
+		return s.oldID + inventory.QualifiedSep + rest
+	}
+	return id
+}
+
+// compareMigrationTargets uses the export renderer on each side. A failed
+// render is reported as unknown, never mistaken for an unchanged target.
 func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, root, secrets, oldID, newID string) []migrationTargetWork {
 	oldTargets := map[string]target.Target{}
 	newTargets := map[string]target.Target{}
@@ -45,15 +73,12 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 		}
 	}
 	slices.Sort(keys)
-	oldRenderer := engine.Renderer{Data: before, RootPath: root, SecretsDir: secrets}
-	// Until apply copies them, a renamed node's secrets are still under its
-	// old name; the preview reads them there.
-	newRenderer := engine.Renderer{Data: after, RootPath: root, SecretsDir: secrets, SecretInstance: func(id string) string {
-		if rest, ok := strings.CutPrefix(id, newID+inventory.QualifiedSep); oldID != newID && ok {
-			return oldID + inventory.QualifiedSep + rest
-		}
-		return id
-	}}
+	source := engine.SecretsAt(secrets)
+	oldRenderer := engine.Renderer{Data: before, RootPath: root, Secrets: source}
+	newRenderer := engine.Renderer{Data: after, RootPath: root, Secrets: source}
+	if source != nil {
+		newRenderer.Secrets = migrationSecretSource{source: source, oldID: oldID, newID: newID}
+	}
 	secretProblem := missingMigrationSecret(before, after, secrets)
 	workDetails := []migrationTargetWork{}
 	for _, key := range keys {

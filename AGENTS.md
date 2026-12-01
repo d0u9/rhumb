@@ -97,7 +97,8 @@ named where one exists; a missing guard is not permission.
   builds instance contexts only through `instanceContext`, turns a service
   or an export into one `renderSpec` through `sourceFor`, renders
   manifests, and joins derived access with secret storage (implied paths
-  and value shapes);
+  and value shapes). It reads secrets only through `SecretSource`, guarded
+  by `engine/secret_source_test.go`.
   `engine.AccessPath` is the one place an access becomes a secret path. It
   writes no file itself and never decides a graph fact.
 - `deploy` builds a bundle from an export. It imports only `bundle`; the
@@ -267,9 +268,6 @@ in the change that fixes it.
 
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
-- `engine.Renderer` reads secrets through `SecretsDir` plus a
-  `SecretInstance` remapping that each of nine call sites must remember to
-  apply.
 - `migrate` names YAML keys as strings where it rewrites definitions:
   instance and node ids, route keys and scopes, network names and
   published names. References already take their paths from

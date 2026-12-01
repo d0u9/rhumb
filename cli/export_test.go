@@ -134,7 +134,7 @@ func exportAll(t *testing.T, root, secretsDir string) (engine.Renderer, []string
 		}
 	}
 	slices.Sort(instances)
-	return engine.Renderer{Data: l, RootPath: root, SecretsDir: secretsDir}, instances
+	return engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secretsDir)}, instances
 }
 
 func TestIndentJSON(t *testing.T) {

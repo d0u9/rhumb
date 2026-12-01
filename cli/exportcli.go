@@ -46,7 +46,7 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	if err != nil {
 		return err
 	}
-	r := engine.Renderer{Data: l, RootPath: root, SecretsDir: secretsDir}
+	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secretsDir)}
 
 	selector := strings.Join(args, " ")
 	matched, err := target.Match(selector, target.List(l.Resolved, l.Derived))

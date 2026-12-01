@@ -14,7 +14,7 @@ import (
 var updateComposeFields = flag.Bool("update-compose-fields", false, "write compose field baselines")
 
 func TestComposeFieldsGolden(t *testing.T) {
-	r := identityRenderer(t, "../derive/testdata/caller-identity")
+	r, _ := identityRenderer(t, "../derive/testdata/caller-identity")
 	const id = "host-b/gate-01"
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)

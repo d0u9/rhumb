@@ -89,7 +89,7 @@ instances:
 	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
-	return l, Renderer{Data: l, RootPath: root, SecretsDir: secrets}, secrets
+	return l, Renderer{Data: l, RootPath: root, Secrets: SecretsAt(secrets)}, secrets
 }
 
 func renderOne(t *testing.T, m Renderer, id string) string {

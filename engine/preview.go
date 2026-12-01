@@ -14,7 +14,6 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
-	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -268,8 +267,8 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 			if p.Kind == derive.PrincipalUser {
 				principal.User, principal.Credential = p.Group, p.Slot
 			}
-			if m.SecretsDir != "" {
-				v, err := secretstore.ReadValue(m.SecretsDir, m.storedAt(path))
+			if m.Secrets != nil {
+				v, err := m.Secrets.Value(path)
 				if err != nil {
 					return nil, err
 				}
@@ -277,11 +276,11 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 			}
 			out[port] = append(out[port], principal)
 
-			if m.SecretsDir != "" && rotatesInPlace {
+			if m.Secrets != nil && rotatesInPlace {
 				// A role rendering an account table emits both the current
 				// and the previous value as two accounts, so the old
 				// credential keeps working until the rotation finishes.
-				if v, ok, err := secretstore.ReadPrevious(m.SecretsDir, m.storedAt(path)); err != nil {
+				if v, ok, err := m.Secrets.Previous(path); err != nil {
 					return nil, err
 				} else if ok {
 					previous := render.Principal{Name: p.Name, Secret: v}
@@ -335,13 +334,10 @@ func lookupSelf(self map[string]any, ref inventory.SelfRef) (string, bool) {
 // page and `rhumb export` on the command line, and only one of those has a
 // cursor.
 type Renderer struct {
-	Data       Loaded
-	RootPath   string
-	SecretsDir string
-	// SecretInstance, when set, maps an instance ID to the one its secrets
-	// are stored under: a migration preview reads a renamed node's secrets
-	// where they are before apply moves them.
-	SecretInstance func(string) string
+	Data     Loaded
+	RootPath string
+	// Secrets is nil when rendering without secret values.
+	Secrets SecretSource
 	// Routes, when it holds an instance, narrows the routes that
 	// instance is rendered with: a profile's program over only some of the
 	// routes it may take, this time. Unset renders every route.
@@ -372,20 +368,6 @@ func (m Renderer) routesOf(instance string) []string {
 	}
 	slices.Sort(routes)
 	return slices.Compact(routes)
-}
-
-// storedAt is where p is stored, after secretInstance.
-func (m Renderer) storedAt(p secretstore.Path) secretstore.Path {
-	p.Instance = m.secretID(p.Instance)
-	return p
-}
-
-// secretID is the instance ID whose directory holds instance's secrets.
-func (m Renderer) secretID(instance string) string {
-	if m.SecretInstance == nil {
-		return instance
-	}
-	return m.SecretInstance(instance)
 }
 
 // downstreamsFor is the hop that follows this instance in each route through

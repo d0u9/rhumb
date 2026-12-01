@@ -5,7 +5,6 @@ import (
 
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
-	"github.com/d0u9/rhumb/secretstore"
 )
 
 type deploymentContext int
@@ -38,8 +37,8 @@ func (m Renderer) instanceContext(id string, spec renderSpec, mode deploymentCon
 	}
 
 	var err error
-	if m.SecretsDir != "" {
-		if context.Self, err = secretstore.ReadSelf(m.SecretsDir, m.secretID(id)); err != nil {
+	if m.Secrets != nil {
+		if context.Self, err = m.Secrets.Self(id); err != nil {
 			return render.InstanceContext{}, err
 		}
 	}

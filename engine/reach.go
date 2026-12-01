@@ -31,8 +31,8 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 		Address: spec.address, Number: spec.number, Route: spec.route,
 		Link: spec.link, Published: spec.published,
 	}
-	if spec.credential != nil && m.SecretsDir != "" {
-		value, err := secretstore.ReadValue(m.SecretsDir, m.storedAt(*spec.credential))
+	if spec.credential != nil && m.Secrets != nil {
+		value, err := m.Secrets.Value(*spec.credential)
 		if err != nil {
 			if spec.context != "" {
 				err = fmt.Errorf("%s: %w", spec.context, err)
@@ -47,7 +47,7 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 	if spec.route != "" && to != nil {
 		out.Service = to.Service
 	}
-	if spec.wants.Wants(confgen.UpstreamShared) && m.SecretsDir != "" && !spec.suppressShared {
+	if spec.wants.Wants(confgen.UpstreamShared) && m.Secrets != nil && !spec.suppressShared {
 		shared, err := m.reachShared(spec.context, spec.terminal)
 		if err != nil {
 			return render.Reach{}, err
@@ -77,7 +77,7 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 
 func (m Renderer) reachShared(context string, hop resolve.Hop) ([]string, error) {
 	handed := destinationSelf(m, hop.Instance, hop.Port)
-	own, err := secretstore.ReadSelf(m.SecretsDir, m.secretID(hop.Instance))
+	own, err := m.Secrets.Self(hop.Instance)
 	if err != nil {
 		return nil, err
 	}

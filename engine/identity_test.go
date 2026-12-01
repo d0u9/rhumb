@@ -12,7 +12,7 @@ import (
 
 func TestCallerIdentityRender(t *testing.T) {
 	root := "../derive/testdata/caller-identity"
-	r := identityRenderer(t, root)
+	r, _ := identityRenderer(t, root)
 	paths := ImpliedSecrets(r.Data.Inv, r.Data.Manifests, r.Data.Derived)
 	want := []string{"host-b/gate-01/web/alice/default", "host-b/proxy-01/self/example-key"}
 	var got []string
@@ -37,7 +37,7 @@ func TestCallerIdentityRender(t *testing.T) {
 	if err := os.WriteFile(path, bytes.Replace(data, []byte("identity: caller\n"), nil, 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old := identityRenderer(t, legacy)
+	old, _ := identityRenderer(t, legacy)
 	if !bytes.Equal(proxy, identityArtefact(t, old, "host-b/proxy-01")) {
 		t.Fatal("caller identity changed proxy dispatch or self rendering")
 	}
@@ -52,7 +52,7 @@ func TestCallerIdentityRender(t *testing.T) {
 	}, *updateRender)
 }
 
-func identityRenderer(t *testing.T, root string) Renderer {
+func identityRenderer(t *testing.T, root string) (Renderer, string) {
 	t.Helper()
 	l, err := Load(root)
 	if err != nil {
@@ -71,7 +71,7 @@ func identityRenderer(t *testing.T, root string) Renderer {
 			t.Fatal(err)
 		}
 	}
-	return Renderer{Data: l, RootPath: root, SecretsDir: secrets}
+	return Renderer{Data: l, RootPath: root, Secrets: SecretsAt(secrets)}, secrets
 }
 
 func identityArtefact(t *testing.T, r Renderer, id string) []byte {

@@ -16,7 +16,7 @@ const monitorOrigin = "host-a/monitor-01"
 const monitorCredential = "host-b/gate-01/web/host-a-monitor-01/default"
 
 func TestRouteOriginRender(t *testing.T) {
-	r := originRenderer(t, originRoot)
+	r, secrets := originRenderer(t, originRoot)
 	golden.CheckDir(t, "testdata/route-origin", map[string][]byte{
 		"monitor.golden": identityArtefact(t, r, monitorOrigin),
 		"gate.golden":    identityArtefact(t, r, "host-b/gate-01"),
@@ -44,7 +44,7 @@ func TestRouteOriginRender(t *testing.T) {
 			t.Fatal("revoked credential is still implied")
 		}
 	}
-	result, err := secretstore.Sync(r.SecretsDir, paths)
+	result, err := secretstore.Sync(secrets, paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRouteOriginSelectsNamedUpstream(t *testing.T) {
 	}
 	writeOriginFile(t, root, "routes.yaml", string(routes)+
 		"  web-monitor:\n    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/web-01:web]\n")
-	r := originRenderer(t, root)
+	r, _ := originRenderer(t, root)
 	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), "push-monitor, web-monitor") {
 		t.Fatalf("ambiguous upstream error = %v", err)
 	}
@@ -82,15 +82,15 @@ func TestRouteOriginSelectsNamedUpstream(t *testing.T) {
 	}
 }
 
-func originRenderer(t *testing.T, root string) Renderer {
+func originRenderer(t *testing.T, root string) (Renderer, string) {
 	t.Helper()
-	r := identityRenderer(t, root)
-	writeOriginFile(t, r.SecretsDir, monitorCredential, "synthetic-monitor-token")
+	r, secrets := identityRenderer(t, root)
+	writeOriginFile(t, secrets, monitorCredential, "synthetic-monitor-token")
 	paths := ImpliedSecrets(r.Data.Inv, r.Data.Manifests, r.Data.Derived)
 	if !slices.ContainsFunc(paths, func(p secretstore.Path) bool { return filepath.ToSlash(p.String()) == monitorCredential }) {
 		t.Fatal("missing implied monitor credential")
 	}
-	return r
+	return r, secrets
 }
 
 func copyOriginRoot(t *testing.T) string {
@@ -126,7 +126,7 @@ func TestRouteOriginKeepsListeningUpstream(t *testing.T) {
 	}
 	writeOriginFile(t, root, "routes.yaml", string(routes)+
 		"  local:\n    hops: [host-a/monitor-01:api, host-b/proxy-01:https, host-b/web-01:web]\n")
-	r := originRenderer(t, root)
+	r, _ := originRenderer(t, root)
 	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), "local, push-monitor") {
 		t.Fatalf("upstream error = %v, want both routes named", err)
 	}
@@ -141,7 +141,7 @@ func TestProcessOriginKeepsEveryUpstream(t *testing.T) {
 	writeOriginFile(t, root, "routes.yaml", string(routes)+
 		"  web-monitor:\n    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/web-01:web]\n")
 	writeOriginFile(t, root, "services/example-monitor/monitor.tmpl", `{{ toJSON upstreams }}`)
-	r := originRenderer(t, root)
+	r, _ := originRenderer(t, root)
 	want := string(identityArtefact(t, r, monitorOrigin))
 	for _, route := range []string{"push-monitor", "web-monitor"} {
 		if !strings.Contains(want, `"Route":"`+route+`"`) {
