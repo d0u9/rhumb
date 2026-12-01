@@ -75,35 +75,49 @@ func ServiceDial(inv *inventory.Root, from inventory.Program, fromNode inventory
 	return "", fmt.Errorf("no %s instance with port %q shares a scope with it: write the dial, or add one", decl.Service, decl.Port)
 }
 
-// FillServiceDials writes into every instance each dial its service declares
-// and it does not write, marking it derived. A dial that cannot be resolved
-// is left out; ServiceDialIssues reports it.
-func FillServiceDials(inv *inventory.Root, manifests map[string]confgen.Manifest) {
-	for ni := range inv.Nodes {
-		n := &inv.Nodes[ni]
-		if n.Broken != "" {
-			continue
+// deriveDials is every instance's dials resolved to hops: what it writes,
+// and each dial its service declares and it does not write. A declared dial
+// that cannot be resolved is left out; ServiceDialIssues reports it.
+func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) map[string]map[string]resolve.Hop {
+	inv := g.Inventory()
+	out := map[string]map[string]resolve.Hop{}
+	add := func(id, name string, hop resolve.Hop) {
+		if out[id] == nil {
+			out[id] = map[string]resolve.Hop{}
 		}
-		for inst := range n.Programs() {
-			for name, decl := range manifests[inst.Service].Dials {
-				if _, written := inst.Dials[name]; written {
-					continue
-				}
-				target, err := ServiceDial(inv, *inst, *n, decl)
-				if err != nil {
-					continue
-				}
-				if inst.Dials == nil {
-					inst.Dials = map[string]string{}
-				}
-				if inst.DialsDerived == nil {
-					inst.DialsDerived = map[string]bool{}
-				}
-				inst.Dials[name] = target
-				inst.DialsDerived[name] = true
+		out[id][name] = hop
+	}
+	written := func(id string, dials map[string]string) {
+		for name := range dials {
+			if hop, ok := g.Dial(id, name); ok {
+				add(id, name, hop)
 			}
 		}
 	}
+	for _, n := range inv.Nodes {
+		if n.Broken != "" {
+			continue
+		}
+		for _, o := range n.Overrides {
+			written(o.ID, o.Unpinnable.Dials)
+		}
+		for inst := range n.Programs() {
+			written(inst.ID, inst.Dials)
+			for name, decl := range manifests[inst.Service].Dials {
+				if _, ok := inst.Dials[name]; ok {
+					continue
+				}
+				target, err := ServiceDial(inv, *inst, n, decl)
+				if err != nil {
+					continue
+				}
+				if hop, err := resolve.ParseHop(target); err == nil {
+					add(inst.ID, name, hop)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // ServiceDialIssues is every declared dial an instance neither writes nor
@@ -148,11 +162,9 @@ func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Mode
 	}
 	slices.SortFunc(programs, func(a, b *inventory.Program) int { return cmp.Compare(a.ID, b.ID) })
 	for _, from := range programs {
-		for _, name := range slices.Sorted(maps.Keys(from.Dials)) {
-			hop, ok := g.Dial(from.ID, name)
-			if !ok {
-				continue
-			}
+		dials := m.Dials(from.ID)
+		for _, name := range slices.Sorted(maps.Keys(dials)) {
+			hop := dials[name]
 			to, _, _ := routeProgram(g, hop.Instance, resolve.SkipBroken)
 			if !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 				continue

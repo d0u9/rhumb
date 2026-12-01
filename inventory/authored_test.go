@@ -34,10 +34,6 @@ var authoredOnly = map[string]bool{
 	"Profile.AccessWritten":    true,
 	"Route.Scope":              true,
 	"User.AccessWritten":       true,
-	// Known violations: derive fills these into authored data. Remove each
-	// line with the change that moves its fact into derive.Model.
-	"Program.DialsDerived":      true,
-	"Instance.PrincipalDerived": true,
 	// Known violations: Load computes these. Node.Processes is each
 	// process's runtime gathered from its members; Override.Unpinnable is
 	// what an override writes beyond what it may pin.

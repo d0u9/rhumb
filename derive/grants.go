@@ -56,7 +56,7 @@ func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confge
 			if !ok || forwards(e.From.Instance, g, manifests) {
 				continue
 			}
-			principal = upstreamPrincipal(g, *from, manifests[to.Service])
+			principal = upstreamPrincipal(g, m, *from, manifests[to.Service])
 		}
 		for j := range m.Grants {
 			g := &m.Grants[j]

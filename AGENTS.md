@@ -66,7 +66,9 @@ named where one exists; a missing guard is not permission.
   references through it; `resolve/classified_test.go` fails on an
   inventory field that is neither a reference kind nor plain data.
 - `derive` computes graph facts from a resolved inventory and its
-  manifests: edges, addresses, grants, principals, names, dials.
+  manifests: edges, addresses, grants, principals, names, dials. It
+  writes nothing into the inventory; `engine/authored_test.go` checks
+  that loading leaves each golden root's inventory as read.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
   imports only `confgen`, for value shapes. Guarded.
 - `validate` reports problems in an inventory and its derivation.
@@ -237,8 +239,6 @@ The worked example of a strategy with a registry.
 These predate the rules above. Do not copy or extend them; remove each line
 in the change that fixes it.
 
-- `derive.FillPrincipals` and `derive.FillServiceDials` write into
-  `inventory` (`Instance.PrincipalDerived`, `Instance.DialsDerived`).
 - The dispatch-by-name predicate is rebuilt in `validate`, `cli/dnscli.go`
   and `engine`; `validate` redefines `forwards`, `fansOut` and
   `dispatchesBy`.

@@ -49,13 +49,27 @@ func TestServiceDial_TwoInOneScopeIsAnError(t *testing.T) {
 	}
 }
 
-// TestFillServiceDials_KeepsAWrittenDial: a dial the instance writes wins.
-func TestFillServiceDials_KeepsAWrittenDial(t *testing.T) {
+// TestDeriveDials_KeepsAWrittenDial: a dial the instance writes wins, and
+// deriving writes nothing into the inventory.
+func TestDeriveDials_KeepsAWrittenDial(t *testing.T) {
 	inv := dialInventory()
 	inv.Nodes[0].Instances[0].Dials = map[string]string{"rss": "far/rss:web"}
-	FillServiceDials(inv, map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
-	d := inv.Nodes[0].Instances[0]
-	if d.Dials["rss"] != "far/rss:web" || d.DialsDerived["rss"] {
-		t.Fatalf("dials = %v derived %v, want the written one kept", d.Dials, d.DialsDerived)
+	digest := inv.Nodes[0].Instances[0].ID
+	got := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
+	if hop := got[digest]["rss"]; hop.Instance != "far/rss" || hop.Port != "web" || len(inv.Nodes[0].Instances[0].Dials) != 1 {
+		t.Fatalf("dials = %v, inventory %v; want the written one", got[digest], inv.Nodes[0].Instances[0].Dials)
+	}
+}
+
+// TestDeriveDials_DeclaredDialLivesInTheModel: a dial the service declares
+// and the instance does not write is derived into the model only.
+func TestDeriveDials_DeclaredDialLivesInTheModel(t *testing.T) {
+	inv := dialInventory()
+	got := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
+	if hop := got["home/digest"]["rss"]; hop.Instance != "home/rss" || hop.Port != "web" {
+		t.Fatalf("dials = %v, want home/rss:web", got["home/digest"])
+	}
+	if inv.Nodes[0].Instances[0].Dials != nil {
+		t.Fatalf("inventory dials = %v, want none written", inv.Nodes[0].Instances[0].Dials)
 	}
 }

@@ -1335,7 +1335,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		r, ok := authored(instance)
 		return ok && manifests[r.inst.Service].FansOut() && manifests[r.inst.Service].DispatchesBy() == confgen.DispatchName
 	}
-	for _, msg := range networkIssues(g, nodeByID, fanOutProxy) {
+	for _, msg := range networkIssues(g, model, nodeByID, fanOutProxy) {
 		add("%s", msg)
 	}
 
@@ -1542,7 +1542,7 @@ const sevenDays = 7 * 24 * time.Hour
 
 // networkIssues is rules 27 to 31: network ranges, hardware addresses,
 // hosts, names and dials.
-func networkIssues(g *resolve.Graph, nodeByID map[string]inventory.Node, fansOut func(string) bool) []string {
+func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]inventory.Node, fansOut func(string) bool) []string {
 	inv := g.Inventory()
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
@@ -1638,23 +1638,27 @@ func networkIssues(g *resolve.Graph, nodeByID map[string]inventory.Node, fansOut
 	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
 		node := nodeByID[id]
 		for inst := range node.Programs() {
-			out = append(out, dialIssues(g, *inst, node)...)
+			out = append(out, dialIssues(g, model, *inst, node)...)
 		}
 		for _, override := range node.Overrides {
-			out = append(out, dialIssues(g, override.Pinned(), node)...)
+			out = append(out, dialIssues(g, model, override.Pinned(), node)...)
 		}
 	}
 	return out
 }
 
-func dialIssues(g *resolve.Graph, from inventory.Program, fromNode inventory.Node) []string {
+func dialIssues(g *resolve.Graph, model *derive.Model, from inventory.Program, fromNode inventory.Node) []string {
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(from.Dials)) {
+	dials := model.Dials(from.ID)
+	names := slices.AppendSeq(slices.Collect(maps.Keys(dials)), maps.Keys(from.Dials))
+	slices.Sort(names)
+	names = slices.Compact(names)
+	for _, name := range names {
 		if p := g.DialProblem(from.ID, name); p.Message != "" {
 			out = append(out, p.Message)
 			continue
 		}
-		hop, ok := g.Dial(from.ID, name)
+		hop, ok := dials[name]
 		if !ok {
 			continue
 		}

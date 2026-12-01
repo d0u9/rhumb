@@ -855,15 +855,12 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error) {
 	from, fromNode, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.IncludeBroken)
-	if !ok || len(from.Dials) == 0 {
+	dials := m.Data.Derived.Dials(instance)
+	if !ok || len(dials) == 0 {
 		return nil, nil
 	}
 	out := map[string]render.Downstream{}
-	for name, value := range from.Dials {
-		hop, err := m.Data.Resolved.Hop(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
-		}
+	for name, hop := range dials {
 		to, toNode, ok := derive.ProgramAt(m.Data.Resolved, hop.Instance, resolve.IncludeBroken)
 		if !ok {
 			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)

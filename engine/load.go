@@ -91,9 +91,7 @@ func Load(rootPath string) (Loaded, error) {
 	l.Exports = exports
 	l.ExportDirs = exportDirs
 
-	derive.FillServiceDials(inv, manifests)
 	l.Resolved = resolve.Resolve(inv)
-	derive.FillPrincipals(l.Resolved, manifests)
 	model, err := derive.Derive(l.Resolved, manifests)
 	if err != nil {
 		return l, err

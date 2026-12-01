@@ -99,12 +99,9 @@ type Instance struct {
 	// Principal names the user whose credential this instance carries when
 	// it dials its upstream. Empty means the instance carries its own. It
 	// grants no access: validate requires the named user already to hold
-	// every route the instance enters. Unwritten, derive.FillPrincipals
-	// fills it when users.yaml grants those routes to one user alone.
+	// every route the instance enters. Unwritten, derive.Model.Principal
+	// derives it when users.yaml grants those routes to one user alone.
 	Principal string `yaml:"principal"`
-	// PrincipalDerived is set when Principal was filled rather than written,
-	// so a tool rewriting the file leaves it alone.
-	PrincipalDerived bool `yaml:"-"`
 	// Process names the running program this instance belongs to, for
 	// instances that share one: a server listening on two ports from one
 	// configuration file is two instances, because each port has its own
@@ -172,9 +169,6 @@ type Program struct {
 	// A dial is not an edge and grants nothing. See
 	// docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 	Dials map[string]string `yaml:"dials"`
-	// DialsDerived names the dials resolved from the service's declaration
-	// rather than written, so a tool rewriting the file leaves them alone.
-	DialsDerived map[string]bool `yaml:"-"`
 }
 
 // RuntimeOr is what delivers this process, RuntimeHost when the instance

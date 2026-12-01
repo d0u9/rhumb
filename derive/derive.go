@@ -198,6 +198,27 @@ type Model struct {
 	// Grants holds one entry per (principal, instance, port). Two routes
 	// entering one port do not make two credentials; see dedupeGrants.
 	Grants []Grant
+
+	principals map[string]string
+	dials      map[string]map[string]resolve.Hop
+}
+
+// Principal is the user whose credential an authored instance carries
+// upstream, written or derived; false when it dials as itself.
+func (m *Model) Principal(instance string) (string, bool) {
+	user, ok := m.principals[instance]
+	return user, ok
+}
+
+// Dials is every dial an instance makes, the ones it writes and the ones
+// its service declares, resolved to the hop each reaches.
+// A nil model, as validate is given for a root that does not derive,
+// has none.
+func (m *Model) Dials(instance string) map[string]resolve.Hop {
+	if m == nil {
+		return nil
+	}
+	return m.dials[instance]
 }
 
 // Principals returns the Grants' principals for one instance's port, sorted
@@ -327,7 +348,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		}
 	}
 
-	m := &Model{}
+	m := &Model{principals: derivePrincipals(g, manifests), dials: deriveDials(g, manifests)}
 
 	links, err := deriveLinks(g, m)
 	if err != nil {
@@ -601,7 +622,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				terminalService = inst.Service
 			}
 			m.Grants = append(m.Grants, Grant{
-				Principal: upstreamPrincipal(g, *from, manifests[terminalService]),
+				Principal: upstreamPrincipal(g, m, *from, manifests[terminalService]),
 				Instance:  terminal.Instance,
 				Port:      terminal.Port,
 			})
@@ -660,10 +681,10 @@ func routeProgram(g *resolve.Graph, id string, policy resolve.BrokenPolicy) (*in
 // binding instead selects an already-authorised user's default credential;
 // validation reports an unknown or unauthorised name, while this safe fallback
 // keeps derivation available so the full check report can still be produced.
-func upstreamPrincipal(g *resolve.Graph, inst inventory.Program, terminal confgen.Manifest) Principal {
-	if authored, _, ok := g.Instance(inst.ID, resolve.SkipBroken); ok && authored.Principal != "" {
-		if user, ok := g.Inventory().Users[authored.Principal]; ok {
-			return credentialPrincipal(user, authored.Principal, inventory.DefaultCredential, terminal)
+func upstreamPrincipal(g *resolve.Graph, m *Model, inst inventory.Program, terminal confgen.Manifest) Principal {
+	if name, ok := m.Principal(inst.ID); ok {
+		if user, ok := g.Inventory().Users[name]; ok {
+			return credentialPrincipal(user, name, inventory.DefaultCredential, terminal)
 		}
 	}
 	return Principal{

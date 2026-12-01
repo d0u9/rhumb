@@ -34,39 +34,36 @@ var principalManifests = map[string]confgen.Manifest{
 	"proxy": {},
 }
 
-// TestFillPrincipals_OneUserIsFilled: the only user granted the route an
+// TestDerivePrincipals_OneUserIsDerived: the only user granted the route an
 // upstream-dialling instance enters becomes its principal; a service with no
-// upstream gets none even though one user holds its route.
-func TestFillPrincipals_OneUserIsFilled(t *testing.T) {
+// upstream gets none even though one user holds its route. The inventory is
+// not written.
+func TestDerivePrincipals_OneUserIsDerived(t *testing.T) {
 	inv := principalInventory()
-	FillPrincipals(testGraph(inv), principalManifests)
-	local, proxy := inv.Nodes[0].Instances[0], inv.Nodes[0].Instances[1]
-	if local.Principal != "repeater" || !local.PrincipalDerived {
-		t.Fatalf("local principal = %q derived %v, want repeater derived", local.Principal, local.PrincipalDerived)
+	got := derivePrincipals(testGraph(inv), principalManifests)
+	if got["home/local"] != "repeater" || inv.Nodes[0].Instances[0].Principal != "" {
+		t.Fatalf("principals = %v, inventory %q; want repeater derived, none written", got, inv.Nodes[0].Instances[0].Principal)
 	}
-	if proxy.Principal != "" {
-		t.Fatalf("proxy principal = %q, want none", proxy.Principal)
+	if p, ok := got["home/proxy"]; ok {
+		t.Fatalf("proxy principal = %q, want none", p)
 	}
 }
 
-// TestFillPrincipals_SeveralUsersFillNothing: two users on the route leave
+// TestDerivePrincipals_SeveralUsersDeriveNothing: two users on the route leave
 // the instance dialling as itself.
-func TestFillPrincipals_SeveralUsersFillNothing(t *testing.T) {
+func TestDerivePrincipals_SeveralUsersDeriveNothing(t *testing.T) {
 	inv := principalInventory()
 	inv.Users["dana"] = inventory.User{Access: []string{"out", "web"}}
-	FillPrincipals(testGraph(inv), principalManifests)
-	if p := inv.Nodes[0].Instances[0].Principal; p != "" {
+	if p, ok := derivePrincipals(testGraph(inv), principalManifests)["home/local"]; ok {
 		t.Fatalf("principal = %q, want none", p)
 	}
 }
 
-// TestFillPrincipals_KeepsAWrittenPrincipal: a written principal wins.
-func TestFillPrincipals_KeepsAWrittenPrincipal(t *testing.T) {
+// TestDerivePrincipals_KeepsAWrittenPrincipal: a written principal wins.
+func TestDerivePrincipals_KeepsAWrittenPrincipal(t *testing.T) {
 	inv := principalInventory()
 	inv.Nodes[0].Instances[0].Principal = "dana"
-	FillPrincipals(testGraph(inv), principalManifests)
-	local := inv.Nodes[0].Instances[0]
-	if local.Principal != "dana" || local.PrincipalDerived {
-		t.Fatalf("principal = %q derived %v, want dana written", local.Principal, local.PrincipalDerived)
+	if p := derivePrincipals(testGraph(inv), principalManifests)["home/local"]; p != "dana" {
+		t.Fatalf("principal = %q, want dana written", p)
 	}
 }

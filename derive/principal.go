@@ -9,13 +9,13 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// FillPrincipals writes a principal into every instance that dials an
-// upstream, writes none, and has exactly one user whose default credential
-// opens every route it enters, marking it derived. users.yaml already says
-// who may use those routes; when it names one user, the instance can only be
-// carrying that user's credential. With none or several, the instance keeps
-// dialling as itself unless it writes a principal.
-func FillPrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) {
+// derivePrincipals is the user whose credential each authored instance
+// carries upstream: the one it writes, or, when it writes none and dials an
+// upstream, the one user whose default credential opens every route it
+// enters. users.yaml already says who may use those routes; when it names
+// one user, the instance can only be carrying that user's credential. With
+// none or several, the instance dials as itself.
+func derivePrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) map[string]string {
 	inv := g.Inventory()
 	entered := map[string][]string{}
 	for name := range inv.Routes {
@@ -33,35 +33,32 @@ func FillPrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) {
 		}
 	}
 	users := slices.Sorted(maps.Keys(inv.Users))
-
-	for ni := range inv.Nodes {
-		n := &inv.Nodes[ni]
+	out := map[string]string{}
+	for _, n := range inv.Nodes {
 		if n.Broken != "" {
 			continue
 		}
-		for i := range n.Instances {
-			inst := &n.Instances[i]
+		for _, inst := range n.Instances {
+			if inst.Principal != "" {
+				out[inst.ID] = inst.Principal
+				continue
+			}
 			routes := entered[inst.ID]
-			if inst.Principal != "" || len(manifests[inst.Service].Upstream) == 0 || len(routes) == 0 {
+			if len(manifests[inst.Service].Upstream) == 0 || len(routes) == 0 {
 				continue
 			}
 			var found []string
 			for _, key := range users {
-				opens := true
-				for _, route := range routes {
-					if !inv.Users[key].OpensRoute(inventory.DefaultCredential, route) {
-						opens = false
-						break
-					}
-				}
-				if opens {
+				if !slices.ContainsFunc(routes, func(route string) bool {
+					return !inv.Users[key].OpensRoute(inventory.DefaultCredential, route)
+				}) {
 					found = append(found, key)
 				}
 			}
 			if len(found) == 1 {
-				inst.Principal = found[0]
-				inst.PrincipalDerived = true
+				out[inst.ID] = found[0]
 			}
 		}
 	}
+	return out
 }

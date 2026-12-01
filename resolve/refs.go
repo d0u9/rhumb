@@ -213,10 +213,10 @@ func linkEnd(l inventory.Link, end string) string {
 	return l.To
 }
 
-func eachDialMap(dials map[string]string, derived map[string]bool, file string, base []string, where string, visit func(*Ref)) {
+func eachDialMap(dials map[string]string, file string, base []string, where string, visit func(*Ref)) {
 	for _, name := range slices.Sorted(maps.Keys(dials)) {
 		r := &Ref{Value: dials[name], Where: where + name, set: func(v string) { dials[name] = v }}
-		if file != "" && !derived[name] {
+		if file != "" {
 			r.File, r.Path = file, append(slices.Clone(base), inventory.YAMLKey("Program.Dials"), name)
 		}
 		visit(r)
@@ -229,12 +229,12 @@ func eachDial(inv *inventory.Root, visit func(*Ref)) {
 		for j := range n.Instances {
 			p := &n.Instances[j].Program
 			name := inventory.LocalName(p.ID)
-			eachDialMap(p.Dials, p.DialsDerived, p.Path, inventory.InstancePath(n.Path, p.Path, name),
+			eachDialMap(p.Dials, p.Path, inventory.InstancePath(n.Path, p.Path, name),
 				p.Path+": "+name+".dials.", visit)
 		}
 		for j := range n.Processes {
 			p := &n.Processes[j].Program
-			eachDialMap(p.Dials, p.DialsDerived, "", nil, p.Path+": "+inventory.LocalName(p.ID)+".dials.", visit)
+			eachDialMap(p.Dials, "", nil, p.Path+": "+inventory.LocalName(p.ID)+".dials.", visit)
 		}
 	}
 }
@@ -245,7 +245,7 @@ func eachOverrideDial(inv *inventory.Root, visit func(*Ref)) {
 		for j := range n.Overrides {
 			o := &n.Overrides[j]
 			name := inventory.LocalName(o.ID)
-			eachDialMap(o.Unpinnable.Dials, nil, o.Path, inventory.InstancePath(n.Path, o.Path, name),
+			eachDialMap(o.Unpinnable.Dials, o.Path, inventory.InstancePath(n.Path, o.Path, name),
 				o.Path+": "+name+".dials.", visit)
 		}
 	}
