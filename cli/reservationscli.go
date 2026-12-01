@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"github.com/d0u9/rhumb/engine"
 	"io"
@@ -14,11 +15,11 @@ import (
 
 func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
 	if len(args) != 1 {
-		return fmt.Errorf("give one network: reservations <network>")
+		return errors.New("give one network: reservations <network>")
 	}
 	root := global.Root
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	l, err := engine.Load(root)
 	if err != nil {

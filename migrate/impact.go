@@ -2,9 +2,11 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/engine"
@@ -42,13 +44,13 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 			keys = append(keys, key)
 		}
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	oldRenderer := engine.Renderer{Data: before, RootPath: root, SecretsDir: secrets}
 	// Until apply copies them, a renamed node's secrets are still under its
 	// old name; the preview reads them there.
 	newRenderer := engine.Renderer{Data: after, RootPath: root, SecretsDir: secrets, SecretInstance: func(id string) string {
-		if oldID != newID && strings.HasPrefix(id, newID+inventory.QualifiedSep) {
-			return oldID + strings.TrimPrefix(id, newID)
+		if rest, ok := strings.CutPrefix(id, newID+inventory.QualifiedSep); oldID != newID && ok {
+			return oldID + inventory.QualifiedSep + rest
 		}
 		return id
 	}}
@@ -108,7 +110,7 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 			workDetails = append(workDetails, migrationTargetWork{Target: item, Present: true, Files: newFiles})
 		}
 	}
-	sort.SliceStable(rep.Targets, func(i, j int) bool { return rep.Targets[i].Owner < rep.Targets[j].Owner })
+	slices.SortStableFunc(rep.Targets, func(a, b migrationTargetChange) int { return cmp.Compare(a.Owner, b.Owner) })
 	return workDetails
 }
 
@@ -132,10 +134,10 @@ func migrationTargetKey(t target.Target, oldID, newID string) string {
 		owner = newID
 	}
 	instance := t.Instance
-	if oldID != newID && strings.HasPrefix(instance, oldID+inventory.QualifiedSep) {
-		instance = newID + strings.TrimPrefix(instance, oldID)
-	} else if oldID != newID && strings.HasPrefix(instance, oldID+"-") {
-		instance = newID + strings.TrimPrefix(instance, oldID)
+	if rest, ok := strings.CutPrefix(instance, oldID+inventory.QualifiedSep); oldID != newID && ok {
+		instance = newID + inventory.QualifiedSep + rest
+	} else if rest, ok := strings.CutPrefix(instance, oldID+"-"); oldID != newID && ok {
+		instance = newID + "-" + rest
 	}
 	return owner + "/" + t.Service + "/" + t.Export + "/" + instance
 }
@@ -187,7 +189,7 @@ func compareExportFileChanges(oldFiles, newFiles []engine.File) []migrationFileC
 		names[exportOutputName(file.Path)] = true
 	}
 	var changes []migrationFileChange
-	for _, key := range sortedKeys(names) {
+	for _, key := range slices.Sorted(maps.Keys(names)) {
 		old, hadOld := oldByName[key]
 		newFile, hasNew := newByName[key]
 		switch {
@@ -236,6 +238,6 @@ func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) 
 			changes = append(changes, "added: "+mdCode(path))
 		}
 	}
-	sort.Strings(changes)
+	slices.Sort(changes)
 	rep.Secrets = changes
 }

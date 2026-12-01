@@ -1,8 +1,10 @@
 package migrate
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/engine"
@@ -42,7 +44,7 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 	for key := range newFacts {
 		keys[key] = true
 	}
-	for _, key := range sortedKeys(keys) {
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		old, hadOld := oldFacts[key]
 		new, hasNew := newFacts[key]
 		if !migrationDNSAffected(old, new, hadOld, hasNew, oldID, newID, nodeChanged) {
@@ -123,7 +125,7 @@ func migrationPublishedFacts(inv *inventory.Root, reverse map[string]string) map
 						}
 					}
 				}
-				sort.Slice(fact.ingress, func(i, j int) bool { return fact.ingress[i].route < fact.ingress[j].route })
+				slices.SortFunc(fact.ingress, func(a, b migrationIngress) int { return cmp.Compare(a.route, b.route) })
 				facts[identity+":"+portName] = fact
 			}
 		}
@@ -141,17 +143,7 @@ func migrationDNSAffected(old, new migrationPublishedFact, hadOld, hasNew bool, 
 	if old.host == oldID || new.host == newID {
 		return true
 	}
-	for _, ingress := range old.ingress {
-		if ingress.node == oldID {
-			return true
-		}
-	}
-	for _, ingress := range new.ingress {
-		if ingress.node == newID {
-			return true
-		}
-	}
-	return false
+	return migrationIngressOnNode(old.ingress, oldID) || migrationIngressOnNode(new.ingress, newID)
 }
 
 func migrationPresent(value string) string {
@@ -173,17 +165,12 @@ func migrationIngressList(ingress []migrationIngress) string {
 }
 
 func migrationIngressOnNode(ingress []migrationIngress, node string) bool {
-	for _, item := range ingress {
-		if item.node == node {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ingress, func(item migrationIngress) bool { return item.node == node })
 }
 
 func migrationDNSNodes(old, new migrationPublishedFact, oldID, newID string) []string {
 	seen := map[string]bool{}
-	for _, item := range append(append([]migrationIngress(nil), old.ingress...), new.ingress...) {
+	for _, item := range slices.Concat(old.ingress, new.ingress) {
 		if item.node != "" {
 			seen[migrationCanonicalNode(item.node, oldID, newID)] = true
 		}
@@ -194,12 +181,10 @@ func migrationDNSNodes(old, new migrationPublishedFact, oldID, newID string) []s
 	if new.host != "" {
 		seen[migrationCanonicalNode(new.host, oldID, newID)] = true
 	}
-	ids := make([]string, 0, len(seen))
-	for id := range seen {
-		ids = append(ids, id)
+	if len(seen) == 0 {
+		return []string{}
 	}
-	sort.Strings(ids)
-	return ids
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func migrationCanonicalNode(id, oldID, newID string) string {
@@ -226,11 +211,7 @@ func migrationAddresses(node *inventory.Node) string {
 	if node == nil || len(node.Networks) == 0 {
 		return "(none in inventory)"
 	}
-	names := make([]string, 0, len(node.Networks))
-	for name := range node.Networks {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(node.Networks))
 	parts := make([]string, 0, len(names))
 	for _, name := range names {
 		parts = append(parts, "`"+name+" "+node.Networks[name]+"`")

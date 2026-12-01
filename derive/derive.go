@@ -11,8 +11,10 @@
 package derive
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -230,7 +232,7 @@ func (m *Model) Principals(instance, port string) []Principal {
 		seen[key] = true
 		out = append(out, g.Principal)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	slices.SortFunc(out, func(a, b Principal) int { return cmp.Compare(a.Name, b.Name) })
 	return out
 }
 
@@ -286,12 +288,8 @@ func overlay(over, base map[string]any) map[string]any {
 		return over
 	}
 	out := make(map[string]any, len(base)+len(over))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range over {
-		out[k] = v
-	}
+	maps.Copy(out, base)
+	maps.Copy(out, over)
 	return out
 }
 
@@ -355,16 +353,12 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 		return nil, err
 	}
 
-	userKeys := make([]string, 0, len(inv.Users))
-	for key := range inv.Users {
-		userKeys = append(userKeys, key)
-	}
-	sort.Strings(userKeys)
+	userKeys := slices.Sorted(maps.Keys(inv.Users))
 
 	for _, key := range userKeys {
 		user := inv.Users[key]
-		routeNames := append([]string(nil), user.Access...)
-		sort.Strings(routeNames)
+		routeNames := slices.Concat(user.Access)
+		slices.Sort(routeNames)
 		for _, routeName := range routeNames {
 			route, ok := inv.Routes[routeName]
 			if !ok || len(route.Hops) == 0 {
@@ -429,7 +423,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 					usedByADevice[n.CredentialOr()] = true
 				}
 			}
-			sort.Strings(ownedNodeIDs)
+			slices.Sort(ownedNodeIDs)
 
 			for _, nodeID := range ownedNodeIDs {
 				n := nodes[nodeID]
@@ -457,7 +451,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 				// A device with profiles is written out once per profile
 				// instead, each profile narrowing in the device's place.
 				for _, use := range usesOf(n) {
-					if len(use.access) > 0 && !containsString(use.access, routeName) {
+					if len(use.access) > 0 && !slices.Contains(use.access, routeName) {
 						continue
 					}
 					// A profile that runs a program is that one process:
@@ -583,11 +577,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 		}
 	}
 
-	routeNames := make([]string, 0, len(inv.Routes))
-	for name := range inv.Routes {
-		routeNames = append(routeNames, name)
-	}
-	sort.Strings(routeNames)
+	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 
 	for _, routeName := range routeNames {
 		route := inv.Routes[routeName]
@@ -659,12 +649,8 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 	dialGrants(instances, manifests, m)
 	m.Grants = dedupeGrants(m.Grants)
 	m.bindUpstreamGrants(inv, instances, manifests)
-	sort.SliceStable(m.LinkMappings, func(i, j int) bool {
-		a, b := m.LinkMappings[i], m.LinkMappings[j]
-		if a.Link != b.Link {
-			return a.Link < b.Link
-		}
-		return a.Key < b.Key
+	slices.SortStableFunc(m.LinkMappings, func(a, b LinkMapping) int {
+		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
 	})
 	return m, nil
 }
@@ -721,7 +707,7 @@ func resolveAddress(from, to inventory.Node, networkPref []string, universal str
 	}
 
 	pref := networkPref
-	if universal != "" && !containsString(pref, universal) {
+	if universal != "" && !slices.Contains(pref, universal) {
 		pref = append(append([]string{}, pref...), universal)
 	}
 
@@ -749,7 +735,7 @@ func reaches(node inventory.Node, network, universal string) bool {
 	if _, ok := node.Networks[network]; ok {
 		return true
 	}
-	return containsString(node.Reaches, network)
+	return slices.Contains(node.Reaches, network)
 }
 
 func reachSet(node inventory.Node, networks []string, universal string) []string {
@@ -760,15 +746,6 @@ func reachSet(node inventory.Node, networks []string, universal string) []string
 		}
 	}
 	return out
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // accountName is what the service a grant terminates at calls this

@@ -5,9 +5,12 @@
 package target
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/derive"
@@ -104,12 +107,8 @@ func List(inv *inventory.Root, model *derive.Model) []Target {
 		})
 	}
 
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.Node != b.Node {
-			return a.Node < b.Node
-		}
-		return a.Instance < b.Instance
+	slices.SortFunc(out, func(a, b Target) int {
+		return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Instance, b.Instance))
 	})
 	return out
 }
@@ -147,11 +146,7 @@ func routesContaining(inv *inventory.Root, model *derive.Model, instance string)
 			}
 		}
 	}
-	routes := make([]string, 0, len(seen))
-	for name := range seen {
-		routes = append(routes, name)
-	}
-	sort.Strings(routes)
+	routes := slices.Sorted(maps.Keys(seen))
 	if len(routes) == 0 {
 		return nil
 	}
@@ -186,7 +181,7 @@ func GroupByNode(targets []Target) []NodeGroup {
 		}
 		groups[i].Targets = append(groups[i].Targets, t)
 	}
-	sort.Slice(groups, func(i, j int) bool { return groups[i].Node < groups[j].Node })
+	slices.SortFunc(groups, func(a, b NodeGroup) int { return cmp.Compare(a.Node, b.Node) })
 	return groups
 }
 
@@ -218,7 +213,7 @@ var validFields = map[string]bool{
 func ParseSelector(selector string) ([]Term, error) {
 	fields := strings.Fields(selector)
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("empty selector")
+		return nil, errors.New("empty selector")
 	}
 	terms := make([]Term, 0, len(fields))
 	for _, f := range fields {
@@ -368,7 +363,7 @@ func globMatch(pattern, value string) bool {
 }
 
 func dedupeSorted(list []string) []string {
-	sort.Strings(list)
+	slices.Sort(list)
 	out := list[:0]
 	for i, s := range list {
 		if i == 0 || s != list[i-1] {

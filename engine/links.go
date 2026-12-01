@@ -1,8 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
@@ -112,6 +113,6 @@ func (m Renderer) carriesOf(link string) []render.LinkMapping {
 		}
 		out = append(out, render.LinkMapping{Key: mp.Key, Entrance: entrance, Target: target, Routes: routes})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	slices.SortFunc(out, func(a, b render.LinkMapping) int { return cmp.Compare(a.Key, b.Key) })
 	return out
 }

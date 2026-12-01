@@ -2,7 +2,7 @@ package target
 
 import (
 	"path/filepath"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -61,7 +61,7 @@ func instanceNames(ts []Target) []string {
 	for i, t := range ts {
 		out[i] = t.Instance
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -77,7 +77,7 @@ func TestList_RealAndDerivedInstances(t *testing.T) {
 	}
 	got := instanceNames(clean)
 	want := []string{"laptop-sea-ssserver-ss-json", "ss-relay", "ss-srv", "yak-default-sea-ssserver-ss-json"}
-	sort.Strings(want)
+	slices.Sort(want)
 	if len(got) != len(want) {
 		t.Fatalf("List instances = %v, want %v", got, want)
 	}
@@ -181,7 +181,7 @@ func TestMatch_ByEachField(t *testing.T) {
 		}
 		got := instanceNames(matched)
 		want := append([]string(nil), c.want...)
-		sort.Strings(want)
+		slices.Sort(want)
 		if len(got) != len(want) {
 			t.Fatalf("Match(%q) = %v, want %v", c.selector, got, want)
 		}
@@ -270,7 +270,7 @@ func TestMatch_DocumentedExamples(t *testing.T) {
 		}
 		got := instanceNames(matched)
 		want := append([]string(nil), c.want...)
-		sort.Strings(want)
+		slices.Sort(want)
 		if len(got) != len(want) {
 			t.Fatalf("Match(%q) = %v, want %v", c.selector, got, want)
 		}

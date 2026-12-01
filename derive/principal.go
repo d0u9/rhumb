@@ -1,7 +1,8 @@
 package derive
 
 import (
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
@@ -29,11 +30,7 @@ func FillPrincipals(inv *inventory.Root, manifests map[string]confgen.Manifest) 
 			entered[hop.Instance] = append(entered[hop.Instance], name)
 		}
 	}
-	users := make([]string, 0, len(inv.Users))
-	for key := range inv.Users {
-		users = append(users, key)
-	}
-	sort.Strings(users)
+	users := slices.Sorted(maps.Keys(inv.Users))
 
 	for ni := range inv.Nodes {
 		n := &inv.Nodes[ni]

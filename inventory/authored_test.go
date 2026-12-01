@@ -5,7 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -84,7 +84,7 @@ func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {
 			return true
 		})
 	}
-	sort.Strings(found)
+	slices.Sort(found)
 	for _, f := range found {
 		if !authoredOnly[f] {
 			t.Errorf("%s is not written by any file: a derived fact belongs in derive.Model, not in inventory", f)

@@ -4,7 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/engine"
@@ -133,7 +133,7 @@ func exportAll(t *testing.T, root, secretsDir string) (engine.Renderer, []string
 			}
 		}
 	}
-	sort.Strings(instances)
+	slices.Sort(instances)
 	return engine.Renderer{Data: l, RootPath: root, SecretsDir: secretsDir}, instances
 }
 

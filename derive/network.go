@@ -1,9 +1,11 @@
 package derive
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -109,7 +111,7 @@ func Names(inv *inventory.Root, fansOut func(instance string) bool) (map[string]
 								}
 							}
 						}
-						sort.Strings(matches)
+						slices.Sort(matches)
 						if len(matches) > 1 {
 							tables.conflicts = append(tables.conflicts, fmt.Sprintf("%s: endpoint on network %q matches multiple device names: %s", record.Source, network, strings.Join(matches, ", ")))
 							continue
@@ -203,11 +205,7 @@ func ContainerNames(inv *inventory.Root, nodeID string, fansOut func(instance st
 // dispatches by name. The first route in name order wins.
 func fronts(inv *inventory.Root, fansOut func(instance string) bool) map[string]string {
 	front := map[string]string{}
-	routeNames := make([]string, 0, len(inv.Routes))
-	for name := range inv.Routes {
-		routeNames = append(routeNames, name)
-	}
-	sort.Strings(routeNames)
+	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, name := range routeNames {
 		hops := inv.Routes[name].Hops
 		for i := 1; i < len(hops); i++ {
@@ -292,14 +290,14 @@ func (t *nameTables) result() (map[string][]Name, []string) {
 		for _, n := range table {
 			list = append(list, n)
 		}
-		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+		slices.SortFunc(list, func(a, b Name) int { return cmp.Compare(a.Name, b.Name) })
 		_, issues := resolveNames(list, false)
 		for _, issue := range issues {
 			t.conflicts = append(t.conflicts, fmt.Sprintf("on %s %q: %s", t.kind, key, issue))
 		}
 		out[key] = list
 	}
-	sort.Strings(t.conflicts)
+	slices.Sort(t.conflicts)
 	return out, t.conflicts
 }
 
@@ -323,13 +321,13 @@ func Reservations(inv *inventory.Root, network string) []Reservation {
 		out = append(out, Reservation{ID: m.Host + "/" + m.Interface + "/" + m.AddressID, Address: m.Address, MAC: m.MAC, Host: m.Host, Interface: m.Interface, AddressID: m.AddressID})
 	}
 
-	sort.Slice(out, func(i, j int) bool {
-		a, errA := netip.ParseAddr(out[i].Address)
-		b, errB := netip.ParseAddr(out[j].Address)
-		if errA == nil && errB == nil && a != b {
-			return a.Less(b)
+	slices.SortFunc(out, func(a, b Reservation) int {
+		addrA, errA := netip.ParseAddr(a.Address)
+		addrB, errB := netip.ParseAddr(b.Address)
+		if errA == nil && errB == nil && addrA != addrB {
+			return addrA.Compare(addrB)
 		}
-		return out[i].Address+out[i].ID < out[j].Address+out[j].ID
+		return cmp.Compare(a.Address+a.ID, b.Address+b.ID)
 	})
 	return out
 }

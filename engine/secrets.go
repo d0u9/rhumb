@@ -1,7 +1,8 @@
 package engine
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
@@ -50,7 +51,7 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 		add(secretstore.Path{Instance: g.Instance, Port: g.Port, Group: g.Principal.Group, Name: g.Principal.Slot})
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+	slices.SortFunc(out, func(a, b secretstore.Path) int { return cmp.Compare(a.String(), b.String()) })
 	return out
 }
 

@@ -5,7 +5,8 @@
 package topology
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
@@ -131,13 +132,10 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 		g.Links = append(g.Links, Link{Name: l.Name, From: l.From, To: l.To.Instance, ToPort: l.To.Port})
 	}
 
-	sort.Slice(g.Containers, func(i, j int) bool { return g.Containers[i].ID < g.Containers[j].ID })
-	sort.Slice(g.Shapes, func(i, j int) bool { return g.Shapes[i].Instance < g.Shapes[j].Instance })
-	sort.Slice(g.Edges, func(i, j int) bool {
-		if g.Edges[i].From != g.Edges[j].From {
-			return g.Edges[i].From < g.Edges[j].From
-		}
-		return g.Edges[i].To < g.Edges[j].To
+	slices.SortFunc(g.Containers, func(a, b Container) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(g.Shapes, func(a, b Shape) int { return cmp.Compare(a.Instance, b.Instance) })
+	slices.SortFunc(g.Edges, func(a, b Edge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
 	return g
 }

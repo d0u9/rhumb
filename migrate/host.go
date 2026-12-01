@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -96,7 +97,7 @@ func applyHostChanges(inv *inventory.Root, index int, changes []HostChange) erro
 		return nil
 	}
 	if n.Host == "" {
-		return fmt.Errorf("host edits require a host reference")
+		return errors.New("host edits require a host reference")
 	}
 	h := inv.Hosts[n.Host]
 	for _, c := range changes {
@@ -129,7 +130,7 @@ func applyHostChanges(inv *inventory.Root, index int, changes []HostChange) erro
 		case "target":
 			i, a, ok := strings.Cut(c.To, "/")
 			if !ok || i == "" || a == "" || strings.Contains(a, "/") {
-				return fmt.Errorf("endpoint target must be interface/address")
+				return errors.New("endpoint target must be interface/address")
 			}
 			e := h.Endpoints[c.Network]
 			e.From = &inventory.AddressRef{Interface: i, Address: a}

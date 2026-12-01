@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,7 +23,7 @@ import (
 func Apply(out io.Writer, o Options) error {
 	root := o.Root
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 
 	already, err := migrationAlreadyApplied(root, o)
@@ -38,7 +39,7 @@ func Apply(out io.Writer, o Options) error {
 		return err
 	}
 	if expected := o.ExpectedInputs; expected != "" && expected != migrationDigest(inputs) {
-		return fmt.Errorf("migration plan is stale: inventory or service files changed after preview")
+		return errors.New("migration plan is stale: inventory or service files changed after preview")
 	}
 	var before, after engine.Loaded
 	var report bytes.Buffer
@@ -106,14 +107,14 @@ func Apply(out io.Writer, o Options) error {
 		return err
 	}
 	if !bytes.Equal(report.Bytes(), rebuilt.Bytes()) {
-		return fmt.Errorf("migration plan is stale: preview changed before apply")
+		return errors.New("migration plan is stale: preview changed before apply")
 	}
 	rebuiltEdits, err := buildMigrationEdits(root, rebuiltBefore, rebuiltAfter, networks, routes)
 	if err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(edits, rebuiltEdits) {
-		return fmt.Errorf("migration plan is stale: replacement files changed before apply")
+		return errors.New("migration plan is stale: replacement files changed before apply")
 	}
 	if err := checkMigrationInputDigests(root, inputs); err != nil {
 		return err
@@ -123,7 +124,7 @@ func Apply(out io.Writer, o Options) error {
 		return err
 	}
 	if !sameMigrationSecretCopies(secretCopies, verifiedCopies) {
-		return fmt.Errorf("migration plan is stale: secret copies changed before apply")
+		return errors.New("migration plan is stale: secret copies changed before apply")
 	}
 	if err := applyMigrationSecretCopies(o.Secrets, verifiedCopies); err != nil {
 		return err
@@ -207,7 +208,7 @@ func checkMigrationInputDigests(root string, expected map[string][32]byte) error
 		return err
 	}
 	if !reflect.DeepEqual(expected, current) {
-		return fmt.Errorf("migration plan is stale: inventory or service files changed before apply")
+		return errors.New("migration plan is stale: inventory or service files changed before apply")
 	}
 	return nil
 }
@@ -317,7 +318,7 @@ func applyMigrationEdits(root string, edits []migrationEdit, expected engine.Loa
 		return rollback(fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message))
 	}
 	if !migrationInventoryEqual(actual.Inv, expected.Inv) {
-		return rollback(fmt.Errorf("applied inventory differs from the validated plan"))
+		return rollback(errors.New("applied inventory differs from the validated plan"))
 	}
 
 	return backupDir, nil

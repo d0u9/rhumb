@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,7 +225,7 @@ func TestDescribe_Golden(t *testing.T) {
 		}
 		lines = append(lines, fmt.Sprintf("%s: manager=%q platform=%q binary=%q err=%v", c.name(), d.Manager, d.Platform, d.Binary, d.Err))
 	}
-	sort.Strings(lines)
+	slices.Sort(lines)
 	checkGolden(t, filepath.Join("testdata", "describe.golden"), strings.Join(lines, "\n")+"\n")
 }
 

@@ -1,9 +1,11 @@
 package inventory
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -38,7 +40,7 @@ type NameRef struct {
 func (h Host) NameTarget(ref NameRef) (network, target string, external bool, err error) {
 	if ref.Endpoint != "" {
 		if ref.Interface != "" || ref.Address != "" {
-			return "", "", false, fmt.Errorf("choose endpoint or interface/address, not both")
+			return "", "", false, errors.New("choose endpoint or interface/address, not both")
 		}
 		target, err = h.EndpointAddress(ref.Endpoint)
 		if err != nil {
@@ -58,7 +60,7 @@ func (h Host) NameTarget(ref NameRef) (network, target string, external bool, er
 		return "", "", false, err
 	}
 	if len(address.Names) == 0 {
-		return "", "", false, fmt.Errorf("referenced address has no names")
+		return "", "", false, errors.New("referenced address has no names")
 	}
 	return address.Network, address.Names[0], false, nil
 }
@@ -121,10 +123,10 @@ func AddressSource(host, iface, address string) string {
 func (r *Root) ResolveHosts() {
 	r.HostProblems = nil
 	bound := map[string]string{}
-	for _, id := range hostKeys(r.Hosts) {
+	for _, id := range slices.Sorted(maps.Keys(r.Hosts)) {
 		h := r.Hosts[id]
 
-		for _, network := range hostKeys(h.Endpoints) {
+		for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
 			if _, err := h.EndpointAddress(network); err != nil {
 				r.HostProblems = append(r.HostProblems, HostSource(id)+": "+err.Error())
 			}
@@ -147,7 +149,7 @@ func (r *Root) ResolveHosts() {
 		bound[n.Host] = n.ID
 		networks := Networks{}
 		valid := true
-		for _, network := range hostKeys(h.Endpoints) {
+		for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
 			address, err := h.EndpointAddress(network)
 			if err != nil {
 				valid = false
@@ -157,10 +159,10 @@ func (r *Root) ResolveHosts() {
 		}
 		if valid {
 			n.Networks = networks
-			n.Reaches = append([]string(nil), h.Reaches...)
+			n.Reaches = slices.Concat(h.Reaches)
 		}
 	}
-	sort.Strings(r.HostProblems)
+	slices.Sort(r.HostProblems)
 }
 
 // NetworkMember is an authored address owner, never an endpoint reference.
@@ -170,23 +172,14 @@ type NetworkMember struct {
 	Reservation                                               bool
 }
 
-func hostKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // NetworkMembers lists each authored interface address once.
 func (r *Root) NetworkMembers() []NetworkMember {
 	var out []NetworkMember
-	for _, id := range hostKeys(r.Hosts) {
+	for _, id := range slices.Sorted(maps.Keys(r.Hosts)) {
 		h := r.Hosts[id]
-		for _, iface := range hostKeys(h.Interfaces) {
+		for _, iface := range slices.Sorted(maps.Keys(h.Interfaces)) {
 			i := h.Interfaces[iface]
-			for _, aid := range hostKeys(i.Addresses) {
+			for _, aid := range slices.Sorted(maps.Keys(i.Addresses)) {
 				a := i.Addresses[aid]
 				out = append(out, NetworkMember{Host: id, Interface: iface, AddressID: aid, Network: a.Network, Address: a.IP, MAC: i.MAC, Names: a.Names, Reservation: a.DHCPReservation, Source: AddressSource(id, iface, aid)})
 			}
@@ -231,7 +224,7 @@ func checkHostMappings(data []byte) error {
 		return err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("hosts document must be a mapping")
+		return errors.New("hosts document must be a mapping")
 	}
 	root := doc.Content[0]
 	// Resolve merges before checking values: explicit keys and earlier merge
@@ -306,7 +299,7 @@ func checkHostMappings(data []byte) error {
 		if err != nil {
 			return err
 		}
-		for _, key := range hostKeys(fields) {
+		for _, key := range slices.Sorted(maps.Keys(fields)) {
 			value := fields[key]
 			if level == -1 {
 				if key == "hosts" {

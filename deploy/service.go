@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -248,11 +249,7 @@ func (r Release) MemberFor(platform, name string) string {
 func (r Release) URLFor(platform string) (string, error) {
 	target, ok := r.Targets[platform]
 	if !ok {
-		known := make([]string, 0, len(r.Targets))
-		for p := range r.Targets {
-			known = append(known, p)
-		}
-		sort.Strings(known)
+		known := slices.Sorted(maps.Keys(r.Targets))
 		return "", fmt.Errorf("the release has no build for %s, only %s", platform, strings.Join(known, ", "))
 	}
 	url := r.URL

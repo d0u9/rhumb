@@ -2,10 +2,12 @@ package migrate
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/derive"
@@ -24,13 +26,13 @@ func Snapshot(out io.Writer, o Options, snapshot func(before, after engine.Loade
 func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded) bool) error {
 	root := o.Root
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	oldID, newID := o.Node.From, o.Node.To
 	networkChanges, instanceChanges, routeChanges, publishedChanges, hostChanges := o.Networks, o.Instances, o.Routes, o.Published, o.Hosts
 
 	if oldID == newID && len(networkChanges) == 0 && len(instanceChanges) == 0 && len(routeChanges) == 0 && len(publishedChanges) == 0 && len(hostChanges) == 0 {
-		return fmt.Errorf("give a new node ID, network name, or address")
+		return errors.New("give a new node ID, network name, or address")
 	}
 
 	l, err := engine.Load(root)
@@ -178,7 +180,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	for key := range newEdges {
 		keys[key] = true
 	}
-	for _, key := range sortedKeys(keys) {
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		old, was := oldEdges[key]
 		new, is := newEdges[key]
 		if !was || !is || old.Address != new.Address || old.Network != new.Network || old.Port != new.Port {
@@ -209,8 +211,8 @@ func edgeKey(edge derive.Edge, sourceID, targetID string) string {
 	from := edge.FromInstance
 	if from == "" {
 		from = edge.From.Instance + ":" + edge.From.Port
-	} else if sourceID != targetID && strings.HasPrefix(from, sourceID+"-") {
-		from = targetID + strings.TrimPrefix(from, sourceID)
+	} else if rest, ok := strings.CutPrefix(from, sourceID+"-"); sourceID != targetID && ok {
+		from = targetID + "-" + rest
 	}
 	return edge.Route + " " + from + " -> " + edge.To.Instance + ":" + edge.To.Port
 }
@@ -250,10 +252,7 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 		}
 	}
 	if info, ok := inv.NetworkInfo[oldName]; ok {
-		infos := make(map[string]inventory.Network, len(inv.NetworkInfo))
-		for name, value := range inv.NetworkInfo {
-			infos[name] = value
-		}
+		infos := maps.Clone(inv.NetworkInfo)
 		delete(infos, oldName)
 		info.Name = newName
 		infos[newName] = info
@@ -302,16 +301,10 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 
 	inv.ResolveHosts()
 	if len(inv.Users) > 0 {
-		users := make(map[string]inventory.User, len(inv.Users))
-		for key, user := range inv.Users {
-			users[key] = user
-		}
-		inv.Users = users
+		inv.Users = maps.Clone(inv.Users)
 		for key, user := range inv.Users {
 			credentials := make(map[string]inventory.Credential, len(user.Credentials))
-			for name, value := range user.Credentials {
-				credentials[name] = value
-			}
+			maps.Copy(credentials, user.Credentials)
 			for credentialName, credential := range user.Credentials {
 				for i, name := range credential.Reaches {
 					if name == oldName {
@@ -327,6 +320,6 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 			inv.Users[key] = user
 		}
 	}
-	sort.Strings(refs)
+	slices.Sort(refs)
 	return refs, nil
 }

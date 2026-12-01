@@ -15,13 +15,13 @@
 package validate
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/netip"
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +85,7 @@ func carriedNetworks(universal string, user inventory.User, carried []string, ro
 			continue
 		}
 		for _, network := range user.Credentials[credential].Reaches {
-			if !containsString(out, network) {
+			if !slices.Contains(out, network) {
 				out = append(out, network)
 			}
 		}
@@ -99,21 +99,10 @@ func carriedNetworks(universal string, user inventory.User, carried []string, ro
 // deployment tool, and guessing at a nested `ports` would report a
 // service's own legitimate configuration.
 func deployKeys(deploy map[string]any) []string {
-	out := make([]string, 0, len(deploy))
-	for key := range deploy {
-		out = append(out, key)
+	if len(deploy) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Sorted(maps.Keys(deploy))
 }
 
 // Validate runs every rule in docs/inventory.md#validation but
@@ -129,25 +118,18 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	}
 
 	nodeByID := map[string]inventory.Node{}
-	var nodeIDsInOrder []string
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
 			continue
 		}
 		if _, dup := nodeByID[n.ID]; dup {
 			add("node %q is defined more than once", n.ID)
-		} else {
-			nodeIDsInOrder = append(nodeIDsInOrder, n.ID)
 		}
 		nodeByID[n.ID] = n
 	}
-	sort.Strings(nodeIDsInOrder)
+	nodeIDsInOrder := slices.Sorted(maps.Keys(nodeByID))
 
-	var userKeys []string
-	for k := range inv.Users {
-		userKeys = append(userKeys, k)
-	}
-	sort.Strings(userKeys)
+	userKeys := slices.Sorted(maps.Keys(inv.Users))
 
 	// realInstances is every authored, non-override instance: the ones a hop
 	// can name and a service manifest describes.
@@ -180,14 +162,14 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			portByInstance[inst.ID] = inst.Ports
 		}
 	}
-	sort.Strings(realDupes)
+	slices.Sort(realDupes)
 	for _, id := range realDupes {
 		add("instance %q is defined more than once, in %s", id, strings.Join(realPaths[id], ", "))
 	}
 
 	// Rule 1: instance identifiers unique, derived ones included, and
 	// universal, if written, names a network in the list.
-	if inv.Universal != "" && !containsString(inv.Networks, inv.Universal) {
+	if inv.Universal != "" && !slices.Contains(inv.Networks, inv.Universal) {
 		add("networks.yaml: universal %q does not name a network in the list", inv.Universal)
 	}
 
@@ -198,11 +180,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	for _, ci := range model.ExportInstances {
 		derivedByID[ci.ID] = append(derivedByID[ci.ID], ci)
 	}
-	var derivedIDs []string
-	for id := range derivedByID {
-		derivedIDs = append(derivedIDs, id)
-	}
-	sort.Strings(derivedIDs)
+	derivedIDs := slices.Sorted(maps.Keys(derivedByID))
 	for _, id := range derivedIDs {
 		cis := derivedByID[id]
 		if len(cis) > 1 {
@@ -220,11 +198,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// Rule 2: instance.service names a service; instance.role names one of
 	// its roles; a reached_by names another role of the same service; a
 	// shared names one of that role's own secrets.
-	var realIDs []string
-	for id := range realInstances {
-		realIDs = append(realIDs, id)
-	}
-	sort.Strings(realIDs)
+	realIDs := slices.Sorted(maps.Keys(realInstances))
 	for _, id := range realIDs {
 		r := realInstances[id]
 		manifest, ok := manifests[r.inst.Service]
@@ -292,11 +266,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// A principal selects whose credential an instance carries; it never
 	// grants the selected user access. The user and every route this instance
 	// enters must therefore already be present in users.yaml.
-	principalRouteNames := make([]string, 0, len(inv.Routes))
-	for routeName := range inv.Routes {
-		principalRouteNames = append(principalRouteNames, routeName)
-	}
-	sort.Strings(principalRouteNames)
+	principalRouteNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, id := range realIDs {
 		r := realInstances[id]
 		if r.inst.Principal == "" {
@@ -388,13 +358,9 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		if export == "" || export == inventory.ExportNone {
 			return
 		}
-		var names []string
-		for s := range services {
-			names = append(names, s)
-		}
-		sort.Strings(names)
+		names := slices.Sorted(maps.Keys(services))
 		for _, service := range names {
-			if containsString(manifests[service].Exports, export) {
+			if slices.Contains(manifests[service].Exports, export) {
 				return
 			}
 		}
@@ -456,7 +422,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				}
 			}
 			for _, routeName := range p.Access {
-				if !containsString(opens, routeName) {
+				if !slices.Contains(opens, routeName) {
 					add("%s: access names route %q, which this device's credential does not open; it opens %s",
 						subject, routeName, strings.Join(opens, ", "))
 				}
@@ -472,11 +438,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 
 	// Rule 4 and 9: every hop names an existing instance and existing port
 	// on it; no route names one instance twice.
-	var routeNames []string
-	for name := range inv.Routes {
-		routeNames = append(routeNames, name)
-	}
-	sort.Strings(routeNames)
+	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, routeName := range routeNames {
 		route := inv.Routes[routeName]
 		seen := map[string]bool{}
@@ -664,11 +626,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 
 	// Rule 34: every set's members are routes, and every @set named in an
 	// access list is a set.
-	setNames := make([]string, 0, len(inv.Sets))
-	for name := range inv.Sets {
-		setNames = append(setNames, name)
-	}
-	sort.Strings(setNames)
+	setNames := slices.Sorted(maps.Keys(inv.Sets))
 	for _, name := range setNames {
 		for _, member := range inv.Sets[name] {
 			if _, ok := inv.Routes[member]; !ok {
@@ -716,11 +674,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// containerScope is every route scoped to a container network of its
 	// entry's node rather than to a network or a node.
 	containerScope := map[string]bool{}
-	routeKeys := make([]string, 0, len(inv.Routes))
-	for name := range inv.Routes {
-		routeKeys = append(routeKeys, name)
-	}
-	sort.Strings(routeKeys)
+	routeKeys := slices.Sorted(maps.Keys(inv.Routes))
 	for _, name := range routeKeys {
 		r := inv.Routes[name]
 		if r.Scope == "" || len(r.Hops) == 0 {
@@ -746,7 +700,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				add("route %q is scoped to node %q, and its entry %s is on node %q",
 					name, r.Scope, r.Hops[0], ref.nodeID)
 			}
-		case containsString(entryNode.ContainerNames(), r.Scope):
+		case slices.Contains(entryNode.ContainerNames(), r.Scope):
 			containerScope[name] = true
 			if _, joined := ref.inst.Containers[r.Scope]; !joined {
 				add("route %q is scoped to container network %q, and its entry %s does not join it",
@@ -778,13 +732,13 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				if scope == "" || !networkNames[scope] || scope == inv.Universal || !user.OpensRoute(credential, name) {
 					continue
 				}
-				reached := containsString(user.Credentials[credential].Reaches, scope)
+				reached := slices.Contains(user.Credentials[credential].Reaches, scope)
 				for _, id := range nodeIDsInOrder {
 					n := nodeByID[id]
 					if n.Owner != key || n.CredentialOr() != credential {
 						continue
 					}
-					if _, on := n.Networks[scope]; on || containsString(n.Reaches, scope) {
+					if _, on := n.Networks[scope]; on || slices.Contains(n.Reaches, scope) {
 						reached = true
 					}
 				}
@@ -856,7 +810,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		// credential does with it.
 		for _, credential := range user.CredentialNames() {
 			for _, routeName := range user.Credentials[credential].Access {
-				if !containsString(user.Access, routeName) {
+				if !slices.Contains(user.Access, routeName) {
 					add("user %q: credential %q names route %q, which is not one of their routes, which are %s",
 						key, credential, routeName, strings.Join(user.Access, ", "))
 				}
@@ -897,7 +851,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			continue // already reported above.
 		}
 		credential := n.CredentialOr()
-		if !containsString(inv.Users[owner].CredentialNames(), credential) {
+		if !slices.Contains(inv.Users[owner].CredentialNames(), credential) {
 			add("node %q: credential %q is not one of %q's credentials, which are %s",
 				nodeID, credential, owner, strings.Join(inv.Users[owner].CredentialNames(), ", "))
 		}
@@ -1050,11 +1004,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		return manifests[r.inst.Service].DispatchesBy()
 	}
 
-	var fanOutIDs []string
-	for id := range downstreamsOf {
-		fanOutIDs = append(fanOutIDs, id)
-	}
-	sort.Strings(fanOutIDs)
+	fanOutIDs := slices.Sorted(maps.Keys(downstreamsOf))
 
 	// Rule 17: every port a fan-out instance dispatching by name reaches
 	// declares `published`. Without it the proxy has nothing to tell one
@@ -1128,11 +1078,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	}
 	byName := map[string][]publishedAt{}
 	for _, id := range realIDs {
-		var portNames []string
-		for name := range publishedOf[id] {
-			portNames = append(portNames, name)
-		}
-		sort.Strings(portNames)
+		portNames := slices.Sorted(maps.Keys(publishedOf[id]))
 		for _, name := range portNames {
 			if published := publishedOf[id][name]; published != "" {
 				p := realInstances[id].inst.Ports[name]
@@ -1144,11 +1090,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			}
 		}
 	}
-	var publishedNames []string
-	for name := range byName {
-		publishedNames = append(publishedNames, name)
-	}
-	sort.Strings(publishedNames)
+	publishedNames := slices.Sorted(maps.Keys(byName))
 	for _, name := range publishedNames {
 		at := byName[name]
 		for i := 0; i < len(at); i++ {
@@ -1246,14 +1188,8 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		seenNeed[n] = true
 		needs = append(needs, n)
 	}
-	sort.Slice(needs, func(i, j int) bool {
-		if needs[i].from != needs[j].from {
-			return needs[i].from < needs[j].from
-		}
-		if needs[i].to != needs[j].to {
-			return needs[i].to < needs[j].to
-		}
-		return needs[i].port < needs[j].port
+	slices.SortFunc(needs, func(a, b sharedNeed) int {
+		return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to), cmp.Compare(a.port, b.port))
 	})
 	for _, n := range needs {
 		add("instance %q needs the shared secrets of %s:%s, which hands out none",
@@ -1268,11 +1204,11 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		carried := credentialsCarriedThemselves(inv, key, user)
 		for _, credential := range user.CredentialNames() {
 			reaches := user.Credentials[credential].Reaches
-			if len(reaches) > 0 && !containsString(carried, credential) {
+			if len(reaches) > 0 && !slices.Contains(carried, credential) {
 				add("user %q: credential %q declares reaches, but a device of theirs names it, and the device's own networks apply", key, credential)
 			}
 			for _, network := range reaches {
-				if !containsString(inv.Networks, network) {
+				if !slices.Contains(inv.Networks, network) {
 					add("user %q: credential %q reaches unknown network %q", key, credential, network)
 				}
 			}
@@ -1328,26 +1264,15 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	for _, g := range model.Grants {
 		seenPorts[portKey{g.Instance, g.Port}] = true
 	}
-	var portKeys []portKey
-	for k := range seenPorts {
-		portKeys = append(portKeys, k)
-	}
-	sort.Slice(portKeys, func(i, j int) bool {
-		if portKeys[i].instance != portKeys[j].instance {
-			return portKeys[i].instance < portKeys[j].instance
-		}
-		return portKeys[i].port < portKeys[j].port
+	portKeys := slices.SortedFunc(maps.Keys(seenPorts), func(a, b portKey) int {
+		return cmp.Or(cmp.Compare(a.instance, b.instance), cmp.Compare(a.port, b.port))
 	})
 	for _, k := range portKeys {
 		byName := map[string]int{}
 		for _, p := range model.Principals(k.instance, k.port) {
 			byName[p.Name]++
 		}
-		var names []string
-		for n := range byName {
-			names = append(names, n)
-		}
-		sort.Strings(names)
+		names := slices.Sorted(maps.Keys(byName))
 		for _, n := range names {
 			if byName[n] > 1 {
 				add("%s, port %s: account %q is rendered by more than one principal", k.instance, k.port, n)
@@ -1390,22 +1315,12 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				}
 			}
 		}
-		var bounds []bound
-		for b := range seen {
-			bounds = append(bounds, b)
-		}
-		sort.Slice(bounds, func(i, j int) bool {
-			if bounds[i].bind != bounds[j].bind {
-				return bounds[i].bind < bounds[j].bind
-			}
-			if bounds[i].port != bounds[j].port {
-				return bounds[i].port < bounds[j].port
-			}
-			return bounds[i].protocol < bounds[j].protocol
+		bounds := slices.SortedFunc(maps.Keys(seen), func(a, b bound) int {
+			return cmp.Or(cmp.Compare(a.bind, b.bind), cmp.Compare(a.port, b.port), cmp.Compare(a.protocol, b.protocol))
 		})
 		for _, b := range bounds {
 			names := seen[b]
-			sort.Strings(names)
+			slices.Sort(names)
 			if len(names) > 1 {
 				add("node %q: %s bind the same address, port and protocol (%s:%d/%s)", nodeID, strings.Join(names, ", "), b.bind, b.port, b.protocol)
 			}
@@ -1421,7 +1336,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				wildcard.bind = "0.0.0.0"
 			}
 			if others := seen[wildcard]; len(others) > 0 {
-				sort.Strings(others)
+				slices.Sort(others)
 				add("node %q: %s and %s bind overlapping addresses on port %d/%s (%s and %s)",
 					nodeID, strings.Join(names, ", "), strings.Join(others, ", "), b.port, b.protocol, b.bind, wildcard.bind)
 			}
@@ -1431,11 +1346,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// Rule 16: no .previous file older than seven days. previous is keyed
 	// by the secret path it is the previous value of, per
 	// secretstore.PreviousModTimes.
-	var previousPaths []string
-	for path := range previous {
-		previousPaths = append(previousPaths, path)
-	}
-	sort.Strings(previousPaths)
+	previousPaths := slices.Sorted(maps.Keys(previous))
 	for _, path := range previousPaths {
 		age := time.Since(previous[path])
 		if age > sevenDays {
@@ -1534,7 +1445,7 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 			}
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -1548,11 +1459,7 @@ func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real
 		add("links.yaml will not parse: %s", inv.LinksBroken)
 	}
 
-	names := make([]string, 0, len(inv.Links))
-	for name := range inv.Links {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(inv.Links))
 
 	// Rule 37: the ends exist, run on different nodes, and their services
 	// declare the ends they are.
@@ -1599,11 +1506,7 @@ func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real
 	}
 
 	// Rule 39: a port is a route's or a link's, never both.
-	routeNames := make([]string, 0, len(inv.Routes))
-	for name := range inv.Routes {
-		routeNames = append(routeNames, name)
-	}
-	sort.Strings(routeNames)
+	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, name := range routeNames {
 		for _, raw := range inv.Routes[name].Hops {
 			if hop, err := derive.ParseHop(raw); err == nil && toPorts[hop.Instance+":"+hop.Port] {
@@ -1614,17 +1517,9 @@ func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real
 
 	// Rule 40: one link per instance and node, or an edge from it there
 	// rides one chosen by nothing.
-	instances := make([]string, 0, len(ends))
-	for id := range ends {
-		instances = append(instances, id)
-	}
-	sort.Strings(instances)
+	instances := slices.Sorted(maps.Keys(ends))
 	for _, id := range instances {
-		nodes := make([]string, 0, len(ends[id]))
-		for node := range ends[id] {
-			nodes = append(nodes, node)
-		}
-		sort.Strings(nodes)
+		nodes := slices.Sorted(maps.Keys(ends[id]))
 		for _, node := range nodes {
 			if links := ends[id][node]; len(links) > 1 {
 				add("%s ends links %s whose other end runs on %s; an edge from it there would ride one chosen by nothing",
@@ -1681,7 +1576,7 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 	for _, m := range inv.NetworkMembers() {
 		id := "host " + strconv.Quote(m.Host) + " interface " + strconv.Quote(m.Interface) + " address " + strconv.Quote(m.AddressID)
 		owner := m.Host + "/" + m.Interface
-		if !containsString(inv.Networks, m.Network) && m.Network != inv.Universal {
+		if !slices.Contains(inv.Networks, m.Network) && m.Network != inv.Universal {
 			add("%s names network %q, which networks.yaml does not declare", id, m.Network)
 		}
 		addr := m.Address
@@ -1692,11 +1587,8 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 		}
 		members = append(members, member{id, owner, m.Network, addr, inventory.NormalizeMAC(m.MAC)})
 	}
-	sort.Slice(members, func(i, j int) bool {
-		if members[i].network != members[j].network {
-			return members[i].network < members[j].network
-		}
-		return members[i].id < members[j].id
+	slices.SortFunc(members, func(a, b member) int {
+		return cmp.Or(cmp.Compare(a.network, b.network), cmp.Compare(a.id, b.id))
 	})
 	addrHeld := map[[2]string]string{}
 	macHeld := map[[2]string]string{}
@@ -1727,7 +1619,7 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 	// Rule 30.
 	_, conflicts := derive.Names(inv, fansOut)
 	out = append(out, conflicts...)
-	for _, id := range sortedKeys(nodeByID) {
+	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
 		_, conflicts := derive.ContainerNames(inv, id, fansOut)
 		for _, c := range conflicts {
 			out = append(out, fmt.Sprintf("node %q: %s", id, c))
@@ -1738,7 +1630,7 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 	nodeOf := map[string]inventory.Node{}
 	instOf := map[string]inventory.Instance{}
 	portsOf := map[string]inventory.Ports{}
-	for _, id := range sortedKeys(nodeByID) {
+	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
 		for _, inst := range nodeByID[id].Instances {
 			if inst.Service != "" {
 				nodeOf[inst.ID] = nodeByID[id]
@@ -1747,13 +1639,9 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 			}
 		}
 	}
-	for _, id := range sortedKeys(nodeByID) {
+	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
 		for _, inst := range nodeByID[id].Instances {
-			names := make([]string, 0, len(inst.Dials))
-			for name := range inst.Dials {
-				names = append(names, name)
-			}
-			sort.Strings(names)
+			names := slices.Sorted(maps.Keys(inst.Dials))
 			for _, name := range names {
 				hop, err := derive.ParseHop(inst.Dials[name])
 				if err != nil {
@@ -1793,13 +1681,4 @@ func validMAC(mac string) bool {
 		}
 	}
 	return true
-}
-
-func sortedKeys(m map[string]inventory.Node) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

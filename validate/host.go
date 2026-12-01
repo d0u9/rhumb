@@ -3,7 +3,7 @@ package validate
 import (
 	"fmt"
 	"net/netip"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -94,7 +94,7 @@ func hostIssues(inv *inventory.Root) []string {
 			add(inventory.HostsFilename, "MAC %q reserves multiple IPv4 addresses on network %q", mac, network)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

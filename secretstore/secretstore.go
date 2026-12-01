@@ -11,10 +11,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,11 +88,7 @@ func Sync(root string, implied []Path) (Result, error) {
 			res.Missing = append(res.Missing, p)
 		}
 	}
-	var diskPaths []string
-	for rel := range onDisk {
-		diskPaths = append(diskPaths, rel)
-	}
-	sort.Strings(diskPaths)
+	diskPaths := slices.Sorted(maps.Keys(onDisk))
 	for _, rel := range diskPaths {
 		if strings.HasSuffix(rel, PreviousSuffix) {
 			continue // a rotation's previous value, not an implied path itself.

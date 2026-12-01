@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -207,7 +209,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 			return fail("files.%s: the service renders no such file", name)
 		}
 	}
-	for _, name := range sortedKeys(docker.Mounts) {
+	for _, name := range slices.Sorted(maps.Keys(docker.Mounts)) {
 		mt := docker.Mounts[name]
 		held := false
 		for _, f := range man.Files {
@@ -224,7 +226,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 		}
 		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode, Owner: mt.Owner})
 	}
-	for _, name := range sortedKeys(docker.State) {
+	for _, name := range slices.Sorted(maps.Keys(docker.State)) {
 		s := docker.State[name]
 		if s.Named {
 			if c.Volumes == nil {
@@ -372,7 +374,7 @@ func volumeOf(v any, view dockerView) (bundle.Mount, error) {
 		}
 	}
 	if mv.Source != "" && mv.Target == "" {
-		return mv, fmt.Errorf("target is required")
+		return mv, errors.New("target is required")
 	}
 	return mv, nil
 }
@@ -396,19 +398,5 @@ func fileMode(written string, executable bool) string {
 }
 
 func hasFile(files []bundle.File, name string) bool {
-	for _, f := range files {
-		if f.Path == name {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.ContainsFunc(files, func(f bundle.File) bool { return f.Path == name })
 }

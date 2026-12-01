@@ -1,12 +1,15 @@
 package inventory
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // BrokenFiles names every inventory file that would not parse. inventory.Load
 // keeps them rather than dropping them, so that an instance which silently
 // stopped appearing is reported instead.
 func BrokenFiles(inv *Root) []string {
-	out := append([]string(nil), inv.HostProblems...)
+	out := slices.Concat(inv.HostProblems)
 	if inv.NamesBroken != "" {
 		out = append(out, "names.yaml: "+inv.NamesBroken)
 	}

@@ -3,7 +3,6 @@ package migrate
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -297,13 +296,4 @@ func mdCode(value string) string {
 // mdCell keeps prose on one table line.
 func mdCell(value string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(value, "\n", " "), "|", `\|`)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }

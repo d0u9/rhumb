@@ -2,12 +2,13 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/d0u9/rhumb/engine"
@@ -67,7 +68,7 @@ func planMigrationSecretCopies(before, after engine.Loaded, o Options, root stri
 		}
 		paired[next] = true
 		if root == "" {
-			return nil, fmt.Errorf("apply blocked: no secrets root given")
+			return nil, errors.New("apply blocked: no secrets root given")
 		}
 		from, to := old.String(), next.String()
 		data, err := readMigrationSecret(root, from)
@@ -84,7 +85,7 @@ func planMigrationSecretCopies(before, after engine.Loaded, o Options, root stri
 			return nil, fmt.Errorf("apply blocked: no old secret maps to %s", next)
 		}
 	}
-	sort.Slice(copies, func(i, j int) bool { return copies[i].to < copies[j].to })
+	slices.SortFunc(copies, func(a, b migrationSecretCopy) int { return cmp.Compare(a.to, b.to) })
 	return copies, nil
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -14,19 +15,19 @@ import (
 func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings) error {
 	applying := flags["apply"] == "true"
 	if applying && (len(args) != 1 || args[0] != "node" || flags["node"] == "") {
-		return fmt.Errorf("apply needs a migration plan with a source node")
+		return errors.New("apply needs a migration plan with a source node")
 	}
 	if !applying && flags["yes"] == "true" {
-		return fmt.Errorf("confirmation given without apply")
+		return errors.New("confirmation given without apply")
 	}
 	if len(args) != 1 || args[0] != "node" {
-		return fmt.Errorf("usage: rhumb migrate node [--node from=<old>,to=<new> --network ... --instance ... --route ... --published ...]")
+		return errors.New("usage: rhumb migrate node [--node from=<old>,to=<new> --network ... --instance ... --route ... --published ...]")
 	}
 	if s.Root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	if flags["node"] == "" {
-		return fmt.Errorf("migration plan names no source node")
+		return errors.New("migration plan names no source node")
 	}
 	o := migrate.Options{Root: s.Root, Secrets: s.Secrets, Scenario: flags["scenario"], ExpectedInputs: flags["expected-inputs"]}
 	var err error
@@ -67,12 +68,12 @@ func parseNodeChange(spec string) (string, string, error) {
 	for _, part := range strings.Split(spec, ",") {
 		key, value, ok := strings.Cut(part, "=")
 		if !ok || value == "" || (key != "from" && key != "to") || fields[key] != "" {
-			return "", "", fmt.Errorf("--node: want from=<old>,to=<new>")
+			return "", "", errors.New("--node: want from=<old>,to=<new>")
 		}
 		fields[key] = value
 	}
 	if fields["from"] == "" || fields["to"] == "" {
-		return "", "", fmt.Errorf("--node: want from=<old>,to=<new>")
+		return "", "", errors.New("--node: want from=<old>,to=<new>")
 	}
 	return fields["from"], fields["to"], nil
 }
@@ -185,7 +186,7 @@ func parseHostChanges(raw string) ([]migrate.HostChange, error) {
 		return nil, fmt.Errorf("host edits: %w", err)
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("host edits must contain one JSON array")
+		return nil, errors.New("host edits must contain one JSON array")
 	}
 	seen := map[string]bool{}
 	for _, c := range changes {
@@ -197,15 +198,15 @@ func parseHostChanges(raw string) ([]migrate.HostChange, error) {
 		switch c.Kind {
 		case "ip":
 			if c.Interface == "" || c.Address == "" || c.Network != "" {
-				return nil, fmt.Errorf("ip edit needs interface and address")
+				return nil, errors.New("ip edit needs interface and address")
 			}
 		case "mac":
 			if c.Interface == "" || c.Address != "" || c.Network != "" {
-				return nil, fmt.Errorf("mac edit needs only interface")
+				return nil, errors.New("mac edit needs only interface")
 			}
 		case "endpoint", "target":
 			if c.Network == "" || c.Interface != "" || c.Address != "" {
-				return nil, fmt.Errorf("endpoint edit needs only network")
+				return nil, errors.New("endpoint edit needs only network")
 			}
 		default:
 			return nil, fmt.Errorf("unknown host edit kind %q", c.Kind)

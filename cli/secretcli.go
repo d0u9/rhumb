@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"github.com/d0u9/rhumb/engine"
 	"io"
@@ -19,22 +20,22 @@ import (
 // a new random value on one side and the old one still on the other.
 func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
 	if len(args) != 1 {
-		return fmt.Errorf("give a secret command: sync")
+		return errors.New("give a secret command: sync")
 	}
 	switch args[0] {
 	case "sync":
 	case "mv":
-		return fmt.Errorf("secret mv is not implemented yet: move the files yourself, then run `rhumb secret sync` to confirm the tree is in step")
+		return errors.New("secret mv is not implemented yet: move the files yourself, then run `rhumb secret sync` to confirm the tree is in step")
 	default:
 		return fmt.Errorf("unknown secret command %q; the one that exists is `sync`", args[0])
 	}
 
 	root, secretsDir := global.Root, global.Secrets
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	if secretsDir == "" {
-		return fmt.Errorf("no secrets root given")
+		return errors.New("no secrets root given")
 	}
 
 	l, err := engine.Load(root)

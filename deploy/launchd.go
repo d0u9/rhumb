@@ -22,7 +22,7 @@ func (launchdManager) name(Service) string { return "launchd" }
 // always checked it.
 func (launchdManager) check(svc Service, platform string) error {
 	if len(svc.EnvFiles) > 0 {
-		return fmt.Errorf("env_files is not supported by launchd bundles yet")
+		return errors.New("env_files is not supported by launchd bundles yet")
 	}
 	if len(svc.Hooks.Start) > 0 || len(svc.Hooks.Stop) > 0 {
 		return fmt.Errorf("hooks are run by systemd; %s has none", platform)

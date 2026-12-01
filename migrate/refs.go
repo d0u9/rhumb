@@ -2,11 +2,13 @@ package migrate
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -62,13 +64,13 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 		if renamed[inst.ID] {
 			continue
 		}
-		for _, term := range sortedKeys(terms) {
+		for _, term := range slices.Sorted(maps.Keys(terms)) {
 			if strings.Contains(inst.ID, term) {
 				rep.InstanceIDs = append(rep.InstanceIDs, fmt.Sprintf("%s contains %s (%s)", mdCode(inst.ID), mdCode(term), mdCode(inst.Path)))
 			}
 		}
 	}
-	sort.Strings(rep.InstanceIDs)
+	slices.Sort(rep.InstanceIDs)
 	return nil
 }
 
@@ -99,7 +101,7 @@ func scanMigrationText(root, subtree string, terms map[string]bool) ([]migration
 			if strings.HasPrefix(text, "#") {
 				kind = "注释"
 			}
-			for _, term := range sortedKeys(terms) {
+			for _, term := range slices.Sorted(maps.Keys(terms)) {
 				if strings.Contains(text, term) {
 					matches = append(matches, migrationTextMatch{Path: filepath.ToSlash(rel), Line: line, Kind: kind, Term: term, Text: text})
 				}
@@ -113,11 +115,8 @@ func scanMigrationText(root, subtree string, terms map[string]bool) ([]migration
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		if matches[i].Path != matches[j].Path {
-			return matches[i].Path < matches[j].Path
-		}
-		return matches[i].Line < matches[j].Line
+	slices.SortStableFunc(matches, func(a, b migrationTextMatch) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
 	return matches, nil
 }

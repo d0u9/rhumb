@@ -2,7 +2,7 @@ package migrate
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -96,7 +96,7 @@ func renameMigrationRoutes(inv *inventory.Root, changes []Rename) (map[string][]
 		inv.Nodes[i].Profiles = profiles
 	}
 	for from := range refs {
-		sort.Strings(refs[from])
+		slices.Sort(refs[from])
 	}
 	return refs, nil
 }

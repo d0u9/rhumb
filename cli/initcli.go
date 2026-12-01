@@ -5,11 +5,13 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
@@ -30,7 +32,7 @@ func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, gl
 		root = args[0]
 	}
 	if root == "" {
-		return fmt.Errorf("no directory given and no generator root set")
+		return errors.New("no directory given and no generator root set")
 	}
 
 	secrets := global.Secrets
@@ -50,14 +52,10 @@ func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, gl
 			planned[filepath.Join(secrets, ".gitignore")] = secretsGitignore
 		}
 	} else if flags["gitignore"] == "true" {
-		return fmt.Errorf("--gitignore writes into the secrets root, and no secrets root is set")
+		return errors.New("--gitignore writes into the secrets root, and no secrets root is set")
 	}
 
-	paths := make([]string, 0, len(planned))
-	for p := range planned {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
+	paths := slices.Sorted(maps.Keys(planned))
 
 	var written, kept []string
 	for _, path := range paths {

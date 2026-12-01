@@ -74,7 +74,8 @@ named where one exists; a missing guard is not permission.
   importing `cli`.
 - `cli` is wiring: flags, stdin, prompts, exit codes. The migration wiring
   is `cli/migratecli.go` alone. Guarded.
-- `internal/golden` and `internal/testfixture` serve tests only.
+- `internal/golden`, `internal/testfixture` and `internal/shape` serve
+  tests only.
 
 Only these touch files. Reading: `inventory` and `confgen` (inventory and
 manifests), `engine` (templates and defaults while rendering), `secretstore`
@@ -215,7 +216,7 @@ The worked example of a strategy with a registry.
   `CutSuffix`; `cmp.Or` for the first non-empty value; `errors.New` for a
   fixed message; `os.CopyFS` for copying a tree. A helper two packages
   need lives once, in the lowest package that owns its concern, never as a
-  copy per package.
+  copy per package. Guarded by `internal/shape/stdlib_test.go`.
 - A function stays within 80 lines, unless it is one flat table such as a
   template function map. Longer work is split into named steps that each
   do one thing.
@@ -277,9 +278,6 @@ in the change that fixes it.
   same page documents.
 - 31 functions exceed 80 lines; the longest are `validate.Validate`,
   `derive.Derive` and `engine.containerFor`.
-- 102 `sort` package calls, 49 key-collecting loops, 9 contains loops,
-  12 map-copy loops, 27 `append([]T(nil), ...)` copies (most of them
-  `migrate` cloning the inventory by hand), and `sortedKeys` defined four
-  times and `containsString` twice, where `slices`, `maps` or one
-  `Root.Clone` would do.
+- `migrate` copies parts of the inventory by hand. Replace these copies
+  with one `Root.Clone`.
 - `examples/` and `docs/fixtures/` name real programs.

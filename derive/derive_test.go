@@ -1,7 +1,7 @@
 package derive
 
 import (
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -146,7 +146,7 @@ func TestDerive_ExportInstances(t *testing.T) {
 	for _, ci := range m.ExportInstances {
 		ids = append(ids, ci.ID)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 
 	// dana: managed, owns macbook and phone, access [jp, sea, home-sea, bin].
 	// jp, sea and home-sea all derive a client (their entry roles all declare
@@ -159,7 +159,7 @@ func TestDerive_ExportInstances(t *testing.T) {
 		"phone-jp-hysteria2-hy2-client", "phone-sea-ssserver-ss-json", "phone-home-sea-httpproxy-httpproxy-client",
 		"yak-default-jp-hysteria2-hy2-client", "yak-default-sea-ssserver-ss-json",
 	}
-	sort.Strings(want)
+	slices.Sort(want)
 	if len(ids) != len(want) {
 		t.Fatalf("ExportInstances = %v, want %v", ids, want)
 	}
@@ -171,7 +171,7 @@ func TestDerive_ExportInstances(t *testing.T) {
 
 	// A route with no ReachedBy still grants, but derives no instance.
 	for _, ci := range m.ExportInstances {
-		if containsString(ci.Routes, "bin") {
+		if slices.Contains(ci.Routes, "bin") {
 			t.Fatalf("ExportInstance %+v derived for a role with no ReachedBy", ci)
 		}
 	}
@@ -300,7 +300,7 @@ func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 		t.Fatalf("phone-sea-ssserver-ss-link.Service = %q, want the one form the device asked for", phoneSEA.Export)
 	}
 	for _, ci := range m.ExportInstances {
-		if ci.Node == "phone" && containsString(ci.Routes, "sea") && ci.Export != "ss-link" {
+		if ci.Node == "phone" && slices.Contains(ci.Routes, "sea") && ci.Export != "ss-link" {
 			t.Fatalf("phone also derived %q, want only the form it asked for", ci.Export)
 		}
 	}
@@ -310,7 +310,7 @@ func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 
 	// The grant exists for dana regardless of export: none.
 	names := principalNames(m.Principals("ss-sea01", "main"))
-	if !containsString(names, "dana-default") {
+	if !slices.Contains(names, "dana-default") {
 		t.Fatalf("ss-sea01/main principals = %v, want dana granted even with export: none", names)
 	}
 }
@@ -436,11 +436,11 @@ func TestDerive_TwoDevicesOneCredentialShareOneSecret(t *testing.T) {
 	// configuration.
 	var files []string
 	for _, ci := range m.ExportInstances {
-		if ci.Node != "" && containsString(ci.Routes, "sea") {
+		if ci.Node != "" && slices.Contains(ci.Routes, "sea") {
 			files = append(files, ci.ID)
 		}
 	}
-	sort.Strings(files)
+	slices.Sort(files)
 	if len(files) != 2 {
 		t.Fatalf("client instances for route sea = %v, want one per device", files)
 	}
@@ -513,7 +513,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 			slots = append(slots, g.Principal.Slot)
 		}
 	}
-	sort.Strings(slots)
+	slices.Sort(slots)
 	if len(slots) != 2 || slots[0] != "default" || slots[1] != "mbp" {
 		t.Fatalf("dana's grants on ss-sea01:main = %v, want both credentials", slots)
 	}
@@ -521,11 +521,11 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 	// The device carries the one it names; the person carries the other.
 	var ids []string
 	for _, ci := range m.ExportInstances {
-		if containsString(ci.Routes, "sea") && (ci.User == "dana" || ci.Node == "macbook") {
+		if slices.Contains(ci.Routes, "sea") && (ci.User == "dana" || ci.Node == "macbook") {
 			ids = append(ids, ci.ID)
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	want := []string{"dana-default-sea-ssserver-ss-json", "macbook-sea-ssserver-ss-json"}
 	if len(ids) != len(want) || ids[0] != want[0] || ids[1] != want[1] {
 		t.Fatalf("export instances for sea = %v, want %v", ids, want)
@@ -616,7 +616,7 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 		"hy2-tzr01": {"default"},
 	} {
 		slots := got[instance]
-		sort.Strings(slots)
+		slices.Sort(slots)
 		if len(slots) != len(want) {
 			t.Fatalf("dana's grants on %s = %v, want %v", instance, slots, want)
 		}
@@ -629,7 +629,7 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 
 	// The device carrying it takes no file on the route it cannot open.
 	for _, ci := range m.ExportInstances {
-		if ci.Node == "macbook" && containsString(ci.Routes, "jp") {
+		if ci.Node == "macbook" && slices.Contains(ci.Routes, "jp") {
 			t.Fatalf("macbook has %s, but its credential does not open jp", ci.ID)
 		}
 	}
@@ -669,7 +669,7 @@ func TestDerive_ProfilesWriteADeviceOutOncePerProfile(t *testing.T) {
 			ids = append(ids, ci.ID)
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	// singbox narrows to ss-json, which only ssserver offers; browser takes
 	// every way but only the two routes its access names.
 	want := []string{
@@ -724,7 +724,7 @@ func TestDerive_ForwarderIsDialedAndTheHopBehindItIsAuthenticatedAgainst(t *test
 	// imports a share URI for a program that reads nothing.
 	var found *ExportInstance
 	for i := range m.ExportInstances {
-		if containsString(m.ExportInstances[i].Routes, "sea-via-tzr") {
+		if slices.Contains(m.ExportInstances[i].Routes, "sea-via-tzr") {
 			found = &m.ExportInstances[i]
 			break
 		}
@@ -860,7 +860,7 @@ func accountNames(t *testing.T, inv *inventory.Root, manifests map[string]confge
 	for _, p := range m.Principals("samba-nas", "smb") {
 		names = append(names, p.Name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 

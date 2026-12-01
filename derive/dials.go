@@ -2,7 +2,8 @@ package derive
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -65,7 +66,7 @@ func ServiceDial(inv *inventory.Root, from inventory.Instance, fromNode inventor
 		case 1:
 			return found[0] + ":" + decl.Port, nil
 		default:
-			sort.Strings(found)
+			slices.Sort(found)
 			return "", fmt.Errorf("%s instances %s share %s with it: write the dial", decl.Service, strings.Join(found, ", "), level.name)
 		}
 	}
@@ -123,7 +124,7 @@ func ServiceDialIssues(inv *inventory.Root, manifests map[string]confgen.Manifes
 			}
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -134,18 +135,10 @@ func ServiceDialIssues(inv *inventory.Root, manifests map[string]confgen.Manifes
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
 func dialGrants(instances map[string]instanceRef, manifests map[string]confgen.Manifest, m *Model) {
-	ids := make([]string, 0, len(instances))
-	for id := range instances {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(instances))
 	for _, id := range ids {
 		from := instances[id].inst
-		names := make([]string, 0, len(from.Dials))
-		for name := range from.Dials {
-			names = append(names, name)
-		}
-		sort.Strings(names)
+		names := slices.Sorted(maps.Keys(from.Dials))
 		for _, name := range names {
 			hop, err := ParseHop(from.Dials[name])
 			if err != nil {

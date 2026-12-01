@@ -1,11 +1,12 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -688,17 +689,13 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 			port := to.Ports[e.To.Port]
 			d.Title, d.Description = port.Title, port.Description
 			proxy := map[string]any{}
-			for k, v := range m.Data.Manifests[to.Service].Proxy {
-				proxy[k] = v
-			}
-			for k, v := range port.Proxy {
-				proxy[k] = v
-			}
+			maps.Copy(proxy, m.Data.Manifests[to.Service].Proxy)
+			maps.Copy(proxy, port.Proxy)
 			d.Proxy = proxy
 		}
 		out = append(out, d)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Route < out[j].Route })
+	slices.SortFunc(out, func(a, b render.Downstream) int { return cmp.Compare(a.Route, b.Route) })
 	return out
 }
 
@@ -950,7 +947,7 @@ func (m Renderer) names(node string) (map[string][]render.Name, error) {
 		}
 	}
 	if len(problems) > 0 {
-		sort.Strings(problems)
+		slices.Sort(problems)
 		return out, fmt.Errorf("invalid DNS inventory: %s", strings.Join(problems, "; "))
 	}
 	return out, nil

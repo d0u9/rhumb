@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -126,9 +127,7 @@ func mergeFunc(args ...any) (map[string]any, error) {
 // both values maps, merges recursively; otherwise dst's value stands.
 func mergeInto(dst, src map[string]any) map[string]any {
 	result := make(map[string]any, len(src)+len(dst))
-	for k, v := range src {
-		result[k] = v
-	}
+	maps.Copy(result, src)
 	for k, v := range dst {
 		if existing, ok := result[k]; ok {
 			if vMap, ok1 := v.(map[string]any); ok1 {

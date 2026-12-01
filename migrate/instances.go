@@ -2,8 +2,9 @@ package migrate
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/derive"
@@ -79,10 +80,7 @@ func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rena
 					continue
 				}
 				if dials == nil {
-					dials = make(map[string]string, len(inst.Dials))
-					for k, v := range inst.Dials {
-						dials[k] = v
-					}
+					dials = maps.Clone(inst.Dials)
 				}
 				dials[name] = to + ":" + hop.Port
 				refs[hop.Instance] = append(refs[hop.Instance], inst.Path+": "+inventory.LocalName(inst.ID)+".dials."+name)
@@ -113,7 +111,7 @@ func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rena
 		named[local] = append(named[local], list...)
 	}
 	for from := range named {
-		sort.Strings(named[from])
+		slices.Sort(named[from])
 	}
 	return named, nil
 }

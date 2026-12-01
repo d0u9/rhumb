@@ -2,7 +2,8 @@ package derive
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -29,11 +30,7 @@ type linkEnd struct {
 // program's own session. See docs/links.md#a-link.
 func deriveLinks(inv *inventory.Root, instances map[string]instanceRef, m *Model) (linkEnds, error) {
 	ends := linkEnds{byInstance: map[string][]linkEnd{}}
-	names := make([]string, 0, len(inv.Links))
-	for name := range inv.Links {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(inv.Links))
 	for _, name := range names {
 		l := inv.Links[name]
 		from, ok := instances[l.From]
@@ -100,9 +97,9 @@ func (m *Model) addLinkMapping(e Edge) {
 	for i := range m.LinkMappings {
 		mp := &m.LinkMappings[i]
 		if mp.Link == e.Link && mp.Key == key {
-			if !containsString(mp.Routes, e.Route) {
+			if !slices.Contains(mp.Routes, e.Route) {
 				mp.Routes = append(mp.Routes, e.Route)
-				sort.Strings(mp.Routes)
+				slices.Sort(mp.Routes)
 			}
 			return
 		}

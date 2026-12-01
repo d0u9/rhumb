@@ -1,8 +1,10 @@
 package derive
 
 import (
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/d0u9/rhumb/inventory"
 )
@@ -78,9 +80,7 @@ func (m *Model) Mappings(inv *inventory.Root, instance string) map[string]Mappin
 	if len(inst.Members) > 0 {
 		out := map[string]Mapping{}
 		for _, member := range inst.Members {
-			for port, mp := range m.Mappings(inv, member) {
-				out[port] = mp
-			}
+			maps.Copy(out, m.Mappings(inv, member))
 		}
 		return out
 	}
@@ -229,7 +229,7 @@ func bindable(address string) string {
 // it, which is how resolveAddress reads it too.
 func networkOrder(inv *inventory.Root) []string {
 	order := inv.Networks
-	if inv.Universal != "" && !containsString(order, inv.Universal) {
+	if inv.Universal != "" && !slices.Contains(order, inv.Universal) {
 		order = append(append([]string{}, order...), inv.Universal)
 	}
 	return order

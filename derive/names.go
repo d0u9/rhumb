@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -182,7 +181,7 @@ func resolveNames(records []Name, flatten bool) ([]Name, []string) {
 		}
 	}
 	if len(issues) > 0 {
-		sort.Strings(issues)
+		slices.Sort(issues)
 		return nil, issues
 	}
 	return out, nil

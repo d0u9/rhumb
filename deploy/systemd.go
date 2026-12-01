@@ -1,7 +1,7 @@
 package deploy
 
 import (
-	"fmt"
+	"errors"
 	"path"
 	"strings"
 	"text/template"
@@ -28,10 +28,10 @@ func (systemdManager) check(svc Service, platform string) error {
 		return nil
 	}
 	if len(svc.Hooks.Start) > 0 || len(svc.Hooks.Stop) > 0 {
-		return fmt.Errorf("hooks and schedule cannot be combined: ExecStartPre and ExecStopPost run on every oneshot invocation, rather than once before start and after stop")
+		return errors.New("hooks and schedule cannot be combined: ExecStartPre and ExecStopPost run on every oneshot invocation, rather than once before start and after stop")
 	}
 	if strings.ContainsFunc(svc.Schedule, unicode.IsControl) {
-		return fmt.Errorf("schedule contains a control character")
+		return errors.New("schedule contains a control character")
 	}
 	return nil
 }

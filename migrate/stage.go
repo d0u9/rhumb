@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,7 +74,7 @@ func validateStagedMigration(root string, edits []migrationEdit, expected engine
 		return fmt.Errorf("staged migration is invalid: %s", issues[0].Message)
 	}
 	if !migrationInventoryEqual(loaded.Inv, expected.Inv) {
-		return fmt.Errorf("staged inventory differs from the validated plan")
+		return errors.New("staged inventory differs from the validated plan")
 	}
 	return nil
 }

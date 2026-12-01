@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/d0u9/rhumb/inventory"
 )
@@ -30,10 +31,7 @@ func renameMigrationPublished(inv *inventory.Root, nodeIndex int, changes []Publ
 				return nil, fmt.Errorf("instance %q has no published name on port %q", change.Instance, change.Port)
 			}
 			oldNames[change.key()] = port.Published
-			ports := make(inventory.Ports, len(inst.Ports))
-			for name, value := range inst.Ports {
-				ports[name] = value
-			}
+			ports := maps.Clone(inst.Ports)
 			// Published is Names[0]; a change renames that first name only.
 			port.Published = change.To
 			port.Names = append([]string(nil), port.Names...)

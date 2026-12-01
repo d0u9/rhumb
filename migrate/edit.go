@@ -2,11 +2,14 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -158,7 +161,7 @@ func migrationInstanceNode(doc *yaml.Node, id string) *yaml.Node {
 
 func (m *migrationYAML) patchInstances(old, next []inventory.Instance) error {
 	if len(old) != len(next) {
-		return fmt.Errorf("migration changed instance count")
+		return errors.New("migration changed instance count")
 	}
 	for i, source := range old {
 		target := next[i]
@@ -230,7 +233,7 @@ func migrationPublishedEqual(old, next inventory.Ports) bool {
 
 func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename) error {
 	if len(old.Nodes) != len(next.Nodes) {
-		return fmt.Errorf("migration changed node count")
+		return errors.New("migration changed node count")
 	}
 	for i, source := range old.Nodes {
 		target := next.Nodes[i]
@@ -263,7 +266,7 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename)
 
 func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 	if len(old.Networks) != len(next.Networks) {
-		return fmt.Errorf("migration changed network count")
+		return errors.New("migration changed network count")
 	}
 	if reflect.DeepEqual(old.Networks, next.Networks) && old.Universal == next.Universal {
 		return nil
@@ -279,7 +282,7 @@ func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 			continue
 		}
 		if sequence == nil || sequence.Kind != yaml.SequenceNode || i >= len(sequence.Content) {
-			return fmt.Errorf("missing migration sequence at networks.yaml: networks")
+			return errors.New("missing migration sequence at networks.yaml: networks")
 		}
 		// Each entry is {name, subnet, gateway}; only the name changes.
 		_, name := migrationMap(sequence.Content[i], "name")
@@ -302,7 +305,7 @@ func (m *migrationYAML) patchHosts(old, next *inventory.Root) error {
 		return nil
 	}
 	if len(old.Hosts) != len(next.Hosts) {
-		return fmt.Errorf("migration cannot create or remove hosts")
+		return errors.New("migration cannot create or remove hosts")
 	}
 	file, err := m.file(inventory.HostsFilename)
 	if err != nil {
@@ -319,9 +322,9 @@ func (m *migrationYAML) patchHosts(old, next *inventory.Root) error {
 		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "hosts"}, hosts)
 	}
 	if hosts.Kind != yaml.MappingNode {
-		return fmt.Errorf("hosts must be a mapping")
+		return errors.New("hosts must be a mapping")
 	}
-	for _, key := range sortedKeys(next.Hosts) {
+	for _, key := range slices.Sorted(maps.Keys(next.Hosts)) {
 		h := next.Hosts[key]
 		prior, existed := old.Hosts[key]
 		if existed && reflect.DeepEqual(prior, h) {
@@ -345,7 +348,7 @@ func (m *migrationYAML) patchHosts(old, next *inventory.Root) error {
 		file.changed = true
 	}
 	if len(next.Hosts) < len(old.Hosts) {
-		return fmt.Errorf("migration cannot remove hosts")
+		return errors.New("migration cannot remove hosts")
 	}
 	return nil
 }
@@ -402,7 +405,7 @@ func flattenHostMerges(node *yaml.Node) error {
 		}
 		for _, source := range sources {
 			if source.Kind != yaml.MappingNode {
-				return fmt.Errorf("host YAML merge requires mappings")
+				return errors.New("host YAML merge requires mappings")
 			}
 			for i := 0; i+1 < len(source.Content); i += 2 {
 				key, value := source.Content[i], source.Content[i+1]
@@ -419,7 +422,7 @@ func flattenHostMerges(node *yaml.Node) error {
 
 func cloneHostYAML(node *yaml.Node, active map[*yaml.Node]bool) (*yaml.Node, error) {
 	if node == nil || active[node] {
-		return nil, fmt.Errorf("invalid or cyclic host YAML alias")
+		return nil, errors.New("invalid or cyclic host YAML alias")
 	}
 	active[node] = true
 	defer delete(active, node)
@@ -468,7 +471,7 @@ func patchHostYAML(current, before, after *yaml.Node) error {
 		return nil
 	}
 	if current == nil {
-		return fmt.Errorf("missing authored field")
+		return errors.New("missing authored field")
 	}
 	if before.Kind == yaml.MappingNode && after.Kind == yaml.MappingNode && current.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(before.Content); i += 2 {
@@ -760,7 +763,7 @@ func buildMigrationEdits(root string, before, after engine.Loaded, networks []Re
 			edits = append(edits, migrationEdit{path: from, original: file.original, replaced: file.original, mode: file.mode, moveTo: to})
 		}
 	}
-	sort.Slice(edits, func(i, j int) bool { return edits[i].path < edits[j].path })
+	slices.SortFunc(edits, func(a, b migrationEdit) int { return cmp.Compare(a.path, b.path) })
 	return edits, nil
 }
 

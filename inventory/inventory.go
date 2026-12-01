@@ -10,11 +10,14 @@
 package inventory
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -231,12 +234,10 @@ func (n Node) SharedContainer(a, b Instance) string {
 // ContainerNames is the names of the container networks this instance
 // joins, sorted.
 func (i Instance) ContainerNames() []string {
-	out := make([]string, 0, len(i.Containers))
-	for name := range i.Containers {
-		out = append(out, name)
+	if len(i.Containers) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(i.Containers))
 }
 
 // Containerised reports whether this instance's process runs in a
@@ -378,11 +379,7 @@ func (i Instance) SelfKeys() map[string][]string {
 	}
 	out := make(map[string][]string, len(seen))
 	for name, keys := range seen {
-		list := make([]string, 0, len(keys))
-		for key := range keys {
-			list = append(list, key)
-		}
-		sort.Strings(list)
+		list := slices.Sorted(maps.Keys(keys))
 		out[name] = list
 	}
 	return out
@@ -582,12 +579,10 @@ type Profile struct {
 
 // ProfileNames is n's profile names, sorted.
 func (n Node) ProfileNames() []string {
-	names := make([]string, 0, len(n.Profiles))
-	for name := range n.Profiles {
-		names = append(names, name)
+	if len(n.Profiles) == 0 {
+		return []string{}
 	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(n.Profiles))
 }
 
 // CredentialOr is the credential this device uses, defaulting to
@@ -650,11 +645,7 @@ func (u User) CredentialNames() []string {
 	if len(u.Credentials) == 0 {
 		return []string{DefaultCredential}
 	}
-	out := make([]string, 0, len(u.Credentials))
-	for name := range u.Credentials {
-		out = append(out, name)
-	}
-	sort.Strings(out)
+	out := slices.Sorted(maps.Keys(u.Credentials))
 	return out
 }
 
@@ -678,12 +669,7 @@ func (u User) AccessFor(credential string) []string {
 
 // OpensRoute reports whether one of this person's credentials opens a route.
 func (u User) OpensRoute(credential, route string) bool {
-	for _, name := range u.AccessFor(credential) {
-		if name == route {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(u.AccessFor(credential), route)
 }
 
 // Account is the name a service's own table calls one of this person's
@@ -923,7 +909,7 @@ func loadNodes(root string) ([]Node, error) {
 		}
 	}
 
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Path < nodes[j].Path })
+	slices.SortFunc(nodes, func(a, b Node) int { return cmp.Compare(a.Path, b.Path) })
 	return nodes, nil
 }
 
@@ -959,7 +945,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 		return "", err
 	}
 	if peek.Host.Kind != 0 && (peek.Host.Kind != yaml.ScalarNode || peek.Host.Tag == "!!null" || peek.Host.Value == "") {
-		return "", fmt.Errorf("host must name a nonempty host identifier")
+		return "", errors.New("host must name a nonempty host identifier")
 	}
 	if peek.Instances.Kind != yaml.MappingNode {
 		var doc nodeFile
@@ -974,7 +960,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 	_ = peek.Instances.Decode(&ref)
 	dirName := ref.Directory
 	if dirName == "" || dirName == "." || dirName == ".." || filepath.Base(dirName) != dirName {
-		return "", fmt.Errorf("instances.directory must name a directory beside the node file")
+		return "", errors.New("instances.directory must name a directory beside the node file")
 	}
 	var doc nodeFileWithDirectory
 	if err := decodeStrict(data, &doc); err != nil {
@@ -1187,16 +1173,16 @@ func decodeStrictKind(data []byte, v any, kind yaml.Kind) error {
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != kind {
 		if kind == yaml.SequenceNode {
-			return fmt.Errorf("document must be a sequence")
+			return errors.New("document must be a sequence")
 		}
-		return fmt.Errorf("document must be a mapping")
+		return errors.New("document must be a mapping")
 	}
 	var trailing yaml.Node
 	if err := shape.Decode(&trailing); err != io.EOF {
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("expected exactly one YAML document")
+		return errors.New("expected exactly one YAML document")
 	}
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
@@ -1227,11 +1213,7 @@ func addProcesses(node *Node) {
 	if node.Broken != "" || len(node.Processes) == 0 {
 		return
 	}
-	names := make([]string, 0, len(node.Processes))
-	for name := range node.Processes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(node.Processes))
 	for _, name := range names {
 		decl := node.Processes[name]
 		proc := Instance{

@@ -19,10 +19,12 @@
 package confgen
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -358,12 +360,10 @@ type UpstreamDecls map[string]UpstreamDecl
 // Names is the declared names, sorted, so a caller walking them produces the
 // same order every time.
 func (d UpstreamDecls) Names() []string {
-	out := make([]string, 0, len(d))
-	for name := range d {
-		out = append(out, name)
+	if len(d) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(d))
 }
 
 // Wants reports whether these declarations name what.
@@ -402,23 +402,19 @@ type SelfDecls map[string]SelfDecl
 // Names is the declared names, sorted, so a caller walking them produces
 // the same order every time.
 func (d SelfDecls) Names() []string {
-	out := make([]string, 0, len(d))
-	for name := range d {
-		out = append(out, name)
+	if len(d) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(d))
 }
 
 // FieldNames is the fields of one name, sorted, or nil when the name is a
 // single value.
 func (d SelfDecl) FieldNames() []string {
-	out := make([]string, 0, len(d.Fields))
-	for name := range d.Fields {
-		out = append(out, name)
+	if len(d.Fields) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(d.Fields))
 }
 
 // Export is an exports/<name>/confgen.yaml: how one credential is written out
@@ -609,7 +605,7 @@ func Load(root string) (*Root, error) {
 		}); err != nil {
 			return err
 		}
-		sort.Strings(svc.Manifest.Exports)
+		slices.Sort(svc.Manifest.Exports)
 
 		// The deployment half, when the service declares one. It is read
 		// beside the exports rather than among them: an export's name is
@@ -648,12 +644,9 @@ func Load(root string) (*Root, error) {
 		return nil, err
 	}
 
-	sort.Slice(out.Services, func(i, j int) bool { return out.Services[i].Name < out.Services[j].Name })
-	sort.Slice(out.Exports, func(i, j int) bool {
-		if out.Exports[i].Service != out.Exports[j].Service {
-			return out.Exports[i].Service < out.Exports[j].Service
-		}
-		return out.Exports[i].Name < out.Exports[j].Name
+	slices.SortFunc(out.Services, func(a, b Service) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(out.Exports, func(a, b ExportDef) int {
+		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Name, b.Name))
 	})
 	return out, nil
 }

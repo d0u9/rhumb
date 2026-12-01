@@ -2,10 +2,11 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
@@ -54,11 +55,7 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	numbers := inst.Ports.Numbers()
 	mappings := m.Data.Derived.Mappings(m.Data.Inv, instance)
 	published := m.publishedFor(instance)
-	names := make([]string, 0, len(numbers))
-	for name := range numbers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(numbers))
 	for _, name := range names {
 		p := bundle.Port{Name: name, Port: numbers[name], Bind: []string{}, Published: published[name]}
 		if hm, ok := mappings[name]; ok {

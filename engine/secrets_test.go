@@ -3,7 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,7 +136,7 @@ func selfNames(paths []secretstore.Path) []string {
 			out = append(out, p.Name)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

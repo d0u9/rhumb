@@ -1,10 +1,11 @@
 package confgen
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -195,7 +196,7 @@ func (d Docker) MountOf(output string) string {
 
 func (d Docker) check() error {
 	if len(d.Reload) > 0 && len(d.RestartOn) > 0 {
-		return fmt.Errorf("reload and restart_on exclude each other: a program either rereads its configuration on reload or is restarted")
+		return errors.New("reload and restart_on exclude each other: a program either rereads its configuration on reload or is restarted")
 	}
 	for _, e := range d.RestartOn {
 		if err := CheckOutput(strings.TrimSuffix(e, "/")); err != nil {
@@ -208,7 +209,7 @@ func (d Docker) check() error {
 		}
 	}
 	if len(d.RestartOn) > 0 && d.OneShot {
-		return fmt.Errorf("restart_on with oneshot: nothing runs, so nothing is restarted")
+		return errors.New("restart_on with oneshot: nothing runs, so nothing is restarted")
 	}
 	for name, t := range d.Ports {
 		switch t {
@@ -260,7 +261,7 @@ func (d Docker) check() error {
 			return err
 		}
 	} else if d.OneShot || d.Teardown != "" {
-		return fmt.Errorf("oneshot and teardown are only for a service that writes its own compose")
+		return errors.New("oneshot and teardown are only for a service that writes its own compose")
 	}
 	if d.Setup != "" {
 		if f, ok := d.Files[d.Setup]; ok && (f.Target != "" || f.EnvFile || f.Host != "") {
@@ -281,7 +282,7 @@ func (d Docker) check() error {
 		}
 	}
 	for key := range d.Privileges {
-		if !contains(Privileges, key) {
+		if !slices.Contains(Privileges, key) {
 			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
 		}
 	}
@@ -315,7 +316,7 @@ func (d Docker) checkCompose() error {
 	if len(set) == 0 {
 		return nil
 	}
-	sort.Strings(set)
+	slices.Sort(set)
 	return fmt.Errorf("compose: the service writes its own compose file, so %s would be ignored", strings.Join(set, ", "))
 }
 
@@ -324,22 +325,13 @@ func (d Docker) checkCompose() error {
 func CheckDeployKeys(where string, m map[string]any) error {
 	var bad []string
 	for key := range m {
-		if !contains(DeployKeys, key) {
+		if !slices.Contains(DeployKeys, key) {
 			bad = append(bad, key)
 		}
 	}
 	if len(bad) == 0 {
 		return nil
 	}
-	sort.Strings(bad)
+	slices.Sort(bad)
 	return fmt.Errorf("%s: unknown %s; a container's deploy takes %s", where, strings.Join(bad, ", "), strings.Join(DeployKeys, ", "))
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

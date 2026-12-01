@@ -6,12 +6,13 @@ package cli
 import (
 	"bufio"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"github.com/d0u9/rhumb/engine"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -38,7 +39,7 @@ var ErrOut io.Writer = os.Stderr
 func Export(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
 	root, secretsDir := global.Root, global.Secrets
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 
 	l, err := engine.Load(root)
@@ -74,7 +75,7 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		return fmt.Errorf("selector matched %s that cannot be rendered:\n  %s",
 			plural(len(broken), "target"), strings.Join(broken, "\n  "))
 	}
-	sort.Strings(instances)
+	slices.Sort(instances)
 
 	destDir, zipPath, format := flags["to"], flags["zip"], flags["format"]
 	if destDir == stdoutDest {
@@ -82,15 +83,15 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	}
 	switch {
 	case format != "":
-		return fmt.Errorf("--format writes one document to stdout; it needs --to -")
+		return errors.New("--format writes one document to stdout; it needs --to -")
 	case destDir != "" && zipPath != "":
-		return fmt.Errorf("--to and --zip are two destinations; give one")
+		return errors.New("--to and --zip are two destinations; give one")
 	case destDir == "" && zipPath == "":
 		if dir := global.ExportDir; dir != "" {
 			destDir = dir
 			break
 		}
-		return fmt.Errorf("no destination: give --to <dir> or --zip <file>")
+		return errors.New("no destination: give --to <dir> or --zip <file>")
 	}
 
 	// Render everything before writing anything, so the plan named below is
@@ -188,9 +189,9 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 func exportToStdout(r engine.Renderer, out io.Writer, instances []string, zipPath, format string, overwrite bool) error {
 	switch {
 	case zipPath != "":
-		return fmt.Errorf("--to - and --zip are two destinations; give one")
+		return errors.New("--to - and --zip are two destinations; give one")
 	case overwrite:
-		return fmt.Errorf("--overwrite replaces files a destination already holds; stdout holds none")
+		return errors.New("--overwrite replaces files a destination already holds; stdout holds none")
 	case format != "" && format != "yaml":
 		return fmt.Errorf("unknown --format %q; the only one is yaml", format)
 	}

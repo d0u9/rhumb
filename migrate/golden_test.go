@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,7 +89,7 @@ func TestMigrateGolden(t *testing.T) {
 			for p := range names {
 				paths = append(paths, p)
 			}
-			sort.Strings(paths)
+			slices.Sort(paths)
 			for _, p := range paths {
 				if !bytes.Equal(original[p], current[p]) {
 					fmt.Fprintf(&applied, "--- %s\n", p)

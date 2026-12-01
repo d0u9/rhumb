@@ -2,13 +2,16 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	yaml "gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/target"
@@ -129,15 +132,8 @@ func buildMigrationProcedure(before, after engine.Loaded, oldID, newID, root, se
 		seen[key] = true
 		p.Probe = append(p.Probe, probe)
 	}
-	sort.Slice(p.Probe, func(i, j int) bool {
-		a, b := p.Probe[i], p.Probe[j]
-		if a.Network != b.Network {
-			return a.Network < b.Network
-		}
-		if a.Address != b.Address {
-			return a.Address < b.Address
-		}
-		return a.Port < b.Port
+	slices.SortFunc(p.Probe, func(a, b migrationProbe) int {
+		return cmp.Or(cmp.Compare(a.Network, b.Network), cmp.Compare(a.Address, b.Address), cmp.Compare(a.Port, b.Port))
 	})
 	return p
 }
@@ -148,7 +144,7 @@ func migrationNodeAddresses(l engine.Loaded, nodeID string) []string {
 			continue
 		}
 		var out []string
-		for _, name := range sortedKeys(node.Networks) {
+		for _, name := range slices.Sorted(maps.Keys(node.Networks)) {
 			out = append(out, name+" "+node.Networks[name])
 		}
 		return out
@@ -187,11 +183,14 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []
 		}
 		out = append(out, run)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Job != out[j].Job {
-			return out[i].Job == (script == "uninstall.sh")
+	slices.SortStableFunc(out, func(a, b migrationRuntime) int {
+		if a.Job != b.Job {
+			if a.Job == (script == "uninstall.sh") {
+				return -1
+			}
+			return 1
 		}
-		return out[i].Instance < out[j].Instance
+		return cmp.Compare(a.Instance, b.Instance)
 	})
 	return out
 }
@@ -221,7 +220,7 @@ func migrationComposeFacts(files []engine.File) ([]migrationContainer, []migrati
 		var mounts []migrationMount
 		var onDemand []migrationOnDemand
 		mounted := map[string]bool{}
-		for _, name := range sortedKeys(doc.Services) {
+		for _, name := range slices.Sorted(maps.Keys(doc.Services)) {
 			service := doc.Services[name]
 			if len(service.Profiles) != 0 {
 				continue
@@ -233,7 +232,7 @@ func migrationComposeFacts(files []engine.File) ([]migrationContainer, []migrati
 				}
 			}
 		}
-		for _, name := range sortedKeys(doc.Services) {
+		for _, name := range slices.Sorted(maps.Keys(doc.Services)) {
 			service := doc.Services[name]
 			if len(service.Profiles) != 0 {
 				entry := migrationOnDemand{Service: name, Profiles: strings.Join(service.Profiles, ", ")}
@@ -593,12 +592,7 @@ func migrationHasInstanceDeployScript(l engine.Loaded, item target.Target, name 
 	if !containerised {
 		return false
 	}
-	for _, file := range l.Deploys[item.Service].Files {
-		if file.Output == name {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(l.Deploys[item.Service].Files, func(file confgen.File) bool { return file.Output == name })
 }
 
 func shellQuote(value string) string {

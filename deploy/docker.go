@@ -2,11 +2,13 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -148,7 +150,7 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		}
 		volumes = append(volumes, v)
 	}
-	for _, name := range sortedKeys(c.Volumes) {
+	for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {
 		volumes = append(volumes, map[string]any{"type": "volume", "source": name, "target": c.Volumes[name]})
 	}
 	if len(volumes) > 0 {
@@ -291,7 +293,7 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 			creates = append(creates, create{Dir: mt.Source, Mode: mt.Mode})
 		}
 	}
-	sort.Slice(creates, func(i, j int) bool { return creates[i].Dir < creates[j].Dir })
+	slices.SortFunc(creates, func(a, b create) int { return cmp.Compare(a.Dir, b.Dir) })
 	// A read-only directory of the instance's own holds the bundle's
 	// files and nothing else; a writable one is the program's too.
 	var prunes, kept []string
@@ -300,7 +302,7 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 			prunes = append(prunes, mt.Source)
 		}
 	}
-	sort.Strings(prunes)
+	slices.Sort(prunes)
 	for _, p := range places {
 		kept = append(kept, shQuote(p.To))
 	}
@@ -324,8 +326,8 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	type staged struct{ From, Rel, Mode string }
 	var stagedFiles []staged
 	for _, p := range places {
-		if strings.HasPrefix(p.To, m.Container.Dir+"/") {
-			stagedFiles = append(stagedFiles, staged{From: p.From, Rel: strings.TrimPrefix(p.To, m.Container.Dir+"/"), Mode: p.Mode})
+		if rel, ok := strings.CutPrefix(p.To, m.Container.Dir+"/"); ok {
+			stagedFiles = append(stagedFiles, staged{From: p.From, Rel: rel, Mode: p.Mode})
 		}
 	}
 	var out bytes.Buffer
@@ -353,7 +355,7 @@ func keptPattern(kept []string) string {
 // volumeKeys is the case pattern of the container's named volumes, or ""
 // when it has none.
 func volumeKeys(c *bundle.Container) string {
-	return strings.Join(quoteAll(sortedKeys(c.Volumes)), "|")
+	return strings.Join(quoteAll(slices.Sorted(maps.Keys(c.Volumes))), "|")
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -364,13 +366,4 @@ func quoteAll(args []string) []string {
 		out[i] = shQuote(a)
 	}
 	return out
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -15,10 +16,10 @@ import (
 // DNS exports one network's desired records without contacting a DNS provider.
 func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
 	if len(args) != 1 {
-		return fmt.Errorf("give one network: dns <network>")
+		return errors.New("give one network: dns <network>")
 	}
 	if global.Root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	l, err := engine.Load(global.Root)
 	if err != nil {

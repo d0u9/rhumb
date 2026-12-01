@@ -1,7 +1,7 @@
 package topology
 
 import (
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -56,7 +56,7 @@ func TestBuild_ContainersAreNonBrokenNodes(t *testing.T) {
 	for _, c := range g.Containers {
 		ids = append(ids, c.ID)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	want := []string{"laptop", "srv"}
 	if len(ids) != len(want) || ids[0] != want[0] || ids[1] != want[1] {
 		t.Fatalf("Containers = %v, want %v (the broken node contributes none)", ids, want)

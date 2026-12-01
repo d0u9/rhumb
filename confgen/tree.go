@@ -1,12 +1,14 @@
 package confgen
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -21,7 +23,7 @@ const TemplateSuffix = ".tmpl"
 func CheckOutput(p string) error {
 	switch {
 	case p == "":
-		return fmt.Errorf("output is empty")
+		return errors.New("output is empty")
 	case path.IsAbs(p) || strings.HasPrefix(p, "/"):
 		return fmt.Errorf("output %q is absolute; it is relative to the instance's directory", p)
 	case strings.Contains(p, `\`):
@@ -184,7 +186,6 @@ func walkTree(svcDir string, f File) ([]File, error) {
 // file where another output needs a directory.
 func checkOutputs(manifestPath string, files []File) error {
 	byFold := map[string]string{}
-	paths := make([]string, 0, len(files))
 	for _, f := range files {
 		if err := CheckOutput(f.Output); err != nil {
 			return fmt.Errorf("parsing %s: %w", manifestPath, err)
@@ -197,10 +198,8 @@ func checkOutputs(manifestPath string, files []File) error {
 			return fmt.Errorf("parsing %s: outputs %q and %q differ only in case", manifestPath, other, f.Output)
 		}
 		byFold[fold] = f.Output
-		paths = append(paths, fold)
 	}
-	sort.Strings(paths)
-	for _, p := range paths {
+	for _, p := range slices.Sorted(maps.Keys(byFold)) {
 		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
 			if file, ok := byFold[dir]; ok {
 				return fmt.Errorf("parsing %s: output %q is a file, and %q needs it to be a directory", manifestPath, file, byFold[p])

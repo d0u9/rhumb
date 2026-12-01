@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -34,7 +35,7 @@ func (e ErrProblems) Error() string {
 func Check(out io.Writer, global Settings) error {
 	root, secretsDir := global.Root, global.Secrets
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 
 	l, err := engine.Load(root)
@@ -159,7 +160,7 @@ func checkSecrets(l engine.Loaded, secretsDir string) ([]string, error) {
 func Targets(out io.Writer, global Settings) error {
 	root := global.Root
 	if root == "" {
-		return fmt.Errorf("no generator root given")
+		return errors.New("no generator root given")
 	}
 	l, err := engine.Load(root)
 	if err != nil {
