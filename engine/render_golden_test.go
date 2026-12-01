@@ -45,6 +45,9 @@ func TestRenderGolden(t *testing.T) {
 				}
 			}
 		}
+		if name == "reverse-exit-one-process" {
+			readProcessMembers(t, root, l)
+		}
 		secrets := t.TempDir()
 		paths := ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
 		for i, p := range paths {
@@ -80,4 +83,24 @@ func TestRenderGolden(t *testing.T) {
 		}
 	}
 	golden.CheckDir(t, filepath.Join("testdata", "render"), expected, *updateRender)
+}
+
+func readProcessMembers(t *testing.T, root string, l Loaded) {
+	t.Helper()
+	for _, node := range l.Inv.Nodes {
+		for _, proc := range node.Processes {
+			for _, file := range l.Manifests[proc.Service].Renders() {
+				path := filepath.Join(root, l.ServiceDirs[proc.Service], file.Template)
+				text, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, append(text, []byte(`{{ range members }}{{ .Name }} upstream={{ toJSON .Upstream }} downstreams={{ toJSON .Downstreams }} links={{ toJSON .Links }} principals={{ toJSON .Principals }} published={{ toJSON .Published }} dials={{ toJSON .Dials }} self={{ toJSON .Self }}
+{{ end }}
+`)...), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 }
