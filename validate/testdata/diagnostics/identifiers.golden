@@ -1,0 +1,7 @@
+node "host-a" is defined more than once
+node "host-a": instance id "example:bad" may not contain "/" or ":"; the node is already part of its key
+service "example-server": export "example-export" declares no template, so it writes nothing
+node "host-a": platform "example" is not os/arch, such as linux/amd64
+node "host-a": download "example" is not build or install
+node "host-a" is written in nodes/example-other.yaml: name the file host-a.yaml
+node "host-a": account "example-user" has no uid

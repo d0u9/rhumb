@@ -1,0 +1,3 @@
+instance "alice-default-example-route-example-exporter-example-export" is derived more than once, by routes example-route, example-route
+instance "host-a/example-client" dials "example-unknown" by service: no example-unknown instance with port "web" shares a scope with it: write the dial, or add one
+instance "host-a/example-client" dials "example-fixed": host-a and host-b share no reachable network (host-a reaches internet, host-b reaches internet)

@@ -1,0 +1,4 @@
+node "host-a": profile "example-bound": bind and ports are where a program listens; a profile that runs none has its listener in values
+node "host-a": profile "example-runs": runs example-missing, whose own service writes its configuration; export is for a profile a person carries, so remove it
+node "host-a": profile "example-runs": runs names service "example-missing", which is not defined
+node "host-a": credential "example-missing" is not one of "alice"'s credentials, which are default

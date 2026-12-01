@@ -1,0 +1,5 @@
+node "host-a": a container network has no name
+node "host-a": container network "example-net": gateway "198.51.100.1" is not an address inside 192.0.2.0/24
+instance "host-a/example-a" runs in a container and binds "127.0.0.1": inside a container only "0.0.0.0" is reachable, and what the host publishes is derived from the edges into it
+instance "host-a/example-a": address "example.invalid" on container network "example-net" is not an IP address
+node "host-a": on container network "example-net", duplicate name "same.example.com" resolves to A 192.0.2.2 (host-a/example-b:web) and A 192.0.2.3 (host-a/example-c:web)

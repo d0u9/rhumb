@@ -1,0 +1,9 @@
+node "host-a": process "example-proc" has an instance's name
+process "host-a/example-empty": no instance names it
+process "host-a/example-proc": host-a/example-a:web and host-a/example-b:web both listen on 80/tcp
+process "host-a/example-proc": port "web" is both host-a/example-a's and host-a/example-b's
+process "host-a/example-proc": service "example-server" renders nothing
+links.yaml will not parse: synthetic parse error
+link "example-link": from host-a/example-a: service example-server does not declare link.from
+link "example-link": to host-b/example-c: service example-server does not declare link.to
+node "host-a": host-a/example-a:web, host-a/example-b:web bind the same address, port and protocol (:80/tcp)

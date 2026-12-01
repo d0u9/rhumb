@@ -1,0 +1,9 @@
+set "example-set" names route "example-missing", which does not exist
+user "alice": access names set "example-missing", which users.yaml does not define under sets
+node "host-b" has the name of a network, so a route scope "host-b" is ambiguous
+route "example-missing/entry" is scoped to "example-missing", which is neither a network, a node, nor a container network of node "host-a"
+route "example-net/entry" is scoped to network "example-net", and its entry host-a/example:web is on node "host-a", which has no address there
+route "host-b/entry" is scoped to network "host-b", and its entry host-a/example:web is on node "host-a", which has no address there
+route "host-c/entry" is scoped to node "host-c", and its entry host-a/example:web is on node "host-a"
+user "alice": credential "default" opens route "example-net/entry", scoped to network "example-net", and neither it nor a device carrying it reaches "example-net": add it to `reaches`
+user "alice": route "example-net/entry" enters "host-a/example", which has no address on a network reachable by their carried credential (tried: )
