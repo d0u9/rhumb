@@ -50,7 +50,8 @@ func derivePrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) m
 			var found []string
 			for _, key := range users {
 				if !slices.ContainsFunc(routes, func(route string) bool {
-					return !inv.Users[key].OpensRoute(inventory.DefaultCredential, route)
+					_, origin := g.Origin(route)
+					return origin || !inv.Users[key].OpensRoute(inventory.DefaultCredential, route)
 				}) {
 					found = append(found, key)
 				}

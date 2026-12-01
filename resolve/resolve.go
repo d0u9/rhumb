@@ -22,15 +22,23 @@ const (
 // Problem is an inventory diagnostic.
 type Problem struct{ Message string }
 
-// Hop names an instance and one of its ports.
+// Hop names a port or, at the start of a route, its portless origin.
 type Hop struct {
 	Instance string
 	Port     string
 }
 
 // ParseHop splits "<node>/<instance>:<port>" into instance ID and port.
-func ParseHop(s string) (Hop, error) {
+func ParseHop(s string) (Hop, error) { return parseHop(s, false) }
+
+func parseHop(s string, allowOrigin bool) (Hop, error) {
 	instance, port, ok := strings.Cut(s, ":")
+	if allowOrigin && !ok {
+		node, local, qualified := strings.Cut(instance, inventory.QualifiedSep)
+		if qualified && node != "" && local != "" && !strings.Contains(local, inventory.QualifiedSep) {
+			return Hop{Instance: instance}, nil
+		}
+	}
 	if !ok || instance == "" || port == "" {
 		return Hop{}, fmt.Errorf("hop %q: want <node>/<instance>:<port>", s)
 	}
@@ -53,6 +61,7 @@ type parsedHop struct {
 }
 
 type route struct {
+	origin string
 	hops   []Hop
 	syntax error
 	edges  []error
@@ -88,6 +97,7 @@ type Graph struct {
 	nodes         map[string]nodeEntry
 	hops          map[string]parsedHop
 	routes        map[string]route
+	origins       map[string][]string
 	links         map[string]link
 	dials         map[dialKey]dial
 	indexError    error
@@ -109,10 +119,12 @@ func Resolve(inv *inventory.Root) *Graph {
 		dials: map[dialKey]dial{},
 	}
 	g.indexInstances()
+	g.origins = make(map[string][]string)
 	var problems []Problem
 	for _, name := range slices.Sorted(maps.Keys(inv.Routes)) {
 		problems = g.resolveRoute(name, inv.Routes[name].Hops, problems)
 	}
+	problems = append(problems, g.originAccessProblems()...)
 	g.routeProblems = len(problems)
 	for _, name := range slices.Sorted(maps.Keys(inv.Links)) {
 		l, issues := g.resolveLink(name, inv.Links[name])
@@ -285,6 +297,33 @@ func (g *Graph) Hop(raw string) (Hop, error) {
 // element has a zero Hop so its neighbors keep their original positions.
 func (g *Graph) Hops(name string) []Hop { return g.routes[name].hops }
 
+// Origin returns the instance that starts a route without listening on a port.
+func (g *Graph) Origin(route string) (string, bool) {
+	id := g.routes[route].origin
+	return id, id != ""
+}
+
+// StartsRoute reports whether the instance originates any portless route.
+func (g *Graph) StartsRoute(instance string) bool { return len(g.origins[instance]) > 0 }
+
+// OriginRoutes is every route the instance originates, in name order.
+func (g *Graph) OriginRoutes(instance string) []string {
+	return slices.Sorted(slices.Values(g.origins[instance]))
+}
+
+// Entry returns the first listening hop in a route and its authored index.
+func (g *Graph) Entry(route string) (Hop, int) {
+	hops := g.Hops(route)
+	i := 0
+	if _, ok := g.Origin(route); ok {
+		i = 1
+	}
+	if i >= len(hops) {
+		return Hop{}, i
+	}
+	return hops[i], i
+}
+
 // RouteError reports syntax errors before a route is evaluated.
 func (g *Graph) RouteError(name string) error { return g.routes[name].syntax }
 
@@ -327,7 +366,17 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 	r := route{hops: make([]Hop, len(rawHops))}
 	seen := map[string]bool{}
 	for i, raw := range rawHops {
-		hop, err := g.parse(raw)
+		var hop Hop
+		var err error
+		if i == 0 && !strings.Contains(raw, ":") {
+			hop, err = parseHop(raw, true)
+			if err == nil {
+				r.origin = hop.Instance
+				g.origins[r.origin] = append(g.origins[r.origin], name)
+			}
+		} else {
+			hop, err = g.parse(raw)
+		}
 		r.hops[i] = hop
 		if err != nil {
 			if r.syntax == nil {
@@ -343,9 +392,12 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 		ports, ok := g.programPorts(hop.Instance)
 		if !ok {
 			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q names an instance that does not exist", name, raw)})
-		} else if _, ok := ports[hop.Port]; !ok {
+		} else if _, ok := ports[hop.Port]; !ok && !(i == 0 && r.origin != "") {
 			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q: instance %q has no port %q", name, raw, hop.Instance, hop.Port)})
 		}
+	}
+	if r.origin != "" && len(r.hops) == 1 {
+		problems = append(problems, Problem{fmt.Sprintf("route %q: origin %q needs a listening hop after it", name, r.origin)})
 	}
 	if r.syntax == nil {
 		for i := 0; i+1 < len(r.hops); i++ {
@@ -353,6 +405,18 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 		}
 	}
 	g.routes[name] = r
+	return problems
+}
+
+func (g *Graph) originAccessProblems() []Problem {
+	var problems []Problem
+	for _, user := range slices.Sorted(maps.Keys(g.inv.Users)) {
+		for _, route := range g.inv.Users[user].Access {
+			if origin, ok := g.Origin(route); ok {
+				problems = append(problems, Problem{fmt.Sprintf("user %q: route %q belongs to origin %q and cannot be granted to users", user, route, origin)})
+			}
+		}
+	}
 	return problems
 }
 

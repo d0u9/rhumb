@@ -3,7 +3,10 @@ package render
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
+
 	"maps"
 	"reflect"
 	"strings"
@@ -45,15 +48,8 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 		"defaults": func() map[string]any { return defaults },
 		"node":     func() map[string]any { return in.Node },
 		"instance": func() map[string]any { return in.Instance },
-		"upstream": func() (*Reach, error) {
-			if in.Upstream == nil && len(in.Upstreams) > 1 {
-				routes := make([]string, len(in.Upstreams))
-				for i, u := range in.Upstreams {
-					routes[i] = u.Route
-				}
-				return nil, fmt.Errorf("this program takes one upstream, and it is given %d routes (%s): narrow the profile's access, or the export's routes, to one", len(routes), strings.Join(routes, ", "))
-			}
-			return in.Upstream, nil
+		"upstream": func(route ...string) (*Reach, error) {
+			return selectUpstream(in.Upstream, in.Upstreams, route)
 		},
 		"upstreams": func() []Reach { return in.Upstreams },
 		"replace":   func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
@@ -340,4 +336,28 @@ func grantees(principals []Principal) []Grantee {
 		out[i].Accounts = append(out[i].Accounts, p.Name)
 	}
 	return out
+}
+
+func selectUpstream(upstream *Reach, upstreams []Reach, route []string) (*Reach, error) {
+	switch len(route) {
+	case 0:
+		if upstream == nil && len(upstreams) > 1 {
+			routes := make([]string, len(upstreams))
+			for i, reach := range upstreams {
+				routes[i] = reach.Route
+			}
+			return nil, fmt.Errorf("this program takes one upstream, and it is given %d routes (%s): narrow the profile's access, or the export's routes, to one", len(routes), strings.Join(routes, ", "))
+		}
+		return upstream, nil
+	case 1:
+		if i := slices.IndexFunc(upstreams, func(reach Reach) bool { return reach.Route == route[0] }); i >= 0 {
+			return &upstreams[i], nil
+		}
+		if upstream != nil && upstream.Route == route[0] {
+			return upstream, nil
+		}
+		return nil, fmt.Errorf("upstream: route %q is not available", route[0])
+	default:
+		return nil, errors.New("upstream takes at most one route name")
+	}
 }

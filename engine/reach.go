@@ -13,33 +13,29 @@ import (
 
 // reachSpec is the resolved connection and the credential it is allowed to read.
 type reachSpec struct {
-	hop, terminal     resolve.Hop
-	address           string
-	number            int
-	publish           bool
-	route, link       string
-	account           string
-	credential        *secretstore.Path
-	wants             confgen.UpstreamDecls
-	suppressShared    bool
-	context           string
-	credentialContext string
+	hop, terminal  resolve.Hop
+	address        string
+	number         int
+	published      string
+	route, link    string
+	account        string
+	credential     *secretstore.Path
+	wants          confgen.UpstreamDecls
+	suppressShared bool
+	context        string
 }
 
 func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 	out := render.Reach{
 		Instance: inventory.LocalName(spec.hop.Instance), Port: spec.hop.Port,
 		Address: spec.address, Number: spec.number, Route: spec.route,
-		Link: spec.link,
-	}
-	if spec.publish {
-		out.Published = m.Data.Derived.PublishedName(spec.hop.Instance, spec.hop.Port)
+		Link: spec.link, Published: spec.published,
 	}
 	if spec.credential != nil && m.SecretsDir != "" {
 		value, err := secretstore.ReadValue(m.SecretsDir, m.storedAt(*spec.credential))
 		if err != nil {
-			if spec.credentialContext != "" {
-				err = fmt.Errorf("%s: %w", spec.credentialContext, err)
+			if spec.context != "" {
+				err = fmt.Errorf("%s: %w", spec.context, err)
 			}
 			return render.Reach{}, err
 		}
@@ -108,7 +104,7 @@ func (m Renderer) UpstreamFor(instance string, wants confgen.UpstreamDecls) (*re
 	return nil, nil
 }
 
-// UpstreamsFor returns each route a device profile runs, in route order.
+// UpstreamsFor returns each route a device profile or origin uses, in route order.
 func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]render.Reach, error) {
 	var out []render.Reach
 	for _, route := range m.routesOf(instance) {
@@ -127,20 +123,22 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	hop := edge.TerminalHop()
 	spec := reachSpec{
 		hop: edge.To, terminal: hop, address: edge.Address, number: edge.Port,
-		publish: edge.Network != "" && edge.Network == m.Data.Inv.Universal,
-		route:   edge.Route, link: edge.Link, wants: wants,
+		published: m.Data.Derived.PublishedOn(edge.To, edge.Network),
+		route:     edge.Route, link: edge.Link, wants: wants,
 		suppressShared: m.Data.Derived.PassesIdentity(instance),
 		context:        hop.Instance + ": " + instance,
 	}
 	if access, ok := m.Data.Derived.UpstreamAccess(*edge); ok {
 		spec.account = access.Principal.Name
-		spec.credential = reachCredential(hop, access.Principal.Group, access.Principal.Slot)
+		spec.credential = new(AccessPath(access))
 	}
 	return m.reach(spec)
 }
 
-func reachCredential(hop resolve.Hop, group, slot string) *secretstore.Path {
-	return &secretstore.Path{Instance: hop.Instance, Port: hop.Port, Group: group, Name: slot}
+// AccessPath is where access's secret is filed. It is the one place an
+// access becomes a secret path.
+func AccessPath(a derive.Access) secretstore.Path {
+	return secretstore.Path{Instance: a.Instance, Port: a.Port, Group: a.Principal.Group, Name: a.Principal.Slot}
 }
 
 func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
@@ -159,10 +157,13 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
-		spec := reachSpec{hop: hop, terminal: hop, address: addr, number: to.Ports[hop.Port].Number, publish: true}
-		if access, ok := m.Data.Derived.DialAccess(instance, hop); ok {
+		// A dial names its hop by its published name whatever network it
+		// crosses: it reaches a service, not a route's next hop.
+		spec := reachSpec{hop: hop, terminal: hop, address: addr, number: to.Ports[hop.Port].Number,
+			published: m.Data.Derived.PublishedName(hop.Instance, hop.Port)}
+		if access, ok := m.Data.Derived.DialAccess(instance, name, hop); ok {
 			spec.account = access.Principal.Name
-			spec.credential = reachCredential(hop, access.Principal.Group, access.Principal.Slot)
+			spec.credential = new(AccessPath(access))
 		}
 		dial, err := m.reach(spec)
 		if err != nil {

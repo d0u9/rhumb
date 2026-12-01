@@ -258,7 +258,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 				add("service %q: export %q declares no template, so it writes nothing", r.inst.Service, name)
 			}
 		}
-		if principalOf(id) != "" && len(role.Upstream) == 0 {
+		if principalOf(id) != "" && len(role.Upstream) == 0 && !g.StartsRoute(id) {
 			add("instance %q: principal %q is unused because service %q declares no upstream", id, principalOf(id), r.inst.Service)
 		}
 	}
@@ -277,6 +277,9 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			continue
 		}
 		for _, routeName := range principalRouteNames {
+			if origin, ok := g.Origin(routeName); ok && origin == id {
+				continue // An origin may carry the user's credential without granting them the route.
+			}
 			hops := g.Hops(routeName)
 			if len(hops) < 2 {
 				continue
@@ -321,7 +324,10 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			if !ok || len(route.Hops) == 0 {
 				continue
 			}
-			hop := g.Hops(routeName)[0]
+			if _, origin := g.Origin(routeName); origin {
+				continue // Reported by resolution.
+			}
+			hop, _ := g.Entry(routeName)
 			if hop.Instance == "" {
 				continue
 			}
@@ -657,7 +663,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		if r.Scope == "" || len(r.Hops) == 0 {
 			continue
 		}
-		entry := g.Hops(name)[0]
+		entry, entryIndex := g.Entry(name)
 		if entry.Instance == "" {
 			continue
 		}
@@ -670,18 +676,18 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		case networkNames[r.Scope]:
 			if _, on := entryNode.Networks[r.Scope]; !on {
 				add("route %q is scoped to network %q, and its entry %s is on node %q, which has no address there",
-					name, r.Scope, r.Hops[0], ref.nodeID)
+					name, r.Scope, r.Hops[entryIndex], ref.nodeID)
 			}
 		case nodeByID[r.Scope].ID != "":
 			if r.Scope != ref.nodeID {
 				add("route %q is scoped to node %q, and its entry %s is on node %q",
-					name, r.Scope, r.Hops[0], ref.nodeID)
+					name, r.Scope, r.Hops[entryIndex], ref.nodeID)
 			}
 		case slices.Contains(entryNode.ContainerNames(), r.Scope):
 			containerScope[name] = true
 			if _, joined := ref.inst.Containers[r.Scope]; !joined {
 				add("route %q is scoped to container network %q, and its entry %s does not join it",
-					name, r.Scope, r.Hops[0])
+					name, r.Scope, r.Hops[entryIndex])
 			}
 		default:
 			add("route %q is scoped to %q, which is neither a network, a node, nor a container network of node %q", name, r.Scope, ref.nodeID)
@@ -901,7 +907,8 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	downstreamsOf := map[string][]downstream{}
 	for _, routeName := range routeNames {
 		hops := inv.Routes[routeName].Hops
-		for i := 0; i+1 < len(hops); i++ {
+		_, entryIndex := g.Entry(routeName)
+		for i := entryIndex; i+1 < len(hops); i++ {
 			cur := g.Hops(routeName)[i]
 			if cur.Instance == "" {
 				continue // rule 4 already reported this hop.
@@ -1069,7 +1076,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		from := e.Source()
 		var wants confgen.UpstreamDecls
 		switch {
-		case e.FromInstance != "":
+		case model.EdgeSource(e).Kind == derive.SourceRouteUser:
 			ei, ok := model.ExportInstance(e.FromInstance)
 			if !ok {
 				continue
@@ -1154,7 +1161,10 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			if !ok || len(route.Hops) == 0 {
 				continue // rule 6 already reported the missing route.
 			}
-			hop := g.Hops(routeName)[0]
+			if _, origin := g.Origin(routeName); origin {
+				continue // Reported by resolution.
+			}
+			hop, _ := g.Entry(routeName)
 			if hop.Instance == "" {
 				continue
 			}

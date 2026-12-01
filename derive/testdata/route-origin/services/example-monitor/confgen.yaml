@@ -1,0 +1,4 @@
+auth: none
+template: monitor.tmpl
+defaults: document
+output: monitor.txt

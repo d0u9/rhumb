@@ -1,0 +1,133 @@
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d0u9/rhumb/internal/golden"
+	"github.com/d0u9/rhumb/secretstore"
+)
+
+const originRoot = "../derive/testdata/route-origin"
+const monitorOrigin = "host-a/monitor-01"
+const monitorCredential = "host-b/gate-01/web/host-a-monitor-01/default"
+
+func TestRouteOriginRender(t *testing.T) {
+	r := originRenderer(t, originRoot)
+	golden.CheckDir(t, "testdata/route-origin", map[string][]byte{
+		"monitor.golden": identityArtefact(t, r, monitorOrigin),
+		"gate.golden":    identityArtefact(t, r, "host-b/gate-01"),
+	}, *updateRender)
+
+	root := copyOriginRoot(t)
+	callerRoutes, err := os.ReadFile("../derive/testdata/caller-identity/routes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "routes.yaml", string(callerRoutes))
+	after, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Data, r.RootPath = after, root
+	for _, id := range []string{monitorOrigin, "host-b/gate-01"} {
+		if out := string(identityArtefact(t, r, id)); strings.Contains(out, "host-a-monitor-01") || strings.Contains(out, "synthetic-monitor-token") {
+			t.Errorf("revoked credential still renders in %s", id)
+		}
+	}
+	paths := ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
+	for _, p := range paths {
+		if filepath.ToSlash(p.String()) == monitorCredential {
+			t.Fatal("revoked credential is still implied")
+		}
+	}
+	result, err := secretstore.Sync(r.SecretsDir, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Orphaned) != 1 || filepath.ToSlash(result.Orphaned[0].String()) != monitorCredential {
+		t.Fatalf("orphaned paths = %v, want %s", result.Orphaned, monitorCredential)
+	}
+}
+
+func TestRouteOriginSelectsNamedUpstream(t *testing.T) {
+	root := copyOriginRoot(t)
+	routes, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "routes.yaml", string(routes)+
+		"  web-monitor:\n    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/web-01:web]\n")
+	r := originRenderer(t, root)
+	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), "push-monitor, web-monitor") {
+		t.Fatalf("ambiguous upstream error = %v", err)
+	}
+
+	const path = "services/example-monitor/monitor.tmpl"
+	for _, tc := range []struct{ route, want string }{
+		{"push-monitor", "push-monitor host-a-monitor-01 synthetic-monitor-token"},
+		{"web-monitor", "web-monitor "},
+	} {
+		writeOriginFile(t, root, path, `{{ with upstream "`+tc.route+`" }}{{ .Route }} {{ if .Account }}{{ .Account }} {{ .Secret }}{{ end }}{{ end }}`)
+		if got := string(identityArtefact(t, r, monitorOrigin)); got != tc.want {
+			t.Errorf("route %s = %q, want %q", tc.route, got, tc.want)
+		}
+	}
+	writeOriginFile(t, root, path, `{{ upstream "missing" }}`)
+	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), `route "missing" is not available`) {
+		t.Fatalf("unknown upstream error = %v", err)
+	}
+}
+
+func originRenderer(t *testing.T, root string) Renderer {
+	t.Helper()
+	r := identityRenderer(t, root)
+	writeOriginFile(t, r.SecretsDir, monitorCredential, "synthetic-monitor-token")
+	paths := ImpliedSecrets(r.Data.Inv, r.Data.Manifests, r.Data.Derived)
+	if !slices.ContainsFunc(paths, func(p secretstore.Path) bool { return filepath.ToSlash(p.String()) == monitorCredential }) {
+		t.Fatal("missing implied monitor credential")
+	}
+	return r
+}
+
+func copyOriginRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(originRoot)); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func writeOriginFile(t *testing.T, root, name, content string) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An origin that also listens on a hop of another route keeps that route's
+// upstream: it is one of the routes the program uses, not dropped because
+// the instance starts a route elsewhere.
+func TestRouteOriginKeepsListeningUpstream(t *testing.T) {
+	root := copyOriginRoot(t)
+	writeOriginFile(t, root, "nodes/host-a.yaml",
+		"id: host-a\nhost: host-a\ninstances:\n  - id: monitor-01\n    service: example-monitor\n    ports: {api: 9000}\n")
+	routes, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "routes.yaml", string(routes)+
+		"  local:\n    hops: [host-a/monitor-01:api, host-b/proxy-01:https, host-b/web-01:web]\n")
+	r := originRenderer(t, root)
+	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), "local, push-monitor") {
+		t.Fatalf("upstream error = %v, want both routes named", err)
+	}
+}

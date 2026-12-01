@@ -118,8 +118,10 @@ func (m *Model) IsLinkPort(instance, port string) bool {
 	return false
 }
 
-// accessFromLinks gives each link client its own credential at the far end.
-func (m *Model) accessFromLinks() {
+// linkAccess gives each link client its own credential at the far end.
+type linkAccess struct{}
+
+func (linkAccess) grantAccess(m *Model, _ accessInput) {
 	for _, link := range m.links {
 		m.grant(instancePrincipal(link.From), link.To.Instance, link.To.Port,
 			Source{Kind: SourceLink, Name: link.Name, From: link.From})

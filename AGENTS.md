@@ -68,7 +68,10 @@ named where one exists; a missing guard is not permission.
 - `derive` computes graph facts from a resolved inventory and its
   manifests: edges, addresses, access, principals, names, dials.
   `Entrances` owns published names and where they receive connections. Each
-  Access records its route-user, route-hop, link or dial sources.
+  Access records its route-user, route-hop, route-origin, link or dial
+  sources; each source kind implements `accessSource` and is listed once
+  in `accessSources`, and `Model.EdgeSource` alone decides which kind an
+  edge is.
   Only the core grant function creates Access, guarded by
   `derive/access_test.go`. Its
   `Model` answers through methods over unexported fields, so no caller
@@ -84,7 +87,8 @@ named where one exists; a missing guard is not permission.
   and link peers share `Reach`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   assembles render contexts, renders exports and manifests, and joins
-  derived grants with secret storage (implied paths and value shapes). It
+  derived access with secret storage (implied paths and value shapes);
+  `engine.AccessPath` is the one place an access becomes a secret path. It
   writes no file itself and never decides a graph fact.
 - `deploy` builds a bundle from an export. It imports only `bundle`; the
   manifest is the whole contract. Guarded.
@@ -171,7 +175,7 @@ does not follow one yet, "Known violations" says so.
   with `users.yaml`, a route hop, a link, a dial) becomes the same record
   through one constructor, and nothing downstream sees which form it was.
 - *Read model with query methods.* `derive.Model` answers questions through
-  methods (`UpstreamGrant`, `DialGrant`). A caller with a new question adds
+  methods (`UpstreamAccess`, `DialAccess`, `PublishedOn`). A caller with a new question adds
   a method there; it does not scan the model's slices itself.
 - *Value objects with one constructor.* `Hop`, `Rename`, `Principal` and
   `secretstore.Path` compare by value. A value with invariants is built by
@@ -250,7 +254,7 @@ in the change that fixes it.
   `Node.Processes`, computed from its member instances.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
   runtime interface.
-- `validate.Validate` is one 1,333-line function holding every numbered
+- `validate.Validate` is one 1,180-line function holding every numbered
   rule.
 - `render`'s `flatnames` calls `derive.FlattenNames` while a template
   runs, and `render` imports `derive`.

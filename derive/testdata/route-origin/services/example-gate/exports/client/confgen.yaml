@@ -1,0 +1,3 @@
+template: client.tmpl
+defaults: document
+output: client.txt

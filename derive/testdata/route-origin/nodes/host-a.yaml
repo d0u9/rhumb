@@ -1,0 +1,5 @@
+id: host-a
+host: host-a
+instances:
+  - id: monitor-01
+    service: example-monitor

@@ -103,7 +103,7 @@ func TestDialAccess(t *testing.T) {
 				t.Fatal(err)
 			}
 			hop := resolve.Hop{Instance: "node-1/server", Port: "users"}
-			got, ok := model.DialAccess("node-1/client", hop)
+			got, ok := model.DialAccess("node-1/client", "example", hop)
 			if auth == confgen.AuthNone {
 				if ok {
 					t.Fatalf("unauthenticated port has grant: %+v", got)
@@ -114,10 +114,10 @@ func TestDialAccess(t *testing.T) {
 			if !ok || !sameAccess(got, want) {
 				t.Fatalf("DialAccess = %+v,%v; want %+v", got, ok, want)
 			}
-			if _, ok := model.DialAccess("node-1/other", hop); ok {
+			if _, ok := model.DialAccess("node-1/other", "example", hop); ok {
 				t.Fatal("another instance holds the grant")
 			}
-			if _, ok := model.DialAccess("node-1/client", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
+			if _, ok := model.DialAccess("node-1/client", "example", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
 				t.Fatal("another port has the grant")
 			}
 		})

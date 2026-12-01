@@ -1,0 +1,16 @@
+id: host-b
+host: host-b
+instances:
+  - id: proxy-01
+    service: example-proxy
+    ports: {https: 443}
+  - id: gate-01
+    service: example-gate
+    bind: 127.0.0.1
+    ports:
+      web: {port: 8090, published: push.example.com}
+  - id: web-01
+    service: example-web
+    bind: 127.0.0.1
+    ports:
+      web: {port: 8091, published: web.example.com}

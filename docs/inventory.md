@@ -51,8 +51,8 @@ The inventory states each of these once. The renderer derives the rest.
 | **secret** | One credential value, one file. |
 
 Two terms describe things the reader never writes. An **Access** is derived
-from four sources: a user's access list (`route-user`), a route's hops
-(`route-hop`), a link (`link`) or a dial into a port that authenticates
+from five sources: a user's access list (`route-user`), a route's hops
+(`route-hop`), a portless route origin (`route-origin`), a link (`link`) or a dial into a port that authenticates
 (`dial`); one Access keeps every source that gives it. A **principal** is
 whatever holds one
 — one of a person's credentials, or an upstream instance. They are named here
@@ -1004,8 +1004,8 @@ A route is a chain someone chooses to use: a person picks it in a client, or a
 program's single upstream follows it. Programs also call each other in
 passing — a digest reading a feed reader's API, a feed reader fetching from a
 feed generator — and those calls are neither a choice anyone makes nor an
-entrance anything listens on. The caller often listens on nothing at all, so
-it has no port to start a route from.
+entrance anything listens on. A caller on another node that needs a
+published entry can use a [route origin](#route-origins).
 
 `dials` names them, on the caller:
 
@@ -1734,12 +1734,37 @@ leaves through the relay port in San Francisco. Two of those hops share a node
 and one does not, and nothing in the file says so — the address rules above
 settle it.
 
-A route is also the unit a person is granted. That is deliberate: inserting a
+A route that starts at a listening port is also the unit a person is granted. That is deliberate: inserting a
 relay into the middle of a chain changes the route's hops and changes nothing in
 `users.yaml`.
 
 A one-hop route is an ordinary route. Reaching a service directly is not a
 special form.
+
+### Route origins
+
+A program can start a route by naming its instance without a port. Only the
+first item can use this form. The next item names the first listening port
+and must belong to a different instance.
+
+```yaml
+routes:
+  push-monitor:
+    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/gate-01:web]
+```
+
+An origin edge is addressed like any other edge: the two nodes' shared
+network, never loopback across nodes. The public name reaches the template
+as `Published` on the universal network and as `Exit.Published` behind a
+proxy. If the proxy passes its caller's identity, the credential belongs at
+the backend port. The origin uses its own account unless it
+declares a `principal`, which selects that user's default credential.
+`users.yaml` cannot grant an origin route. Keep a separate route beginning
+at a port for people who reach the same service.
+
+An origin can start multiple routes with different successors, and may also
+be a listening hop of other routes. With more than one route, its template
+selects one with `upstream "push-monitor"`.
 
 ### Route scopes
 
@@ -2755,7 +2780,8 @@ instance:    id, service, ports (each with its number — the transport is the
              bind, the container networks it joins in its node's order —
              each with name, subnet, gateway when written and address when
              fixed — and the instance's own values
-upstream:    the next hop as Reach, or nil for a terminal instance
+upstream:    the next hop as Reach, or nil for a terminal instance. Use
+             upstream "<route>" when the instance has multiple routes.
 upstreams:   a Reach per route when one program serves several routes
 downstreams: for an instance whose service declares downstreams: many, the hop
              that follows it in each route through it, resolved: address, port,
@@ -2808,7 +2834,7 @@ failing can be told which level it was reading.
 
 ### Reach and Exit
 
-`upstream`, `upstreams`, `dial "<name>"` and a link's `Peer` use
+`upstream`, `upstream "<route>"`, `upstreams`, `dial "<name>"` and a link's `Peer` use
 `Reach`. Its `Instance` and `Port` identify the hop dialled, `Address` and
 `Number` give its endpoint, and `Published` gives its public name when
 available. Route and link edges expose that name when they use the

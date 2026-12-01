@@ -1,0 +1,2 @@
+networks: [{name: lan}, {name: internet}]
+universal: internet

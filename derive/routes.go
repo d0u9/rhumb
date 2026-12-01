@@ -2,24 +2,44 @@ package derive
 
 import (
 	"fmt"
+	"iter"
 
 	"github.com/d0u9/rhumb/resolve"
 )
 
-func (m *Model) accessFromHops() {
+// edgeAccess grants the caller on each edge of its kind (route-hop or
+// route-origin) its account at the hop that authenticates it, unless the
+// caller passes its own caller's identity.
+type edgeAccess SourceKind
+
+func (k edgeAccess) grantAccess(m *Model, _ accessInput) {
 	for e := range m.Edges() {
-		if e.FromInstance != "" || m.PassesIdentity(e.Source()) {
-			continue
+		if source := m.EdgeSource(e); source.Kind == SourceKind(k) && !m.PassesIdentity(e.Source()) {
+			m.grantRouteEdge(e, source)
 		}
-		from, _, _ := m.g.Program(e.Source(), resolve.SkipBroken)
-		hop := e.TerminalHop()
-		if hop.Instance == "" {
-			continue
-		}
-		manifest, _ := m.manifestOf(hop.Instance)
-		m.grant(upstreamPrincipal(m.g, m, *from, manifest), hop.Instance, hop.Port,
-			Source{Kind: SourceRouteHop, Name: e.Route, From: e.Source()})
 	}
+}
+
+// HopEdgesFrom yields the edges leaving instance's listening ports: what it
+// forwards, as opposed to what it starts as an origin.
+func (m *Model) HopEdgesFrom(instance string) iter.Seq[Edge] {
+	return func(yield func(Edge) bool) {
+		for e := range m.EdgesFrom(instance) {
+			if m.EdgeSource(e).Kind == SourceRouteHop && !yield(e) {
+				return
+			}
+		}
+	}
+}
+
+func (m *Model) grantRouteEdge(e Edge, source Source) {
+	hop := e.TerminalHop()
+	if hop.Instance == "" {
+		return
+	}
+	from, _, _ := m.g.Program(e.Source(), resolve.SkipBroken)
+	manifest, _ := m.manifestOf(hop.Instance)
+	m.grant(upstreamPrincipal(m.g, m, *from, manifest), hop.Instance, hop.Port, source)
 }
 
 // routeTerminals records where credentials land for each hop in a route:
@@ -31,7 +51,8 @@ func (m *Model) routeTerminals() map[string][]resolve.Hop {
 		hops := m.g.Hops(name)
 		terminals := make([]resolve.Hop, len(hops))
 		var terminal resolve.Hop
-		for i := len(hops) - 1; i >= 0; i-- {
+		_, entry := m.g.Entry(name)
+		for i := len(hops) - 1; i >= entry; i-- {
 			if !m.PassesIdentity(hops[i].Instance) {
 				terminal = hops[i]
 			}
@@ -48,7 +69,7 @@ func (m *Model) deriveRouteIdentityErrors() {
 	m.routeIdentityErrors = make(map[string]error)
 	for name := range m.g.Inventory().Routes {
 		hops := m.g.Hops(name)
-		if len(hops) == 0 {
+		if entry, _ := m.g.Entry(name); entry.Instance == "" {
 			continue
 		}
 		last := hops[len(hops)-1].Instance

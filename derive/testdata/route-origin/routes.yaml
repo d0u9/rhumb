@@ -1,0 +1,7 @@
+routes:
+  push:
+    hops: [host-b/proxy-01:https, host-b/gate-01:web]
+  web:
+    hops: [host-b/proxy-01:https, host-b/web-01:web]
+  push-monitor:
+    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/gate-01:web]

@@ -1,0 +1,3 @@
+address=198.51.100.20:443
+https://push.example.com
+host-a-monitor-01=synthetic-monitor-token

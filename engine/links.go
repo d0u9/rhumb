@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
@@ -30,21 +29,17 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 }
 
 func (m Renderer) linkReach(l derive.Link, end string) (render.Reach, error) {
-	account := inventory.FlatID(l.From)
 	if end == "to" {
-		return m.reach(reachSpec{hop: resolve.Hop{Instance: l.From}, account: account})
+		return m.reach(reachSpec{hop: resolve.Hop{Instance: l.From}, account: inventory.FlatID(l.From)})
 	}
 	spec := reachSpec{
-		hop: l.To, terminal: l.To, address: l.Address, number: l.Port, account: account,
-		publish: l.Network != "" && l.Network == m.Data.Inv.Universal,
-		context: "link " + l.Name, credentialContext: "link " + l.Name,
+		hop: l.To, terminal: l.To, address: l.Address, number: l.Port,
+		published: m.Data.Derived.PublishedOn(l.To, l.Network),
+		context:   "link " + l.Name,
 	}
-	var toRole confgen.Manifest
-	if to := m.programByID(l.To.Instance); to != nil {
-		toRole = m.Data.Manifests[to.Service]
-	}
-	if derive.PortAuthenticates(toRole, m.Data.Derived, l.To.Instance, l.To.Port) {
-		spec.credential = reachCredential(l.To, account, inventory.DefaultCredential)
+	if access, ok := m.Data.Derived.LinkAccess(l); ok {
+		spec.account = access.Principal.Name
+		spec.credential = new(AccessPath(access))
 	}
 	if from := m.programByID(l.From); from != nil {
 		if role := m.Data.Manifests[from.Service]; role.LinkFrom() {

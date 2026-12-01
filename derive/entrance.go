@@ -26,15 +26,14 @@ type routeEntrance struct {
 func (m *Model) indexRouteEntrances() {
 	m.routeEntrances = make(map[resolve.Hop][]routeEntrance)
 	for _, route := range slices.Sorted(maps.Keys(m.g.Inventory().Routes)) {
-		hops := m.g.Hops(route)
-		if len(hops) == 0 || hops[0].Instance == "" {
+		first, i := m.g.Entry(route)
+		if first.Instance == "" {
 			continue
 		}
-		first := hops[0]
 		_, node, _ := m.portOwner(first.Instance)
 		entry := routeEntrance{route: route, hop: first, node: node.ID}
 		seen := make(map[resolve.Hop]bool)
-		for _, hop := range hops {
+		for _, hop := range m.g.Hops(route)[i:] {
 			if hop.Instance == "" || seen[hop] {
 				continue
 			}
@@ -90,6 +89,17 @@ func (m *Model) PublishedName(instance, port string) string {
 		return entries[0].Name
 	}
 	return ""
+}
+
+// PublishedOn is the name a caller reaching hop over network uses: the
+// port's published name on the universal network, which is where a name is
+// taken to resolve, and none on loopback or a private network, which was
+// given the address it needs.
+func (m *Model) PublishedOn(hop resolve.Hop, network string) string {
+	if network == "" || network != m.g.Inventory().Universal {
+		return ""
+	}
+	return m.PublishedName(hop.Instance, hop.Port)
 }
 
 // RouteEntrances yields each route and its first hop through this port.

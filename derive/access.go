@@ -23,20 +23,42 @@ type SourceKind string
 
 // Access source kinds.
 const (
-	SourceRouteUser SourceKind = "route-user"
-	SourceRouteHop  SourceKind = "route-hop"
-	SourceLink      SourceKind = "link"
-	SourceDial      SourceKind = "dial"
+	SourceRouteUser   SourceKind = "route-user"
+	SourceRouteOrigin SourceKind = "route-origin"
+	SourceRouteHop    SourceKind = "route-hop"
+	SourceLink        SourceKind = "link"
+	SourceDial        SourceKind = "dial"
 )
 
-type accessKey struct {
-	kind               PrincipalKind
-	id, instance, port string
+// accessSource is one way of authoring access. Each kind is one
+// implementation, in the file that derives what it grants from, and one
+// line in accessSources; every implementation grants through Model.grant.
+type accessSource interface {
+	grantAccess(m *Model, in accessInput)
+}
+
+// accessInput is what derivation has computed by the time access is granted
+// and the model does not keep.
+type accessInput struct {
+	users []userRoute
+}
+
+// accessSources is every kind of access source, in the order Accesses
+// lists what they grant.
+var accessSources = []accessSource{linkAccess{}, userAccess{}, edgeAccess(SourceRouteHop), edgeAccess(SourceRouteOrigin), dialAccess{}}
+
+func (m *Model) deriveAccess(in accessInput) {
+	for _, source := range accessSources {
+		source.grantAccess(m, in)
+	}
 }
 
 func (m *Model) grant(p Principal, instance, port string, source Source) {
-	key := accessKey{p.Kind, p.ID, instance, port}
-	if i, ok := m.accessIndex[key]; ok {
+	// ponytail: linear scan per grant, O(n²) over accesses; index them again
+	// if a root reaches thousands.
+	if i := slices.IndexFunc(m.accesses, func(a Access) bool {
+		return a.Principal.Kind == p.Kind && a.Principal.ID == p.ID && a.Instance == instance && a.Port == port
+	}); i >= 0 {
 		a := &m.accesses[i]
 		at, found := slices.BinarySearchFunc(a.Sources, source, func(a, b Source) int {
 			return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From))
@@ -46,36 +68,33 @@ func (m *Model) grant(p Principal, instance, port string, source Source) {
 		}
 		return
 	}
-	m.accessIndex[key] = len(m.accesses)
 	m.accesses = append(m.accesses, Access{Principal: p, Instance: instance, Port: port, Sources: []Source{source}})
 }
 
 // Accesses yields one record per principal and port.
 func (m *Model) Accesses() iter.Seq[Access] { return slices.Values(m.accesses) }
 
-// Access yields the ports accessible to p.
-func (m *Model) Access(p Principal) iter.Seq[Access] {
-	return func(yield func(Access) bool) {
-		for a := range m.Accesses() {
-			if a.Principal.Kind == p.Kind && a.Principal.ID == p.ID && !yield(a) {
-				return
-			}
-		}
+// EdgeSource is the access source an edge's caller authenticates through:
+// route-user from an export instance, route-origin from a route's portless
+// origin, route-hop from a listening hop. It is the one place an edge's kind
+// is decided.
+func (m *Model) EdgeSource(e Edge) Source {
+	kind := SourceRouteHop
+	if e.FromInstance != "" {
+		kind = SourceRouteUser
+	} else if origin, ok := m.g.Origin(e.Route); ok && e.From == (resolve.Hop{Instance: origin}) {
+		kind = SourceRouteOrigin
 	}
+	return Source{Kind: kind, Name: e.Route, From: e.Source()}
 }
 
-// UpstreamAccess returns the credential an edge uses at its terminal hop.
-func (m *Model) UpstreamAccess(e Edge) (Access, bool) {
-	hop := e.TerminalHop()
+// AccessFor is the access source gives at hop, when hop's port
+// authenticates per principal.
+func (m *Model) AccessFor(source Source, hop resolve.Hop) (Access, bool) {
 	to, _, ok := m.g.Program(hop.Instance, resolve.SkipBroken)
 	if !ok || !PortAuthenticates(m.manifests[to.Service], m, hop.Instance, hop.Port) {
 		return Access{}, false
 	}
-	kind := SourceRouteHop
-	if e.FromInstance != "" {
-		kind = SourceRouteUser
-	}
-	source := Source{Kind: kind, Name: e.Route, From: e.Source()}
 	for a := range m.Accesses() {
 		if a.Instance == hop.Instance && a.Port == hop.Port && slices.Contains(a.Sources, source) {
 			return a, true
@@ -84,12 +103,18 @@ func (m *Model) UpstreamAccess(e Edge) (Access, bool) {
 	return Access{}, false
 }
 
-// DialAccess returns the credential an instance holds as itself on hop.
-func (m *Model) DialAccess(instance string, hop resolve.Hop) (Access, bool) {
-	for a := range m.Access(instancePrincipal(instance)) {
-		if a.Instance == hop.Instance && a.Port == hop.Port {
-			return a, true
-		}
-	}
-	return Access{}, false
+// UpstreamAccess returns the credential an edge uses at its terminal hop.
+func (m *Model) UpstreamAccess(e Edge) (Access, bool) {
+	return m.AccessFor(m.EdgeSource(e), e.TerminalHop())
+}
+
+// LinkAccess returns the credential a link's from end uses at its to end.
+func (m *Model) LinkAccess(l Link) (Access, bool) {
+	return m.AccessFor(Source{Kind: SourceLink, Name: l.Name, From: l.From}, l.To)
+}
+
+// DialAccess returns the credential instance holds through its dial name
+// on hop.
+func (m *Model) DialAccess(instance, name string, hop resolve.Hop) (Access, bool) {
+	return m.AccessFor(Source{Kind: SourceDial, Name: name, From: instance}, hop)
 }

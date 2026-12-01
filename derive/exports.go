@@ -34,6 +34,9 @@ func (m *Model) deriveExports(terminals map[string][]resolve.Hop) ([]userRoute, 
 		routeNames := slices.Clone(user.Access)
 		slices.Sort(routeNames)
 		for _, name := range routeNames {
+			if _, origin := g.Origin(name); origin {
+				continue
+			}
 			routeHops := g.Hops(name)
 			if len(routeHops) == 0 {
 				continue
@@ -66,8 +69,12 @@ func (m *Model) deriveExports(terminals map[string][]resolve.Hop) ([]userRoute, 
 	return users, nil
 }
 
-func (m *Model) accessFromUsers(routes []userRoute) {
-	for _, route := range routes {
+// userAccess grants each credential a users.yaml access opens, once per
+// export instance that carries it.
+type userAccess struct{}
+
+func (userAccess) grantAccess(m *Model, in accessInput) {
+	for _, route := range in.users {
 		for _, credential := range route.user.CredentialNames() {
 			if route.user.OpensRoute(credential, route.name) {
 				principal := credentialPrincipal(route.user, route.key, credential, route.manifest)

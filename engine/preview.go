@@ -98,16 +98,16 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	var upstream *render.Reach
 	var upstreams []render.Reach
 	downstreams := m.downstreamsFor(instance, fansOut)
+	startsRoute := m.Data.Resolved.StartsRoute(instance)
 	switch {
-	case fansOut:
-	case t.Export == "" && m.programByID(instance) == nil:
-		// A device profile's program: one process over every route it is
-		// rendered with.
+	case fansOut && !startsRoute:
+	case startsRoute || t.Export == "" && m.programByID(instance) == nil:
+		// An origin or device profile may use several routes from one program.
 		upstreams, err = m.UpstreamsFor(instance, wants)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", instance, err)
 		}
-		if len(upstreams) == 0 {
+		if len(upstreams) == 0 && !startsRoute {
 			return nil, fmt.Errorf("%s: no route is left to render it with", instance)
 		}
 		if len(upstreams) == 1 {
@@ -358,7 +358,7 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 		}
 		authenticates = true
 		for _, p := range m.Data.Derived.Principals(instance, port) {
-			path := secretstore.Path{Instance: instance, Port: port, Group: p.Group, Name: p.Slot}
+			path := AccessPath(derive.Access{Principal: p, Instance: instance, Port: port})
 			principal := render.Principal{Name: p.Name}
 			// Only a person has a person's two halves. An instance
 			// relaying through is its own principal and belongs to
@@ -463,7 +463,14 @@ func (m Renderer) routesOf(instance string) []string {
 		}
 		return out
 	}
-	return nil
+	// An authored instance that starts a route uses every route it dials
+	// on, the ones it originates and any it is a listening hop of.
+	var routes []string
+	for e := range m.Data.Derived.EdgesFrom(instance) {
+		routes = append(routes, e.Route)
+	}
+	slices.Sort(routes)
+	return slices.Compact(routes)
 }
 
 // storedAt is where p is stored, after secretInstance.
@@ -492,10 +499,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 		return nil
 	}
 	var out []render.Downstream
-	for e := range m.Data.Derived.EdgesFrom(instance) {
-		if e.From.Instance != instance {
-			continue
-		}
+	for e := range m.Data.Derived.HopEdgesFrom(instance) {
 		d := render.Downstream{
 			Route:     inventory.FlatID(e.Route),
 			Instance:  inventory.LocalName(e.To.Instance),

@@ -1,0 +1,5 @@
+{{ with upstream -}}
+address={{ .Address }}:{{ .Number }}
+https://{{ .Exit.Published }}
+{{ .Account }}={{ .Secret }}
+{{ end -}}

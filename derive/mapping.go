@@ -150,7 +150,7 @@ func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, na
 	// reachable directly as well, is dialled at loopback by the proxy
 	// and at this node's address by a browser the route leaves
 	// unmodelled.
-	scopes, entrance := entranceScopes(inv, instance, name)
+	scopes, entrance := entranceScopes(m.g, instance, name)
 	if !entered || entrance {
 		addresses = append(addresses, outsideAddresses(inv, inst, node, scopes)...)
 	}
@@ -240,11 +240,12 @@ func networkOrder(inv *inventory.Root) []string {
 // entranceScopes is the scopes of every route whose first hop is this
 // instance's port — a route entered from outside at it — and whether there is
 // one. The empty scope is a top-level route, reachable wherever the node is.
-func entranceScopes(inv *inventory.Root, instance, port string) (map[string]bool, bool) {
-	want := instance + ":" + port
+func entranceScopes(g *resolve.Graph, instance, port string) (map[string]bool, bool) {
+	want := resolve.Hop{Instance: instance, Port: port}
 	scopes := map[string]bool{}
-	for _, r := range inv.Routes {
-		if len(r.Hops) > 0 && r.Hops[0] == want {
+	for name, r := range g.Inventory().Routes {
+		entry, _ := g.Entry(name)
+		if entry == want {
 			scopes[r.Scope] = true
 		}
 	}

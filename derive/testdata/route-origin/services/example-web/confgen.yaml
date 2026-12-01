@@ -1,0 +1,4 @@
+auth: none
+template: config.tmpl
+defaults: document
+output: web.txt

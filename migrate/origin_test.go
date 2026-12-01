@@ -1,0 +1,82 @@
+package migrate_test
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d0u9/rhumb/cli"
+	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/inventory"
+)
+
+func TestMigrationRenamesPortlessOrigin(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
+		t.Fatal(err)
+	}
+	secrets := t.TempDir()
+	const gate = "host-b/gate-01/web"
+	testfixture.WriteFile(t, filepath.Join(secrets, gate, "host-a-monitor-01", "default"), "synthetic-token")
+	err := cli.Migrate(nil, io.Discard, []string{"node"}, map[string]string{
+		"apply": "true", "yes": "true", "node": "from=host-a,to=host-a",
+		"instance": `["from=monitor-01,to=watch-01"]`,
+	}, cli.Settings{Root: root, Secrets: secrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []string{"host-a-monitor-01", "host-a-watch-01"} {
+		data, err := os.ReadFile(filepath.Join(secrets, gate, group, "default"))
+		if err != nil || string(data) != "synthetic-token" {
+			t.Fatalf("missing credential for %s: %v", group, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil || !strings.Contains(string(data), "[host-a/watch-01,") {
+		t.Fatalf("routes.yaml = %s, err %v", data, err)
+	}
+	inv, err := inventory.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"host-a/watch-01", "host-b/proxy-01:https", "host-b/gate-01:web"}
+	if got := inv.Routes["push-monitor"].Hops; !slices.Equal(got, want) {
+		t.Fatalf("renamed hops = %q, want %q", got, want)
+	}
+}
+
+// A dial's account is filed under the dialling instance, so renaming that
+// instance moves the secret even though the port it sits at stays put.
+func TestMigrationMovesDialCallerSecret(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
+		t.Fatal(err)
+	}
+	testfixture.WriteFile(t, filepath.Join(root, "nodes", "host-a.yaml"), `id: host-a
+host: host-a
+instances:
+  - id: monitor-01
+    service: example-monitor
+  - id: pinger-01
+    service: example-monitor
+    dials: {gate: host-b/gate-01:web}
+`)
+	secrets := t.TempDir()
+	const gate = "host-b/gate-01/web"
+	testfixture.WriteFile(t, filepath.Join(secrets, gate, "host-a-monitor-01", "default"), "synthetic-monitor")
+	testfixture.WriteFile(t, filepath.Join(secrets, gate, "host-a-pinger-01", "default"), "synthetic-pinger")
+	err := cli.Migrate(nil, io.Discard, []string{"node"}, map[string]string{
+		"apply": "true", "yes": "true", "node": "from=host-a,to=host-a",
+		"instance": `["from=pinger-01,to=ping-01"]`,
+	}, cli.Settings{Root: root, Secrets: secrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(secrets, gate, "host-a-ping-01", "default"))
+	if err != nil || string(data) != "synthetic-pinger" {
+		t.Fatalf("dial credential did not move: %q, %v", data, err)
+	}
+}

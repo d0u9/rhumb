@@ -46,7 +46,7 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 		if !derive.PortAuthenticates(roleOf[g.Instance], model, g.Instance, g.Port) {
 			continue
 		}
-		add(secretstore.Path{Instance: g.Instance, Port: g.Port, Group: g.Principal.Group, Name: g.Principal.Slot})
+		add(AccessPath(g))
 	}
 
 	slices.SortFunc(out, func(a, b secretstore.Path) int { return cmp.Compare(a.String(), b.String()) })

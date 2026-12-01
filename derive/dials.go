@@ -118,13 +118,15 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) (map[s
 	return out, problems
 }
 
-// accessFromDials gives every instance dialling a port that authenticates per
+// dialAccess gives every instance dialling a port that authenticates per
 // principal its own account there: the instance itself, as a link's from
 // and an upstream instance with no principal already are. A dial into a
 // port that authenticates nobody grants nothing. A dial is still no edge:
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
-func (m *Model) accessFromDials() {
+type dialAccess struct{}
+
+func (dialAccess) grantAccess(m *Model, _ accessInput) {
 	g := m.g
 	var programs []*inventory.Program
 	for _, n := range g.Inventory().Nodes {

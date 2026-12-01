@@ -191,7 +191,6 @@ type Model struct {
 	// LinkMappings is every mapping riding a link, in link then key order.
 	linkMappings []LinkMapping
 	accesses     []Access
-	accessIndex  map[accessKey]int // Used only while deriving access.
 
 	g                   *resolve.Graph
 	manifests           map[string]confgen.Manifest
@@ -312,12 +311,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 	if err := m.deriveRouteEdges(links, terminals); err != nil {
 		return nil, err
 	}
-	m.accessIndex = make(map[accessKey]int)
-	m.accessFromLinks()
-	m.accessFromUsers(users)
-	m.accessFromHops()
-	m.accessFromDials()
-	m.accessIndex = nil
+	m.deriveAccess(accessInput{users: users})
 	slices.SortStableFunc(m.linkMappings, func(a, b LinkMapping) int {
 		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
 	})
@@ -350,13 +344,14 @@ func (m *Model) deriveRouteEdges(links linkEnds, terminals map[string][]resolve.
 				dialer, dialerNode = far.inst, far.node
 			}
 			var address, network, container string
-			if dialer.ID == to.ID {
+			switch {
+			case dialer.ID == to.ID:
 				address = "127.0.0.1"
-			} else {
+			default:
 				address, network, container, err = resolveEndpoint(dialer, dialerNode, *to, toNode, inv.Networks, inv.Universal)
-				if err != nil {
-					return fmt.Errorf("derive: route %q: %w", routeName, err)
-				}
+			}
+			if err != nil {
+				return fmt.Errorf("derive: route %q: %w", routeName, err)
 			}
 
 			terminal := terminals[routeName][i+1]

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
-
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/secretstore"
 )
@@ -34,35 +34,25 @@ func planMigrationSecretCopies(before, after engine.Loaded, o Options, root stri
 	for _, path := range newPaths {
 		newSet[path] = true
 	}
-	changes := o.Instances
-	nodeFrom, nodeTo := o.Node.From, o.Node.To
-
 	renames := map[string]string{}
-	for _, change := range changes {
+	for _, change := range o.Instances {
 		renames[change.From] = change.To
 	}
+	callers := migrationInstanceCredentials(before.Derived)
 	var copies []migrationSecretCopy
 	paired := map[secretstore.Path]bool{}
 	for _, old := range oldPaths {
 		if newSet[old] {
 			continue
 		}
-		// A secret sits under <node>/<name>: renaming the node moves every
-		// one of its instances, and renaming an instance moves that one.
-		oldNode, oldName, _ := strings.Cut(old.Instance, inventory.QualifiedSep)
-		newID := ""
-		if oldNode == nodeFrom && nodeFrom != "" {
-			name := oldName
-			if to := renames[oldName]; to != "" {
-				name = to
-			}
-			newID = nodeTo + inventory.QualifiedSep + name
+		next := old
+		next.Instance = renamedSecretInstance(old.Instance, o.Node, renames)
+		if caller := callers[old]; caller != "" {
+			next.Group = inventory.FlatID(renamedSecretInstance(caller, o.Node, renames))
 		}
-		if newID == "" || newID == old.Instance {
+		if next == old {
 			return nil, fmt.Errorf("apply blocked: no explicit instance rename maps secret %s", old)
 		}
-		next := old
-		next.Instance = newID
 		if !newSet[next] || paired[next] {
 			return nil, fmt.Errorf("apply blocked: no unique destination for secret %s", old)
 		}
@@ -87,6 +77,27 @@ func planMigrationSecretCopies(before, after engine.Loaded, o Options, root stri
 	}
 	slices.SortFunc(copies, func(a, b migrationSecretCopy) int { return cmp.Compare(a.to, b.to) })
 	return copies, nil
+}
+
+// An instance principal's secret is filed under the caller's flat ID, so it
+// follows the caller's rename even when the port it sits at stays put.
+func migrationInstanceCredentials(model *derive.Model) map[secretstore.Path]string {
+	callers := map[secretstore.Path]string{}
+	for a := range model.Accesses() {
+		p := a.Principal
+		if p.Kind == derive.PrincipalInstance {
+			callers[engine.AccessPath(a)] = p.ID
+		}
+	}
+	return callers
+}
+
+func renamedSecretInstance(id string, node Rename, instances map[string]string) string {
+	from, local, _ := strings.Cut(id, inventory.QualifiedSep)
+	if node.From == "" || from != node.From {
+		return id
+	}
+	return node.To + inventory.QualifiedSep + cmp.Or(instances[local], local)
 }
 
 func sameMigrationSecretCopies(a, b []migrationSecretCopy) bool { return slices.Equal(a, b) }
