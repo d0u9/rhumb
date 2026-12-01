@@ -32,10 +32,9 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 		return nil, err
 	}
 	dir := spec.dir
-	defaultsPath := filepath.Join(dir, confgen.DefaultsFilename)
-	defaultsBytes, err := os.ReadFile(defaultsPath)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("reading defaults %s: %w", defaultsPath, err)
+	defaultsBytes, err := readDefaults(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	input, err := m.renderInput(instance, spec, defaultsBytes)
@@ -43,6 +42,15 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 		return nil, err
 	}
 	return renderFiles(dir, spec.files, input)
+}
+
+func readDefaults(dir string) ([]byte, error) {
+	path := filepath.Join(dir, confgen.DefaultsFilename)
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("reading defaults %s: %w", path, err)
+	}
+	return data, nil
 }
 
 func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte) (render.Input, error) {
@@ -208,92 +216,71 @@ func containerValues(c inventory.ContainerNetwork, address string) map[string]an
 // principalsFor reads every per-principal port's accounts and secrets for
 // instance.
 func (m Renderer) principalsFor(instance string) (map[string][]render.Principal, error) {
-	var ports inventory.Ports
-	if inst := m.programByID(instance); inst != nil {
-		ports = inst.Ports
-	}
-	if len(ports) == 0 {
-		return nil, nil
-	}
-
-	// A role whose template cannot emit two accounts for one principal
-	// declares rotation: disruptive — then a .previous value never becomes
-	// a second account. See docs/inventory.md#rotation.
-	rotatesInPlace := true
-	// A service whose inbound side does not authenticate has no account
-	// table and no credential under any of its ports: a grant on one of
-	// them implies nothing. Grants still exist — they are who may reach
-	// here, which is a separate fact from who holds a secret — so this
-	// mirrors the same filter ImpliedSecrets applies, rather than
-	// asking the secrets tree for files nothing ever generates. A web
-	// service behind a reverse proxy is the case: the proxy holds a grant
-	// on its port and no credential for it.
-	//
-	// Whether a port authenticates is the port's: a link's to port answers
-	// from link.to, so a relay that forwards route traffic unread still
-	// holds an account per link dialling it. See docs/links.md.
-	var role confgen.Manifest
-	known := false
 	// A process's member is no target of its own, so its service is read
 	// from the instance itself.
-	service := ""
-	if inst := m.programByID(instance); inst != nil {
-		service = inst.Service
-	} else if t, err := m.findTarget(instance); err == nil {
-		service = t.Service
+	inst := m.programByID(instance)
+	if inst == nil || len(inst.Ports) == 0 {
+		return nil, nil
 	}
-	if service != "" {
-		role, known = m.Data.Manifests[service]
-		rotatesInPlace = role.Rotation != confgen.RotationDisruptive
-	}
-	if !known {
+	service := inst.Service
+	role, known := m.Data.Manifests[service]
+	if service == "" || !known {
 		return nil, nil
 	}
 
-	out := map[string][]render.Principal{}
-	authenticates := false
-	for port := range ports {
+	// This is the same authentication filter ImpliedSecrets applies. In
+	// particular, a link's to port can authenticate even when the service
+	// forwards route traffic unread.
+	var out map[string][]render.Principal
+	for port := range inst.Ports {
 		if !derive.PortAuthenticates(role, m.Data.Derived, instance, port) {
 			continue
 		}
-		authenticates = true
-		for _, p := range m.Data.Derived.Principals(instance, port) {
-			path := AccessPath(derive.Access{Principal: p, Instance: instance, Port: port})
-			principal := render.Principal{Name: p.Name}
-			// Only a person has a person's two halves. An instance
-			// relaying through is its own principal and belongs to
-			// nobody, so a template grouping by User skips it rather
-			// than filing it under a person who does not exist.
-			if p.Kind == derive.PrincipalUser {
-				principal.User, principal.Credential = p.Group, p.Slot
-			}
-			if m.Secrets != nil {
-				v, err := m.Secrets.Value(path)
-				if err != nil {
-					return nil, err
-				}
-				principal.Secret = v
-			}
-			out[port] = append(out[port], principal)
-
-			if m.Secrets != nil && rotatesInPlace {
-				// A role rendering an account table emits both the current
-				// and the previous value as two accounts, so the old
-				// credential keeps working until the rotation finishes.
-				if v, ok, err := m.Secrets.Previous(path); err != nil {
-					return nil, err
-				} else if ok {
-					previous := render.Principal{Name: p.Name, Secret: v}
-					if p.Kind == derive.PrincipalUser {
-						previous.User, previous.Credential = p.Group, p.Slot
-					}
-					out[port] = append(out[port], previous)
-				}
-			}
+		if out == nil {
+			out = map[string][]render.Principal{}
+		}
+		principals, err := m.portPrincipals(instance, port, role.Rotation != confgen.RotationDisruptive)
+		if err != nil {
+			return nil, err
+		}
+		if len(principals) > 0 {
+			out[port] = principals
 		}
 	}
-	if !authenticates {
-		return nil, nil
+	return out, nil
+}
+
+func (m Renderer) portPrincipals(instance, port string, rotatesInPlace bool) ([]render.Principal, error) {
+	var out []render.Principal
+	for _, p := range m.Data.Derived.Principals(instance, port) {
+		principal := render.Principal{Name: p.Name}
+		// An instance relaying through is its own principal and belongs
+		// to nobody. A template grouping by User skips it.
+		if p.Kind == derive.PrincipalUser {
+			principal.User, principal.Credential = p.Group, p.Slot
+		}
+		if m.Secrets == nil {
+			out = append(out, principal)
+			continue
+		}
+		path := AccessPath(derive.Access{Principal: p, Instance: instance, Port: port})
+		value, err := m.Secrets.Value(path)
+		if err != nil {
+			return nil, err
+		}
+		principal.Secret = value
+		out = append(out, principal)
+
+		// Non-disruptive rotation emits the previous value as a second
+		// account, so old credentials still work during the rotation.
+		if rotatesInPlace {
+			if value, ok, err := m.Secrets.Previous(path); err != nil {
+				return nil, err
+			} else if ok {
+				principal.Secret = value
+				out = append(out, principal)
+			}
+		}
 	}
 	return out, nil
 }
@@ -496,10 +483,9 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	}
 
 	dir := filepath.Join(m.RootPath, m.Data.DeployDirs[t.Service])
-	defaultsPath := filepath.Join(dir, confgen.DefaultsFilename)
-	defaultsBytes, err := os.ReadFile(defaultsPath)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("reading defaults %s: %w", defaultsPath, err)
+	defaultsBytes, err := readDefaults(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)

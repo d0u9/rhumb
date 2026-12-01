@@ -3,13 +3,11 @@ package engine
 import (
 	"fmt"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
@@ -24,12 +22,9 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	if m.programByID(instance) == nil {
-		return m.profileManifest(instance, t, files)
-	}
 	inst := m.programByID(instance)
 	if inst == nil {
-		return nil, nil
+		return m.profileManifest(instance, t, files)
 	}
 	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
 
@@ -41,25 +36,8 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 		Runtime:  inst.RuntimeOr(),
 		Platform: node.Platform,
 		Download: node.Download,
-		Files:    make([]bundle.File, 0, len(files)),
-	}
-	for _, f := range files {
-		man.Files = append(man.Files, bundle.File{Path: f.Output, Executable: f.Executable})
-	}
-
-	numbers := inst.Ports.Numbers()
-	mappings := m.Data.Derived.Mappings(instance)
-	published := m.publishedFor(instance)
-	names := slices.Sorted(maps.Keys(numbers))
-	for _, name := range names {
-		p := bundle.Port{Name: name, Port: numbers[name], Bind: []string{}, Published: published[name]}
-		if hm, ok := mappings[name]; ok {
-			p.Bind = append(p.Bind, hm.Addresses...)
-			if hm.Number != p.Port {
-				p.HostPort = hm.Number
-			}
-		}
-		man.Ports = append(man.Ports, p)
+		Files:    manifestFiles(files),
+		Ports:    m.manifestPorts(instance, inst.Ports),
 	}
 
 	for _, c := range node.JoinedContainers(*inst) {
@@ -83,25 +61,8 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	}
 
 	if dir, ok := m.Data.DeployDirs[t.Service]; ok && inst.Containerised() {
-		path := filepath.Join(m.RootPath, dir, confgen.DefaultsFilename)
-		defaults, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, fmt.Errorf("reading defaults %s: %w", path, err)
-		}
-		overlay := inst.Deploy
-		if overlay == nil {
-			overlay = map[string]any{}
-		}
-		values, err := render.DeployValues(defaults, overlay)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", instance, err)
-		}
-		if root, ok := values["root"].(string); ok {
-			man.Root = root
-			delete(values, "root")
-		}
-		if len(values) > 0 {
-			man.Deploy = values
+		if err := m.applyDeployDefaults(instance, dir, inst.Deploy, &man); err != nil {
+			return nil, err
 		}
 	}
 
@@ -122,6 +83,55 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	}
 
 	return encodeManifest(instance, man)
+}
+
+func manifestFiles(files []artefact) []bundle.File {
+	out := make([]bundle.File, 0, len(files))
+	for _, f := range files {
+		out = append(out, bundle.File{Path: f.Output, Executable: f.Executable})
+	}
+	return out
+}
+
+func (m Renderer) manifestPorts(instance string, ports inventory.Ports) []bundle.Port {
+	numbers := ports.Numbers()
+	mappings := m.Data.Derived.Mappings(instance)
+	published := m.publishedFor(instance)
+
+	var out []bundle.Port
+	for _, name := range slices.Sorted(maps.Keys(numbers)) {
+		p := bundle.Port{Name: name, Port: numbers[name], Bind: []string{}, Published: published[name]}
+		if hm, ok := mappings[name]; ok {
+			p.Bind = append(p.Bind, hm.Addresses...)
+			if hm.Number != p.Port {
+				p.HostPort = hm.Number
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func (m Renderer) applyDeployDefaults(instance, dir string, overlay map[string]any, man *bundle.Manifest) error {
+	defaults, err := readDefaults(filepath.Join(m.RootPath, dir))
+	if err != nil {
+		return err
+	}
+	if overlay == nil {
+		overlay = map[string]any{}
+	}
+	values, err := render.DeployValues(defaults, overlay)
+	if err != nil {
+		return fmt.Errorf("%s: %w", instance, err)
+	}
+	if root, ok := values["root"].(string); ok {
+		man.Root = root
+		delete(values, "root")
+	}
+	if len(values) > 0 {
+		man.Deploy = values
+	}
+	return nil
 }
 
 func encodeManifest(instance string, man bundle.Manifest) ([]byte, error) {
@@ -153,10 +163,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		Download: node.Download,
 		Profile:  ci.Profile,
 		Routes:   m.routesOf(instance),
-		Files:    make([]bundle.File, 0, len(files)),
-	}
-	for _, f := range files {
-		man.Files = append(man.Files, bundle.File{Path: f.Output, Executable: f.Executable})
+		Files:    manifestFiles(files),
 	}
 	return encodeManifest(instance, man)
 }
