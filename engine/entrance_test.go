@@ -6,6 +6,7 @@ import (
 
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/internal/golden"
+	"github.com/d0u9/rhumb/render"
 )
 
 func TestPublishedEntrances(t *testing.T) {
@@ -26,10 +27,6 @@ func TestPublishedEntrances(t *testing.T) {
 func entranceSnapshot(t *testing.T, r Renderer) []byte {
 	t.Helper()
 	type downstream struct{ Route, Instance, Port, Published string }
-	type exit struct {
-		Instance, Port, Published string
-		Number                    int
-	}
 	snapshot := struct {
 		Names             map[string][]derive.Name
 		Problems          []string
@@ -37,13 +34,13 @@ func entranceSnapshot(t *testing.T, r Renderer) []byte {
 		ContainerProblems map[string][]string
 		Published         map[string]map[string]string
 		Downstreams       map[string][]downstream
-		Exits             map[string]*exit
+		Exits             map[string]*render.Exit
 	}{
 		ContainerNames:    map[string]map[string][]derive.Name{},
 		ContainerProblems: map[string][]string{},
 		Published:         map[string]map[string]string{},
 		Downstreams:       map[string][]downstream{},
-		Exits:             map[string]*exit{},
+		Exits:             map[string]*render.Exit{},
 	}
 	snapshot.Names, snapshot.Problems = r.Data.Derived.Names()
 	for _, node := range r.Data.Inv.Nodes {
@@ -60,15 +57,7 @@ func entranceSnapshot(t *testing.T, r Renderer) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := json.Marshal(up)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var projection struct{ Exit *exit }
-		if err := json.Unmarshal(data, &projection); err != nil {
-			t.Fatal(err)
-		}
-		snapshot.Exits[edge.Route+":"+edge.Source()] = projection.Exit
+		snapshot.Exits[edge.Route+":"+edge.Source()] = up.Exit
 	}
 	data, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {

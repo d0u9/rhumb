@@ -836,7 +836,7 @@ they are flat:
 | `toYAML`, `toJSON` | `yaml.Marshal` and `json.Marshal`, which rhumb already has. |
 | `required` | The value, or an error naming what is missing. |
 | `b64` | base64url without padding, which is what a share URI's userinfo is. |
-| `join` | Values joined by a separator, which is how the protocols taking more than one credential take them: a Shadowsocks 2022 password is the server's PSK and the user's own, joined by a colon — `join ":" (upstream).shared` beside `(upstream).secret`, for a manifest that declared it needs them. |
+| `join` | Values joined by a separator, which is how the protocols taking more than one credential take them: a Shadowsocks 2022 password is the server's PSK and the user's own, joined by a colon — `join ":" (upstream).Shared` beside `(upstream).Secret`, for a manifest that declared it needs them. |
 | `nthash` | The NT hash of a password, as 32 uppercase hexadecimal characters: the MD4 digest of its UTF-16 little-endian encoding, which is the value SMB proves knowledge of. It is not a password hash and nothing treats it as one — it is unsalted, and knowing it is knowing the password — so a file holding one is as sensitive as the password it stands for. |
 | `secret` | The instance's own secret of a given name, narrowed by further arguments: a key for a `set` name, a field for a name with `fields`, both for a name with both. Given fewer arguments than the name has levels, it returns the map of what is under it. |
 

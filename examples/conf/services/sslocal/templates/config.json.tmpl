@@ -4,9 +4,9 @@
   while that export is handed to a person.
 */ -}}
 {{- $server := merge (dict
-      "server" (or (upstream).published (upstream).address)
-      "server_port" (upstream).port
-      "password" (printf "%s:%s" (join ":" (upstream).shared) (upstream).secret)) (defaults) -}}
+      "server" (or (upstream).Published (upstream).Address)
+      "server_port" (upstream).Number
+      "password" (printf "%s:%s" (join ":" (upstream).Shared) (upstream).Secret)) (defaults) -}}
 {{ toJSON (dict
      "locals" (slice (dict
        "local_address" (instance).bind

@@ -8,9 +8,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/engine"
-
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/resolve"
 )
 
 // migrationDNSReview describes inventory evidence only. DNS zones and their
@@ -43,8 +41,8 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 			reverse[p.ID] = oldID + inventory.QualifiedSep + cmp.Or(renamed[local], local)
 		}
 	}
-	oldFacts := migrationPublishedFacts(before.Resolved, nil)
-	newFacts := migrationPublishedFacts(after.Resolved, reverse)
+	oldFacts := migrationDNSFacts(before, nil)
+	newFacts := migrationDNSFacts(after, reverse)
 	keys := map[string]bool{}
 	for key := range oldFacts {
 		keys[key] = true
@@ -96,41 +94,22 @@ type migrationPublishedFact struct {
 
 type migrationIngress struct{ route, node string }
 
-func migrationPublishedFacts(g *resolve.Graph, reverse map[string]string) map[string]migrationPublishedFact {
+func migrationDNSFacts(l engine.Loaded, reverse map[string]string) map[string]migrationPublishedFact {
 	facts := map[string]migrationPublishedFact{}
-
 	add := func(node, id, service string, ports inventory.Ports) {
-		for portName, port := range ports {
-			if port.Published == "" {
+		for port := range ports {
+			name := l.Derived.PublishedName(id, port)
+			if name == "" {
 				continue
 			}
-			identity := id
-			if old := reverse[identity]; old != "" {
-				identity = old
+			fact := migrationPublishedFact{name: name, host: node, service: service}
+			for route, entry := range l.Derived.RouteEntrances(id, port) {
+				fact.ingress = append(fact.ingress, migrationIngress{route: route, node: entry.Node})
 			}
-			fact := migrationPublishedFact{name: port.Published, host: node, service: service}
-			for routeName := range g.Inventory().Routes {
-				hops := g.Hops(routeName)
-				if len(hops) == 0 {
-					continue
-				}
-				entry := hops[0]
-				if entry.Instance == "" {
-					continue // inventory validation reports malformed hops
-				}
-				for _, hop := range hops {
-					if hop.Instance != "" && hop.Instance == id && hop.Port == portName {
-						entryNode := migrationEntryNode(g, entry.Instance)
-						fact.ingress = append(fact.ingress, migrationIngress{route: routeName, node: entryNode})
-						break
-					}
-				}
-			}
-			slices.SortFunc(fact.ingress, func(a, b migrationIngress) int { return cmp.Compare(a.route, b.route) })
-			facts[identity+":"+portName] = fact
+			facts[cmp.Or(reverse[id], id)+":"+port] = fact
 		}
 	}
-	for _, node := range g.Inventory().Nodes {
+	for _, node := range l.Inv.Nodes {
 		for _, inst := range node.Instances {
 			add(node.ID, inst.ID, inst.Service, inst.Ports)
 		}
@@ -142,19 +121,6 @@ func migrationPublishedFacts(g *resolve.Graph, reverse map[string]string) map[st
 		}
 	}
 	return facts
-}
-
-func migrationEntryNode(g *resolve.Graph, id string) string {
-	if _, node, ok := g.Instance(id, resolve.IncludeBroken); ok {
-		return node.ID
-	}
-	if _, node, ok := g.Override(id, resolve.IncludeBroken); ok {
-		return node.ID
-	}
-	if _, node, ok := g.Process(id, resolve.IncludeBroken); ok {
-		return node.ID
-	}
-	return ""
 }
 
 func migrationDNSAffected(old, new migrationPublishedFact, hadOld, hasNew bool, oldID, newID string, nodeChanged bool) bool {

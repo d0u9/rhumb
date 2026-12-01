@@ -6,4 +6,4 @@
   Hysteria2's credential is the person's own password alone, so this export
   declares no `upstream` needs beyond it.
 */ -}}
-hy2://{{ (upstream).account }}:{{ (upstream).secret }}@{{ or (upstream).published (upstream).address }}:{{ (upstream).port }}/#{{ (target).instance }}
+hy2://{{ (upstream).Account }}:{{ (upstream).Secret }}@{{ or (upstream).Published (upstream).Address }}:{{ (upstream).Number }}/#{{ (target).instance }}

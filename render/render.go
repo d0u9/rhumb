@@ -9,6 +9,7 @@ package render
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"text/template"
 
@@ -104,27 +105,53 @@ type Downstream struct {
 	// Proxy is what the downstream asks of the proxy in front of it: its
 	// service's hints, overridden by its port's.
 	Proxy map[string]any
-	// Account is the caller's account at a dialled port that authenticates
-	// per principal, empty otherwise. Its secret is Secret.
-	Account string
-	secret  string
 }
 
-// Secret is the caller's secret at a dialled port that authenticates per
-// principal. Reading it from any other is an error, not an empty string: an
-// empty password renders a file that looks complete and authenticates
-// nothing.
-func (d Downstream) Secret() (string, error) {
-	if d.Account == "" {
-		return "", fmt.Errorf("%s:%s holds no account for this instance: the port does not authenticate per principal", d.Instance, d.Port)
+// Reach is a port a caller dials and the credentials it uses there.
+type Reach struct {
+	Route, Service string
+	Instance, Port string
+	Address        string
+	Number         int
+	Published      string
+	Link           string
+	Account        string
+	secret         string
+	Shared         []string
+	Values         map[string]any
+	Exit           *Exit
+}
+
+// WithCredential is r carrying the caller's account at the hop and its
+// secret, the only way a Reach gets one.
+func (r Reach) WithCredential(account, secret string) Reach {
+	r.Account, r.secret = account, secret
+	return r
+}
+
+// Secret is the caller's secret at the hop. Reading it where the caller
+// holds no account is an error, not an empty string: an empty password
+// renders a file that looks complete and authenticates nothing.
+func (r Reach) Secret() (string, error) {
+	if r.Account == "" {
+		return "", fmt.Errorf("%s:%s holds no account for this instance: the port does not authenticate per principal", r.Instance, r.Port)
 	}
-	return d.secret, nil
+	return r.secret, nil
 }
 
-// WithAccount is d carrying the caller's account and secret at it.
-func (d Downstream) WithAccount(account, secret string) Downstream {
-	d.Account, d.secret = account, secret
-	return d
+// MarshalJSON writes the secret with the other fields, for context dumps.
+func (r Reach) MarshalJSON() ([]byte, error) {
+	type fields Reach
+	return json.Marshal(struct {
+		fields
+		Secret string
+	}{fields(r), r.secret})
+}
+
+// Exit is the credential endpoint when it differs from the dialled hop.
+type Exit struct {
+	Instance, Port, Published string
+	Number                    int
 }
 
 // Name is one entry of a network's name table.
@@ -181,13 +208,13 @@ type Input struct {
 	// it, never because the one listening publishes it, so each of the two
 	// is absent from every target that did not ask. Nil for a terminal
 	// instance.
-	Upstream map[string]any
+	Upstream *Reach
 	// Upstreams is every upstream of a program that is one process over
 	// several routes — a device profile that runs it — each as Upstream
 	// holds one, with its route and the service it authenticates against.
 	// Upstream is set too when there is exactly one; with more, asking for
 	// upstream is an error naming them, since the program takes one.
-	Upstreams []map[string]any
+	Upstreams []Reach
 	// Downstreams is the render context's downstreams datasource: for an
 	// instance whose service declares downstreams: many, the hop that
 	// follows it in each route through it, resolved. Empty for every other
@@ -206,7 +233,7 @@ type Input struct {
 	PublishedNames map[string][]string
 	// Dials is this instance's `dials`, resolved, by the caller's name for
 	// each. A template reads one with dial "<name>".
-	Dials map[string]Downstream
+	Dials map[string]Reach
 	// Names is every network's name table, by network, read with
 	// names "<network>".
 	Names map[string][]Name
@@ -337,26 +364,10 @@ type Link struct {
 	// End is "from" or "to": which end this instance is.
 	End string
 	// Peer is the other end.
-	Peer LinkPeer
+	Peer Reach
 	// Carries is every mapping riding the link, the same list at both ends,
 	// in key order.
 	Carries []LinkMapping
-}
-
-// LinkPeer is a link's other end. For the from end it is the port dialled:
-// Port, Number, Address and Published, the account this instance connects
-// as and its secret, and Shared and Values as link.from declares. For the to
-// end it is the instance and the account it connects as.
-type LinkPeer struct {
-	Instance  string
-	Port      string
-	Number    int
-	Address   string
-	Published string
-	Account   string
-	Secret    string
-	Shared    []string
-	Values    map[string]any
 }
 
 // LinkMapping is one entrance and target that route traffic crosses a link
@@ -387,12 +398,12 @@ type Member struct {
 	Name        string
 	Service     string
 	Instance    map[string]any
-	Upstream    map[string]any
+	Upstream    *Reach
 	Downstreams []Downstream
 	Links       []Link
 	Principals  map[string][]Principal
 	Published   map[string]string
-	Dials       map[string]Downstream
+	Dials       map[string]Reach
 	// Self is the member's own secrets, what `secret` reads for an instance
 	// rendered on its own: a Shadowsocks port's PSK, a Hysteria2 obfs
 	// password. The process's own secret reads the process, which has none.

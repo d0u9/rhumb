@@ -129,7 +129,7 @@ upstream:
 	WriteFile(t, filepath.Join(root, "services", "ssserver", "templates", "server.json.tmpl"), "{}\n")
 	WriteFile(t, filepath.Join(root, "services", "ssserver", "defaults.yaml"), "{}\n")
 	WriteFile(t, filepath.Join(root, "services", "ssserver", "exports", "ss-json", "templates", "client.json.tmpl"),
-		"password: {{ join \":\" (upstream).shared }}:{{ (upstream).secret }}\n")
+		"password: {{ join \":\" (upstream).Shared }}:{{ (upstream).Secret }}\n")
 	WriteFile(t, filepath.Join(root, "services", "ssserver", "exports", "ss-json", "defaults.yaml"), "{}\n")
 	WriteFile(t, filepath.Join(root, "nodes", "srv.yaml"), `
 id: srv
@@ -213,7 +213,7 @@ defaults: element
 output: share.txt
 `)
 	WriteFile(t, filepath.Join(root, "services", "hysteria2", "exports", "link", "templates", "link.tmpl"),
-		"hysteria2://{{ (upstream).address }}:{{ (upstream).port }}\n")
+		"hysteria2://{{ (upstream).Address }}:{{ (upstream).Number }}\n")
 	WriteFile(t, filepath.Join(root, "users.yaml"), `
 users:
   friend-a:

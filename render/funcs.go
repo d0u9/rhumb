@@ -45,17 +45,17 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 		"defaults": func() map[string]any { return defaults },
 		"node":     func() map[string]any { return in.Node },
 		"instance": func() map[string]any { return in.Instance },
-		"upstream": func() (map[string]any, error) {
+		"upstream": func() (*Reach, error) {
 			if in.Upstream == nil && len(in.Upstreams) > 1 {
 				routes := make([]string, len(in.Upstreams))
 				for i, u := range in.Upstreams {
-					routes[i], _ = u["route"].(string)
+					routes[i] = u.Route
 				}
 				return nil, fmt.Errorf("this program takes one upstream, and it is given %d routes (%s): narrow the profile's access, or the export's routes, to one", len(routes), strings.Join(routes, ", "))
 			}
 			return in.Upstream, nil
 		},
-		"upstreams": func() []map[string]any { return in.Upstreams },
+		"upstreams": func() []Reach { return in.Upstreams },
 		"replace":   func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
 		"principals": func(port string) []Principal {
 			return in.Principals[port]
@@ -79,10 +79,10 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 			return in.PublishedNames[port]
 		},
 		"mapping": func(port string) Mapping { return in.Mapping[port] },
-		"dial": func(name string) (Downstream, error) {
+		"dial": func(name string) (Reach, error) {
 			d, ok := in.Dials[name]
 			if !ok {
-				return Downstream{}, fmt.Errorf("dial %q: the instance declares no such dial", name)
+				return Reach{}, fmt.Errorf("dial %q: the instance declares no such dial", name)
 			}
 			return d, nil
 		},

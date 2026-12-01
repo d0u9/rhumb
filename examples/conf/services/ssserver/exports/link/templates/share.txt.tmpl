@@ -7,5 +7,5 @@
   came.
 */ -}}
 {{- $method := (index (defaults).servers 0).method -}}
-{{- $userinfo := printf "%s:%s:%s" $method (join ":" (upstream).shared) (upstream).secret -}}
-ss://{{ b64 $userinfo }}@{{ or (upstream).published (upstream).address }}:{{ (upstream).port }}#{{ (target).instance }}
+{{- $userinfo := printf "%s:%s:%s" $method (join ":" (upstream).Shared) (upstream).Secret -}}
+ss://{{ b64 $userinfo }}@{{ or (upstream).Published (upstream).Address }}:{{ (upstream).Number }}#{{ (target).instance }}

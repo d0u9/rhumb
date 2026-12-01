@@ -7,9 +7,9 @@
 */ -}}
 {{- $base := index (defaults).servers 0 -}}
 {{- $server := merge (dict
-      "server" (or (upstream).published (upstream).address)
-      "server_port" (upstream).port
-      "password" (printf "%s:%s" (join ":" (upstream).shared) (upstream).secret)) $base -}}
+      "server" (or (upstream).Published (upstream).Address)
+      "server_port" (upstream).Number
+      "password" (printf "%s:%s" (join ":" (upstream).Shared) (upstream).Secret)) $base -}}
 {{- $values := dict -}}
 {{- if has (instance) "values" -}}
   {{- $values = (instance).values -}}

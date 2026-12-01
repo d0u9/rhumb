@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
-
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -29,7 +29,9 @@ func TestMigrationDNSReviewNamesProxyIngressWithoutClaimingBackendIsDNSTarget(t 
 	}}
 	rep := &migrationReport{}
 	before.Resolved = resolve.Resolve(before.Inv)
+	before.Derived = derive.Empty(before.Resolved, before.Manifests)
 	after.Resolved = resolve.Resolve(after.Inv)
+	after.Derived = derive.Empty(after.Resolved, after.Manifests)
 	migrationDNSReview(rep, before, after, "network-4", "network-8", true, nil)
 	got := rep.dnsMarkdown()
 	for _, want := range []string{
@@ -61,7 +63,9 @@ func TestMigrationDNSReviewListsPublishedNameWhenIngressNodeMoves(t *testing.T) 
 	}}
 	rep := &migrationReport{}
 	before.Resolved = resolve.Resolve(before.Inv)
+	before.Derived = derive.Empty(before.Resolved, before.Manifests)
 	after.Resolved = resolve.Resolve(after.Inv)
+	after.Derived = derive.Empty(after.Resolved, after.Manifests)
 	migrationDNSReview(rep, before, after, "network-4", "network-8", true, nil)
 	got := rep.dnsMarkdown()
 	for _, want := range []string{"**`site.example.test`**", "- Ingress: route `site` via `network-4` → route `site` via `network-8`", "- Ingress `network-4 → network-8`: `internet 203.0.113.4` → `internet 203.0.113.8`"} {

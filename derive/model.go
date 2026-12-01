@@ -155,12 +155,12 @@ func (m *Model) ServiceDialProblems() []string { return m.serviceDialProblems }
 
 // Names is every network's name table, in name order, and the conflicts.
 // See names.
-func (m *Model) Names() (map[string][]Name, []string) { return names(m.g, m.DispatchesByName) }
+func (m *Model) Names() (map[string][]Name, []string) { return m.names() }
 
 // ContainerNames is the name tables of each container network on node, and
 // the conflicts. See containerNames.
 func (m *Model) ContainerNames(node string) (map[string][]Name, []string) {
-	return containerNames(m.g, node, m.DispatchesByName)
+	return m.containerNames(node)
 }
 
 // Reservations is network's explicit interface reservations, in address
@@ -175,11 +175,12 @@ func (m *Model) ResolveAddress(from inventory.Program, fromNode inventory.Node, 
 	return programAddress(m.g.Inventory(), from, fromNode, to, toNode)
 }
 
-// Empty is a model of g holding no derived facts except the route identity
-// errors, for checking what needs no more, as validate's tests do of roots
-// that do not derive.
+// Empty builds the entrance index and identity diagnostics without deriving
+// edges or access. It lets validation inspect roots that cannot derive.
 func Empty(g *resolve.Graph, manifests map[string]confgen.Manifest) *Model {
 	m := &Model{g: g, manifests: manifests}
+	m.indexRouteEntrances()
+
 	m.deriveRouteIdentityErrors()
 	return m
 }

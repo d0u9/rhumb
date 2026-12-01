@@ -199,6 +199,7 @@ type Model struct {
 	dials               map[string]map[string]resolve.Hop
 	serviceDialProblems []string
 	routeIdentityErrors map[string]error
+	routeEntrances      map[resolve.Hop][]routeEntrance
 }
 
 // Principals returns the access holders for one instance's port, sorted
@@ -302,6 +303,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 	}
 
 	m.deriveRouteIdentityErrors()
+	m.indexRouteEntrances()
 	terminals := m.routeTerminals()
 	users, err := m.deriveExports(terminals)
 	if err != nil {

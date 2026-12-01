@@ -79,11 +79,11 @@ func TestRender_Secret_MissingNameNamesIt(t *testing.T) {
 func TestRender_NodeInstanceUpstreamAndPrincipals(t *testing.T) {
 	out, err := Render(Input{
 		Target:       Target{Service: "ssserver", Instance: "ss-sea01"},
-		Template:     `{{ (node).id }} {{ (instance).id }} {{ (upstream).address }}:{{ (upstream).port }} {{ range principals "main" }}{{ .Name }}={{ .Secret }} {{ end }}`,
+		Template:     `{{ (node).id }} {{ (instance).id }} {{ (upstream).Address }}:{{ (upstream).Number }} {{ range principals "main" }}{{ .Name }}={{ .Secret }} {{ end }}`,
 		DefaultsKind: confgen.DefaultsDocument,
 		Instance:     map[string]any{"id": "ss-sea01"},
 		Node:         map[string]any{"id": "u-node-group-09-01"},
-		Upstream:     map[string]any{"address": "203.0.113.1", "port": 443},
+		Upstream:     &Reach{Address: "203.0.113.1", Number: 443},
 		Principals: map[string][]Principal{
 			"main": {{Name: "dana-macbook", Secret: "abc"}, {Name: "yak", Secret: "xyz"}},
 		},
@@ -307,9 +307,9 @@ func TestRender_Secret_NarrowsByKeyAndField(t *testing.T) {
 func TestRender_Join(t *testing.T) {
 	out, err := Render(Input{
 		Target:       Target{Service: "ss-json", Instance: "macbook-sea-ss-json"},
-		Template:     `{{ join ":" (upstream).shared }}:{{ (upstream).secret }}`,
+		Template:     `{{ join ":" (upstream).Shared }}:{{ (upstream).Secret }}`,
 		DefaultsKind: confgen.DefaultsElement,
-		Upstream:     map[string]any{"shared": []string{"server-psk", "second-psk"}, "secret": "user-psk"},
+		Upstream:     new(Reach{Shared: []string{"server-psk", "second-psk"}}.WithCredential("example-account", "user-psk")),
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -404,7 +404,7 @@ func TestRender_Links(t *testing.T) {
 		DefaultsKind: confgen.DefaultsDocument,
 		Template:     `{{ with link "home-nce" }}{{ .End }} {{ .Peer.Address }}:{{ .Peer.Number }}{{ range .Carries }} {{ .Entrance.Number }}>{{ .Target.Address }}:{{ .Target.Number }}{{ end }}{{ end }}`,
 		Links: []Link{{Name: "home-nce", End: "from",
-			Peer:    LinkPeer{Instance: "relay", Port: "agents", Number: 40000, Address: "nce.example.net"},
+			Peer:    Reach{Instance: "relay", Port: "agents", Number: 40000, Address: "nce.example.net"},
 			Carries: []LinkMapping{{Key: "k", Entrance: LinkEndpoint{Number: 40001}, Target: LinkEndpoint{Address: "127.0.0.1", Number: 8388}}}}},
 	}
 	out, err := Render(in)

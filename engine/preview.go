@@ -95,8 +95,8 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	// A fan-out instance has one successor per route, so there is no single
 	// upstream to resolve: picking one of them would be arbitrary, and the
 	// template reads downstreams instead.
-	var upstream map[string]any
-	var upstreams []map[string]any
+	var upstream *render.Reach
+	var upstreams []render.Reach
 	downstreams := m.downstreamsFor(instance, fansOut)
 	switch {
 	case fansOut:
@@ -111,7 +111,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 			return nil, fmt.Errorf("%s: no route is left to render it with", instance)
 		}
 		if len(upstreams) == 1 {
-			upstream = upstreams[0]
+			upstream = &upstreams[0]
 		}
 	default:
 		upstream, err = m.UpstreamFor(instance, wants)
@@ -398,136 +398,6 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 	return out, nil
 }
 
-// UpstreamFor resolves instance's own upstream, the one edge derive.Derive
-// found leaving it, or nil for a terminal instance. wants is what the target
-// being rendered declared it needs from that hop; anything it did not ask for
-// is not read and does not reach its template.
-func (m Renderer) UpstreamFor(instance string, wants confgen.UpstreamDecls) (map[string]any, error) {
-	for e := range m.Data.Derived.EdgesFrom(instance) {
-		return m.upstreamVia(instance, &e, wants)
-	}
-	return nil, nil
-}
-
-// UpstreamsFor is every upstream of a derived instance that is one process
-// over several routes, one per route it is rendered with, in route order.
-// Each carries its route and the service it authenticates against.
-func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]map[string]any, error) {
-	routes := m.routesOf(instance)
-	var out []map[string]any
-	for _, route := range routes {
-		if e, ok := m.Data.Derived.EdgeOn(route, instance); ok {
-			up, err := m.upstreamVia(instance, &e, wants)
-			if err != nil {
-				return nil, fmt.Errorf("route %s: %w", route, err)
-			}
-			if up == nil {
-				up = map[string]any{}
-			}
-			terminal := e.TerminalHop()
-			up["route"] = route
-			if inst := m.programByID(terminal.Instance); inst != nil {
-				up["service"] = inst.Service
-			}
-			out = append(out, up)
-		}
-	}
-	return out, nil
-}
-
-// upstreamVia resolves the upstream instance reads across edge.
-func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.UpstreamDecls) (map[string]any, error) {
-
-	passesIdentity := m.Data.Derived.PassesIdentity(instance)
-
-	g, granted := m.Data.Derived.UpstreamAccess(*edge)
-	group, slot, account := g.Principal.Group, g.Principal.Slot, g.Principal.Name
-
-	// The terminal hop owns the credential when identity passes beyond the entry.
-	creds := edge.TerminalHop()
-
-	var secret string
-	if m.SecretsDir != "" && granted {
-		v, err := secretstore.ReadValue(m.SecretsDir, secretstore.Path{
-			Instance: m.secretID(creds.Instance), Port: creds.Port, Group: group, Name: slot,
-		})
-		if err != nil {
-			return nil, err
-		}
-		secret = v
-	}
-
-	out := map[string]any{"address": edge.Address, "port": edge.Port, "secret": secret, "account": account}
-	// The name the hop's port answers to, when it has one. A client that
-	// dials a service by its own name — ss.example.com for one program,
-	// hy2.example.com for another on the same node — reads it here; the
-	// address stays the node's, for a template that wants that instead.
-	//
-	// Only for an edge resolved on the universal network, which is where a
-	// name is taken to resolve. An edge on loopback or a private network
-	// was given the address that network needs, and a template writing
-	// `or published address` must fall back to it rather than send a LAN
-	// client out to a public name.
-	published := ""
-	if edge.Network != "" && edge.Network == m.Data.Inv.Universal {
-		published = m.publishedAt(edge.To.Instance, edge.To.Port)
-	}
-	if published != "" {
-		out["published"] = published
-	}
-	// A secret belongs to the instance it is filed under. It crosses to
-	// another only because the program dialling says it needs it, so the
-	// question asked here is what this target declared, not what the hop it
-	// reaches happens to publish. A reverse proxy in front of a web service
-	// declares nothing and is handed nothing.
-	if wants.Wants(confgen.UpstreamShared) && m.SecretsDir != "" && !passesIdentity {
-		handed := destinationSelf(m, creds.Instance, creds.Port)
-		own, err := secretstore.ReadSelf(m.SecretsDir, m.secretID(creds.Instance))
-		if err != nil {
-			return nil, err
-		}
-		// In the order the port writes them: the protocols that take more
-		// than one take them as a sequence, and a different order
-		// authenticates nothing.
-		values := make([]string, 0, len(handed))
-		for _, ref := range handed {
-			v, ok := lookupSelf(own, inventory.ParseSelfRef(ref))
-			if !ok {
-				return nil, fmt.Errorf("%s: %s needs the shared secrets of %s:%s, and %q is missing",
-					creds.Instance, instance, creds.Instance, creds.Port, ref)
-			}
-			values = append(values, v)
-		}
-		out["shared"] = values
-	}
-	// The hop's own values, for a target that declared it needs them. A
-	// parameter the two ends have to agree on — a Hysteria2 obfuscation
-	// mode, the range a client hops ports over — is written on the instance
-	// that listens, and reaching it here is what keeps the client's file
-	// from holding a second copy of it. Nothing is filtered: these are
-	// configuration, and the secrets a client is given arrive as shared.
-	if wants.Wants(confgen.UpstreamValues) {
-		if to := m.programByID(creds.Instance); to != nil && len(to.Values) > 0 {
-			out["values"] = to.Values
-		} else {
-			out["values"] = map[string]any{}
-		}
-	}
-	// Keep the entrance address while exposing the credential hop's endpoint
-	// separately for clients that need its published name.
-	if creds.Instance != "" && creds != edge.To {
-		exit := map[string]any{"instance": creds.Instance, "port": creds.Port}
-		if to := m.programByID(creds.Instance); to != nil {
-			exit["number"] = to.Ports[creds.Port].Number
-			if p := to.Ports[creds.Port].Published; p != "" {
-				exit["published"] = p
-			}
-		}
-		out["exit"] = exit
-	}
-	return out, nil
-}
-
 // destinationSelf is what instance's port hands to everything granted on
 // it, in the order it writes them, or nil when it hands out nothing. See
 // docs/inventory.md#a-secret-several-people-hold.
@@ -630,7 +500,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 			Route:     inventory.FlatID(e.Route),
 			Instance:  inventory.LocalName(e.To.Instance),
 			Port:      e.To.Port,
-			Published: m.publishedAt(e.To.Instance, e.To.Port),
+			Published: m.Data.Derived.PublishedName(e.To.Instance, e.To.Port),
 			Address:   e.Address,
 			Number:    e.Port,
 			Entry:     e.From.Port,
@@ -662,26 +532,15 @@ func (m Renderer) publishedFor(instance string) map[string]string {
 		return nil
 	}
 	out := map[string]string{}
-	for name, p := range inst.Ports {
-		if p.Published != "" {
-			out[name] = p.Published
+	for name := range inst.Ports {
+		if published := m.Data.Derived.PublishedName(instance, name); published != "" {
+			out[name] = published
 		}
 	}
 	if len(out) == 0 {
 		return nil
 	}
 	return out
-}
-
-// publishedAt is one port's published name, or empty. Rule 17 has already
-// reported a fan-out downstream that has none, so rendering an empty match
-// here does not hide anything.
-func (m Renderer) publishedAt(instance, port string) string {
-	inst := m.programByID(instance)
-	if inst == nil {
-		return ""
-	}
-	return inst.Ports[port].Published
 }
 
 // programByID reads runtime facts for rendering, retaining broken nodes
@@ -815,52 +674,6 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	return out, nil
 }
 
-// dialsFor is this instance's `dials`, resolved as an edge would be. See
-// docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
-func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error) {
-	from, fromNode, ok := m.Data.Resolved.Program(instance, resolve.IncludeBroken)
-	dials := m.Data.Derived.Dials(instance)
-	if !ok || len(dials) == 0 {
-		return nil, nil
-	}
-	out := map[string]render.Downstream{}
-	for name, hop := range dials {
-		to, toNode, ok := m.Data.Resolved.Program(hop.Instance, resolve.IncludeBroken)
-		if !ok {
-			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)
-		}
-		addr, _, err := m.Data.Derived.ResolveAddress(*from, fromNode, *to, toNode)
-		if err != nil {
-			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
-		}
-		d := render.Downstream{
-			Instance:  inventory.LocalName(hop.Instance),
-			Port:      hop.Port,
-			Published: to.Ports[hop.Port].Published,
-			Address:   addr,
-			Number:    to.Ports[hop.Port].Number,
-		}
-		// A port that authenticates per principal holds this instance's
-		// own account, derived from the dial itself. A missing secret fails
-		// the render as any other grant's does.
-		// Without a secrets root, as for any upstream, the secret is empty.
-		if g, ok := m.Data.Derived.DialAccess(instance, hop); ok {
-			var v string
-			if m.SecretsDir != "" {
-				v, err = secretstore.ReadValue(m.SecretsDir, m.storedAt(secretstore.Path{
-					Instance: hop.Instance, Port: hop.Port, Group: g.Principal.Group, Name: g.Principal.Slot,
-				}))
-				if err != nil {
-					return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
-				}
-			}
-			d = d.WithAccount(g.Principal.Name, v)
-		}
-		out[name] = d
-	}
-	return out, nil
-}
-
 // names is every network's name table and each container network's on
 // node, for the names template function. Rule 33 keeps a container
 // network's name from being a network's, so the two never share a key.
@@ -896,9 +709,11 @@ func (m Renderer) publishedNamesFor(instance string) map[string][]string {
 		return nil
 	}
 	out := map[string][]string{}
-	for name, p := range inst.Ports {
-		if len(p.Names) > 0 {
-			out[name] = p.Names
+	for name := range inst.Ports {
+		for _, entry := range m.Data.Derived.Entrances(instance, name) {
+			if entry.Name != "" {
+				out[name] = append(out[name], entry.Name)
+			}
 		}
 	}
 	return out

@@ -2,14 +2,13 @@ package engine
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
-	"github.com/d0u9/rhumb/secretstore"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // linksFor is every link instance ends, in name order, as the render context
@@ -21,66 +20,38 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 		if l.From == instance {
 			end = "from"
 		}
-		account := inventory.FlatID(l.From)
-		link := render.Link{Name: l.Name, End: end, Carries: m.carriesOf(l.Name)}
-		if end == "to" {
-			link.Peer = render.LinkPeer{Instance: inventory.LocalName(l.From), Account: account}
-			out = append(out, link)
-			continue
+		peer, err := m.linkReach(l, end)
+		if err != nil {
+			return nil, err
 		}
-
-		peer := render.LinkPeer{
-			Instance: inventory.LocalName(l.To.Instance), Port: l.To.Port, Number: l.Port,
-			Address: l.Address, Account: account,
-		}
-		if l.Network != "" && l.Network == m.Data.Inv.Universal {
-			peer.Published = m.publishedAt(l.To.Instance, l.To.Port)
-		}
-		to := m.programByID(l.To.Instance)
-		var toRole confgen.Manifest
-		if to != nil {
-			toRole = m.Data.Manifests[to.Service]
-		}
-		if m.SecretsDir != "" && derive.PortAuthenticates(toRole, m.Data.Derived, l.To.Instance, l.To.Port) {
-			v, err := secretstore.ReadValue(m.SecretsDir, m.storedAt(secretstore.Path{
-				Instance: l.To.Instance, Port: l.To.Port, Group: account, Name: inventory.DefaultCredential,
-			}))
-			if err != nil {
-				return nil, fmt.Errorf("link %s: %w", l.Name, err)
-			}
-			peer.Secret = v
-		}
-
-		var wants confgen.UpstreamDecls
-		if from := m.programByID(instance); from != nil {
-			if role := m.Data.Manifests[from.Service]; role.LinkFrom() {
-				wants = *role.Link.From
-			}
-		}
-		if wants.Wants(confgen.UpstreamShared) && m.SecretsDir != "" {
-			handed := destinationSelf(m, l.To.Instance, l.To.Port)
-			own, err := secretstore.ReadSelf(m.SecretsDir, m.secretID(l.To.Instance))
-			if err != nil {
-				return nil, err
-			}
-			for _, ref := range handed {
-				v, ok := lookupSelf(own, inventory.ParseSelfRef(ref))
-				if !ok {
-					return nil, fmt.Errorf("link %s needs the shared secrets of %s:%s, and %q is missing", l.Name, l.To.Instance, l.To.Port, ref)
-				}
-				peer.Shared = append(peer.Shared, v)
-			}
-		}
-		if wants.Wants(confgen.UpstreamValues) {
-			peer.Values = map[string]any{}
-			if to != nil && len(to.Values) > 0 {
-				peer.Values = to.Values
-			}
-		}
-		link.Peer = peer
-		out = append(out, link)
+		out = append(out, render.Link{Name: l.Name, End: end, Peer: peer, Carries: m.carriesOf(l.Name)})
 	}
 	return out, nil
+}
+
+func (m Renderer) linkReach(l derive.Link, end string) (render.Reach, error) {
+	account := inventory.FlatID(l.From)
+	if end == "to" {
+		return m.reach(reachSpec{hop: resolve.Hop{Instance: l.From}, account: account})
+	}
+	spec := reachSpec{
+		hop: l.To, terminal: l.To, address: l.Address, number: l.Port, account: account,
+		publish: l.Network != "" && l.Network == m.Data.Inv.Universal,
+		context: "link " + l.Name, credentialContext: "link " + l.Name,
+	}
+	var toRole confgen.Manifest
+	if to := m.programByID(l.To.Instance); to != nil {
+		toRole = m.Data.Manifests[to.Service]
+	}
+	if derive.PortAuthenticates(toRole, m.Data.Derived, l.To.Instance, l.To.Port) {
+		spec.credential = reachCredential(l.To, account, inventory.DefaultCredential)
+	}
+	if from := m.programByID(l.From); from != nil {
+		if role := m.Data.Manifests[from.Service]; role.LinkFrom() {
+			spec.wants = *role.Link.From
+		}
+	}
+	return m.reach(spec)
 }
 
 // carriesOf is a link's mappings, the same at both ends, in key order.
@@ -92,7 +63,7 @@ func (m Renderer) carriesOf(link string) []render.LinkMapping {
 			p := inst.Ports[mp.Entrance.Port]
 			entrance.Number, entrance.Protocol = p.Number, p.ProtocolOr()
 			if m.Data.Derived.DispatchesByName(mp.Entrance.Instance) {
-				entrance.Published = m.publishedAt(mp.Target.Instance, mp.Target.Port)
+				entrance.Published = m.Data.Derived.PublishedName(mp.Target.Instance, mp.Target.Port)
 			}
 		}
 		target := render.LinkEndpoint{Instance: inventory.LocalName(mp.Target.Instance), Port: mp.Target.Port, Number: mp.Port, Address: mp.Address}

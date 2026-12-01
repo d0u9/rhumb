@@ -21,7 +21,7 @@ func TestPublishedNamesFollowMachineAccessAddress(t *testing.T) {
 		t.Run(tc.kind, func(t *testing.T) {
 			inv := externalInventory(tc.address)
 			inv.Names = map[string]string{"alias.example.test": "web.example.test"}
-			tables, issues := names(testGraph(inv), func(string) bool { return false })
+			tables, issues := Empty(testGraph(inv), nil).Names()
 			if len(issues) > 0 {
 				t.Fatal(issues)
 			}
@@ -50,13 +50,13 @@ func TestPublishedNamesFollowMachineAccessAddress(t *testing.T) {
 func TestExternalEndpointDoesNotHideLocalCycles(t *testing.T) {
 	inv := externalInventory("origin.example.net")
 	inv.Names = map[string]string{"origin.example.net": "web.example.test"}
-	_, issues := names(testGraph(inv), func(string) bool { return false })
+	_, issues := Empty(testGraph(inv), nil).Names()
 	if !strings.Contains(strings.Join(issues, "\n"), "cycle") {
 		t.Fatal(issues)
 	}
 	inv = externalInventory("origin.example.net")
 	inv.Names = map[string]string{"missing.example.test": "not-authored.example.net"}
-	_, issues = names(testGraph(inv), func(string) bool { return false })
+	_, issues = Empty(testGraph(inv), nil).Names()
 	if !strings.Contains(strings.Join(issues, "\n"), "absent") {
 		t.Fatal("unmarked external alias accepted", issues)
 	}
@@ -64,7 +64,7 @@ func TestExternalEndpointDoesNotHideLocalCycles(t *testing.T) {
 
 func TestCanonicalAccessNameIsNotASelfCNAME(t *testing.T) {
 	inv := externalInventory("web.example.test")
-	tables, issues := names(testGraph(inv), func(string) bool { return false })
+	tables, issues := Empty(testGraph(inv), nil).Names()
 	if len(issues) > 0 {
 		t.Fatal(issues)
 	}
@@ -78,12 +78,12 @@ func TestPublishedPortsShareOneRecord(t *testing.T) {
 	inv := externalInventory("origin.example.net")
 	inst := &inv.Nodes[0].Instances[0]
 	inst.Ports["other"] = inventory.Port{Names: []string{"web.example.test"}}
-	tables, issues := names(testGraph(inv), func(string) bool { return false })
+	tables, issues := Empty(testGraph(inv), nil).Names()
 	if len(issues) > 0 || len(tables["internet"]) != 2 {
 		t.Fatal(tables, issues)
 	}
 	for range 20 {
-		again, issues := names(testGraph(inv), func(string) bool { return false })
+		again, issues := Empty(testGraph(inv), nil).Names()
 		if len(issues) > 0 || !reflect.DeepEqual(tables, again) {
 			t.Fatal("unstable shared-record source", again, issues)
 		}
@@ -97,7 +97,7 @@ func TestDeviceNameReferencesAccessEndpoint(t *testing.T) {
 			h := inv.Hosts["host-a"]
 			h.Names = map[string][]inventory.NameRef{"host-a.dev.example.test": {{Endpoint: "internet"}}}
 			inv.Hosts["host-a"] = h
-			tables, issues := names(testGraph(inv), func(string) bool { return false })
+			tables, issues := Empty(testGraph(inv), nil).Names()
 			if len(issues) > 0 {
 				t.Fatal(issues)
 			}
@@ -135,7 +135,7 @@ func TestNameEndpointReferenceFailures(t *testing.T) {
 			h := inv.Hosts["host-a"]
 			h.Names = map[string][]inventory.NameRef{"host-a.dev.example.test": tc.refs}
 			inv.Hosts["host-a"] = h
-			_, issues := names(testGraph(inv), func(string) bool { return false })
+			_, issues := Empty(testGraph(inv), nil).Names()
 			if !strings.Contains(strings.Join(issues, "\n"), tc.want) {
 				t.Fatal(issues)
 			}
@@ -145,7 +145,7 @@ func TestNameEndpointReferenceFailures(t *testing.T) {
 	h := inv.Hosts["host-a"]
 	h.Names = map[string][]inventory.NameRef{"host-a.dev.example.test": {{Endpoint: "internet"}}}
 	inv.Hosts["host-a"] = h
-	tables, issues := names(testGraph(inv), func(string) bool { return false })
+	tables, issues := Empty(testGraph(inv), nil).Names()
 	if len(issues) > 0 {
 		t.Fatal(issues)
 	}

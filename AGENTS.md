@@ -66,7 +66,8 @@ named where one exists; a missing guard is not permission.
   references through it; `resolve/classified_test.go` fails on an
   inventory field that is neither a reference kind nor plain data.
 - `derive` computes graph facts from a resolved inventory and its
-  manifests: edges, addresses, access, principals, names, dials. Each
+  manifests: edges, addresses, access, principals, names, dials.
+  `Entrances` owns published names and where they receive connections. Each
   Access records its route-user, route-hop, link or dial sources.
   Only the core grant function creates Access, guarded by
   `derive/access_test.go`. Its
@@ -79,7 +80,8 @@ named where one exists; a missing guard is not permission.
 - `validate` reports problems in an inventory and its derivation.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
-- `render` executes templates over a context it is given.
+- `render` executes templates over a context it is given. Upstreams, dials
+  and link peers share `Reach`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   assembles render contexts, renders exports and manifests, and joins
   derived grants with secret storage (implied paths and value shapes). It
@@ -244,8 +246,6 @@ The worked example of a strategy with a registry.
 These predate the rules above. Do not copy or extend them; remove each line
 in the change that fixes it.
 
-- `upstream` (a map), `dial` (`Downstream` with an account) and a link's
-  `Peer` render one concept, reaching a port as oneself, in three shapes.
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
@@ -276,6 +276,6 @@ in the change that fixes it.
 - `docs/inventory.md` and `docs/export.md` keep the original build plan
   under "Milestones", and "Boundaries" denies the `published` list the
   same page documents.
-- 25 functions exceed 80 lines; the longest are `validate.Validate`
+- 24 functions exceed 80 lines; the longest are `validate.Validate`
   and `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

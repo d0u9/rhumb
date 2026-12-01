@@ -335,9 +335,9 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	web := inv.Nodes[0].Instances[1].Ports["web"]
 	web.Names = []string{"paste.example.org"}
 	inv.Nodes[0].Instances[1].Ports["web"] = web
-	fansOut := func(instance string) bool { return instance == "caddy-sea01" }
+	model := Empty(testGraph(inv), map[string]confgen.Manifest{inv.Nodes[0].Instances[0].Service: {Downstreams: confgen.DownstreamsMany}})
 
-	got, conflicts := containerNames(testGraph(inv), "sea1", fansOut)
+	got, conflicts := model.ContainerNames("sea1")
 	if len(conflicts) != 0 {
 		t.Fatalf("conflicts = %v, want none", conflicts)
 	}
@@ -345,7 +345,7 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	if len(got) != 1 || len(got["tailnet"]) != 1 || got["tailnet"][0] != want[0] {
 		t.Fatalf("ContainerNames = %+v, want tailnet holding %+v alone", got, want)
 	}
-	if other, _ := containerNames(testGraph(inv), "hel1", fansOut); len(other) != 0 {
+	if other, _ := model.ContainerNames("hel1"); len(other) != 0 {
 		t.Fatalf("ContainerNames on another node = %+v, want none", other)
 	}
 }

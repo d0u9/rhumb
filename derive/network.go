@@ -3,7 +3,6 @@ package derive
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -59,13 +58,10 @@ type Name struct {
 // rule 30 reports: duplicate names and invalid CNAME graphs on a network. See
 // docs/inventory.md#names-on-a-network.
 //
-// fansOut says whether an instance is a proxy dispatching by name; only a
-// route entered through one moves a name to the proxy's node, since a relay
-// forwards bytes and never answers to a name. A domain endpoint produces a
-// CNAME to that explicit external hostname.
-func names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]Name, []string) {
+// A domain endpoint produces a CNAME to that explicit external hostname.
+func (m *Model) names() (map[string][]Name, []string) {
+	g := m.g
 	inv := g.Inventory()
-	front := fronts(g, fansOut)
 	tables := newNameTables("network")
 	add := tables.add
 
@@ -74,14 +70,13 @@ func names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 			continue
 		}
 		for inst := range n.Programs() {
-			for port, p := range inst.Ports {
-				at := n
-				if proxy, ok := front[inst.ID+":"+port]; ok {
-					if _, pn, ok := g.Program(proxy, resolve.SkipBroken); ok {
-						at = pn
+			for port := range inst.Ports {
+				for _, entry := range m.Entrances(inst.ID, port) {
+					name := entry.Name
+					if name == "" {
+						continue
 					}
-				}
-				for _, name := range p.Names {
+					at, _ := g.Node(entry.Node, resolve.SkipBroken)
 					for network, addr := range at.Networks {
 						// The canonical domain endpoint is already maintained externally.
 						if inventory.ValidDNSName(addr) && canonicalName(name) == canonicalName(addr) {
@@ -143,33 +138,21 @@ func names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 //
 // A container network is a scope inside its node, so the tables are the
 // node's own: two nodes may each list a network of one name.
-func containerNames(g *resolve.Graph, nodeID string, fansOut func(instance string) bool) (map[string][]Name, []string) {
-	var node inventory.Node
-	for _, n := range g.Inventory().Nodes {
-		if n.ID != nodeID || n.Broken != "" {
-			continue
-		}
-		node = n
-	}
-	front := fronts(g, fansOut)
+func (m *Model) containerNames(nodeID string) (map[string][]Name, []string) {
+	node, _ := m.g.Node(nodeID, resolve.SkipBroken)
 	tables := newNameTables("container network")
 	for inst := range node.Programs() {
-		for port, p := range inst.Ports {
-			answering := *inst
-			if proxy, ok := front[inst.ID+":"+port]; ok {
-				pi, proxyNode, ok := g.Program(proxy, resolve.SkipBroken)
-				if !ok || proxyNode.ID != nodeID {
+		for port := range inst.Ports {
+			for _, entry := range m.Entrances(inst.ID, port) {
+				if entry.Name == "" || entry.Node != nodeID {
 					continue
 				}
-				answering = *pi
-			}
-			for _, c := range node.JoinedContainers(answering) {
-				address := answering.Containers[c.Name]
-				if address == "" {
+				answering, _, ok := m.g.Program(entry.Hop.Instance, resolve.SkipBroken)
+				if !ok {
 					continue
 				}
-				for _, name := range p.Names {
-					if record, ok := addressName(name, address, inst.ID+":"+port); ok {
+				for _, c := range node.JoinedContainers(*answering) {
+					if record, ok := addressName(entry.Name, answering.Containers[c.Name], inst.ID+":"+port); ok {
 						tables.addPublished(c.Name, record)
 					}
 				}
@@ -177,30 +160,6 @@ func containerNames(g *resolve.Graph, nodeID string, fansOut func(instance strin
 		}
 	}
 	return tables.result()
-}
-
-// fronts is the proxy each proxied port answers through: a port reached
-// through a route answers where the route's first hop is, when that hop
-// dispatches by name. The first route in name order wins.
-func fronts(g *resolve.Graph, fansOut func(instance string) bool) map[string]string {
-	front := map[string]string{}
-	routeNames := slices.Sorted(maps.Keys(g.Inventory().Routes))
-	for _, name := range routeNames {
-		hops := g.Inventory().Routes[name].Hops
-		if len(hops) < 2 {
-			continue
-		}
-		first := g.Hops(name)[0]
-		if first.Instance == "" || !fansOut(first.Instance) {
-			continue
-		}
-		for i := 1; i < len(hops); i++ {
-			if _, seen := front[hops[i]]; !seen {
-				front[hops[i]] = first.Instance
-			}
-		}
-	}
-	return front
 }
 
 // nameTables collects name tables keyed by network, keeping the first

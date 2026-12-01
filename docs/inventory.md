@@ -891,20 +891,20 @@ reads an account table with `principals "<port>"`. A proxy reads the names of
 the ports it fronts from [`downstreams`](#the-render-context) instead, because
 those belong to other instances.
 
-A client reads the name of the port it dials as `(upstream).published`. The
+A client reads the name of the port it dials as `(upstream).Published`. The
 services on a node can answer to a name other than the node's — one shared, or
 one each — while the node keeps its own address in `networks`, and an exported
 link or configuration writes the service's name rather than the node's.
-`(upstream).address` is still the node's address chosen by the rule above, so
+`(upstream).Address` is still the node's address chosen by the rule above, so
 which of the two a file carries is the template's choice, usually
-`or (upstream).published (upstream).address`.
+`or (upstream).Published (upstream).Address`.
 
 The name is given only on an edge resolved on the `universal` network, which is
 where a name is taken to resolve. An edge between two ends on one node, or one
 resolved on a private network such as `home`, was chosen an address that
 network needs — loopback, a LAN address — and a public name would send the
-client out and back in, or nowhere. On those edges `(upstream).published` is
-absent, and `or (upstream).published (upstream).address` falls back to the
+client out and back in, or nowhere. On those edges `(upstream).Published` is
+absent, and `or (upstream).Published (upstream).Address` falls back to the
 address the rule chose. An inventory with no `universal` network gives no
 names this way.
 
@@ -2460,11 +2460,8 @@ the backend's format, and the proxy uses the published name
 `push.example.com` to dispatch the request. The route must end at a hop
 that uses its own identity.
 
-| Template value | Where it comes from |
-| --- | --- |
-| `upstream.address`, `upstream.port`, `upstream.published` | The entrance the client dials |
-| `upstream.account`, `upstream.secret`, `upstream.shared`, `upstream.values` | The hop that owns the credential |
-| `upstream.exit` | The instance, port, port number and published name of the credential hop, when it differs from the entrance |
+Templates read the entrance and the credential endpoint through
+[`Reach`](#reach-and-exit).
 
 ### A service that fans out
 
@@ -2758,19 +2755,8 @@ instance:    id, service, ports (each with its number — the transport is the
              bind, the container networks it joins in its node's order —
              each with name, subnet, gateway when written and address when
              fixed — and the instance's own values
-upstream:    the next hop, resolved: address, port, the name that hop's port
-             is published at when it has one and the edge resolved on the
-             universal network, the account name this
-             instance connects as, and its secret; plus, for a target whose
-             manifest declares it needs them, that hop's port's self values
-             as shared, an ordered list, and that hop's instance's own values
-             as values — absent for a terminal instance, and each of shared
-             and values absent from every target that did not declare it.
-             For a hop that forwards, address and port are the relay's, the
-             credential is the terminating hop's, and exit names that hop:
-             its instance, port, number and published name.
-             See a service that forwards
-             See what a service needs from its upstream
+upstream:    the next hop as Reach, or nil for a terminal instance
+upstreams:   a Reach per route when one program serves several routes
 downstreams: for an instance whose service declares downstreams: many, the hop
              that follows it in each route through it, resolved: address, port,
              the published name that route arrived at, and the port of this
@@ -2789,12 +2775,8 @@ grantees:    the same port's principals grouped by the person holding them:
              revocable; anything belonging to a person rather than to a
              credential — a home directory, an entry in a name map — is
              rendered per grantee. Principals belonging to nobody are absent
-dials:       the instance's declared dependencies, by name, each resolved as a
-             downstreams entry is: instance, port, number, address, and the
-             published name when it has one, and Account and Secret when
-             the dialled port authenticates per principal. Read with dial
-             "<name>"; a name not declared, or Secret where there is no
-             account, is a render error
+dial:        resolves a declared dependency by name as Reach
+links:       the links the instance ends, each with its Peer as Reach
 names:       for a network, DNS records with Name, Type, Value and Source:
              ports' published names at their entrance node, and hosts'
              names; for a container network of the rendering node, the names
@@ -2823,6 +2805,29 @@ is for its template to lay them over `defaults`.
 The context is structured rather than one deep-merged mapping so that a key
 present at two levels cannot silently overwrite another, and so a template
 failing can be told which level it was reading.
+
+### Reach and Exit
+
+`upstream`, `upstreams`, `dial "<name>"` and a link's `Peer` use
+`Reach`. Its `Instance` and `Port` identify the hop dialled, `Address` and
+`Number` give its endpoint, and `Published` gives its public name when
+available. Route and link edges expose that name when they use the
+universal network. `Route` and `Service` describe upstreams, and `Link`
+names the link an edge rides.
+
+`Account` and `Secret` are the caller's credential. Where the caller holds
+no account, as on a port that authenticates nobody, `Account` is empty and
+reading `Secret` fails the render rather than writing an empty password.
+`Instance` is the instance's local name, as in `target`; `Exit.Instance`
+is the full ID. Asking for an
+undeclared dial is a render error. A link peer viewed from the receiving
+end supplies the caller's instance and account.
+
+`Shared` and `Values` carry what the caller
+[declares it needs](#what-a-service-needs-from-its-upstream). `Exit` is
+present when the credential endpoint differs from the hop dialled. Its
+`Instance`, `Port`, `Number` and `Published` identify that endpoint.
+Templates can use `with (upstream).Exit` to read it when present.
 
 ## Validation
 

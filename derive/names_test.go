@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -31,7 +32,7 @@ func layeredDNSInventory() *inventory.Root {
 
 func dnsRecords(t *testing.T, inv *inventory.Root) map[string][]Name {
 	t.Helper()
-	tables, issues := names(testGraph(inv), func(string) bool { return false })
+	tables, issues := Empty(testGraph(inv), nil).Names()
 	if len(issues) > 0 {
 		t.Fatalf("Names: %v", issues)
 	}
@@ -99,7 +100,7 @@ func TestNamesProxyUsesFrontHostDevice(t *testing.T) {
 	inv := layeredDNSInventory()
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "backend", Networks: inventory.Networks{"home": "10.0.0.20"}, Instances: []inventory.Instance{{ID: "backend-web", Service: "web", Ports: map[string]inventory.Port{"web": {Names: []string{"backend.example.com"}}}}}})
 	inv.Routes = map[string]inventory.Route{"proxy": {Hops: []string{"service-a:web", "backend-web:web"}}}
-	tables, issues := names(testGraph(inv), func(id string) bool { return id == "service-a" })
+	tables, issues := Empty(testGraph(inv), map[string]confgen.Manifest{"web": {Downstreams: confgen.DownstreamsMany}}).Names()
 	if len(issues) > 0 {
 		t.Fatal(issues)
 	}
@@ -166,7 +167,7 @@ func TestNamesRejectInvalidLayers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			inv := layeredDNSInventory()
 			tt.change(inv)
-			_, issues := names(testGraph(inv), func(string) bool { return false })
+			_, issues := Empty(testGraph(inv), nil).Names()
 			if !strings.Contains(strings.Join(issues, "\n"), tt.issue) {
 				t.Fatalf("issues=%v, want %q", issues, tt.issue)
 			}

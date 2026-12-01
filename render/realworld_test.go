@@ -56,8 +56,8 @@ fast_open: true
 users: []
 `
 
-const ssClientTemplate = `{{- $password := printf "%s:%s" (join ":" (upstream).shared) (upstream).secret -}}
-{{- $server := merge (dict "server" (upstream).address "server_port" (upstream).port "password" $password) (defaults) -}}
+const ssClientTemplate = `{{- $password := printf "%s:%s" (join ":" (upstream).Shared) (upstream).Secret -}}
+{{- $server := merge (dict "server" (upstream).Address "server_port" (upstream).Number "password" $password) (defaults) -}}
 {{- $ports := dict -}}
 {{- if has (instance) "ports" -}}
   {{- $ports = (instance).ports -}}
@@ -260,7 +260,7 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 		Defaults:     []byte(ssClientDefaults),
 		DefaultsKind: confgen.DefaultsElement,
 		Instance:     map[string]any{"id": "macbook-sea-ssserver-ss-json", "service": "ss-json"},
-		Upstream:     map[string]any{"address": edge.Address, "port": edge.Port, "secret": principalSecret, "shared": []string{psk("main")}},
+		Upstream:     new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
 	})
 	if err != nil {
 		t.Fatalf("Render(client): %v", err)
@@ -290,7 +290,7 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 		Defaults:     []byte(ssClientDefaults),
 		DefaultsKind: confgen.DefaultsElement,
 		Instance:     map[string]any{"id": "phone-sea-ssserver-ss-json", "ports": map[string]int{"socks": 10080, "http": 18080}},
-		Upstream:     map[string]any{"address": edge.Address, "port": edge.Port, "secret": principalSecret, "shared": []string{psk("main")}},
+		Upstream:     new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
 	})
 	if err != nil {
 		t.Fatalf("Render(phone client): %v", err)

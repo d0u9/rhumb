@@ -185,7 +185,7 @@ link or a route.
 What a route says is untouched. `xray-01` forwards here, so [what a forwarder
 changes](inventory.md#how-a-hop-treats-its-caller) still holds: the person's grant
 is on `ss-01:users`, their file is written for Shadowsocks and dialled at
-Nanjing, and `(upstream).exit` names the far server. What the stretch looks like
+Nanjing, and `(upstream).Exit` names the far server. What the stretch looks like
 on the wire is the link's business and reaches no client.
 
 Which end opened the session does not decide which end may start a carried
@@ -274,16 +274,12 @@ any of the three may end links.
 
 ## The render context
 
-These are additions only. An instance ending no link sees none of them.
+An instance ending a link reads its peer through [Reach](inventory.md#reach-and-exit).
 
 ```yaml
 links:       for an instance ending a link, each by name:
              end:     from or to
-             peer:    the other end. For the from end: instance, port,
-                      number, address, the published name when it has one,
-                      the account this instance connects as and its secret,
-                      and shared and values as link.from declares. For the
-                      to end: instance, and the account it connects as
+             peer:    the other end, as Reach
              carries: one entry per mapping riding the link, the same list
                       at both ends:
                       key:      stable, from entrance and target, for
@@ -323,7 +319,7 @@ remotePort = 6000
 frpc dials it. The fragment shows which data goes where; authentication and the
 rest of the file are omitted.
 
-An `upstream` or `downstreams` entry for an edge that rides a link gains `link`,
+An `upstream` or `downstreams` entry for an edge that rides a link exposes `Link`,
 the link's name, and its `address` is the target's as the far end dials it. That
 is exactly what a tunnel's near end needs: the destination it writes into the
 tunnel is resolved on the other side. Those entries stay per route edge and
