@@ -101,3 +101,41 @@ func TestDNSBrokenAuthoredFileStopsNamesRendering(t *testing.T) {
 		t.Fatalf("broken names file produced artifacts: %v %v", files, err)
 	}
 }
+
+func TestFlatnamesErrorIsLocalToRequestedNetwork(t *testing.T) {
+	renderer := invalidDNSRenderer(t, "")
+	root := renderer.RootPath
+	writeOriginFile(t, root, "names.yaml", "names: {}\n")
+	writeOriginFile(t, root, "networks.yaml", "networks: [{name: home}, {name: lab}]\nuniversal: home\n")
+	writeOriginFile(t, root, "hosts.yaml", `hosts:
+  host-a:
+    endpoints:
+      home: {address: origin.example.net}
+      lab: {address: 192.0.2.10}
+`)
+	var err error
+	renderer.Data, err = Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ function, network, want, diagnostic string }{
+		{"flatnames", "home", "", `flatnames "home": node-a/resolver:main: cannot flatten external CNAME target "origin.example.net" without a DNS lookup`},
+		{"names", "home", "CNAME origin.example.net", ""},
+		{"flatnames", "lab", "A 192.0.2.10", ""},
+	} {
+		t.Run(tc.function+"/"+tc.network, func(t *testing.T) {
+			template := `{{ range ` + tc.function + ` "` + tc.network + `" }}{{ .Type }} {{ .Value }}{{ end }}`
+			writeOriginFile(t, root, "services/dns/templates/dns.tmpl", template)
+			files, err := renderer.RenderTarget("node-a/resolver")
+			if tc.diagnostic != "" {
+				if err == nil || !strings.HasSuffix(err.Error(), tc.diagnostic) || len(files) != 0 {
+					t.Fatalf("files=%v error=%v, want %s", files, err, tc.diagnostic)
+				}
+				return
+			}
+			if err != nil || len(files) != 1 || string(files[0].Bytes) != tc.want {
+				t.Fatalf("files=%v error=%v, want %q", files, err, tc.want)
+			}
+		})
+	}
+}

@@ -13,7 +13,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/ntlm"
 )
 
@@ -84,15 +83,13 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 		},
 		"names": nameRecords,
 		"flatnames": func(network string) ([]Name, error) {
-			records, err := nameRecords(network)
-			if err != nil {
+			if in.NamesError != nil {
+				return nil, in.NamesError
+			}
+			if err := in.FlatNamesError[network]; err != nil {
 				return nil, err
 			}
-			records, issues := derive.FlattenNames(records)
-			if len(issues) > 0 {
-				return nil, fmt.Errorf("flatnames %q: %s", network, strings.Join(issues, "; "))
-			}
-			return records, nil
+			return in.FlatNames[network], nil
 		},
 		"target": func() map[string]string {
 			return map[string]string{

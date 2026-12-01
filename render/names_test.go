@@ -14,12 +14,17 @@ func TestRenderNamesAndFlatnames(t *testing.T) {
 		{Name: "host-a.dev.example.com", Type: "CNAME", Value: "host-a-en.dev.example.com", Source: "device"},
 		{Name: "host-a-en.dev.example.com", Type: "A", Value: "10.0.0.10", Source: "interface"},
 	}
+	flat := []Name{
+		{Name: "host-a-en.dev.example.com", Type: "A", Value: "10.0.0.10", Source: "interface"},
+		{Name: "host-a.dev.example.com", Type: "A", Value: "10.0.0.10", Source: "device"},
+		{Name: "service.example.com", Type: "A", Value: "10.0.0.10", Source: "service"},
+	}
 	for _, tc := range []struct{ function, want string }{
 		{"names", "service.example.com CNAME host-a.dev.example.com service\nhost-a.dev.example.com CNAME host-a-en.dev.example.com device\nhost-a-en.dev.example.com A 10.0.0.10 interface\n"},
 		{"flatnames", "host-a-en.dev.example.com A 10.0.0.10 interface\nhost-a.dev.example.com A 10.0.0.10 device\nservice.example.com A 10.0.0.10 service\n"},
 	} {
 		t.Run(tc.function, func(t *testing.T) {
-			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, Names: map[string][]Name{"home": records}, Template: "{{ range " + tc.function + " \"home\" }}{{ .Name }} {{ .Type }} {{ .Value }} {{ .Source }}\n{{ end }}"})
+			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, Names: map[string][]Name{"home": records}, FlatNames: map[string][]Name{"home": flat}, Template: "{{ range " + tc.function + " \"home\" }}{{ .Name }} {{ .Type }} {{ .Value }} {{ .Source }}\n{{ end }}"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -31,12 +36,12 @@ func TestRenderNamesAndFlatnames(t *testing.T) {
 }
 
 func TestRenderFlatnamesRejectsInvalidChain(t *testing.T) {
-	for _, tc := range []struct{ name, target, diagnostic string }{
-		{"missing target", "missing.example.com", "absent"},
-		{"cycle", "service.example.com", "cycle"},
+	for _, tc := range []struct{ name, diagnostic string }{
+		{"missing target", "absent"},
+		{"cycle", "cycle"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, Names: map[string][]Name{"home": {{Name: "service.example.com", Type: "CNAME", Value: tc.target, Source: "names.yaml"}}}, Template: `{{ range flatnames "home" }}{{ .Value }} {{ .Name }}{{ end }}`})
+			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, FlatNamesError: map[string]error{"home": errors.New(tc.diagnostic)}, Template: `{{ range flatnames "home" }}{{ .Value }} {{ .Name }}{{ end }}`})
 			if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
 				t.Fatalf("error = %v, want %s", err, tc.diagnostic)
 			}
@@ -50,7 +55,7 @@ func TestRenderFlatnamesRejectsInvalidChain(t *testing.T) {
 func TestRenderDNSDerivationErrorIsLazyAndProducesNoOutput(t *testing.T) {
 	for _, function := range []string{"names", "flatnames"} {
 		t.Run(function, func(t *testing.T) {
-			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, NamesError: errors.New("duplicate DNS name"), Names: map[string][]Name{"home": {{Name: "service.example.test", Type: "A", Value: "10.0.0.10"}}}, Template: "prefix {{ range " + function + " \"home\" }}{{.Name}}{{end}}"})
+			out, err := Render(Input{DefaultsKind: confgen.DefaultsDocument, NamesError: errors.New("duplicate DNS name"), FlatNamesError: map[string]error{"home": errors.New("CNAME cycle")}, Names: map[string][]Name{"home": {{Name: "service.example.test", Type: "A", Value: "10.0.0.10"}}}, Template: "prefix {{ range " + function + " \"home\" }}{{.Name}}{{end}}"})
 			if err == nil || !strings.Contains(err.Error(), "duplicate DNS name") || len(out) != 0 {
 				t.Fatalf("render=%q, error=%v", out, err)
 			}

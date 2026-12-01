@@ -114,11 +114,12 @@ func (m Renderer) deploymentInput(id string, spec renderSpec, mode deploymentCon
 	for port, hm := range m.Data.Derived.Mappings(id) {
 		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
 	}
-	names, namesErr := m.names(spec.nodeID)
-	return render.Input{
+	input := render.Input{
 		Target:   render.Target{Service: context.Service, Instance: context.Name},
 		Defaults: defaults, DefaultsKind: spec.defaults,
-		InstanceContext: context, Node: spec.nodeMap(mode), Names: names, NamesError: namesErr,
+		InstanceContext: context, Node: spec.nodeMap(mode),
 		Overlay: overlay, Mapping: mapping,
-	}, nil
+	}
+	m.setNames(&input, spec.nodeID)
+	return input, nil
 }

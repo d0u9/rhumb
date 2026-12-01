@@ -63,17 +63,16 @@ func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte)
 		}
 	}
 
-	names, namesErr := m.names(spec.nodeID)
-	return render.Input{
+	input := render.Input{
 		Target:          render.Target{Service: context.Service, Instance: context.Name},
 		Defaults:        defaults,
 		DefaultsKind:    spec.defaults,
 		InstanceContext: context,
 		Node:            spec.nodeMap(programTemplate),
 		Members:         members,
-		Names:           names,
-		NamesError:      namesErr,
-	}, nil
+	}
+	m.setNames(&input, spec.nodeID)
+	return input, nil
 }
 
 func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Reach, []render.Reach, error) {
@@ -545,10 +544,9 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	return out, nil
 }
 
-// names is every network's name table and each container network's on
-// node, for the names template function. Rule 33 keeps a container
-// network's name from being a network's, so the two never share a key.
-func (m Renderer) names(node string) (map[string][]render.Name, error) {
+// setNames supplies the raw and flattened tables for each network, including
+// container networks on node. Rule 33 keeps the two from sharing a key.
+func (m Renderer) setNames(in *render.Input, node string) {
 	tables, problems := m.Data.Derived.Names()
 	containers, containerProblems := m.Data.Derived.ContainerNames(node)
 	problems = append(problems, containerProblems...)
@@ -559,17 +557,38 @@ func (m Renderer) names(node string) (map[string][]render.Name, error) {
 	if m.Data.Inv.NamesBroken != "" {
 		problems = append(problems, m.Data.Inv.NamesBroken)
 	}
-	out := make(map[string][]render.Name, len(tables)+len(containers))
-	for _, from := range []map[string][]derive.Name{tables, containers} {
-		for network, list := range from {
-			out[network] = append(out[network], list...)
-		}
-	}
 	if len(problems) > 0 {
 		slices.Sort(problems)
-		return out, fmt.Errorf("invalid DNS inventory: %s", strings.Join(problems, "; "))
+		in.NamesError = fmt.Errorf("invalid DNS inventory: %s", strings.Join(problems, "; "))
+		return
 	}
-	return out, nil
+
+	for network, records := range containers {
+		tables[network] = append(tables[network], records...)
+	}
+	in.Names = make(map[string][]render.Name, len(tables))
+	in.FlatNames = make(map[string][]render.Name, len(tables))
+	in.FlatNamesError = map[string]error{}
+	for network, records := range tables {
+		in.Names[network] = renderNames(records)
+		flat, issues := derive.FlattenNames(records)
+		if len(issues) > 0 {
+			in.FlatNamesError[network] = fmt.Errorf("flatnames %q: %s", network, strings.Join(issues, "; "))
+			continue
+		}
+		in.FlatNames[network] = renderNames(flat)
+	}
+}
+
+func renderNames(records []derive.Name) []render.Name {
+	if records == nil {
+		return nil
+	}
+	out := make([]render.Name, len(records))
+	for i, record := range records {
+		out[i] = render.Name{Name: record.Name, Type: record.Type, Value: record.Value, Source: record.Source}
+	}
+	return out
 }
 
 // publishedNamesFor is every name each of this instance's ports is

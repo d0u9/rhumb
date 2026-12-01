@@ -16,7 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 )
 
 // Target names what is being rendered, for error messages and for the
@@ -155,7 +154,12 @@ type Exit struct {
 }
 
 // Name is one entry of a network's name table.
-type Name = derive.Name
+type Name struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Value  string `json:"value"`
+	Source string `json:"source"`
+}
 
 // Mapping is where a container runtime publishes one of this instance's
 // ports on the machine it runs on: the addresses it binds, and the number,
@@ -201,6 +205,10 @@ type Input struct {
 	Names map[string][]Name
 	// NamesError is reported only when a template reads names or flatnames.
 	NamesError error
+	// FlatNames and FlatNamesError are the precomputed results for each
+	// network. A flattening error is reported only when requested.
+	FlatNames      map[string][]Name
+	FlatNamesError map[string]error
 	// Members is, for a process, each instance it runs, in ID order, with
 	// what that instance would have been given on its own. Empty for every
 	// other instance. See docs/inventory.md#processes.

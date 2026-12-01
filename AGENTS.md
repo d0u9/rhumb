@@ -91,7 +91,8 @@ named where one exists; a missing guard is not permission.
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
   and link peers share `Reach`. Targets and process members share
-  `InstanceContext`.
+  `InstanceContext`. It imports only `confgen` and `ntlm`, guarded by
+  `render/boundary_test.go`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   builds instance contexts only through `instanceContext`, turns a service
   or an export into one `renderSpec` through `sourceFor`, renders
@@ -266,8 +267,6 @@ in the change that fixes it.
 
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
-- `render`'s `flatnames` calls `derive.FlattenNames` while a template
-  runs, and `render` imports `derive`.
 - `engine.Renderer` reads secrets through `SecretsDir` plus a
   `SecretInstance` remapping that each of nine call sites must remember to
   apply.

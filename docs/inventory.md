@@ -1346,9 +1346,10 @@ apply to physical network tables, not node-local container tables.
 
 `names "<network>"` returns records sorted by name, each with `Name`, `Type`,
 `Value`, and `Source`. `Type` is `A`, `AAAA` for IPv6, or `CNAME`; `Value` is the
-IP or target name. `flatnames "<network>"` follows CNAMEs and returns the same
-names and sources with terminal IP records, for hosts-only backends. It fails
-without returning a partial table if resolution fails. Neither function makes
+IP or target name. For hosts-only backends, `flatnames "<network>"` reads
+the engine-provided table with the same names and sources and CNAMEs
+resolved to terminal IP records. A flattening error is reported only when a
+template requests that network with `flatnames`. Neither function makes
 DNS requests or writes a DNS server. Both template functions propagate authored
 DNS parse and derivation errors before any rendered bytes are returned.
 Templates that do not read DNS tables can still render independently.
@@ -2806,8 +2807,8 @@ names:       for a network, DNS records with Name, Type, Value and Source:
              ports' published names at their entrance node, and hosts'
              names; for a container network of the rendering node, the names
              whose answering instance holds a fixed address on it. Read with
-             names "<network>", in name order. flatnames "<network>" follows
-             CNAME chains to IP records
+             names "<network>", in name order. flatnames "<network>" reads
+             the engine-provided table with CNAMEs resolved to IP records
 publishedNames: every name one of the instance's own ports is published at,
              where published alone gives the first. Read with
              publishedNames "<port>"
