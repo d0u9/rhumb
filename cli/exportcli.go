@@ -141,10 +141,10 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		// already on disk is what was meant. A script says --overwrite.
 		if flags["yes"] == "true" {
 			return fmt.Errorf("%s already %s; pass --overwrite to replace %s",
-				plural(len(existing), "file"), Exists(len(existing)), Them(len(existing)))
+				plural(len(existing), "file"), exists(len(existing)), them(len(existing)))
 		}
 		ok, err := Confirm(in, out, fmt.Sprintf("%s already %s. Overwrite %s and write the rest? [y/N] ",
-			plural(len(existing), "file"), Exists(len(existing)), Them(len(existing))))
+			plural(len(existing), "file"), exists(len(existing)), them(len(existing))))
 		if err != nil {
 			return err
 		}
@@ -267,16 +267,16 @@ func Confirm(in io.Reader, out io.Writer, prompt string) (bool, error) {
 	return answer == "y" || answer == "yes", nil
 }
 
-// Exists and them are the verb and the pronoun that agree with a count, so
+// exists and them are the verb and the pronoun that agree with a count, so
 // the overwrite question reads as a sentence for one file and for many.
-func Exists(n int) string {
+func exists(n int) string {
 	if n == 1 {
 		return "exists"
 	}
 	return "exist"
 }
 
-func Them(n int) string {
+func them(n int) string {
 	if n == 1 {
 		return "it"
 	}

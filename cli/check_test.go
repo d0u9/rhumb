@@ -33,7 +33,7 @@ func TestCheckReport_CleanInventory(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Check(&out, checkConfig(root, secrets)); err != nil {
+	if err := Check(nil, &out, nil, nil, checkConfig(root, secrets)); err != nil {
 		t.Fatalf("Check: %v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "no problem found") {
@@ -80,7 +80,7 @@ func TestCheckReport_NamesEveryKindOfProblem(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	err = Check(&out, checkConfig(root, secrets))
+	err = Check(nil, &out, nil, nil, checkConfig(root, secrets))
 
 	var problems ErrProblems
 	if !errors.As(err, &problems) {
@@ -115,7 +115,7 @@ func TestCheckReport_NamesEveryKindOfProblem(t *testing.T) {
 // worth one line rather than a clean bill of health.
 func TestCheckReport_WithoutASecretsStore(t *testing.T) {
 	var out bytes.Buffer
-	err := Check(&out, checkConfig(testfixture.BuildInspectRoot(t), ""))
+	err := Check(nil, &out, nil, nil, checkConfig(testfixture.BuildInspectRoot(t), ""))
 	if err == nil {
 		t.Fatalf("report = %q, want an unset the secrets root to count as a problem", out.String())
 	}
@@ -128,7 +128,7 @@ func TestCheckReport_WithoutASecretsStore(t *testing.T) {
 // problem with an inventory but the absence of one to check.
 func TestCheckReport_WithoutARoot(t *testing.T) {
 	var out bytes.Buffer
-	err := Check(&out, checkConfig("", ""))
+	err := Check(nil, &out, nil, nil, checkConfig("", ""))
 	if err == nil || !strings.Contains(err.Error(), "generator root") {
 		t.Fatalf("err = %v, want it to name the generator root", err)
 	}
@@ -138,7 +138,7 @@ func TestCheckReport_WithoutARoot(t *testing.T) {
 // which is what docs/export.md#targets-and-selectors asks of it.
 func TestTargetReport(t *testing.T) {
 	var out bytes.Buffer
-	if err := Targets(&out, checkConfig(testfixture.BuildInspectRoot(t), "")); err != nil {
+	if err := Targets(nil, &out, nil, nil, checkConfig(testfixture.BuildInspectRoot(t), "")); err != nil {
 		t.Fatalf("Targets: %v", err)
 	}
 	report := out.String()
@@ -203,7 +203,7 @@ func TestCheckReport_AnOpaqueSecretIsNotSyncsToGenerate(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Check(&out, checkConfig(root, secrets)); err == nil {
+	if err := Check(nil, &out, nil, nil, checkConfig(root, secrets)); err == nil {
 		t.Fatalf("report = %q, want a missing secret to count as a problem", out.String())
 	}
 	report := out.String()

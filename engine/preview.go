@@ -28,106 +28,54 @@ import (
 // file and one context, so an account table and the configuration naming it
 // cannot disagree about what the instance is.
 func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
-	t, err := m.findTarget(instance)
+	t, spec, err := m.sourceFor(instance)
 	if err != nil {
 		return nil, err
 	}
-
-	// A target is either a deployment, rendered from its service, or a file
-	// written out for a person, rendered from its export. The two live in
-	// different directories and have different manifests; everything below
-	// this point is the same for both.
-	var defaults, dir string
-	var files []confgen.File
-	// What this target needs from its upstream is the consumer's own
-	// declaration: a service and an export each say it for themselves.
-	var wants confgen.UpstreamDecls
-	var fansOut bool
-	switch {
-	case t.Export != "":
-		export, ok := m.Data.Exports[confgen.ExportKey(t.Service, t.Export)]
-		if !ok {
-			return nil, fmt.Errorf("%s: export %q is not defined", instance, t.Export)
-		}
-		if export.Template == "" {
-			return nil, fmt.Errorf("%s: export %q writes nothing", instance, t.Export)
-		}
-		// An export is one file by construction: it is one way of handing
-		// one credential over, and a second file would be a second way.
-		files = []confgen.File{{Template: export.Template, Output: export.Output}}
-		defaults, wants = export.Defaults, export.Upstream
-		dir = filepath.Join(m.RootPath, m.Data.ExportDirs[confgen.ExportKey(t.Service, t.Export)])
-	default:
-		manifest, ok := m.Data.Manifests[t.Service]
-		if !ok {
-			return nil, fmt.Errorf("%s: service %q is not defined", instance, t.Service)
-		}
-		files = manifest.Renders()
-		if len(files) == 0 {
-			return nil, fmt.Errorf("%s: service %q renders nothing", instance, t.Service)
-		}
-		defaults, wants = manifest.Defaults, manifest.Upstream
-		fansOut = manifest.FansOut()
-		dir = filepath.Join(m.RootPath, m.Data.ServiceDirs[t.Service])
-	}
-
+	dir := spec.dir
 	defaultsPath := filepath.Join(dir, confgen.DefaultsFilename)
 	defaultsBytes, err := os.ReadFile(defaultsPath)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("reading defaults %s: %w", defaultsPath, err)
 	}
 
+	input, err := m.renderInput(instance, t, spec, defaultsBytes)
+	if err != nil {
+		return nil, err
+	}
+	return renderFiles(dir, spec.files, input)
+}
+
+func (m Renderer) renderInput(instance string, t targetRef, spec renderSpec, defaults []byte) (render.Input, error) {
 	instanceMap, nodeMap := m.instanceAndNode(instance, t.Node)
 
+	var err error
 	var own map[string]any
 	if m.SecretsDir != "" {
 		own, err = secretstore.ReadSelf(m.SecretsDir, m.secretID(instance))
 		if err != nil {
-			return nil, err
+			return render.Input{}, err
 		}
 	}
 
 	principals, err := m.principalsFor(instance)
 	if err != nil {
-		return nil, err
+		return render.Input{}, err
 	}
 
-	// A fan-out instance has one successor per route, so there is no single
-	// upstream to resolve: picking one of them would be arbitrary, and the
-	// template reads downstreams instead.
-	var upstream *render.Reach
-	var upstreams []render.Reach
-	downstreams := m.downstreamsFor(instance, fansOut)
-	startsRoute := m.Data.Resolved.StartsRoute(instance)
-	switch {
-	case fansOut && !startsRoute:
-	case startsRoute || t.Export == "" && m.programByID(instance) == nil:
-		// An origin or device profile may use several routes from one program.
-		upstreams, err = m.UpstreamsFor(instance, wants)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", instance, err)
-		}
-		if len(upstreams) == 0 && !startsRoute {
-			return nil, fmt.Errorf("%s: no route is left to render it with", instance)
-		}
-		if len(upstreams) == 1 {
-			upstream = &upstreams[0]
-		}
-	default:
-		upstream, err = m.UpstreamFor(instance, wants)
-		if err != nil {
-			return nil, err
-		}
+	upstream, upstreams, err := m.renderUpstreams(instance, spec)
+	if err != nil {
+		return render.Input{}, err
 	}
-
+	downstreams := m.downstreamsFor(instance, spec.fansOut)
 	links, err := m.linksFor(instance)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", instance, err)
+		return render.Input{}, fmt.Errorf("%s: %w", instance, err)
 	}
 
 	dials, err := m.dialsFor(instance)
 	if err != nil {
-		return nil, err
+		return render.Input{}, err
 	}
 
 	var members []render.Member
@@ -135,13 +83,66 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 		for _, id := range proc.Members {
 			mb, err := m.memberFor(id)
 			if err != nil {
-				return nil, err
+				return render.Input{}, err
 			}
 			members = append(members, mb)
 		}
 	}
 
 	names, namesErr := m.names(t.Node)
+	return render.Input{
+		Target:         render.Target{Service: t.Service, Instance: inventory.LocalName(instance)},
+		Defaults:       defaults,
+		DefaultsKind:   spec.defaults,
+		Instance:       instanceMap,
+		Node:           nodeMap,
+		Upstream:       upstream,
+		Upstreams:      upstreams,
+		Downstreams:    downstreams,
+		Published:      m.publishedFor(instance),
+		PublishedNames: m.publishedNamesFor(instance),
+		Dials:          dials,
+		Links:          links,
+		Members:        members,
+		Names:          names,
+		NamesError:     namesErr,
+		Principals:     principals,
+		Self:           own,
+	}, nil
+}
+
+func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Reach, []render.Reach, error) {
+	// A fan-out instance has one successor per route, so there is no single
+	// upstream to resolve: picking one of them would be arbitrary, and the
+	// template reads downstreams instead.
+	var err error
+	var upstream *render.Reach
+	var upstreams []render.Reach
+	startsRoute := m.Data.Resolved.StartsRoute(instance)
+	switch {
+	case spec.fansOut && !startsRoute:
+	case startsRoute || spec.service && m.programByID(instance) == nil:
+		// An origin or device profile may use several routes from one program.
+		upstreams, err = m.UpstreamsFor(instance, spec.wants)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", instance, err)
+		}
+		if len(upstreams) == 0 && !startsRoute {
+			return nil, nil, fmt.Errorf("%s: no route is left to render it with", instance)
+		}
+		if len(upstreams) == 1 {
+			upstream = &upstreams[0]
+		}
+	default:
+		upstream, err = m.UpstreamFor(instance, spec.wants)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return upstream, upstreams, nil
+}
+
+func renderFiles(dir string, files []confgen.File, input render.Input) ([]artefact, error) {
 	out := make([]artefact, 0, len(files))
 	for _, file := range files {
 		if file.Copy != "" {
@@ -159,26 +160,8 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading template %s: %w", templatePath, err)
 		}
-		rendered, err := render.Render(render.Input{
-			Target:         render.Target{Service: t.Service, Instance: inventory.LocalName(instance)},
-			Template:       string(templateBytes),
-			Defaults:       defaultsBytes,
-			DefaultsKind:   defaults,
-			Instance:       instanceMap,
-			Node:           nodeMap,
-			Upstream:       upstream,
-			Upstreams:      upstreams,
-			Downstreams:    downstreams,
-			Published:      m.publishedFor(instance),
-			PublishedNames: m.publishedNamesFor(instance),
-			Dials:          dials,
-			Links:          links,
-			Members:        members,
-			Names:          names,
-			NamesError:     namesErr,
-			Principals:     principals,
-			Self:           own,
-		})
+		input.Template = string(templateBytes)
+		rendered, err := render.Render(input)
 		if err != nil {
 			return nil, err
 		}
@@ -599,9 +582,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.Export != "" {
-		return nil, nil
-	}
+	// An export is no program, so it deploys nothing.
 	inst := m.programByID(instance)
 	if inst == nil || !inst.Containerised() {
 		return nil, nil

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -44,6 +45,57 @@ func (v dockerView) str(s string) (string, error) {
 // containerFor resolves instance's container from its service's docker.yaml
 // and fills files' places and ports' transports.
 func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
+	settings, err := m.composeSettings(instance, inst, node, docker)
+	if err != nil {
+		return err
+	}
+	dir, err := settings.text("dir")
+	if err != nil {
+		return err
+	}
+	dir = cmp.Or(dir, path.Join(DefaultDockerRoot, inst.Service))
+	if !path.IsAbs(dir) {
+		return settings.fail("dir %q is not absolute", dir)
+	}
+	c := bundle.Container{Dir: dir}
+	if docker.Compose != "" {
+		return m.ownCompose(instance, inst.Deploy, docker, c, man, settings.view)
+	}
+	if err := settings.applyFields(&c, instance, node); err != nil {
+		return err
+	}
+	// Ports: every one the instance listens on has a transport.
+	for i, p := range man.Ports {
+		t, ok := docker.Ports[p.Name]
+		if !ok {
+			return settings.fail("port %s has no transport in ports", p.Name)
+		}
+		man.Ports[i].Transport = t
+	}
+
+	if err := settings.placeComposeFiles(&c, docker, man); err != nil {
+		return err
+	}
+	if err := settings.composeEnvironment(&c, docker.Environment); err != nil {
+		return err
+	}
+	if err := settings.composeVolumes(&c, docker.Volumes); err != nil {
+		return err
+	}
+	if err := settings.composeLifecycle(&c, docker, man); err != nil {
+		return err
+	}
+	man.Container = &c
+	return nil
+}
+
+type composeSettings struct {
+	values map[string]any
+	view   dockerView
+	fail   func(string, ...any) error
+}
+
+func (m Renderer) composeSettings(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker) (composeSettings, error) {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}
@@ -52,15 +104,15 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		overlay = map[string]any{}
 	}
 	if err := confgen.CheckDeployKeys("deploy", overlay); err != nil {
-		return fmt.Errorf("%s: %w", instance, err)
+		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 	defaults, err := yaml.Marshal(docker.Defaults)
 	if err != nil {
-		return err
+		return composeSettings{}, err
 	}
 	values, err := render.DeployValues(defaults, overlay)
 	if err != nil {
-		return fmt.Errorf("%s: %w", instance, err)
+		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 
 	instanceMap := instanceValues(inst, node)
@@ -90,80 +142,85 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		Mapping:        mapping,
 	}}
 
-	c := bundle.Container{}
-	str := func(key string) (string, error) {
-		switch v := values[key].(type) {
-		case nil:
-			return "", nil
-		case string:
-			return view.str(v)
-		default:
-			return "", fail("deploy %s: %v is not a string", key, v)
-		}
-	}
-	if c.Dir, err = str("dir"); err != nil {
-		return err
-	}
-	if c.Dir == "" {
-		c.Dir = path.Join(DefaultDockerRoot, inst.Service)
-	}
-	if !path.IsAbs(c.Dir) {
-		return fail("dir %q is not absolute", c.Dir)
-	}
-	if docker.Compose != "" {
-		return m.ownCompose(instance, overlay, docker, c, man, view)
-	}
-	if c.Name, err = str("container_name"); err != nil {
-		return err
-	}
-	if c.Name == "" {
-		c.Name = inventory.LocalName(instance)
-	}
-	if c.Hostname, err = str("hostname"); err != nil {
-		return err
-	}
-	if c.Hostname == "" {
-		c.Hostname = c.Name
-	}
-	if c.Image, err = str("image"); err != nil {
-		return err
-	}
-	if c.Image == "" {
-		return fail("no image: set defaults.image, or the instance's deploy.image")
-	}
-	if c.Restart, err = str("restart"); err != nil {
-		return err
-	}
-	account, err := str("account")
-	if err != nil {
-		return err
-	}
-	if account != "" {
-		a, ok := node.Accounts[account]
-		if !ok {
-			return fail("account %q is not in node %s's accounts", account, node.ID)
-		}
-		gid := a.GID
-		if gid == 0 {
-			gid = a.UID
-		}
-		c.User = strconv.Itoa(a.UID) + ":" + strconv.Itoa(gid)
-	}
-	if dns, ok := values["dns"].([]any); ok {
-		for _, d := range dns {
-			c.DNS = append(c.DNS, fmt.Sprint(d))
-		}
-	}
+	return composeSettings{values: values, view: view, fail: fail}, nil
+}
 
-	// Ports: every one the instance listens on has a transport.
-	for i, p := range man.Ports {
-		t, ok := docker.Ports[p.Name]
-		if !ok {
-			return fail("port %s has no transport in ports", p.Name)
-		}
-		man.Ports[i].Transport = t
+func (s composeSettings) text(key string) (string, error) {
+	switch v := s.values[key].(type) {
+	case nil:
+		return "", nil
+	case string:
+		return s.view.str(v)
+	default:
+		return "", s.fail("deploy %s: %v is not a string", key, v)
 	}
+}
 
+func (s composeSettings) applyFields(c *bundle.Container, instance string, node inventory.Node) error {
+	text := func(apply func(string) error) func(string) error {
+		return func(key string) error {
+			value, err := s.text(key)
+			if err != nil {
+				return err
+			}
+			return apply(value)
+		}
+	}
+	fields := []struct {
+		key   string
+		apply func(string) error
+	}{
+		{"container_name", text(func(value string) error {
+			c.Name = cmp.Or(value, inventory.LocalName(instance))
+			return nil
+		})},
+		{"hostname", text(func(value string) error {
+			c.Hostname = cmp.Or(value, c.Name)
+			return nil
+		})},
+		{"image", text(func(value string) error {
+			if value == "" {
+				return s.fail("no image: set defaults.image, or the instance's deploy.image")
+			}
+			c.Image = value
+			return nil
+		})},
+		{"restart", text(func(value string) error { c.Restart = value; return nil })},
+		{"account", text(func(value string) error { return s.composeAccount(c, node, value) })},
+		{"dns", func(key string) error {
+			if dns, ok := s.values[key].([]any); ok {
+				for _, d := range dns {
+					c.DNS = append(c.DNS, fmt.Sprint(d))
+				}
+			}
+			return nil
+		}},
+	}
+	for _, field := range fields {
+		if err := field.apply(field.key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s composeSettings) composeAccount(c *bundle.Container, node inventory.Node, account string) error {
+	if account == "" {
+		return nil
+	}
+	a, ok := node.Accounts[account]
+	if !ok {
+		return s.fail("account %q is not in node %s's accounts", account, node.ID)
+	}
+	gid := a.GID
+	if gid == 0 {
+		gid = a.UID
+	}
+	c.User = strconv.Itoa(a.UID) + ":" + strconv.Itoa(gid)
+	return nil
+}
+
+func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
 	// Files: each rendered file's place in the instance's directory, or on
 	// the machine, and the mounts that reach them.
 	for i, f := range man.Files {
@@ -172,10 +229,10 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		place := f.Path
 		mount := docker.MountOf(f.Path)
 		if f.Path == "compose.yaml" {
-			return fail("compose.yaml is the compose file install writes; name the output otherwise")
+			return s.fail("compose.yaml is the compose file install writes; name the output otherwise")
 		}
 		if first, _, _ := strings.Cut(f.Path, "/"); docker.State[first].Target != "" && !docker.State[first].Named {
-			return fail("%s is inside state.%s, which is the program's own", f.Path, first)
+			return s.fail("%s is inside state.%s, which is the program's own", f.Path, first)
 		}
 		switch {
 		case mount != "":
@@ -188,7 +245,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 				mode = "0600"
 			}
 		case spec.Host != "":
-			host, err := view.str(spec.Host)
+			host, err := s.view.str(spec.Host)
 			if err != nil {
 				return err
 			}
@@ -206,7 +263,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	}
 	for name := range docker.Files {
 		if !hasFile(man.Files, name) {
-			return fail("files.%s: the service renders no such file", name)
+			return s.fail("files.%s: the service renders no such file", name)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(docker.Mounts)) {
@@ -218,7 +275,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 			}
 		}
 		if !held {
-			return fail("mounts.%s: the service renders no file below %s/", name, name)
+			return s.fail("mounts.%s: the service renders no file below %s/", name, name)
 		}
 		dirMode := ""
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
@@ -238,10 +295,14 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: s.Target, Create: true})
 	}
 
-	if len(docker.Environment) > 0 {
+	return nil
+}
+
+func (s composeSettings) composeEnvironment(c *bundle.Container, environment map[string]string) error {
+	if len(environment) > 0 {
 		c.Environment = map[string]string{}
-		for k, v := range docker.Environment {
-			r, err := view.str(v)
+		for k, v := range environment {
+			r, err := s.view.str(v)
 			if err != nil {
 				return err
 			}
@@ -249,16 +310,20 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		}
 	}
 
+	return nil
+}
+
+func (s composeSettings) composeVolumes(c *bundle.Container, serviceVolumes []map[string]any) error {
 	var volumes []any
-	for _, v := range docker.Volumes {
+	for _, v := range serviceVolumes {
 		volumes = append(volumes, v)
 	}
-	instanceVolumes, _ := values["volumes"].([]any)
+	instanceVolumes, _ := s.values["volumes"].([]any)
 	volumes = append(volumes, instanceVolumes...)
 	for i, v := range volumes {
-		mv, err := volumeOf(v, view)
+		mv, err := volumeOf(v, s.view)
 		if err != nil {
-			return fail("volumes[%d]: %v", i, err)
+			return s.fail("volumes[%d]: %v", i, err)
 		}
 		if mv.Source == "" {
 			continue
@@ -266,6 +331,10 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		c.Mounts = append(c.Mounts, mv)
 	}
 
+	return nil
+}
+
+func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
 	c.Privileges = docker.Privileges
 	c.Reload = docker.Reload
 	for _, e := range docker.RestartOn {
@@ -276,18 +345,18 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 			}
 		}
 		if !matched {
-			return fail("restart_on %q names no output of the service", e)
+			return s.fail("restart_on %q names no output of the service", e)
 		}
 	}
 	c.RestartOn = docker.RestartOn
 	c.Check = docker.Check
 	if docker.Setup != "" {
 		if !hasFile(man.Files, docker.Setup) {
-			return fail("setup: the service renders no file %s", docker.Setup)
+			return s.fail("setup: the service renders no file %s", docker.Setup)
 		}
 		c.Setup = docker.Setup
 	}
-	man.Container = &c
+
 	return nil
 }
 

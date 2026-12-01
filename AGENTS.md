@@ -92,7 +92,8 @@ named where one exists; a missing guard is not permission.
 - `render` executes templates over a context it is given. Upstreams, dials
   and link peers share `Reach`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
-  assembles render contexts, renders exports and manifests, and joins
+  assembles render contexts, turns a service or an export into one
+  `renderSpec` through `sourceFor`, renders manifests, and joins
   derived access with secret storage (implied paths and value shapes);
   `engine.AccessPath` is the one place an access becomes a secret path. It
   writes no file itself and never decides a graph fact.
@@ -100,8 +101,10 @@ named where one exists; a missing guard is not permission.
   manifest is the whole contract. Guarded.
 - `migrate` plans, previews and applies inventory changes. Guarded against
   importing `cli`.
-- `cli` is wiring: flags, stdin, prompts, exit codes. The migration wiring
-  is `cli/migratecli.go` alone. Guarded.
+- `cli` is wiring: flags, stdin, prompts, exit codes. `cli.Commands`
+  registers command names, usage and actions. `cmd/rhumb` reads the
+  registry, guarded by `cmd/rhumb/command_boundary_test.go`. The migration
+  wiring is in `cli/migratecli.go`.
 - `internal/golden`, `internal/testfixture` and `internal/shape` serve
   tests only.
 
@@ -266,8 +269,6 @@ in the change that fixes it.
 - `engine.Renderer` reads secrets through `SecretsDir` plus a
   `SecretInstance` remapping that each of nine call sites must remember to
   apply.
-- `engine.RenderTarget` switches on service versus export, and
-  `cmd/rhumb` switches on command names over two `cli` signatures.
 - `migrate` names YAML keys as strings where it rewrites definitions:
   instance and node ids, route keys and scopes, network names and
   published names. References already take their paths from
@@ -299,5 +300,5 @@ in the change that fixes it.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- 19 functions exceed 80 lines; the longest include `engine.containerFor`.
+- 17 functions exceed 80 lines; the longest include `cli.Export`.
 - `examples/` and `docs/fixtures/` name real programs.
