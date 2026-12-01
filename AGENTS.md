@@ -81,7 +81,12 @@ named where one exists; a missing guard is not permission.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
   imports only `confgen`, for value shapes, and `publish`, to create files.
   Guarded.
-- `validate` reports problems in an inventory and its derivation.
+- `validate` reports problems in an inventory and its derivation. Checks
+  that share a traversal use one registry entry in `validate/rules.go`. The
+  registry retains report order and `validate/rules_doc_test.go` guards the
+  documented rule IDs.
+  Derivation reports address failures before validation. The CLI checks
+  the secret directory for rule 15.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
@@ -176,8 +181,9 @@ does not follow one yet, "Known violations" says so.
   with `users.yaml`, a route hop, a link, a dial) becomes the same record
   through one constructor, and nothing downstream sees which form it was.
 - *Read model with query methods.* `derive.Model` answers questions through
-  methods (`UpstreamAccess`, `DialAccess`, `PublishedOn`). A caller with a new question adds
-  a method there; it does not scan the model's slices itself.
+  methods (`UpstreamAccess`, `DialAccess`, `PublishedOn`). A caller with a
+  new question adds a method there; it does not scan the model's slices
+  itself.
 - *Value objects with one constructor.* `Hop`, `Rename`, `Principal` and
   `secretstore.Path` compare by value. A value with invariants is built by
   one constructor, never assembled field by field at call sites.
@@ -255,8 +261,6 @@ in the change that fixes it.
 
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
-- `validate.Validate` is one 1,180-line function holding every numbered
-  rule.
 - `render`'s `flatnames` calls `derive.FlattenNames` while a template
   runs, and `render` imports `derive`.
 - `engine.Renderer` reads secrets through `SecretsDir` plus a
@@ -268,6 +272,22 @@ in the change that fixes it.
   instance and node ids, route keys and scopes, network names and
   published names. References already take their paths from
   `inventory`'s yaml tags.
+- `validate/exports.go:ruleExportsAndProfiles` assembles services reached by
+  people and devices because the model does not expose eligible entry
+  services for export checks, including routes with no rendered exports.
+- `validate/routes.go:ruleRouteSuccessors` assembles successor and fan-out
+  tables because derived edges omit unresolved routes and do not retain the
+  authored successor spelling used in comparisons.
+- `validate/names.go:rulePublishedConflicts` assembles named-proxy
+  membership because `Entrances` selects a route's first receiving hop,
+  while this check includes name-dispatching proxies anywhere along the
+  route.
+- `validate/links.go:ruleLinkEnds` assembles link ports and peer-node
+  membership because resolved links expose individual ends, and derived
+  links are unavailable when another link fails to derive.
+- `validate/secrets.go:ruleSharedSecrets` assembles port self declarations
+  because neither query API exposes them for both authored programs and
+  overrides.
 - Reference kinds whose target `migrate` does not rename have no `Each`;
   `validate` checks their targets itself instead of through
   `resolve.ReferenceKinds`.
@@ -279,6 +299,5 @@ in the change that fixes it.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- 22 functions exceed 80 lines; the longest are `validate.Validate`
-  and `engine.containerFor`.
+- 19 functions exceed 80 lines; the longest include `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

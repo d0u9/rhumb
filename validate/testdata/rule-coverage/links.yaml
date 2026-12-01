@@ -1,0 +1,3 @@
+links:
+  example-one: {from: host-a/example-client, to: host-b/example-server:web}
+  example-two: {from: host-a/example-client, to: host-b/example-server:web}

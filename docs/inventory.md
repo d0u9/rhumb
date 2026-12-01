@@ -2855,8 +2855,9 @@ Templates can use `with (upstream).Exit` to read it when present.
 
 `rhumb conf validate` checks:
 
-1. Node identifiers are unique; instance identifiers are unique, derived ones
-   included. `universal`, if written, names a network in the list.
+1. Node identifiers are unique. Instance identifiers are unique, including
+   derived ones, and a local instance name contains neither `/` nor `:`.
+   `universal`, when set, names a declared network.
 2. Every `instance.service` names a service. Every export a service holds
    declares a template, since one that renders nothing writes nothing. An
    instance's `self` names only the service's
@@ -2868,7 +2869,9 @@ Templates can use `with (upstream).Exit` to read it when present.
    name under two of those services is not a conflict: the device takes each
    service's own. The error lists the services it reaches. A device reaching
    none is not consulted.
-4. Every hop names an existing instance and an existing port on it.
+4. Every hop names an existing instance and an existing port on it. A
+   portless origin needs a listening hop after it, and users cannot be
+   granted a route owned by an origin.
 5. No port is named `self`.
 6. Every route named in an `access` list exists; every user named by an `owner`
    exists; a device's `credential` is one its owner declares, and the error
@@ -2924,9 +2927,10 @@ Templates can use `with (upstream).Exit` to read it when present.
     on different machines says the hop may hand over nothing.
 20. A device with `profiles` has an owner and writes no `export` of its own.
     Each profile's name holds no slash or space, since it ends a file name;
-    its `export` is one of the ways the services it reaches offer, and not
-    `none`; its `access` names only routes the device's credential opens, and
-    the error lists those.
+    its `access` names only routes the device's credential opens. A profile
+    that runs a program names an existing service and may set bind and ports.
+    A carried profile can narrow its export to an offered form other than
+    `none`.
 21. A route ends at a hop that uses its own identity. A final hop that
     passes its caller's identity needs a successor for that identity.
 22. Two routes entering the same port of an instance that dispatches by
@@ -2958,10 +2962,10 @@ Templates can use `with (upstream).Exit` to read it when present.
     by two host interfaces. Multiple IPs on one interface share its MAC.
     A MAC is six colon-separated octets; explicit DHCP reservations require
     a MAC and at most one IPv4 per MAC/network.
-29. Host addresses, endpoints and reaches name declared networks. Device
+29. The hosts file must parse. Host addresses, endpoints and reaches name declared networks. Device
     bindings and local interface/address references must exist; one host binds
     at most one node. Inventory identifiers never infer DNS names.
-30. On one network, and on one node's container network, a DNS name has one
+30. The names file must parse. On one network, and on one node's container network, a DNS name has one
     record. Identical records requested by different published ports merge;
     repeating a name within one port is an error. On physical networks,
     interface names, device references, published names and optional
@@ -2978,7 +2982,7 @@ Templates can use `with (upstream).Exit` to read it when present.
     as rule 10 requires of an edge.
 32. A containerised instance binds `0.0.0.0` or writes no bind, and every
     network in its `containers` is one its node lists. A host process names
-    none. A node lists no container network twice; each has a subnet that is
+    none. A node names each container network exactly once; each has a subnet that is
     a CIDR prefix and overlaps no other container network of the node's.
     Host-interface subnets are not compared: the interface may belong to that
     same bridge. A gateway, when written, is inside the container subnet.
@@ -2998,7 +3002,7 @@ Templates can use `with (upstream).Exit` to read it when present.
     not write it, to exactly one instance in the innermost shared scope.
 36. A node's id is its file's name without `.yaml`, and every account in a
     node's `accounts` has a uid.
-37. A link's `from` names an existing authored instance, and its `to` an
+37. The links file must parse. A link's `from` names an existing authored instance, and its `to` an
     existing authored instance and port. The two run on different nodes, and
     their services declare `link.from` and `link.to` respectively.
 38. A link resolves an address as rule 10 requires of an edge, with `from`
@@ -3015,6 +3019,8 @@ Templates can use `with (upstream).Exit` to read it when present.
     the same fixed addresses or runtime allocation on each network. IP spellings
     are normalized for equality. Their port names and their numbers on each
     protocol are distinct.
+44. A node's `platform` is a GOOS/GOARCH pair and its `download` is
+    `build` or `install` when specified.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

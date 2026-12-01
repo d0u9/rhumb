@@ -3,17 +3,18 @@ package validate
 import (
 	"fmt"
 	"net/netip"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
 )
 
-// hostIssues checks authored host facts without refreshing computed node values.
-func hostIssues(inv *inventory.Root) []string {
-	var out []string
+// checkHosts checks authored host facts without refreshing node values.
+func checkHosts(c *checkContext) {
+	inv := c.inv
+	start := len(c.issues)
 	add := func(source, message string, args ...any) {
-		out = append(out, source+": "+fmt.Sprintf(message, args...))
+		c.add("%s: %s", source, fmt.Sprintf(message, args...))
 	}
 	networks := map[string]bool{}
 	for _, n := range inv.Networks {
@@ -35,58 +36,7 @@ func hostIssues(inv *inventory.Root) []string {
 	}
 	reserved := map[string]map[string]bool{}
 	for id, h := range inv.Hosts {
-		source := inventory.HostSource(id)
-		if !hostLocalID(id) {
-			add(source, "invalid host identifier %q", id)
-		}
-		for _, n := range h.Reaches {
-			if !networks[n] {
-				add(source+".reaches", "unknown network %q", n)
-			}
-		}
-		for network := range h.Endpoints {
-			if !networks[network] {
-				add(source+".endpoints", "unknown network %q", network)
-			}
-			if _, err := h.EndpointAddress(network); err != nil {
-				add(source+".endpoints", "%s", err)
-			}
-		}
-		for name, iface := range h.Interfaces {
-			loc := source + ".interfaces." + name
-			if !hostLocalID(name) {
-				add(loc, "invalid interface identifier %q", name)
-			}
-			mac := inventory.NormalizeMAC(iface.MAC)
-			if mac != "" && !validMAC(mac) {
-				add(loc+".mac", "invalid MAC %q", iface.MAC)
-			}
-			for aid, address := range iface.Addresses {
-				at := loc + ".addresses." + aid
-				if !hostLocalID(aid) {
-					add(at, "invalid address identifier %q", aid)
-				}
-				if !networks[address.Network] {
-					add(at, "unknown network %q", address.Network)
-				}
-				ip, err := netip.ParseAddr(address.IP)
-				if err != nil || ip.Zone() != "" {
-					add(at+".ip", "expected an unscoped IP literal")
-				}
-				if !address.DHCPReservation {
-					continue
-				}
-				if mac == "" || !validMAC(mac) || err != nil || !ip.Is4() || ip.Zone() != "" {
-					add(at+".dhcp_reservation", "requires a valid MAC and IPv4 address")
-					continue
-				}
-				key := address.Network + "\x00" + mac
-				if reserved[key] == nil {
-					reserved[key] = map[string]bool{}
-				}
-				reserved[key][ip.String()] = true
-			}
-		}
+		checkHost(add, id, h, networks, reserved)
 	}
 	for key, ips := range reserved {
 		if len(ips) > 1 {
@@ -94,8 +44,62 @@ func hostIssues(inv *inventory.Root) []string {
 			add(inventory.HostsFilename, "MAC %q reserves multiple IPv4 addresses on network %q", mac, network)
 		}
 	}
-	slices.Sort(out)
-	return out
+	sortIssues(c.issues[start:])
+}
+
+func checkHost(add func(string, string, ...any), id string, h inventory.Host, networks map[string]bool, reserved map[string]map[string]bool) {
+	source := inventory.HostSource(id)
+	if !hostLocalID(id) {
+		add(source, "invalid host identifier %q", id)
+	}
+	for _, n := range h.Reaches {
+		if !networks[n] {
+			add(source+".reaches", "unknown network %q", n)
+		}
+	}
+	for network := range h.Endpoints {
+		if !networks[network] {
+			add(source+".endpoints", "unknown network %q", network)
+		}
+		if _, err := h.EndpointAddress(network); err != nil {
+			add(source+".endpoints", "%s", err)
+		}
+	}
+	for name, iface := range h.Interfaces {
+		loc := source + ".interfaces." + name
+		if !hostLocalID(name) {
+			add(loc, "invalid interface identifier %q", name)
+		}
+		mac := inventory.NormalizeMAC(iface.MAC)
+		if mac != "" && !validMAC(mac) {
+			add(loc+".mac", "invalid MAC %q", iface.MAC)
+		}
+		for aid, address := range iface.Addresses {
+			at := loc + ".addresses." + aid
+			if !hostLocalID(aid) {
+				add(at, "invalid address identifier %q", aid)
+			}
+			if !networks[address.Network] {
+				add(at, "unknown network %q", address.Network)
+			}
+			ip, err := netip.ParseAddr(address.IP)
+			if err != nil || ip.Zone() != "" {
+				add(at+".ip", "expected an unscoped IP literal")
+			}
+			if !address.DHCPReservation {
+				continue
+			}
+			if mac == "" || !validMAC(mac) || err != nil || !ip.Is4() || ip.Zone() != "" {
+				add(at+".dhcp_reservation", "requires a valid MAC and IPv4 address")
+				continue
+			}
+			key := address.Network + "\x00" + mac
+			if reserved[key] == nil {
+				reserved[key] = map[string]bool{}
+			}
+			reserved[key][ip.String()] = true
+		}
+	}
 }
 
 func hostLocalID(s string) bool {
@@ -110,6 +114,19 @@ func hostLocalID(s string) bool {
 			continue
 		}
 		return false
+	}
+	return true
+}
+
+func validMAC(mac string) bool {
+	parts := strings.Split(mac, ":")
+	if len(parts) != 6 {
+		return false
+	}
+	for _, p := range parts {
+		if _, err := strconv.ParseUint(p, 16, 8); err != nil || len(p) != 2 {
+			return false
+		}
 	}
 	return true
 }

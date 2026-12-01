@@ -4,13 +4,20 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
+	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 32
+const rulesToCover = 44
 
-// Representative diagnostics for rules 1–32 in docs/inventory.md. The
+// Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
 var ruleMessage = [rulesToCover + 1]string{
 	1:  `^networks\.yaml: universal .* does not name a network in the list`,
@@ -47,10 +54,27 @@ var ruleMessage = [rulesToCover + 1]string{
 	30: `^names\.yaml: .*: target .* is absent from every network`,
 	31: `^instance .* dials .* at instance .* which does not exist`,
 	32: `^node .*: container network .* is listed twice`,
+	33: `^route .* is scoped to .* and its entry .* has no address there`,
+	34: `^set .* names route .* which does not exist`,
+	35: `^instance .* dials .* by service:`,
+	36: `^node .*: account .* has no uid`,
+	37: `^link .*: (from|to) .* does not declare link\.(from|to)`,
+	38: `^derive: link .* share no reachable network`,
+	39: `is a link's to port; a port is a route's or a link's, never both`,
+	40: `ends links .* whose other end runs on .* an edge from it there would ride one chosen by nothing`,
+	41: `^derive: route .* is on container networks .* shares none of them`,
+	42: `^process .*: service .* renders nothing`,
+	43: `^process .*: no instance names it`,
+	44: `^node .*: platform .* is not os/arch`,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {
 	t.Helper()
+	ids := validate.DocumentedRuleIDsForTest()
+	slices.Sort(ids)
+	if len(ids) != rulesToCover || ids[len(ids)-1] != rulesToCover {
+		t.Fatalf("update rule patterns for the current registry: %v", ids)
+	}
 	var matchers [rulesToCover + 1]*regexp.Regexp
 	for id := 1; id <= rulesToCover; id++ {
 		if ruleMessage[id] == "" {
@@ -59,34 +83,87 @@ func checkRuleCoverage(t *testing.T, dir string, reports []string) {
 		matchers[id] = regexp.MustCompile(ruleMessage[id])
 	}
 	var counts [rulesToCover + 1]int
-	for _, report := range reports {
-		data, err := os.ReadFile(filepath.Join(dir, report))
+	check := func(name, line string, strict bool) {
+		matched := 0
+		for id := 1; id <= rulesToCover; id++ {
+			if !matchers[id].MatchString(line) {
+				continue
+			}
+			if matched != 0 {
+				t.Errorf("%s: rules %d and %d both match %q", name, matched, id, line)
+			}
+			matched = id
+			counts[id]++
+		}
+		if strict && line != "" && matched == 0 {
+			t.Errorf("%s: no rule pattern matches %q", name, line)
+		}
+	}
+	read := func(path string, strict bool) {
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for line := range strings.SplitSeq(string(data), "\n") {
-			matched := 0
-			for id := 1; id <= rulesToCover; id++ {
-				if matchers[id].MatchString(line) {
-					if matched != 0 {
-						t.Errorf("%s: rules %d and %d both match %q", report, matched, id, line)
-					}
-					matched = id
-					counts[id]++
-				}
-			}
-			// Every diagnostic in a negative root belongs to a rule: one no
-			// pattern claims is a new or reworded message to map above.
-			if line != "" && matched == 0 {
-				t.Errorf("%s: no rule pattern matches %q", report, line)
-			}
+			check(path, line, strict)
 		}
+	}
+	for _, report := range reports {
+		read(filepath.Join(dir, report), true)
+	}
+	supplemental, err := filepath.Glob("testdata/diagnostics/*.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range supplemental {
+		read(path, false)
+	}
+	read(filepath.Join(dir, "reverse-exit-no-shared-network", "load-error.golden"), false)
+	for _, issue := range ruleLinkExamples(t) {
+		check("link rule example", issue, false)
 	}
 	for id := 1; id <= rulesToCover; id++ {
 		if counts[id] == 0 {
-			t.Errorf("validation rule %d appears in no negative golden", id)
+			t.Errorf("validation rule %d appears in no test data", id)
 		} else {
 			t.Logf("validation rule %02d: %d diagnostic(s)", id, counts[id])
 		}
 	}
+}
+
+func ruleLinkExamples(t *testing.T) []string {
+	t.Helper()
+	root := t.TempDir()
+	data, err := os.ReadFile("testdata/rule-coverage/links.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, inventory.LinksFilename), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := inventory.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.Nodes = []inventory.Node{
+		{ID: "host-a", Instances: []inventory.Instance{{ID: "host-a/example-client", Service: "example-client"}}},
+		{ID: "host-b", Instances: []inventory.Instance{{ID: "host-b/example-server", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"web": 80})}}},
+	}
+	inv.Routes = map[string]inventory.Route{"example": {Hops: []string{"host-b/example-server:web"}}}
+	manifests := map[string]confgen.Manifest{"example-client": {}, "example-server": {}}
+	g := resolve.Resolve(inv)
+	model := derive.Empty(g, manifests)
+	issues := validate.Validate(g, manifests, nil, model, nil)
+	out := make([]string, 0, len(issues)+1)
+	for _, issue := range issues {
+		out = append(out, issue.Message)
+	}
+
+	// Rule 38 is reported before Validate can run. One link is enough.
+	link := inv.Links["example-one"]
+	inv.Links = map[string]inventory.Link{"example-one": link}
+	if _, err := derive.Derive(resolve.Resolve(inv), manifests); err != nil {
+		out = append(out, err.Error())
+	}
+	return out
 }
