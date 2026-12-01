@@ -2426,54 +2426,45 @@ complete and does not authenticate, which is the worst of the ways this can
 fail. Growing the list is adding a name — an upstream's certificate
 fingerprint, its SNI — not changing the shape of the key.
 
-### A service that forwards
+### How a hop treats its caller
 
-Some machines terminate nothing. A relay in front of a server in another
-country takes the bytes arriving on one of its ports and hands them to the hop
-that follows it, unchanged and unread. A service whose instances do that says
-so:
+A service declares transport and identity separately. By default it
+terminates the connection and uses its own identity if it calls the next
+hop. A relay can pass bytes through with `forwards: true`. That also passes
+the caller's identity. A forwarder cannot declare `identity: own`,
+`auth: per-principal` or `self`.
+
+A reverse proxy can terminate TLS, dispatch by site name and pass the
+caller's credentials to a backend. This service can still declare `self`
+for its own credentials. Use `identity: caller` with `auth: none`.
 
 ```yaml
-# services/realm/confgen.yaml
-
+# services/example-proxy/confgen.yaml
 auth: none
-forwards: true
+identity: caller
+downstreams: many
+self:
+  example-key: {kind: opaque}
 ```
 
-It is not a reverse proxy. A proxy terminates one connection and opens
-another, which is why it authenticates nobody and still needs a site name to
-match on. A forwarder does not have the two connections: it has one stream of
-bytes with a machine at each end, and the protocol inside them is not its
-business.
+```yaml
+# routes.yaml
+routes:
+  push:
+    hops: [host-b/proxy-01:https, host-b/gate-01:web]
+```
 
-What it changes is where a client's credential comes from. The client dials
-the relay's address and port, and authenticates against the hop behind it, so
-a route entering a forwarder is written out as the service that *ends* it, in
-that service's own export form. The grant is on the terminating port, and the
-relay holds nothing: no account table, no secret of its own, nothing to
-rotate. `forwards` with `auth: per-principal`, or with `self`, is a manifest
-that will not load — a program that reads nothing it is given cannot
-authenticate anyone, and saying both is saying a thing that cannot happen.
+If Alice has access to `push` and the backend authenticates each principal,
+her credential lives at `host-b/gate-01/web/alice/default`. Her export uses
+the backend's format, and the proxy uses the published name
+`push.example.com` to dispatch the request. The route must end at a hop
+that uses its own identity.
 
-A forwarded chain therefore has two ends, and a client's file is built from
-both:
-
-| What | Which end it comes from |
+| Template value | Where it comes from |
 | --- | --- |
-| address, port, the name the port is published at | the relay: it is what the client dials |
-| account, secret, `shared`, `values` | the hop that terminates the chain |
-
-A template reaching the far end reads `(upstream).exit`, which holds that
-hop's instance, port, number and published name. It is written only when the
-two ends differ, so a template can tell a forwarded route from an ordinary one
-by asking whether it is there. The case it exists for is TLS: a relay in
-Nanjing in front of a server in San Francisco is dialed at the Nanjing name,
-and the certificate is still the San Francisco one, so the client must ask for
-that name and not the one it dialed.
-
-**rhumb renders the relay's configuration and nothing else.** Whether the
-bytes reach it — a firewall rule, a port range redirected into it — is the
-operator's, the same way deployment is.
+| `upstream.address`, `upstream.port`, `upstream.published` | The entrance the client dials |
+| `upstream.account`, `upstream.secret`, `upstream.shared`, `upstream.values` | The hop that owns the credential |
+| `upstream.exit` | The instance, port, port number and published name of the credential hop, when it differs from the entrance |
 
 ### A service that fans out
 
@@ -2909,10 +2900,8 @@ failing can be told which level it was reading.
     its `export` is one of the ways the services it reaches offer, and not
     `none`; its `access` names only routes the device's credential opens, and
     the error lists those.
-21. A route does not end on an instance whose service `forwards`. Such a
-    route terminates nowhere: the last hop reads nothing it is given and has
-    nowhere to pass it, and the person granted it would be handed an address
-    with no account, since the account belongs to the hop that ends the chain.
+21. A route ends at a hop that uses its own identity. A final hop that
+    passes its caller's identity needs a successor for that identity.
 22. Two routes entering the same port of an instance that dispatches by
     `port` have the same successor. A port listens for one next hop, and
     `downstreams: many` lifting rule 8 for the instance does not lift it for

@@ -1,0 +1,12 @@
+[edges]
+{"Route":"push","From":{"Instance":"","Port":""},"FromInstance":"alice-default-push-example-gate-client","To":{"Instance":"host-b/proxy-01","Port":"https"},"Address":"192.0.2.20","Network":"internet","Container":"","Port":443,"Link":"","Dialer":"","Terminal":{"Instance":"host-b/gate-01","Port":"web"}}
+{"Route":"push","From":{"Instance":"host-b/proxy-01","Port":"https"},"FromInstance":"","To":{"Instance":"host-b/gate-01","Port":"web"},"Address":"127.0.0.1","Network":"","Container":"","Port":8090,"Link":"","Dialer":"","Terminal":{"Instance":"host-b/gate-01","Port":"web"}}
+{"Route":"web","From":{"Instance":"host-b/proxy-01","Port":"https"},"FromInstance":"","To":{"Instance":"host-b/web-01","Port":"web"},"Address":"127.0.0.1","Network":"","Container":"","Port":8091,"Link":"","Dialer":"","Terminal":{"Instance":"host-b/web-01","Port":"web"}}
+[accesses]
+{"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"host-b/gate-01","Port":"web","Sources":[{"Kind":"route-user","Name":"push","From":"alice-default-push-example-gate-client"}]}
+[export instances]
+{"ID":"alice-default-push-example-gate-client","Node":"","User":"alice","Service":"example-gate","Export":"client","Routes":["push"],"Credential":"default","Profile":"","Ports":null,"Bind":"","Values":null}
+[links]
+[link mappings]
+[principals]
+[dials]

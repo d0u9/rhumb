@@ -26,7 +26,7 @@ border, where it is recognised by its shape. Wrapping that stretch in another
 protocol — VLESS with REALITY, TLS over WebSocket — means a second session
 between the two machines, with a credential of its own, that the route's traffic
 travels inside. The inventory has no place for it: [a
-forwarder](inventory.md#a-service-that-forwards) holds no credential, and the
+forwarder](inventory.md#how-a-hop-treats-its-caller) holds no credential, and the
 only credential a route knows is the person's, at the hop that terminates it.
 
 The two look different and are one thing: **a connection between two instances
@@ -183,7 +183,7 @@ directions**, and neither the word "reverse" nor a direction flag appears on a
 link or a route.
 
 What a route says is untouched. `xray-01` forwards here, so [what a forwarder
-changes](inventory.md#a-service-that-forwards) still holds: the person's grant
+changes](inventory.md#how-a-hop-treats-its-caller) still holds: the person's grant
 is on `ss-01:users`, their file is written for Shadowsocks and dialled at
 Nanjing, and `(upstream).exit` names the far server. What the stretch looks like
 on the wire is the link's business and reaches no client.

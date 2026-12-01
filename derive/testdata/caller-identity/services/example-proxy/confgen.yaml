@@ -1,0 +1,8 @@
+auth: none
+identity: caller
+downstreams: many
+self:
+  example-key: {kind: opaque}
+template: config.tmpl
+defaults: document
+output: proxy.txt

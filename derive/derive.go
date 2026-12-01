@@ -135,12 +135,8 @@ type Edge struct {
 	// docs/links.md#an-edge-that-rides-a-link.
 	Link   string
 	Dialer string
-	// Terminal is the hop whose credential the From side authenticates
-	// against, which is To for every ordinary edge. They differ when To
-	// forwards: a relay terminates nothing, so what a client dials and what
-	// it authenticates against are two different machines, and the file it
-	// is given is built from both. See
-	// docs/inventory.md#a-service-that-forwards.
+	// Terminal is where the caller authenticates. It differs from To when
+	// the destination passes identity, and is zero if the route has no exit.
 	Terminal resolve.Hop
 }
 
@@ -202,6 +198,7 @@ type Model struct {
 	principals          map[string]string
 	dials               map[string]map[string]resolve.Hop
 	serviceDialProblems []string
+	routeIdentityErrors map[string]error
 }
 
 // Principals returns the access holders for one instance's port, sorted
@@ -304,6 +301,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		return nil, err
 	}
 
+	m.deriveRouteIdentityErrors()
 	terminals := m.routeTerminals()
 	users, err := m.deriveExports(terminals)
 	if err != nil {
@@ -322,26 +320,6 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
 	})
 	return m, nil
-}
-
-// routeTerminals records where credentials land for every entry point.
-// A route that forwards all the way through falls back to its last hop so
-// validation can still report it.
-func (m *Model) routeTerminals() map[string][]resolve.Hop {
-	out := make(map[string][]resolve.Hop)
-	for name := range m.g.Inventory().Routes {
-		hops := m.g.Hops(name)
-		terminals := make([]resolve.Hop, len(hops))
-		for i := len(hops) - 1; i >= 0; i-- {
-			terminals[i] = hops[i]
-			inst, _, ok := m.g.Program(hops[i].Instance, resolve.SkipBroken)
-			if i+1 < len(hops) && ok && !m.manifests[inst.Service].Terminates() {
-				terminals[i] = terminals[i+1]
-			}
-		}
-		out[name] = terminals
-	}
-	return out
 }
 
 func (m *Model) deriveRouteEdges(links linkEnds, terminals map[string][]resolve.Hop) error {

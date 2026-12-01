@@ -1,0 +1,4 @@
+auth: per-principal
+template: config.tmpl
+defaults: document
+output: gate.txt

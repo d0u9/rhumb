@@ -1,0 +1,4 @@
+entrance=192.0.2.20:443
+https://push.example.com
+exit=host-b/gate-01:web:8090
+alice-default=synthetic-alice-token

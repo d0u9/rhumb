@@ -438,24 +438,14 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 // upstreamVia resolves the upstream instance reads across edge.
 func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.UpstreamDecls) (map[string]any, error) {
 
-	// An instance whose own service forwards holds no credential at the hop
-	// it dials: derive granted it none, and there is no file under it. It
-	// reads an address and a port and moves bytes between them. See
-	// docs/inventory.md#a-service-that-forwards.
-	relaying := m.Data.Derived.Forwards(instance)
+	passesIdentity := m.Data.Derived.PassesIdentity(instance)
 
 	g, granted := m.Data.Derived.UpstreamAccess(*edge)
 	group, slot, account := g.Principal.Group, g.Principal.Slot, g.Principal.Name
 
-	// Where the credential comes from. It is the hop this instance dials for
-	// every ordinary edge, and the hop behind it when that one forwards: a
-	// relay terminates nothing, so a client dials one machine and
-	// authenticates against another. derive resolved which, and reading
-	// Terminal here is the whole of the difference.
+	// The terminal hop owns the credential when identity passes beyond the entry.
 	creds := edge.TerminalHop()
 
-	// derive grants nothing to a forwarder or at a port that authenticates
-	// nobody, so there is a credential to read exactly when there is a grant.
 	var secret string
 	if m.SecretsDir != "" && granted {
 		v, err := secretstore.ReadValue(m.SecretsDir, secretstore.Path{
@@ -490,7 +480,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// question asked here is what this target declared, not what the hop it
 	// reaches happens to publish. A reverse proxy in front of a web service
 	// declares nothing and is handed nothing.
-	if wants.Wants(confgen.UpstreamShared) && m.SecretsDir != "" && !relaying {
+	if wants.Wants(confgen.UpstreamShared) && m.SecretsDir != "" && !passesIdentity {
 		handed := destinationSelf(m, creds.Instance, creds.Port)
 		own, err := secretstore.ReadSelf(m.SecretsDir, m.secretID(creds.Instance))
 		if err != nil {
@@ -523,13 +513,9 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 			out["values"] = map[string]any{}
 		}
 	}
-	// A forwarded chain has two ends, and a client's file needs both: it
-	// dials the relay's address and port, and everything else about the
-	// connection — the name on the certificate it must ask for, the name
-	// the protocol is published under — belongs to the hop that terminates
-	// it. Only written when the two differ, so a template can tell a
-	// forwarded route from an ordinary one by asking whether it is there.
-	if creds.Instance != edge.To.Instance {
+	// Keep the entrance address while exposing the credential hop's endpoint
+	// separately for clients that need its published name.
+	if creds.Instance != "" && creds != edge.To {
 		exit := map[string]any{"instance": creds.Instance, "port": creds.Port}
 		if to := m.programByID(creds.Instance); to != nil {
 			exit["number"] = to.Ports[creds.Port].Number

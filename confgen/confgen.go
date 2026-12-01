@@ -59,6 +59,12 @@ const (
 	AuthNone         = "none"
 )
 
+// Identity values describe whose identity a hop presents to its upstream.
+const (
+	IdentityOwn    = "own"
+	IdentityCaller = "caller"
+)
+
 // DefaultsFilename is the defaults file inside every service directory.
 const DefaultsFilename = "defaults.yaml"
 
@@ -213,13 +219,22 @@ type Manifest struct {
 	// it moves bytes from one of its ports to the hop that follows it and
 	// reads none of them. A relay in front of a server in another country is
 	// this, and it is a different thing from a reverse proxy, which
-	// terminates one connection and opens another. What it changes is where
-	// a client's credential comes from: the client dials this instance's
-	// address and authenticates against the hop behind it, so nothing here
-	// holds an account, and a route entering here is written out as the
-	// service that ends it. See
-	// docs/inventory.md#a-service-that-forwards.
+	// terminates one connection and opens another. A forwarder always
+	// passes its caller's identity: the client dials this instance's address
+	// and authenticates against the hop behind it, so nothing here holds an
+	// account. See docs/inventory.md#how-a-hop-treats-its-caller.
 	Forwards bool `yaml:"forwards"`
+	// Identity is whose identity an instance presents to the hop it dials.
+	// IdentityOwn, the default, makes the instance a principal there: a
+	// service that terminates a connection and opens its own. IdentityCaller
+	// is a service that terminates the connection, for TLS or dispatch by
+	// name, but hands the caller's credential on unread, as a reverse proxy
+	// in front of a per-principal web service does: the caller holds the
+	// account at the hop behind it, and this instance holds none. It is a
+	// statement about credentials only; addresses, names and the proxy's own
+	// self secrets are unchanged. See
+	// docs/inventory.md#how-a-hop-treats-its-caller.
+	Identity string `yaml:"identity"`
 	// Dispatch is DispatchName or DispatchPort: how an instance that is the
 	// entrance for several routes tells one from another. It is read only
 	// for a service declaring Downstreams: DownstreamsMany, and writing it
@@ -274,10 +289,8 @@ func (m Manifest) LinkAuthenticates() bool {
 	return m.LinkTo() && m.Link.To.Auth == AuthPerPrincipal
 }
 
-// Terminates reports whether an instance of this service is the end of what
-// a client connects to, which every service but a forwarder is. The receiver
-// is a value for the same reason FansOut's is.
-func (m Manifest) Terminates() bool { return !m.Forwards }
+// PassesIdentity reports whether the upstream receives the caller's identity.
+func (m Manifest) PassesIdentity() bool { return m.Forwards || m.Identity == IdentityCaller }
 
 // Renders is every file an instance of this service writes, in the order
 // written. It is the one place the two forms of the declaration meet, so
@@ -866,6 +879,9 @@ func loadManifest(path string) (*Manifest, error) {
 	if m.Forwards && len(m.Self) > 0 {
 		return nil, fmt.Errorf("parsing %s: forwards and self: a service that terminates nothing holds no credential", path)
 	}
+	if err := checkIdentity(path, m); err != nil {
+		return nil, err
+	}
 	// An unrecognised dispatch would read as "by name" and quietly put a
 	// relay's downstreams behind a published name none of them has.
 	switch m.Dispatch {
@@ -903,4 +919,20 @@ func loadManifest(path string) (*Manifest, error) {
 type DialDecl struct {
 	Service string `yaml:"service"`
 	Port    string `yaml:"port"`
+}
+
+// checkIdentity checks the identity policy after the transport restrictions.
+func checkIdentity(path string, m Manifest) error {
+	switch m.Identity {
+	case "", IdentityOwn, IdentityCaller:
+	default:
+		return fmt.Errorf("parsing %s: identity %q is not %q or %q", path, m.Identity, IdentityOwn, IdentityCaller)
+	}
+	if m.Forwards && m.Identity == IdentityOwn {
+		return fmt.Errorf("parsing %s: forwards and identity %q: a forwarder passes its caller's identity", path, m.Identity)
+	}
+	if m.Identity == IdentityCaller && m.Auth == AuthPerPrincipal {
+		return fmt.Errorf("parsing %s: identity %q and auth %q: a service passing its caller's identity authenticates nobody", path, m.Identity, m.Auth)
+	}
+	return nil
 }

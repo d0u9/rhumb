@@ -1,0 +1,1 @@
+hosts: {host-b: {endpoints: {internet: {address: 192.0.2.20}}}}

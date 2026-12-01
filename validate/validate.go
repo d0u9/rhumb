@@ -871,23 +871,10 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		}
 	}
 
-	// Rule 21: a route does not end on an instance that forwards. Such a
-	// route terminates nowhere: the last hop reads nothing it is given and
-	// has nowhere to pass it, and the client granted it would be handed a
-	// file with an address and no account, since the account belongs to the
-	// hop that ends the chain and there is none.
+	// Rule 21: every route ends at a hop that owns its identity.
 	for _, routeName := range routeNames {
-		hops := g.Hops(routeName)
-		if len(hops) == 0 {
-			continue
-		}
-		last := hops[len(hops)-1]
-		if last.Instance == "" {
-			continue // rule 4 already reported this hop.
-		}
-		if model.Forwards(last.Instance) {
-			add("route %q ends on %q, which forwards: a relay terminates nothing, so the route needs a hop after it",
-				routeName, last.Instance)
+		if err := model.RouteIdentityError(routeName); err != nil {
+			add("%s", err)
 		}
 	}
 
@@ -1108,10 +1095,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		if wants[confgen.UpstreamShared].Optional {
 			continue
 		}
-		// The port that hands the secrets out is the one the credential is
-		// at, which is the hop behind a relay rather than the relay itself:
-		// a forwarder holds nothing to hand over. See
-		// docs/inventory.md#a-service-that-forwards.
+		// Shared secrets belong to the hop that owns the credential.
 		to := e.TerminalHop()
 		if len(portSelf[to.Instance][to.Port]) > 0 {
 			continue

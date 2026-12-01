@@ -1,0 +1,4 @@
+self={{ secret "example-key" }}
+{{- range downstreams }}
+{{ .Published }} -> {{ .Address }}:{{ .Number }}
+{{- end }}

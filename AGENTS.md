@@ -56,7 +56,7 @@ named where one exists; a missing guard is not permission.
   instance and a process share `Program`. Guarded by
   `internal/shape/kinds_test.go`. `Root.Clone` is the one deep copy of an
   inventory; `inventory/clone_test.go` checks it shares nothing.
-- `confgen` reads service manifests.
+- `confgen` reads service manifests, including a hop’s `identity` policy.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
@@ -246,8 +246,6 @@ in the change that fixes it.
 
 - `upstream` (a map), `dial` (`Downstream` with an account) and a link's
   `Peer` render one concept, reaching a port as oneself, in three shapes.
-- Route credentials follow `Terminates()`, so a hop that terminates the
-  connection always becomes the next hop's principal.
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle

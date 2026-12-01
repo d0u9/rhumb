@@ -699,7 +699,7 @@ func TestDerive_ProfilesWriteADeviceOutOncePerProfile(t *testing.T) {
 }
 
 // TestDerive_ForwarderIsDialedAndTheHopBehindItIsAuthenticatedAgainst pins
-// docs/inventory.md#a-service-that-forwards. A relay terminates
+// docs/inventory.md#how-a-hop-treats-its-caller. A relay terminates
 // nothing, so a route entering one is written out as the service that ends
 // it, the grant belongs to that service's port, and the edge carries both
 // ends: what the client dials and what it authenticates against.

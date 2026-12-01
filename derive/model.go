@@ -123,12 +123,10 @@ func (m *Model) manifestOf(instance string) (confgen.Manifest, bool) {
 	return manifest, ok
 }
 
-// Forwards reports whether instance's service moves bytes through without
-// terminating them. It is read from the service, so an instance does not
-// become a relay by accident of where it sits in a route.
-func (m *Model) Forwards(instance string) bool {
+// PassesIdentity reports whether the service presents its caller's identity.
+func (m *Model) PassesIdentity(instance string) bool {
 	manifest, _ := m.manifestOf(instance)
-	return manifest.Forwards
+	return manifest.PassesIdentity()
 }
 
 // FansOut reports whether instance's service declares that one instance is
@@ -177,10 +175,13 @@ func (m *Model) ResolveAddress(from inventory.Program, fromNode inventory.Node, 
 	return programAddress(m.g.Inventory(), from, fromNode, to, toNode)
 }
 
-// Empty is a model of g holding no derived facts, for checking what needs
-// none, as validate's tests do of roots that do not derive.
+// Empty is a model of g holding no derived facts except the route identity
+// errors, for checking what needs no more, as validate's tests do of roots
+// that do not derive.
 func Empty(g *resolve.Graph, manifests map[string]confgen.Manifest) *Model {
-	return &Model{g: g, manifests: manifests}
+	m := &Model{g: g, manifests: manifests}
+	m.deriveRouteIdentityErrors()
+	return m
 }
 
 // TerminalHop is the hop the edge's source authenticates against.
