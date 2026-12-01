@@ -30,17 +30,11 @@ func Snapshot(out io.Writer, o Options, snapshot func(before, after engine.Loade
 // plan builds the preview; applying words the report for an Apply. snapshot
 // also receives every reference the preview rewrote, for the file writer.
 func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded, changes []resolve.Change) bool) error {
+	if err := checkPlanRequest(o); err != nil {
+		return err
+	}
 	root := o.Root
-	if root == "" {
-		return errors.New("no generator root given")
-	}
 	oldID, newID := o.Node.From, o.Node.To
-	networkChanges, instanceChanges, routeChanges, publishedChanges, hostChanges := o.Networks, o.Instances, o.Routes, o.Published, o.Hosts
-
-	if oldID == newID && len(networkChanges) == 0 && len(instanceChanges) == 0 && len(routeChanges) == 0 && len(publishedChanges) == 0 && len(hostChanges) == 0 {
-		return errors.New("give a new node ID, network name, or address")
-	}
-
 	l, err := engine.Load(root)
 	if err != nil {
 		return err
@@ -48,55 +42,147 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) != 0 {
 		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
 	}
+	edit, err := editMigrationInventory(l, o)
+	if err != nil {
+		return err
+	}
+	newLoaded, err := deriveMigrationTarget(l, edit.inv)
+	if err != nil {
+		return err
+	}
+	if snapshot != nil && snapshot(l, newLoaded, edit.changes) {
+		return nil
+	}
 
-	// The preview edits one deep copy; the loaded snapshot stays the source
-	// for the before/after diff.
-	inv := l.Inv.Clone()
+	if _, err := parseMigrationScenario(o.Scenario); err != nil {
+		return err
+	}
+	before := l.Inv.Nodes[edit.index]
+	rep := newMigrationReport(o, applying, before, edit)
+	rep.Edges = migrationEdgeChanges(l.Derived, newLoaded.Derived, oldID, newID)
+	rep.Work = compareMigrationTargets(rep, l, newLoaded, root, o.Secrets, oldID, newID)
+	compareMigrationSecrets(rep, l, newLoaded)
+	migrationDNSReview(rep, l, newLoaded, oldID, newID, oldID != newID || len(o.Networks) != 0 || len(o.Hosts) != 0, o.Instances)
+	if err := reportServiceReferences(rep, root, oldID, before, o.Networks, o.Instances, o.Routes, o.Hosts); err != nil {
+		return err
+	}
+	renames := map[string]string{}
+	for _, change := range o.Instances {
+		renames[change.From] = change.To
+	}
+	rep.Procedure = buildMigrationProcedure(l, newLoaded, oldID, newID, root, o.Secrets, o.Scenario, renames)
+	_, err = out.Write(rep.markdown())
+	return err
+}
+
+// checkPlanRequest refuses a request with no root or nothing to change.
+func checkPlanRequest(o Options) error {
+	if o.Root == "" {
+		return errors.New("no generator root given")
+	}
+	if o.Node.From == o.Node.To && len(o.Networks) == 0 && len(o.Instances) == 0 && len(o.Routes) == 0 && len(o.Published) == 0 && len(o.Hosts) == 0 {
+		return errors.New("give a new node ID, network name, or address")
+	}
+	return nil
+}
+
+// plannedEdit is the edited copy of the inventory and the references each
+// requested change rewrote.
+type plannedEdit struct {
+	inv           *inventory.Root
+	index         int
+	changes       []resolve.Change
+	networkRefs   map[string][]string
+	publishedRefs map[string]string
+	instanceRefs  map[string][]string
+	routeRefs     map[string][]string
+}
+
+// editMigrationInventory applies every requested change to one deep copy;
+// the loaded snapshot stays the source for the before/after diff.
+func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
+	oldID, newID := o.Node.From, o.Node.To
+	edit := plannedEdit{inv: l.Inv.Clone(), networkRefs: map[string][]string{}}
+	inv := edit.inv
+	index, err := findMigrationNode(inv, oldID, newID)
+	if err != nil {
+		return edit, err
+	}
+	edit.index = index
+	if err := checkNetworkChanges(l.Inv, inv, l.Inv.Nodes[index], oldID, o.Networks); err != nil {
+		return edit, err
+	}
+	if err := applyHostChanges(inv, index, o.Hosts); err != nil {
+		return edit, err
+	}
+	for _, change := range o.Networks {
+		if change.From != change.To {
+			var renamed []resolve.Change
+			edit.networkRefs[change.From], renamed, err = renameInventoryNetwork(inv, change.From, change.To)
+			if err != nil {
+				return edit, err
+			}
+			edit.changes = append(edit.changes, renamed...)
+		}
+	}
+	scoped := scopedRouteRenames(inv, oldID, newID)
+	edit.changes = append(edit.changes, renameMigrationNode(inv, index, newID)...)
+	moveMigrationNodeFile(inv, index, oldID, newID)
+	if edit.publishedRefs, err = renameMigrationPublished(inv, l.Resolved, index, oldID, o.Published); err != nil {
+		return edit, err
+	}
+	var renamed []resolve.Change
+	if edit.instanceRefs, renamed, err = renameMigrationInstances(inv, l.Resolved, index, oldID, o.Instances); err != nil {
+		return edit, err
+	}
+	edit.changes = append(edit.changes, renamed...)
+	if _, renamed, err = renameMigrationRoutes(inv, scoped); err != nil {
+		return edit, err
+	}
+	edit.changes = append(edit.changes, renamed...)
+	if edit.routeRefs, renamed, err = renameMigrationRoutes(inv, o.Routes); err != nil {
+		return edit, err
+	}
+	edit.changes = append(edit.changes, renamed...)
+	return edit, nil
+}
+
+// findMigrationNode is the index of the node being moved, refusing a
+// destination ID another node already has.
+func findMigrationNode(inv *inventory.Root, oldID, newID string) (int, error) {
 	index := -1
 	for i := range inv.Nodes {
 		if inv.Nodes[i].ID == oldID {
 			index = i
 		}
 		if newID != oldID && inv.Nodes[i].ID == newID {
-			return fmt.Errorf("node %q already exists", newID)
+			return -1, fmt.Errorf("node %q already exists", newID)
 		}
 	}
 	if index < 0 {
-		return fmt.Errorf("node %q not found", oldID)
+		return -1, fmt.Errorf("node %q not found", oldID)
 	}
-	before := l.Inv.Nodes[index]
-	// Validate the whole set against the original names before any rename.
-	// This rejects ambiguous chains and swaps such as A -> B, B -> C.
-	for _, change := range networkChanges {
+	return index, nil
+}
+
+// checkNetworkChanges validates the whole set against the original names
+// before any rename, rejecting ambiguous chains and swaps such as A -> B,
+// B -> C.
+func checkNetworkChanges(original, inv *inventory.Root, before inventory.Node, oldID string, changes []Rename) error {
+	for _, change := range changes {
 		if !migrationNodeNetworks(inv, before)[change.From] {
 			return fmt.Errorf("node %q has no address on network %q", oldID, change.From)
 		}
-		if change.From != change.To {
-			for _, name := range l.Inv.Networks {
-				if name == change.To {
-					return fmt.Errorf("network %q already exists", change.To)
-				}
-			}
+		if change.From != change.To && slices.Contains(original.Networks, change.To) {
+			return fmt.Errorf("network %q already exists", change.To)
 		}
 	}
-	if err := applyHostChanges(inv, index, hostChanges); err != nil {
-		return err
-	}
-	renamedRefs := map[string][]string{}
-	var changes []resolve.Change
-	for _, change := range networkChanges {
-		if change.From != change.To {
-			var renamed []resolve.Change
-			renamedRefs[change.From], renamed, err = renameInventoryNetwork(inv, change.From, change.To)
-			if err != nil {
-				return err
-			}
-			changes = append(changes, renamed...)
-		}
-	}
-	scoped := scopedRouteRenames(inv, oldID, newID)
-	changes = append(changes, renameMigrationNode(inv, index, newID)...)
-	// A node's file is named after it, so a renamed node moves to a new file.
+	return nil
+}
+
+// moveMigrationNodeFile points a renamed node, and everything authored in
+// its file, at the new file: a node's file is named after it.
+func moveMigrationNodeFile(inv *inventory.Root, index int, oldID, newID string) {
 	if oldPath := inv.Nodes[index].Path; oldID != newID && oldPath != "" {
 		newPath := filepath.Join(filepath.Dir(oldPath), newID+".yaml")
 		node := &inv.Nodes[index]
@@ -117,78 +203,64 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 			}
 		}
 	}
-	publishedRefs, err := renameMigrationPublished(inv, l.Resolved, index, oldID, publishedChanges)
-	if err != nil {
-		return err
-	}
-	instanceRefs, renamed, err := renameMigrationInstances(inv, l.Resolved, index, oldID, instanceChanges)
-	if err != nil {
-		return err
-	}
-	changes = append(changes, renamed...)
-	_, renamed, err = renameMigrationRoutes(inv, scoped)
-	if err != nil {
-		return err
-	}
-	changes = append(changes, renamed...)
-	routeRefs, renamed, err := renameMigrationRoutes(inv, routeChanges)
-	if err != nil {
-		return err
-	}
-	changes = append(changes, renamed...)
+}
 
+// deriveMigrationTarget resolves and derives the edited inventory and
+// checks it. The original load passed Check and the service files have
+// not changed, so only the edited inventory can add problems.
+func deriveMigrationTarget(l engine.Loaded, inv *inventory.Root) (engine.Loaded, error) {
 	inv.ResolveHosts()
 	graph := resolve.Resolve(inv)
 	after, err := derive.Derive(graph, l.Manifests)
 	if err != nil {
-		return fmt.Errorf("target inventory cannot derive routes: %w", err)
+		return engine.Loaded{}, fmt.Errorf("target inventory cannot derive routes: %w", err)
 	}
 	newLoaded := l
 	newLoaded.Inv, newLoaded.Derived, newLoaded.Resolved = inv, after, graph
-	// The original load passed Check. Only the edited inventory can add
-	// problems; the service files have not changed.
 	newLoaded.Problems = inv.Problems
 	if issues := validate.Check(engine.CheckInput(newLoaded, nil)); len(issues) != 0 {
-		return fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
+		return engine.Loaded{}, fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
-	if snapshot != nil && snapshot(l, newLoaded, changes) {
-		return nil
-	}
+	return newLoaded, nil
+}
 
-	if _, err := parseMigrationScenario(o.Scenario); err != nil {
-		return err
-	}
-	rep := &migrationReport{OldID: oldID, NewID: newID, Root: root, Inventory: before.Path, Apply: applying}
+// newMigrationReport starts the report with one row per requested edit.
+func newMigrationReport(o Options, applying bool, before inventory.Node, edit plannedEdit) *migrationReport {
+	oldID, newID := o.Node.From, o.Node.To
+	rep := &migrationReport{OldID: oldID, NewID: newID, Root: o.Root, Inventory: before.Path, Apply: applying}
 	if oldID != newID {
 		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Node ID", Before: oldID, After: newID})
 	}
-	for _, c := range hostChanges {
+	for _, c := range o.Hosts {
 		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Host " + c.Kind + " " + hostChangeTarget(c), Before: c.From, After: c.To, Refs: []string{inventory.HostSource(before.Host)}})
 	}
-	for _, change := range networkChanges {
+	for _, change := range o.Networks {
 		if change.From != change.To {
-			rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Network name", Before: change.From, After: change.To, Refs: renamedRefs[change.From]})
+			rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Network name", Before: change.From, After: change.To, Refs: edit.networkRefs[change.From]})
 		}
 
 	}
-	renames := map[string]string{}
-	for _, change := range instanceChanges {
-		renames[change.From] = change.To
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Instance ID", Before: change.From, After: change.To, Refs: instanceRefs[change.From]})
+	for _, change := range o.Instances {
+		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Instance ID", Before: change.From, After: change.To, Refs: edit.instanceRefs[change.From]})
 	}
-	for _, change := range routeChanges {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Route name", Before: change.From, After: change.To, Refs: routeRefs[change.From]})
+	for _, change := range o.Routes {
+		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Route name", Before: change.From, After: change.To, Refs: edit.routeRefs[change.From]})
 		rep.NodeMatches = append(rep.NodeMatches, migrationTextMatch{Path: "routes.yaml", Kind: "route key", Term: change.From,
 			Text: "opaque instance values, deploy settings and service templates may use this route name as a key"})
 	}
-	for _, change := range publishedChanges {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Published name " + change.Instance + ":" + change.Port, Before: publishedRefs[change.key()], After: change.To})
+	for _, change := range o.Published {
+		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Published name " + change.Instance + ":" + change.Port, Before: edit.publishedRefs[change.key()], After: change.To})
 	}
+	return rep
+}
 
-	// The edge key denotes the same route connection across a node rename.
-	// A derived client ID starts with its node ID, so normalize that prefix.
+// migrationEdgeChanges lists every route connection whose address changed.
+// The edge key denotes the same connection across a node rename; a derived
+// client ID starts with its node ID, so that prefix is normalized.
+func migrationEdgeChanges(before, after *derive.Model, oldID, newID string) []migrationEdgeChange {
+	var out []migrationEdgeChange
 	oldEdges := map[string]derive.Edge{}
-	for edge := range l.Derived.Edges() {
+	for edge := range before.Edges() {
 		oldEdges[edgeKey(edge, oldID, newID)] = edge
 	}
 	newEdges := map[string]derive.Edge{}
@@ -206,18 +278,10 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		old, was := oldEdges[key]
 		new, is := newEdges[key]
 		if !was || !is || old.Address != new.Address || old.Network != new.Network || old.Port != new.Port {
-			rep.Edges = append(rep.Edges, migrationEdgeChange{Key: key, Before: edgeAddress(old, was), After: edgeAddress(new, is)})
+			out = append(out, migrationEdgeChange{Key: key, Before: edgeAddress(old, was), After: edgeAddress(new, is)})
 		}
 	}
-	rep.Work = compareMigrationTargets(rep, l, newLoaded, root, o.Secrets, oldID, newID)
-	compareMigrationSecrets(rep, l, newLoaded)
-	migrationDNSReview(rep, l, newLoaded, oldID, newID, oldID != newID || len(networkChanges) != 0 || len(hostChanges) != 0, instanceChanges)
-	if err := reportServiceReferences(rep, root, oldID, before, networkChanges, instanceChanges, routeChanges, hostChanges); err != nil {
-		return err
-	}
-	rep.Procedure = buildMigrationProcedure(l, newLoaded, oldID, newID, root, o.Secrets, o.Scenario, renames)
-	_, err = out.Write(rep.markdown())
-	return err
+	return out
 }
 
 // Report renders a migration report without applying it.

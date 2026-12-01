@@ -53,90 +53,94 @@ func (s migrationSecretSource) storedInstance(id string) string {
 // compareMigrationTargets uses the export renderer on each side. A failed
 // render is reported as unknown, never mistaken for an unchanged target.
 func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, root, secrets, oldID, newID string) []migrationTargetWork {
-	oldTargets := map[string]target.Target{}
-	newTargets := map[string]target.Target{}
-	for _, t := range target.List(before.Resolved, before.Derived) {
-		oldTargets[migrationTargetKey(t, oldID, newID)] = t
-	}
-	for _, t := range target.List(after.Resolved, after.Derived) {
-		newTargets[migrationTargetKey(t, newID, newID)] = t
-	}
-	keys := make([]string, 0, len(oldTargets)+len(newTargets))
-	seen := map[string]bool{}
-	for key := range oldTargets {
-		keys = append(keys, key)
-		seen[key] = true
-	}
+	oldTargets := migrationTargets(before, oldID, newID)
+	newTargets := migrationTargets(after, newID, newID)
+	keys := slices.Sorted(maps.Keys(oldTargets))
 	for key := range newTargets {
-		if !seen[key] {
+		if _, ok := oldTargets[key]; !ok {
 			keys = append(keys, key)
 		}
 	}
 	slices.Sort(keys)
 	source := engine.SecretsAt(secrets)
-	oldRenderer := engine.Renderer{Data: before, RootPath: root, Secrets: source}
-	newRenderer := engine.Renderer{Data: after, RootPath: root, Secrets: source}
-	if source != nil {
-		newRenderer.Secrets = migrationSecretSource{source: source, oldID: oldID, newID: newID}
+	c := migrationTargetComparison{
+		old:           engine.Renderer{Data: before, RootPath: root, Secrets: source},
+		new:           engine.Renderer{Data: after, RootPath: root, Secrets: source},
+		secretProblem: missingMigrationSecret(before, after, secrets),
 	}
-	secretProblem := missingMigrationSecret(before, after, secrets)
+	if source != nil {
+		c.new.Secrets = migrationSecretSource{source: source, oldID: oldID, newID: newID}
+	}
 	workDetails := []migrationTargetWork{}
 	for _, key := range keys {
 		old, hadOld := oldTargets[key]
 		newTarget, hasNew := newTargets[key]
-		item := newTarget
-		if !hasNew {
-			item = old
-		}
-		owner := item.Node
-		if owner == "" {
-			owner = item.User
-		}
-		change := migrationTargetChange{Owner: owner, Label: item.Service + "/" + inventory.LocalName(item.Instance)}
-		if secretProblem != "" {
-			change.Unknown = secretProblem
+		if change, work, ok := c.compare(old, hadOld, newTarget, hasNew); ok {
 			rep.Targets = append(rep.Targets, change)
-			workDetails = append(workDetails, migrationTargetWork{Target: item, Present: hasNew, Unknown: true})
-			continue
-		}
-		var oldFiles, newFiles []engine.File
-		var oldErr, newErr error
-		if hadOld {
-			oldFiles, oldErr = oldRenderer.RenderAll([]string{old.Instance})
-		}
-		if hasNew {
-			newFiles, newErr = newRenderer.RenderAll([]string{newTarget.Instance})
-		}
-		if oldErr != nil || newErr != nil {
-			change.Unknown = fmt.Sprintf("before: %s; after: %s", renderState(oldErr, hadOld), renderState(newErr, hasNew))
-			rep.Targets = append(rep.Targets, change)
-			workDetails = append(workDetails, migrationTargetWork{Target: item, Present: hasNew, Unknown: true})
-			continue
-		}
-		if !hadOld || !hasNew {
-			files, action := newFiles, "add"
-			if !hasNew {
-				files, action = oldFiles, "remove"
-			}
-			for _, file := range files {
-				if action == "add" {
-					change.Files = append(change.Files, migrationFileChange{Action: action, New: file.Path})
-				} else {
-					change.Files = append(change.Files, migrationFileChange{Action: action, Old: file.Path})
-				}
-			}
-			rep.Targets = append(rep.Targets, change)
-			workDetails = append(workDetails, migrationTargetWork{Target: item, Present: hasNew, Files: files})
-			continue
-		}
-		change.Files = compareExportFileChanges(oldFiles, newFiles)
-		if len(change.Files) != 0 {
-			rep.Targets = append(rep.Targets, change)
-			workDetails = append(workDetails, migrationTargetWork{Target: item, Present: true, Files: newFiles})
+			workDetails = append(workDetails, work)
 		}
 	}
 	slices.SortStableFunc(rep.Targets, func(a, b migrationTargetChange) int { return cmp.Compare(a.Owner, b.Owner) })
 	return workDetails
+}
+
+// migrationTargets keys a side's targets so the same target matches across
+// a node rename.
+func migrationTargets(l engine.Loaded, fromID, toID string) map[string]target.Target {
+	out := map[string]target.Target{}
+	for _, t := range target.List(l.Resolved, l.Derived) {
+		out[migrationTargetKey(t, fromID, toID)] = t
+	}
+	return out
+}
+
+// migrationTargetComparison renders one target on each side of a migration.
+type migrationTargetComparison struct {
+	old, new      engine.Renderer
+	secretProblem string
+}
+
+// compare reports what changes for one target, and false when nothing
+// does.
+func (c migrationTargetComparison) compare(old target.Target, hadOld bool, newTarget target.Target, hasNew bool) (migrationTargetChange, migrationTargetWork, bool) {
+	item := newTarget
+	if !hasNew {
+		item = old
+	}
+	change := migrationTargetChange{Owner: cmp.Or(item.Node, item.User), Label: item.Service + "/" + inventory.LocalName(item.Instance)}
+	unknown := migrationTargetWork{Target: item, Present: hasNew, Unknown: true}
+	if c.secretProblem != "" {
+		change.Unknown = c.secretProblem
+		return change, unknown, true
+	}
+	var oldFiles, newFiles []engine.File
+	var oldErr, newErr error
+	if hadOld {
+		oldFiles, oldErr = c.old.RenderAll([]string{old.Instance})
+	}
+	if hasNew {
+		newFiles, newErr = c.new.RenderAll([]string{newTarget.Instance})
+	}
+	if oldErr != nil || newErr != nil {
+		change.Unknown = fmt.Sprintf("before: %s; after: %s", renderState(oldErr, hadOld), renderState(newErr, hasNew))
+		return change, unknown, true
+	}
+	if !hadOld || !hasNew {
+		files, action := newFiles, "add"
+		if !hasNew {
+			files, action = oldFiles, "remove"
+		}
+		for _, file := range files {
+			if action == "add" {
+				change.Files = append(change.Files, migrationFileChange{Action: action, New: file.Path})
+			} else {
+				change.Files = append(change.Files, migrationFileChange{Action: action, Old: file.Path})
+			}
+		}
+		return change, migrationTargetWork{Target: item, Present: hasNew, Files: files}, true
+	}
+	change.Files = compareExportFileChanges(oldFiles, newFiles)
+	return change, migrationTargetWork{Target: item, Present: true, Files: newFiles}, len(change.Files) != 0
 }
 
 func missingMigrationSecret(before, after engine.Loaded, secrets string) string {

@@ -297,16 +297,30 @@ func migrationArchiveName(target string) string {
 func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationAttentionItem) {
 	p := r.Procedure
 	replace := p.Scenario == Replace
-	label := func(run migrationRuntime) string {
-		return mdCode(run.Service + "/" + inventory.LocalName(run.Instance))
-	}
-	oldDir := func(run migrationRuntime) string {
-		return "$M/old/" + r.OldID + "/" + run.Service + "/" + inventory.LocalName(run.Instance)
-	}
-	newDir := func(run migrationRuntime) string {
-		return "$M/new/" + r.NewID + "/" + run.Service + "/" + inventory.LocalName(run.Instance)
-	}
+	r.writeProcedureIntro(b, replace)
+	r.writeStopPhase(b, replace)
+	r.writeBackupPhase(b, replace)
+	r.writeManualPhase(b, attention, replace)
+	r.writeImportPhase(b, replace)
+	r.writeStartPhase(b, replace)
+	r.writeVerifyPhase(b)
+	writeRollback(b, replace)
+}
 
+func migrationRunLabel(run migrationRuntime) string {
+	return mdCode(run.Service + "/" + inventory.LocalName(run.Instance))
+}
+
+func (r *migrationReport) migrationOldDir(run migrationRuntime) string {
+	return "$M/old/" + r.OldID + "/" + run.Service + "/" + inventory.LocalName(run.Instance)
+}
+
+func (r *migrationReport) migrationNewDir(run migrationRuntime) string {
+	return "$M/new/" + r.NewID + "/" + run.Service + "/" + inventory.LocalName(run.Instance)
+}
+
+func (r *migrationReport) writeProcedureIntro(b *bytes.Buffer, replace bool) {
+	p := r.Procedure
 	if replace {
 		b.WriteString("\n**Scenario: replace with a new machine.** The new host starts empty; data travels as an archive and phase 4 imports it.\n")
 		b.WriteString("\nCommands run on the **workstation** holding the generator root, the **old host** and the **new host**.")
@@ -316,8 +330,11 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	}
 	b.WriteString(" `$M` is the working directory on the hosts:\n\n```sh\nM=~/rhumb-migration\n```\n")
 	fmt.Fprintf(b, "\nInventory addresses — before: %s; after: %s.\n", migrationInline(p.OldAddresses), migrationInline(p.NewAddresses))
+}
 
-	// Phase 1.
+// writeStopPhase is phase 1: take services offline on the old host.
+func (r *migrationReport) writeStopPhase(b *bytes.Buffer, replace bool) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 1 — Take services offline (old host)\n\nOn the workstation, check the inventory and export the bundle the old host runs from:\n\n```sh\n")
 	fmt.Fprintf(b, "rhumb check\nrhumb export node:%s --to %s --yes\nssh OLD_HOST 'mkdir -p ~/rhumb-migration/old'\nrsync -a %s/ OLD_HOST:rhumb-migration/old/\n```\n\nDo this before applying the plan: once applied, the inventory no longer has the old node to export. Keep the trailing `/` on the rsync source, or the bundle lands one directory deeper than the paths below.\n", shellQuote(r.OldID), shellQuote(p.OldBundle), shellQuote(p.OldBundle))
 	b.WriteString("\nOn the old host, record what runs, then stop each instance. Jobs stop before the services they read. Each block saves the container's mounts first: `uninstall.sh` removes the container, and with it Docker's record of where the data lives.\n\n```sh\nmkdir -p \"$M/data\"\ndocker ps --format '{{.Names}}\\t{{.Status}}' > \"$M/data/docker-ps.txt\"\n```\n")
@@ -325,7 +342,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 		if !run.Script {
 			continue
 		}
-		fmt.Fprintf(b, "\n%s%s\n\n```sh\nmkdir -p \"$M/data/%s\"\n", label(run), migrationJobLabel(run), run.Instance)
+		fmt.Fprintf(b, "\n%s%s\n\n```sh\nmkdir -p \"$M/data/%s\"\n", migrationRunLabel(run), migrationJobLabel(run), run.Instance)
 		for _, container := range run.Containers {
 			// A container that was never created, or already removed, has
 			// no mounts to record; say so rather than fail on an empty ID.
@@ -337,7 +354,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 		if run.Problem != "" {
 			fmt.Fprintf(b, "# containers unknown (%s): save `docker inspect` of each by hand\n", run.Problem)
 		}
-		fmt.Fprintf(b, "(cd \"%s\" && ./uninstall.sh)\n```\n", oldDir(run))
+		fmt.Fprintf(b, "(cd \"%s\" && ./uninstall.sh)\n```\n", r.migrationOldDir(run))
 	}
 	if len(p.Old) == 0 {
 		b.WriteString("\nNo managed runtime instance runs on this node.\n")
@@ -345,7 +362,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	b.WriteString("\n")
 	for _, run := range p.Old {
 		if !run.Script {
-			fmt.Fprintf(b, "- [ ] %s: %s. Stop it with its own service manager.\n", label(run), run.Problem)
+			fmt.Fprintf(b, "- [ ] %s: %s. Stop it with its own service manager.\n", migrationRunLabel(run), run.Problem)
 		}
 	}
 	b.WriteString("- [ ] `docker ps` lists none of the stopped containers.\n- [ ] Check what each `uninstall.sh` left behind. Each prints a `Preserved:` line naming what it did not delete. Phase 2 archives container mounts only, so compare each path on that line with the mount sources:\n\n  ```sh\n  cut -d'|' -f2 \"$M\"/data/*/*.mounts | sort -u\n  ```\n\n  A path in this list is archived in phase 2. A path not in it, such as a deploy key under `~/.ssh` or a web root outside the container, is not; ")
@@ -354,8 +371,11 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	} else {
 		b.WriteString("it stays where it is on this machine, so a copy is only a safeguard against a damaged disk.\n")
 	}
+}
 
-	// Phase 2.
+// writeBackupPhase is phase 2: back up data on the old host.
+func (r *migrationReport) writeBackupPhase(b *bytes.Buffer, replace bool) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 2 — Back up data (old host)\n\nArchive every mount under its path inside the container, which is the same on both sides.")
 	if replace {
 		b.WriteString(" A bind mount of large shared storage (media, home directories) can be left out when the new host mounts the same storage.\n")
@@ -369,7 +389,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 			continue
 		}
 		backups++
-		fmt.Fprintf(b, "\n%s\n\n```sh\ncd \"$M/data/%s\"\n", label(run), run.Instance)
+		fmt.Fprintf(b, "\n%s\n\n```sh\ncd \"$M/data/%s\"\n", migrationRunLabel(run), run.Instance)
 		for _, mount := range run.Mounts {
 			fmt.Fprintf(b, "sudo tar -C \"$(awk -F'|' '$3==\"%s\"{print $2}' *.mounts)\" -czpf %s .  # %s\n", mount.Target, migrationArchiveName(mount.Target), mount.Type)
 		}
@@ -381,16 +401,19 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	for _, run := range p.Old {
 		for _, service := range run.OnDemand {
 			if len(service.Mounts) != 0 {
-				fmt.Fprintf(b, "\n- [ ] %s: on-demand service %s alone mounts %s, which no `.mounts` record locates. Find the source in its `compose.yaml` under `$M/old` and archive it by hand.\n", label(run), mdCode(service.Service), migrationInline(service.Mounts))
+				fmt.Fprintf(b, "\n- [ ] %s: on-demand service %s alone mounts %s, which no `.mounts` record locates. Find the source in its `compose.yaml` under `$M/old` and archive it by hand.\n", migrationRunLabel(run), mdCode(service.Service), migrationInline(service.Mounts))
 			}
 		}
 		if run.Script && run.Problem != "" {
-			fmt.Fprintf(b, "\n- [ ] %s: mounts unknown (%s). Back it up by hand from its `.mounts` record.\n", label(run), run.Problem)
+			fmt.Fprintf(b, "\n- [ ] %s: mounts unknown (%s). Back it up by hand from its `.mounts` record.\n", migrationRunLabel(run), run.Problem)
 		}
 	}
 	b.WriteString("\nPack it, then copy the archive off this machine:\n\n```sh\nsudo tar -C ~ -czpf ~/rhumb-migration-data.tgz rhumb-migration/data\nsha256sum ~/rhumb-migration-data.tgz\n```\n")
+}
 
-	// Phase 3.
+// writeManualPhase is phase 3: the manual work between the hosts.
+func (r *migrationReport) writeManualPhase(b *bytes.Buffer, attention []migrationAttentionItem, replace bool) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 3 — Manual work\n\n")
 	if len(attention) != 0 {
 		b.WriteString("- [ ] Resolve each item in [Needs attention](#2.%20Needs%20attention):\n")
@@ -413,8 +436,11 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 		b.WriteString("- [ ] Copy `~/rhumb-migration-data.tgz` to the new host, compare its `sha256sum`, and unpack it: `tar -C ~ -xzpf ~/rhumb-migration-data.tgz`.\n")
 	}
 	b.WriteString("- [ ] Review each generated `compose.yaml` and configuration file in the new bundle before running anything.\n")
+}
 
-	// Phase 4.
+// writeImportPhase is phase 4: import data on the new host.
+func (r *migrationReport) writeImportPhase(b *bytes.Buffer, replace bool) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 4 — Import data (new host)\n\n")
 	imports := 0
 	if replace {
@@ -425,7 +451,7 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 				continue
 			}
 			imports++
-			fmt.Fprintf(b, "\n%s\n\n```sh\n(cd \"%s\" && ./install.sh)\ndocker stop %s\ncd \"$M/data/%s\"\n", label(run), newDir(run), migrationRefs(run.Containers), old.Instance)
+			fmt.Fprintf(b, "\n%s\n\n```sh\n(cd \"%s\" && ./install.sh)\ndocker stop %s\ncd \"$M/data/%s\"\n", migrationRunLabel(run), r.migrationNewDir(run), migrationRefs(run.Containers), old.Instance)
 			for _, container := range run.Containers {
 				fmt.Fprintf(b, "docker inspect -f %s %s > %s.new-mounts\n", migrationMountsFormat, container.Ref, container.Name)
 			}
@@ -440,37 +466,43 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 	} else if imports == 0 {
 		b.WriteString("\nNo container mount to import.\n")
 	}
+}
 
-	// Phase 5.
+// writeStartPhase is phase 5: start services on the new host.
+func (r *migrationReport) writeStartPhase(b *bytes.Buffer, replace bool) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 5 — Start services (new host)\n\nListening services start before the jobs that read them.\n")
 	for _, run := range p.New {
 		if !run.Script {
 			continue
 		}
-		fmt.Fprintf(b, "\n%s%s\n\n```sh\n", label(run), migrationJobLabel(run))
+		fmt.Fprintf(b, "\n%s%s\n\n```sh\n", migrationRunLabel(run), migrationJobLabel(run))
 		if old := migrationOldRuntime(p, run.Instance); replace && old != nil && len(old.Mounts) != 0 && len(run.Containers) != 0 {
 			fmt.Fprintf(b, "docker start %s  # installed in phase 4\n", migrationRefs(run.Containers))
 		} else {
-			fmt.Fprintf(b, "(cd \"%s\" && ./install.sh)\n", newDir(run))
+			fmt.Fprintf(b, "(cd \"%s\" && ./install.sh)\n", r.migrationNewDir(run))
 		}
 		b.WriteString("```\n")
 	}
 	b.WriteString("\n")
 	for _, run := range p.New {
 		if !run.Script {
-			fmt.Fprintf(b, "- [ ] %s: %s. Start it with its own service manager.\n", label(run), run.Problem)
+			fmt.Fprintf(b, "- [ ] %s: %s. Start it with its own service manager.\n", migrationRunLabel(run), run.Problem)
 		}
 	}
 	r.writeOtherTargets(b)
+}
 
-	// Phase 6.
+// writeVerifyPhase is phase 6: verify the new host.
+func (r *migrationReport) writeVerifyPhase(b *bytes.Buffer) {
+	p := r.Procedure
 	b.WriteString("\n### Phase 6 — Verify\n\nOn the new host:\n\n")
 	for _, run := range p.New {
 		for _, container := range run.Containers {
 			fmt.Fprintf(b, "- [ ] %s is up and its log is clean: `docker ps --filter %s`, `docker logs --tail 50 %s`\n", mdCode(container.Name), container.Filter, container.Ref)
 		}
 		if len(run.Containers) == 0 {
-			fmt.Fprintf(b, "- [ ] %s runs\n", label(run))
+			fmt.Fprintf(b, "- [ ] %s runs\n", migrationRunLabel(run))
 		}
 	}
 	if len(p.Probe) != 0 {
@@ -490,7 +522,9 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 		}
 	}
 	b.WriteString("\n- [ ] Each job ran once and wrote what it should; check its logs.\n- [ ] Data is complete: log in, open recent items, compare counts with `$M/data/docker-ps.txt` and what you remember of the old host.\n- [ ] `rhumb check` reports nothing unexpected.\n")
+}
 
+func writeRollback(b *bytes.Buffer, replace bool) {
 	b.WriteString("\n### Rollback\n\n1. Stop the new services with their `uninstall.sh`.\n2. Restore the inventory from the `.rhumb-migration-backup-*` directory the apply result printed.\n")
 	if replace {
 		b.WriteString("3. Bring the old machine back; its disks were not touched.\n4. Reinstall from the old bundle in `$M/old`.\n")

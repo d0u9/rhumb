@@ -14,15 +14,7 @@ import (
 const maxFunctionLines = 80
 
 // These functions may only shrink. Delete an entry when it fits the limit.
-var lengthAllowlist = map[string]int{
-	"migrate.(*migrationReport).writeProcedure": 205,
-	"migrate.plan":                         190,
-	"migrate.Apply":                        128,
-	"migrate.(*migrationYAML).patchRoutes": 109,
-	"migrate.applyMigrationEdits":          107,
-	"migrate.migrationAlreadyApplied":      88,
-	"migrate.compareMigrationTargets":      86,
-}
+var lengthAllowlist = map[string]int{}
 
 // Flat table functions are exempt. Each entry must give its reason.
 var flatTables = map[string]string{}

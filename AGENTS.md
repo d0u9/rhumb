@@ -258,7 +258,8 @@ or launchd.
   copy per package. Guarded by `internal/shape/stdlib_test.go`.
 - A function stays within 80 lines, unless it is one flat table such as a
   template function map. Longer work is split into named steps that each
-  do one thing.
+  do one thing. Guarded by `internal/shape/length_test.go`, whose
+  allowlist is empty and lists any flat table by name with its reason.
 - Run `go test ./...`, `go vet ./...` and `gofmt -l .`. No real networks,
   credentials or deployments in tests or fixtures.
 
@@ -298,5 +299,4 @@ in the change that fixes it.
 - `secretstore.Mv` checks the target with `os.Stat` before `os.Rename`;
   a target appearing in between is overwritten. A no-replace rename needs
   per-platform syscalls.
-- 14 functions exceed 80 lines; the longest include `cli.Export`.
 - `examples/` and `docs/fixtures/` name real programs.

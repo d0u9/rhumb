@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -42,36 +43,64 @@ func Apply(out io.Writer, o Options) error {
 	if expected := o.ExpectedInputs; expected != "" && expected != migrationDigest(inputs) {
 		return errors.New("migration plan is stale: inventory or service files changed after preview")
 	}
-	var before, after engine.Loaded
-	var changes []resolve.Change
-	var report bytes.Buffer
-	err = plan(&report, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
-		before, after, changes = old, next, renamed
-		return false
-	})
+	preview, err := runMigrationPlan(o)
 	if err != nil {
 		return err
 	}
 	if err := checkMigrationInputDigests(root, inputs); err != nil {
 		return err
 	}
-	routes := o.Routes
-
-	edits, err := buildMigrationEdits(root, before, after, changes, routes)
+	edits, err := buildMigrationEdits(root, preview.before, preview.after, preview.changes, o.Routes)
 	if err != nil {
 		return err
 	}
-	secretCopies, err := planMigrationSecretCopies(before, after, o, o.Secrets)
+	secretCopies, err := planMigrationSecretCopies(preview.before, preview.after, o, o.Secrets)
 	if err != nil {
 		return err
 	}
-	if _, err := out.Write(report.Bytes()); err != nil {
+	if _, err := out.Write(preview.report.Bytes()); err != nil {
 		return err
 	}
 	if len(edits) == 0 && len(secretCopies) == 0 {
 		fmt.Fprintln(out, "No local inventory edits are needed.")
 		return nil
 	}
+	if approved, err := confirmMigration(out, o, edits, secretCopies); err != nil || !approved {
+		return err
+	}
+	if err := checkMigrationInputDigests(root, inputs); err != nil {
+		return err
+	}
+	after, verifiedCopies, err := recheckMigration(o, inputs, preview, edits, secretCopies)
+	if err != nil {
+		return err
+	}
+	return writeMigration(out, o, edits, after, verifiedCopies)
+}
+
+// migrationRun is one pass of plan: its report and the inventories and
+// reference rewrites it was built from.
+type migrationRun struct {
+	report        bytes.Buffer
+	before, after engine.Loaded
+	changes       []resolve.Change
+}
+
+func runMigrationPlan(o Options) (*migrationRun, error) {
+	run := &migrationRun{}
+	err := plan(&run.report, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
+		run.before, run.after, run.changes = old, next, renamed
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// confirmMigration lists what applying writes and asks. A decline is
+// reported here and returns false with no error.
+func confirmMigration(out io.Writer, o Options, edits []migrationEdit, secretCopies []migrationSecretCopy) (bool, error) {
 	if len(secretCopies) != 0 {
 		fmt.Fprintln(out, "Secret copies to create (old files stay for rollback):")
 		for _, copy := range secretCopies {
@@ -82,57 +111,57 @@ func Apply(out io.Writer, o Options) error {
 	for _, edit := range edits {
 		fmt.Fprintln(out, "  "+edit.path)
 	}
-	approved := false
-	if o.Confirm != nil {
-		approved, err = o.Confirm("Apply these local inventory edits? [y/N] ")
+	if o.Confirm == nil {
+		fmt.Fprintln(out, "Migration cancelled; no files changed.")
+		return false, nil
 	}
+	approved, err := o.Confirm("Apply these local inventory edits? [y/N] ")
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !approved {
 		fmt.Fprintln(out, "Migration cancelled; no files changed.")
-		return nil
 	}
+	return approved, nil
+}
 
-	if err := checkMigrationInputDigests(root, inputs); err != nil {
-		return err
-	}
-	// Rebuild after approval, before the first write. The preview and each
-	// replacement must still describe the same inventory and service files.
-	var rebuiltBefore, rebuiltAfter engine.Loaded
-	var rebuiltChanges []resolve.Change
-	var rebuilt bytes.Buffer
-	err = plan(&rebuilt, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
-		rebuiltBefore, rebuiltAfter, rebuiltChanges = old, next, renamed
-		return false
-	})
+// recheckMigration rebuilds the plan after approval, before the first
+// write: the preview, each replacement and each secret copy must still
+// describe the same inventory and service files.
+func recheckMigration(o Options, inputs map[string][32]byte, preview *migrationRun, edits []migrationEdit, secretCopies []migrationSecretCopy) (engine.Loaded, []migrationSecretCopy, error) {
+	rebuilt, err := runMigrationPlan(o)
 	if err != nil {
-		return err
+		return engine.Loaded{}, nil, err
 	}
-	if !bytes.Equal(report.Bytes(), rebuilt.Bytes()) {
-		return errors.New("migration plan is stale: preview changed before apply")
+	if !bytes.Equal(preview.report.Bytes(), rebuilt.report.Bytes()) {
+		return engine.Loaded{}, nil, errors.New("migration plan is stale: preview changed before apply")
 	}
-	rebuiltEdits, err := buildMigrationEdits(root, rebuiltBefore, rebuiltAfter, rebuiltChanges, routes)
+	rebuiltEdits, err := buildMigrationEdits(o.Root, rebuilt.before, rebuilt.after, rebuilt.changes, o.Routes)
 	if err != nil {
-		return err
+		return engine.Loaded{}, nil, err
 	}
 	if !reflect.DeepEqual(edits, rebuiltEdits) {
-		return errors.New("migration plan is stale: replacement files changed before apply")
+		return engine.Loaded{}, nil, errors.New("migration plan is stale: replacement files changed before apply")
 	}
-	if err := checkMigrationInputDigests(root, inputs); err != nil {
-		return err
+	if err := checkMigrationInputDigests(o.Root, inputs); err != nil {
+		return engine.Loaded{}, nil, err
 	}
-	verifiedCopies, err := planMigrationSecretCopies(rebuiltBefore, rebuiltAfter, o, o.Secrets)
+	verifiedCopies, err := planMigrationSecretCopies(rebuilt.before, rebuilt.after, o, o.Secrets)
 	if err != nil {
-		return err
+		return engine.Loaded{}, nil, err
 	}
 	if !sameMigrationSecretCopies(secretCopies, verifiedCopies) {
-		return errors.New("migration plan is stale: secret copies changed before apply")
+		return engine.Loaded{}, nil, errors.New("migration plan is stale: secret copies changed before apply")
 	}
-	if err := applyMigrationSecretCopies(o.Secrets, verifiedCopies); err != nil {
+	return rebuilt.after, verifiedCopies, nil
+}
+
+// writeMigration copies secrets, then replaces the inventory files.
+func writeMigration(out io.Writer, o Options, edits []migrationEdit, after engine.Loaded, secretCopies []migrationSecretCopy) error {
+	if err := applyMigrationSecretCopies(o.Secrets, secretCopies); err != nil {
 		return err
 	}
-	backupDir, err := applyMigrationEdits(root, edits, rebuiltAfter, os.Rename)
+	backupDir, err := applyMigrationEdits(o.Root, edits, after, os.Rename)
 	if err != nil {
 		if len(secretCopies) != 0 {
 			return fmt.Errorf("%w; verified secret copies remain for retry, old secrets remain untouched", err)
@@ -238,90 +267,123 @@ func applyMigrationEdits(root string, edits []migrationEdit, expected engine.Loa
 			_ = os.Remove(path)
 		}
 	}()
+	if err := stageMigrationEdits(root, backupDir, edits, staged); err != nil {
+		return backupDir, err
+	}
+	a := &migrationApply{root: root, backupDir: backupDir}
+	for _, edit := range edits {
+		if err := a.replaceEdit(edit, staged[edit.path], replace); err != nil {
+			return a.rollback(err)
+		}
+		delete(staged, edit.path)
+	}
+	if err := verifyAppliedMigration(root, expected); err != nil {
+		return a.rollback(err)
+	}
+	return backupDir, nil
+}
+
+// stageMigrationEdits backs up each original under backupDir and writes
+// each replacement to a synced temporary file beside it, recorded in
+// staged by edit path.
+func stageMigrationEdits(root, backupDir string, edits []migrationEdit, staged map[string]string) error {
 	for _, edit := range edits {
 		backup := filepath.Join(backupDir, edit.path)
 		if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
-			return backupDir, fmt.Errorf("creating backup for %s: %w", edit.path, err)
+			return fmt.Errorf("creating backup for %s: %w", edit.path, err)
 		}
 		if err := writeMigrationFile(backup, edit.original, edit.mode, true); err != nil {
-			return backupDir, fmt.Errorf("backing up %s: %w", edit.path, err)
+			return fmt.Errorf("backing up %s: %w", edit.path, err)
 		}
 		original := filepath.Join(root, edit.path)
 		temp, err := os.CreateTemp(filepath.Dir(original), ".rhumb-migration-*.tmp")
 		if err != nil {
-			return backupDir, err
+			return err
 		}
 		staged[edit.path] = temp.Name()
 		if err := temp.Chmod(edit.mode); err != nil {
 			_ = temp.Close()
-			return backupDir, err
+			return err
 		}
 		if _, err := temp.Write(edit.replaced); err != nil {
 			_ = temp.Close()
-			return backupDir, err
+			return err
 		}
 		if err := temp.Sync(); err != nil {
 			_ = temp.Close()
-			return backupDir, err
+			return err
 		}
 		if err := temp.Close(); err != nil {
-			return backupDir, err
+			return err
 		}
 	}
-	var applied []migrationEdit
-	rollback := func(cause error) (string, error) {
-		var failures []string
-		for i := len(applied) - 1; i >= 0; i-- {
-			edit := applied[i]
-			backup := filepath.Join(backupDir, edit.path)
-			if edit.moveTo != "" {
-				_ = os.Remove(filepath.Join(root, edit.moveTo))
-			}
-			if err := os.Rename(backup, filepath.Join(root, edit.path)); err != nil {
-				failures = append(failures, edit.path+": "+err.Error())
-			}
-		}
-		if len(failures) != 0 {
-			return backupDir, fmt.Errorf("%w; restore failed for %s; backups remain at %s", cause, strings.Join(failures, "; "), backupDir)
-		}
-		return backupDir, fmt.Errorf("%w; changed inventory files were restored from %s", cause, backupDir)
-	}
-	for _, edit := range edits {
-		if err := checkMigrationEdit(root, edit); err != nil {
-			return rollback(err)
-		}
-		dest := edit.path
-		if edit.moveTo != "" {
-			dest = edit.moveTo
-			if _, err := os.Lstat(filepath.Join(root, dest)); err == nil {
-				return rollback(fmt.Errorf("moving %s: %s already exists", edit.path, dest))
-			}
-		}
-		if err := replace(staged[edit.path], filepath.Join(root, dest)); err != nil {
-			return rollback(fmt.Errorf("replacing %s: %w", edit.path, err))
-		}
+	return nil
+}
 
-		if edit.moveTo != "" {
-			if err := os.Remove(filepath.Join(root, edit.path)); err != nil {
-				applied = append(applied, edit)
-				return rollback(fmt.Errorf("removing %s after moving it: %w", edit.path, err))
-			}
-		}
-		delete(staged, edit.path)
-		applied = append(applied, edit)
+// migrationApply tracks the edits already in place, so a failure restores
+// them from the backup in reverse order.
+type migrationApply struct {
+	root, backupDir string
+	applied         []migrationEdit
+}
+
+// replaceEdit puts one staged replacement in place, moving the file when
+// the edit renames it.
+func (a *migrationApply) replaceEdit(edit migrationEdit, staged string, replace func(string, string) error) error {
+	if err := checkMigrationEdit(a.root, edit); err != nil {
+		return err
 	}
+	dest := edit.path
+	if edit.moveTo != "" {
+		dest = edit.moveTo
+		if _, err := os.Lstat(filepath.Join(a.root, dest)); err == nil {
+			return fmt.Errorf("moving %s: %s already exists", edit.path, dest)
+		}
+	}
+	if err := replace(staged, filepath.Join(a.root, dest)); err != nil {
+		return fmt.Errorf("replacing %s: %w", edit.path, err)
+	}
+	a.applied = append(a.applied, edit)
+	if edit.moveTo != "" {
+		if err := os.Remove(filepath.Join(a.root, edit.path)); err != nil {
+			return fmt.Errorf("removing %s after moving it: %w", edit.path, err)
+		}
+	}
+	return nil
+}
+
+func (a *migrationApply) rollback(cause error) (string, error) {
+	var failures []string
+	for i := len(a.applied) - 1; i >= 0; i-- {
+		edit := a.applied[i]
+		backup := filepath.Join(a.backupDir, edit.path)
+		if edit.moveTo != "" {
+			_ = os.Remove(filepath.Join(a.root, edit.moveTo))
+		}
+		if err := os.Rename(backup, filepath.Join(a.root, edit.path)); err != nil {
+			failures = append(failures, edit.path+": "+err.Error())
+		}
+	}
+	if len(failures) != 0 {
+		return a.backupDir, fmt.Errorf("%w; restore failed for %s; backups remain at %s", cause, strings.Join(failures, "; "), a.backupDir)
+	}
+	return a.backupDir, fmt.Errorf("%w; changed inventory files were restored from %s", cause, a.backupDir)
+}
+
+// verifyAppliedMigration loads what was written and requires it to check
+// clean and equal the validated plan.
+func verifyAppliedMigration(root string, expected engine.Loaded) error {
 	actual, err := engine.Load(root)
 	if err != nil {
-		return rollback(fmt.Errorf("loading applied inventory: %w", err))
+		return fmt.Errorf("loading applied inventory: %w", err)
 	}
 	if issues := validate.Check(engine.CheckInput(actual, nil)); len(issues) != 0 {
-		return rollback(fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message))
+		return fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	if !migrationInventoryEqual(actual.Inv, expected.Inv) {
-		return rollback(errors.New("applied inventory differs from the validated plan"))
+		return errors.New("applied inventory differs from the validated plan")
 	}
-
-	return backupDir, nil
+	return nil
 }
 
 func migrationUserReferencesEqual(actual, expected map[string]inventory.User) bool {
@@ -389,9 +451,7 @@ func writeMigrationFile(path string, data []byte, mode os.FileMode, exclusive bo
 
 func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	oldID, newID := o.Node.From, o.Node.To
-	networks, instances, routes, published, hostChanges := o.Networks, o.Instances, o.Routes, o.Published, o.Hosts
-
-	if oldID == newID && len(networks)+len(instances)+len(routes)+len(published)+len(hostChanges) == 0 {
+	if oldID == newID && len(o.Networks)+len(o.Instances)+len(o.Routes)+len(o.Published)+len(o.Hosts) == 0 {
 		return false, nil
 	}
 	l, err := engine.Load(root)
@@ -406,8 +466,16 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	if !newPresent || oldID != newID && oldPresent {
 		return false, nil
 	}
+	return hostChangesApplied(l, node, o.Hosts, o.Networks) &&
+		networkChangesApplied(l, node, o.Networks) &&
+		instanceChangesApplied(l, node, o.Instances) &&
+		routeChangesApplied(l, o.Routes) &&
+		publishedChangesApplied(l, node, o.Published, o.Instances), nil
+}
+
+func hostChangesApplied(l engine.Loaded, node inventory.Node, hostChanges []HostChange, networks []Rename) bool {
 	if len(hostChanges) != 0 && node.Host == "" {
-		return false, nil
+		return false
 	}
 	for _, c := range hostChanges {
 		for _, change := range networks {
@@ -418,62 +486,65 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		value, err := HostValue(l.Inv.Hosts[node.Host], c)
 		if err != nil {
 			// Missing target fields mean the plan still needs its normal validation.
-			return false, nil
+			return false
 		}
 		want := c.To
 		if c.Kind == "mac" && want != "(none)" {
 			want = inventory.NormalizeMAC(want)
 		}
 		if value != want {
-			return false, nil
+			return false
 		}
 	}
+	return true
+}
+
+func networkChangesApplied(l engine.Loaded, node inventory.Node, networks []Rename) bool {
 	for _, change := range networks {
-		name := change.To
-		if name == "" {
-			name = change.From
+		name := cmp.Or(change.To, change.From)
+		if !migrationNodeNetworks(l.Inv, node)[name] {
+			return false
 		}
-		ok := migrationNodeNetworks(l.Inv, node)[name]
-		if !ok {
-			return false, nil
-		}
-		if change.From != name {
-			for _, current := range l.Inv.Networks {
-				if current == change.From {
-					return false, nil
-				}
-			}
+		if change.From != name && slices.Contains(l.Inv.Networks, change.From) {
+			return false
 		}
 	}
+	return true
+}
+
+func instanceChangesApplied(l engine.Loaded, node inventory.Node, instances []Rename) bool {
+	for _, change := range instances {
+		if migrationHasInstance(l.Resolved, node.ID, change.From) || !migrationHasInstance(l.Resolved, node.ID, change.To) {
+			return false
+		}
+	}
+	return true
+}
+
+func routeChangesApplied(l engine.Loaded, routes []Rename) bool {
+	for _, change := range routes {
+		if _, old := l.Inv.Routes[change.From]; old {
+			return false
+		}
+		if _, present := l.Inv.Routes[change.To]; !present {
+			return false
+		}
+	}
+	return true
+}
+
+func publishedChangesApplied(l engine.Loaded, node inventory.Node, published []PublishedChange, instances []Rename) bool {
 	instanceNames := map[string]string{}
 	for _, change := range instances {
 		instanceNames[change.From] = change.To
-		if migrationHasInstance(l.Resolved, node.ID, change.From) {
-			return false, nil
-		}
-		if !migrationHasInstance(l.Resolved, node.ID, change.To) {
-			return false, nil
-		}
-	}
-	for _, change := range routes {
-		if _, old := l.Inv.Routes[change.From]; old {
-			return false, nil
-		}
-		if _, present := l.Inv.Routes[change.To]; !present {
-			return false, nil
-		}
 	}
 	for _, change := range published {
-		instanceID := change.Instance
-		if renamed := instanceNames[instanceID]; renamed != "" {
-			instanceID = renamed
-		}
-		id := node.ID + inventory.QualifiedSep + instanceID
-		if !migrationPublishedApplied(l.Resolved, id, change) {
-			return false, nil
+		instanceID := cmp.Or(instanceNames[change.Instance], change.Instance)
+		if !migrationPublishedApplied(l.Resolved, node.ID+inventory.QualifiedSep+instanceID, change) {
+			return false
 		}
 	}
-	return true, nil
+	return true
 }
 
 func migrationPublishedApplied(g *resolve.Graph, id string, change PublishedChange) bool {

@@ -495,13 +495,32 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 		return err
 	}
 	_, routes := migrationMap(migrationRoot(&file.doc), "routes")
+	newNameOf := migrationRouteNames(old, next, changes)
+	if err := renameRouteScopes(file, routes, old, newNameOf); err != nil {
+		return err
+	}
+	for oldName := range old.Routes {
+		newName := newNameOf(oldName)
+		if _, ok := next.Routes[newName]; !ok {
+			return fmt.Errorf("route %q missing from target", newName)
+		}
+		if err := moveMigrationRoute(file, routes, oldName, newName); err != nil {
+			return err
+		}
+	}
+	dropEmptyRouteScopes(file, routes)
+	return nil
+}
+
+// migrationRouteNames maps an old route name to its new one: renamed
+// explicitly, or carried along by its scope's renamed node.
+func migrationRouteNames(old, next *inventory.Root, changes []Rename) func(string) string {
 	renamed := map[string]string{}
 	for _, change := range changes {
 		renamed[change.From] = change.To
 	}
-	// A renamed node takes the routes scoped to it along.
 	nodeRename := migrationNodeRename(old, next)
-	newNameOf := func(oldName string) string {
+	return func(oldName string) string {
 		if to := renamed[oldName]; to != "" {
 			return to
 		}
@@ -510,8 +529,12 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 		}
 		return oldName
 	}
-	// A scope every route of which moves to one new scope, not already
-	// written, is the group key renamed in place, so the file keeps its order.
+}
+
+// renameRouteScopes renames a scope key in place when every route under
+// it moves to one new scope not already written, so the file keeps its
+// order.
+func renameRouteScopes(file *migrationYAMLFile, routes *yaml.Node, old *inventory.Root, newNameOf func(string) string) error {
 	moves := map[string]map[string]bool{}
 	for oldName := range old.Routes {
 		from, _ := inventory.RouteScope(oldName)
@@ -540,50 +563,54 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 			file.changed = file.changed || changed
 		}
 	}
-	for oldName := range old.Routes {
-		newName := newNameOf(oldName)
-		if _, ok := next.Routes[newName]; !ok {
-			return fmt.Errorf("route %q missing from target", newName)
+	return nil
+}
+
+// moveMigrationRoute renames one route's key and, when its scope changed,
+// moves the pair under the new scope.
+func moveMigrationRoute(file *migrationYAMLFile, routes *yaml.Node, oldName, newName string) error {
+	oldScope, oldLocal := inventory.RouteScope(oldName)
+	newScope, newLocal := inventory.RouteScope(newName)
+	// Where the route is written now: under its old scope's key, or the
+	// new one when the whole scope was renamed above.
+	parent := routes
+	if oldScope != "" {
+		_, parent = migrationMap(routes, oldScope)
+		if parent == nil {
+			_, parent = migrationMap(routes, newScope)
 		}
-		oldScope, oldLocal := inventory.RouteScope(oldName)
-		newScope, newLocal := inventory.RouteScope(newName)
-		// Where the route is written now: under its old scope's key, or the
-		// new one when the whole scope was renamed above.
-		parent := routes
-		if oldScope != "" {
-			_, parent = migrationMap(routes, oldScope)
-			if parent == nil {
-				_, parent = migrationMap(routes, newScope)
-			}
-		}
-		key, route := migrationMap(parent, oldLocal)
-		if key == nil {
-			return fmt.Errorf("routes.yaml: route %q was not found", oldName)
-		}
-		changed, err := migrationScalar(key, oldLocal, newLocal, "routes.yaml: route key")
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
-		if newScope == oldScope || parent == migrationScopeNode(routes, newScope) {
-			continue
-		}
-		// Moved to another scope: take the pair out and write it there.
-		for i := 0; i+1 < len(parent.Content); i += 2 {
-			if parent.Content[i] == key {
-				parent.Content = append(parent.Content[:i], parent.Content[i+2:]...)
-				break
-			}
-		}
-		dest := migrationScopeNode(routes, newScope)
-		if dest == nil {
-			dest = &yaml.Node{Kind: yaml.MappingNode}
-			routes.Content = append(routes.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: newScope}, dest)
-		}
-		dest.Content = append(dest.Content, key, route)
-		file.changed = true
 	}
-	// A scope left with no routes is removed.
+	key, route := migrationMap(parent, oldLocal)
+	if key == nil {
+		return fmt.Errorf("routes.yaml: route %q was not found", oldName)
+	}
+	changed, err := migrationScalar(key, oldLocal, newLocal, "routes.yaml: route key")
+	if err != nil {
+		return err
+	}
+	file.changed = file.changed || changed
+	if newScope == oldScope || parent == migrationScopeNode(routes, newScope) {
+		return nil
+	}
+	// Moved to another scope: take the pair out and write it there.
+	for i := 0; i+1 < len(parent.Content); i += 2 {
+		if parent.Content[i] == key {
+			parent.Content = append(parent.Content[:i], parent.Content[i+2:]...)
+			break
+		}
+	}
+	dest := migrationScopeNode(routes, newScope)
+	if dest == nil {
+		dest = &yaml.Node{Kind: yaml.MappingNode}
+		routes.Content = append(routes.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: newScope}, dest)
+	}
+	dest.Content = append(dest.Content, key, route)
+	file.changed = true
+	return nil
+}
+
+// dropEmptyRouteScopes removes a scope left with no routes.
+func dropEmptyRouteScopes(file *migrationYAMLFile, routes *yaml.Node) {
 	for i := 0; i+1 < len(routes.Content); {
 		v := routes.Content[i+1]
 		if v.Kind == yaml.MappingNode && len(v.Content) == 0 {
@@ -593,7 +620,6 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 		}
 		i += 2
 	}
-	return nil
 }
 
 // migrationScopeNode is the mapping routes are written in for a scope: the
