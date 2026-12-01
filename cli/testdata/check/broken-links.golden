@@ -1,0 +1,3 @@
+links.yaml: <root>/links.yaml: yaml: line 1: did not find expected node content
+links.yaml will not parse: <root>/links.yaml: yaml: line 1: did not find expected node content
+error: 2 problems found

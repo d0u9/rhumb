@@ -1,0 +1,2 @@
+instance "host-a/app": service "example-app" is not defined
+error: 1 problem found

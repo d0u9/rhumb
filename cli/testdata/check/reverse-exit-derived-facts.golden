@@ -1,0 +1,6 @@
+service example-client: no role declared
+service example-server: no role declared
+service reverse-agent: no role declared
+service reverse-relay: no role declared
+instance "home/client-home" needs the shared secrets of home/xs-home:users, which hands out none
+error: 5 problems found

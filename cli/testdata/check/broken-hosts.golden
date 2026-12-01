@@ -1,0 +1,3 @@
+hosts.yaml: <root>/hosts.yaml: yaml: line 1: did not find expected node content
+hosts.yaml will not parse: <root>/hosts.yaml: yaml: line 1: did not find expected node content
+error: 2 problems found

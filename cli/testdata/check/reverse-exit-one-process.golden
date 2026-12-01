@@ -1,0 +1,6 @@
+service example-server: no role declared
+service reverse-agent: no role declared
+service reverse-relay: no role declared
+service tunnel-client: no role declared
+service tunnel-server: no role declared
+error: 5 problems found

@@ -1,0 +1,4 @@
+service example-server: no role declared
+service reverse-agent: no role declared
+service reverse-relay: no role declared
+error: 3 problems found
