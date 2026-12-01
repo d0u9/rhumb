@@ -36,6 +36,18 @@ var authoredOnly = map[string]bool{
 	"Instance.PrincipalDerived": true,
 }
 
+// rootFields lists every field of Root. Root is assembled by Load from
+// several files rather than decoded from one, so its fields carry no yaml
+// tag for the test above to read; each is listed here instead. A field
+// holding a derived fact does not belong in Root.
+var rootFields = map[string]bool{
+	"Nodes": true, "Users": true, "UsersBroken": true, "Sets": true,
+	"Routes": true, "RoutesBroken": true, "Links": true, "LinksBroken": true,
+	"Networks": true, "Universal": true, "NetworksBroken": true,
+	"NetworkInfo": true, "Hosts": true, "HostsBroken": true,
+	"HostProblems": true, "Names": true, "NamesBroken": true,
+}
+
 func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {
 	set := token.NewFileSet()
 	pkgs, err := parser.ParseDir(set, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
@@ -54,6 +66,14 @@ func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {
 				return true
 			}
 			for _, f := range st.Fields.List {
+				if spec.Name.Name == "Root" {
+					for _, name := range f.Names {
+						if !rootFields[name.Name] {
+							t.Errorf("Root.%s is not on the list of Root fields: a derived fact belongs in derive.Model", name.Name)
+						}
+					}
+					continue
+				}
 				if f.Tag == nil || !strings.Contains(f.Tag.Value, `yaml:"-"`) {
 					continue
 				}
