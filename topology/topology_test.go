@@ -1,11 +1,13 @@
 package topology
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -146,16 +148,15 @@ func TestBuild_BrokenNodeContributesNoShapes(t *testing.T) {
 }
 
 func TestBuild_EdgeRidingALink(t *testing.T) {
-	model := &derive.Model{
-		Edges: []derive.Edge{{Route: "home-exit", From: resolve.Hop{Instance: "nce/relay", Port: "home"},
-			To: resolve.Hop{Instance: "home/ss", Port: "users"}, Link: "home-nce", Dialer: "home/agent"}},
-		Links: []derive.Link{{Name: "home-nce", From: "home/agent", To: resolve.Hop{Instance: "nce/relay", Port: "agents"}}},
+	l, err := engine.Load(filepath.Join("..", "docs", "fixtures", "reverse-exit", "conf"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	g := Build(&inventory.Root{}, model)
-	if len(g.Links) != 1 || g.Links[0] != (Link{Name: "home-nce", From: "home/agent", To: "nce/relay", ToPort: "agents"}) {
+	g := Build(l.Inv, l.Derived)
+	if len(g.Links) != 1 || g.Links[0] != (Link{Name: "home-nce", From: "home/agent-home", To: "nce/relay-nce", ToPort: "agents"}) {
 		t.Fatalf("Links = %+v", g.Links)
 	}
-	if e := g.Edges[0]; e.Link != "home-nce" || e.Dialer != "home/agent" {
+	if e := g.Edges[0]; e.Link != "home-nce" || e.Dialer != "home/agent-home" {
 		t.Fatalf("Edge = %+v", e)
 	}
 }

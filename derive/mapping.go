@@ -60,7 +60,8 @@ type Mapping struct {
 // It answers for every instance, containerised or not. What runs the
 // process decides whether a deployment file is rendered; where its ports
 // are reached is the same question either way.
-func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
+func (m *Model) Mappings(instance string) map[string]Mapping {
+	g := m.g
 	inv := g.Inventory()
 	if proc, _, ok := g.Process(instance, resolve.SkipBroken); ok {
 		if len(proc.Ports) == 0 {
@@ -68,7 +69,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 		}
 		out := map[string]Mapping{}
 		for _, member := range proc.Members {
-			maps.Copy(out, m.Mappings(g, member))
+			maps.Copy(out, m.Mappings(member))
 		}
 		return out
 	}
@@ -82,7 +83,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 	// person. A file a person carries has no node at all, and is another
 	// machine by definition.
 	nodeOf := map[string]string{}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		nodeOf[ci.ID] = ci.Node
 	}
 
@@ -95,7 +96,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 		// them leaves the other end dialling a number nothing published.
 		local, entered := false, false
 		networks := map[string]bool{}
-		for _, e := range m.Edges {
+		for _, e := range m.edges {
 			if e.To.Instance != instance || e.To.Port != name {
 				continue
 			}
@@ -121,7 +122,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 		}
 		// A link's to port is entered from the other node, over the network
 		// the link resolved on, as a route's entrance is.
-		for _, l := range m.Links {
+		for _, l := range m.links {
 			if l.To.Instance == instance && l.To.Port == name {
 				entered = true
 				networks[l.Network] = true

@@ -121,7 +121,7 @@ func buildMigrationProcedure(before, after engine.Loaded, oldID, newID, root, se
 		owned[run.Instance] = true
 	}
 	seen := map[string]bool{}
-	for _, edge := range after.Derived.Edges {
+	for edge := range after.Derived.Edges() {
 		if !owned[edge.To.Instance] {
 			continue
 		}

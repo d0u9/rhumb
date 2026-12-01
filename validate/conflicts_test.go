@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -37,7 +36,7 @@ func TestValidateBindConflicts(t *testing.T) {
 				{ID: "node-1/app-a", Service: "example", Bind: tc.a, Ports: inventory.Ports{"main": {Number: 443, Protocol: tc.protocolA}}},
 				{ID: "node-1/app-b", Service: "example", Bind: tc.b, Ports: inventory.Ports{"main": {Number: 443, Protocol: tc.protocolB}}},
 			}}}}
-			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, &derive.Model{}, nil)
+			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, derived(t, inv, map[string]confgen.Manifest{"example": {}}), nil)
 			want := 0
 			if tc.conflict {
 				want = 1
@@ -71,7 +70,7 @@ func TestValidateListenerScopes(t *testing.T) {
 			} else {
 				inv.Nodes = append(inv.Nodes, inventory.Node{ID: tc.node, Instances: []inventory.Instance{other}})
 			}
-			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, &derive.Model{}, nil)
+			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, derived(t, inv, map[string]confgen.Manifest{"example": {}}), nil)
 			if len(issues) != 0 {
 				t.Fatalf("independent listeners rejected: %v", messages(issues))
 			}
@@ -147,7 +146,7 @@ func TestValidateContainerGatewayEquivalentIPv6(t *testing.T) {
 		Instances: []inventory.Instance{{ID: "node-1/app-a", Service: "example", Runtime: inventory.RuntimeDocker,
 			Containers: map[string]string{"apps": "2001:0db8:0:0:0:0:0:1"}}},
 	}}}
-	issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, &derive.Model{}, nil)
+	issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, derived(t, inv, map[string]confgen.Manifest{"example": {}}), nil)
 	if !containsSubstring(issues, "is the network's gateway") {
 		t.Fatalf("issues = %v", messages(issues))
 	}
@@ -165,7 +164,7 @@ func TestValidateCanonicalContainerHostMappings(t *testing.T) {
 	if issues := validateInventory(inv, manifests, nil, model, nil); len(issues) != 0 {
 		t.Fatalf("one listener reached over two scopes rejected: %v", messages(issues))
 	}
-	if addresses := model.Mappings(testGraph(inv), "node-1/app-a")["main"].Addresses; len(addresses) != 1 || addresses[0] != "2001:db8::1" {
+	if addresses := model.Mappings("node-1/app-a")["main"].Addresses; len(addresses) != 1 || addresses[0] != "2001:db8::1" {
 		t.Fatalf("host mappings = %v, want one normalized IP", addresses)
 	}
 }
@@ -199,7 +198,7 @@ func TestValidateContainerScopedPortDoesNotOccupyHost(t *testing.T) {
 	if issues := validateInventory(inv, manifests, nil, model, nil); len(issues) != 0 {
 		t.Fatalf("unpublished container port occupies host: %v", messages(issues))
 	}
-	if mapping := model.Mappings(testGraph(inv), "node-1/app-a")["main"]; len(mapping.Addresses) != 0 {
+	if mapping := model.Mappings("node-1/app-a")["main"]; len(mapping.Addresses) != 0 {
 		t.Fatalf("container-scoped port has host mapping: %+v", mapping)
 	}
 	inv.Routes = nil
@@ -226,7 +225,7 @@ func TestValidateContainerBridgeInterface(t *testing.T) {
 				Nodes: []inventory.Node{{ID: "node-1", Host: "host-a", Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: tc.subnet, Gateway: tc.gateway}}}},
 			}
 			inv.ResolveHosts()
-			issues := validateInventory(inv, nil, nil, &derive.Model{}, nil)
+			issues := validateInventory(inv, nil, nil, derived(t, inv, nil), nil)
 			if len(issues) != 0 {
 				t.Fatalf("host bridge gateway rejected: %v", messages(issues))
 			}
@@ -251,7 +250,7 @@ func TestValidateContainerAddressConflictOncePerOwner(t *testing.T) {
 				},
 			}}}
 			manifests := map[string]confgen.Manifest{"example": {Template: "example.tmpl", Auth: confgen.AuthNone}}
-			issues := validateInventory(inv, manifests, nil, &derive.Model{}, nil)
+			issues := validateInventory(inv, manifests, nil, derived(t, inv, manifests), nil)
 			if len(issues) != 1 || !containsSubstring(issues, "both hold") || !containsSubstring(issues, "program-a") || !containsSubstring(issues, independent) {
 				t.Fatalf("issues = %v, want one conflict between the independent instance and process", messages(issues))
 			}
@@ -304,7 +303,7 @@ func TestValidateProcessAddressOwnershipBoundaries(t *testing.T) {
 					Containers: map[string]string{"apps": "10.0.0.5"}})
 			}
 			tc.edit(inv)
-			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {Template: "example.tmpl", Auth: confgen.AuthNone}}, nil, &derive.Model{}, nil)
+			issues := validateInventory(inv, map[string]confgen.Manifest{"example": {Template: "example.tmpl", Auth: confgen.AuthNone}}, nil, derived(t, inv, map[string]confgen.Manifest{"example": {Template: "example.tmpl", Auth: confgen.AuthNone}}), nil)
 			if len(issues) != tc.count {
 				t.Fatalf("issues = %v, want %d", messages(issues), tc.count)
 			}

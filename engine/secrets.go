@@ -42,7 +42,7 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 		}
 	}
 
-	for _, g := range model.Grants {
+	for g := range model.Grants() {
 		if !derive.PortAuthenticates(roleOf[g.Instance], model, g.Instance, g.Port) {
 			continue
 		}

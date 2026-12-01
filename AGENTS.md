@@ -66,7 +66,9 @@ named where one exists; a missing guard is not permission.
   references through it; `resolve/classified_test.go` fails on an
   inventory field that is neither a reference kind nor plain data.
 - `derive` computes graph facts from a resolved inventory and its
-  manifests: edges, addresses, grants, principals, names, dials. It
+  manifests: edges, addresses, grants, principals, names, dials. Its
+  `Model` answers through methods over unexported fields, so no caller
+  scans it; it keeps the graph and manifests it was built from. It
   writes nothing into the inventory; `engine/authored_test.go` checks
   that loading leaves each golden root's inventory as read.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
@@ -239,11 +241,6 @@ The worked example of a strategy with a registry.
 These predate the rules above. Do not copy or extend them; remove each line
 in the change that fixes it.
 
-- The dispatch-by-name predicate is rebuilt in `validate`, `cli/dnscli.go`
-  and `engine`; `validate` redefines `forwards`, `fansOut` and
-  `dispatchesBy`.
-- `engine`, `migrate`, `target`, `topology` and `validate` scan
-  `derive.Model`'s `Edges`, `Grants` and `ExportInstances` directly.
 - `upstream` (a map), `dial` (`Downstream` with an account) and a link's
   `Peer` render one concept, reaching a port as oneself, in three shapes.
 - Route credentials follow `Terminates()`, so a hop that terminates the
@@ -276,10 +273,6 @@ in the change that fixes it.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- `derive` exposes facts as free functions that take the inventory again
-  (`Names`, `ContainerNames`, `Reservations`, `ResolveAddress`,
-  `ServiceDial`, `Mappings`), and `ServiceDialIssues` reports problems
-  from `derive`.
 - `docs/inventory.md` and `docs/export.md` keep the original build plan
   under "Milestones", and "Boundaries" denies the `published` list the
   same page documents.

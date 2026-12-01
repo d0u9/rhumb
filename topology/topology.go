@@ -98,7 +98,7 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 		}
 	}
 
-	for _, ci := range model.ExportInstances {
+	for ci := range model.ExportInstances() {
 		g.Shapes = append(g.Shapes, Shape{
 			Instance:  ci.ID,
 			Service:   ci.Export,
@@ -107,14 +107,10 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 		})
 	}
 
-	for _, e := range model.Edges {
-		from := e.FromInstance
-		if from == "" {
-			from = e.From.Instance
-		}
+	for e := range model.Edges() {
 		g.Edges = append(g.Edges, Edge{
 			Route:     e.Route,
-			From:      from,
+			From:      e.Source(),
 			To:        e.To.Instance,
 			ToPort:    e.To.Port,
 			Address:   e.Address,
@@ -125,7 +121,7 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 			Dialer:    e.Dialer,
 		})
 	}
-	for _, l := range model.Links {
+	for l := range model.Links() {
 		g.Links = append(g.Links, Link{Name: l.Name, From: l.From, To: l.To.Instance, ToPort: l.To.Port})
 	}
 

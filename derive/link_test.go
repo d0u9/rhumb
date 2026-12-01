@@ -37,12 +37,12 @@ func fixture(t *testing.T, variant string) (*inventory.Root, map[string]confgen.
 
 func edgeOf(t *testing.T, m *Model, route, from string) Edge {
 	t.Helper()
-	for _, e := range m.Edges {
+	for _, e := range m.edges {
 		if e.Route == route && e.From.Instance == from {
 			return e
 		}
 	}
-	t.Fatalf("no edge %s from %s in %+v", route, from, m.Edges)
+	t.Fatalf("no edge %s from %s in %+v", route, from, m.edges)
 	return Edge{}
 }
 
@@ -52,10 +52,10 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Links) != 1 {
-		t.Fatalf("Links = %+v", m.Links)
+	if len(m.links) != 1 {
+		t.Fatalf("Links = %+v", m.links)
 	}
-	l := m.Links[0]
+	l := m.links[0]
 	if l.Name != "home-nce" || l.From != "home/agent-home" || l.To != (resolve.Hop{Instance: "nce/relay-nce", Port: "agents"}) ||
 		l.Address != "nce.example.net" || l.Network != "internet" || l.Port != 40000 {
 		t.Fatalf("Link = %+v", l)
@@ -70,20 +70,20 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 	}
 
 	var linkGrant bool
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance == "nce/relay-nce" && g.Port == "agents" {
 			linkGrant = g.Principal == Principal{Kind: PrincipalInstance, ID: "home/agent-home",
 				Name: "home-agent-home", Group: "home-agent-home", Slot: inventory.DefaultCredential}
 		}
 	}
 	if !linkGrant {
-		t.Fatalf("Grants = %+v, want agent-home's own on relay-nce:agents", m.Grants)
+		t.Fatalf("Grants = %+v, want agent-home's own on relay-nce:agents", m.grants)
 	}
 
-	if len(m.LinkMappings) != 1 {
-		t.Fatalf("LinkMappings = %+v", m.LinkMappings)
+	if len(m.linkMappings) != 1 {
+		t.Fatalf("LinkMappings = %+v", m.linkMappings)
 	}
-	mp := m.LinkMappings[0]
+	mp := m.linkMappings[0]
 	if mp.Link != "home-nce" || mp.Key != "relay-nce.home--ss-home.users" ||
 		mp.Entrance != (resolve.Hop{Instance: "nce/relay-nce", Port: "home"}) || mp.Target != (resolve.Hop{Instance: "home/ss-home", Port: "users"}) ||
 		mp.Address != "127.0.0.1" || strings.Join(mp.Routes, ",") != "home-exit" {
@@ -128,8 +128,8 @@ func TestDerive_LinkMappingsDeduplicateAndFarEndMayBeTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.LinkMappings) != 1 || strings.Join(m.LinkMappings[0].Routes, ",") != "home-exit,home-exit-2" {
-		t.Fatalf("LinkMappings = %+v", m.LinkMappings)
+	if len(m.linkMappings) != 1 || strings.Join(m.linkMappings[0].Routes, ",") != "home-exit,home-exit-2" {
+		t.Fatalf("LinkMappings = %+v", m.linkMappings)
 	}
 
 	inv, manifests = fixture(t, "")
@@ -149,7 +149,7 @@ func TestMappings_FollowWhoDials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := m.Mappings(testGraph(inv), "nce/relay-nce")
+	relay := m.Mappings("nce/relay-nce")
 	for _, port := range []string{"agents", "home"} {
 		if got := relay[port].Addresses; len(got) != 1 || got[0] == PublishLoopback {
 			t.Fatalf("relay %s = %+v, want the internet address only", port, relay[port])
@@ -157,7 +157,7 @@ func TestMappings_FollowWhoDials(t *testing.T) {
 	}
 	// ss-home is a host process dialled by agent-home beside it: loopback
 	// only, never a public address.
-	if got := m.Mappings(testGraph(inv), "home/ss-home")["users"].Addresses; len(got) != 1 || got[0] != PublishLoopback {
+	if got := m.Mappings("home/ss-home")["users"].Addresses; len(got) != 1 || got[0] != PublishLoopback {
 		t.Fatalf("ss-home users = %v, want loopback only", got)
 	}
 }

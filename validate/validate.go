@@ -177,7 +177,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// intended pin, not a collision; matching a real instance, or another
 	// derived instance, is.
 	derivedByID := map[string][]derive.ExportInstance{}
-	for _, ci := range model.ExportInstances {
+	for ci := range model.ExportInstances() {
 		derivedByID[ci.ID] = append(derivedByID[ci.ID], ci)
 	}
 	derivedIDs := slices.Sorted(maps.Keys(derivedByID))
@@ -576,7 +576,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 
 	// Rule 35: a dial a service declares resolves for every instance of it
 	// that does not write it.
-	for _, issue := range derive.ServiceDialIssues(inv, manifests) {
+	for _, issue := range model.ServiceDialProblems() {
 		add("%s", issue)
 	}
 
@@ -871,35 +871,6 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		}
 	}
 
-	// fansOut reports whether an instance's service declares that one of
-	// its instances is the entrance for several routes. It is the only
-	// thing that relaxes rule 8, and it is read from the service rather
-	// than the instance so that a proxy does not become a fan-out by
-	// accident of how many routes happen to name it.
-	fansOut := func(instance string) bool {
-		r, ok := authored(instance)
-		if !ok {
-			return false
-		}
-		m, ok := manifests[r.inst.Service]
-		if !ok {
-			return false
-		}
-		return m.FansOut()
-	}
-
-	// forwards reports whether an instance's service moves bytes through
-	// without terminating them. Like fansOut, it is read from the service:
-	// an instance does not become a relay by accident of where it sits in a
-	// route.
-	forwards := func(instance string) bool {
-		r, ok := authored(instance)
-		if !ok {
-			return false
-		}
-		return manifests[r.inst.Service].Forwards
-	}
-
 	// Rule 21: a route does not end on an instance that forwards. Such a
 	// route terminates nowhere: the last hop reads nothing it is given and
 	// has nowhere to pass it, and the client granted it would be handed a
@@ -914,7 +885,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		if last.Instance == "" {
 			continue // rule 4 already reported this hop.
 		}
-		if forwards(last.Instance) {
+		if model.Forwards(last.Instance) {
 			add("route %q ends on %q, which forwards: a relay terminates nothing, so the route needs a hop after it",
 				routeName, last.Instance)
 		}
@@ -948,7 +919,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			if cur.Instance == "" {
 				continue // rule 4 already reported this hop.
 			}
-			if fansOut(cur.Instance) {
+			if model.FansOut(cur.Instance) {
 				next := g.Hops(routeName)[i+1]
 				if next.Instance == "" {
 					continue // rule 4 again.
@@ -978,16 +949,6 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		publishedOf[id] = names
 	}
 
-	// dispatchesBy is how a fan-out instance tells its routes apart, which
-	// decides which of the two rules below applies to it.
-	dispatchesBy := func(instance string) string {
-		r, ok := authored(instance)
-		if !ok {
-			return confgen.DispatchName
-		}
-		return manifests[r.inst.Service].DispatchesBy()
-	}
-
 	fanOutIDs := slices.Sorted(maps.Keys(downstreamsOf))
 
 	// Rule 17: every port a fan-out instance dispatching by name reaches
@@ -996,7 +957,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// to match on. An instance dispatching by port needs no such name: what
 	// tells its routes apart is which of its own ports they arrived on.
 	for _, id := range fanOutIDs {
-		if dispatchesBy(id) != confgen.DispatchName {
+		if model.DispatchesBy(id) != confgen.DispatchName {
 			continue
 		}
 		for _, d := range downstreamsOf[id] {
@@ -1014,7 +975,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// per listening port, and two routes disagreeing about it would render
 	// two endpoints on one port going to different places.
 	for _, id := range fanOutIDs {
-		if dispatchesBy(id) != confgen.DispatchPort {
+		if model.DispatchesBy(id) != confgen.DispatchPort {
 			continue
 		}
 		type seen struct{ route, next string }
@@ -1049,7 +1010,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// to one name on two numbers.
 	fronted := map[string]bool{}
 	for id, ds := range downstreamsOf {
-		if dispatchesBy(id) != confgen.DispatchName {
+		if model.DispatchesBy(id) != confgen.DispatchName {
 			continue
 		}
 		for _, d := range ds {
@@ -1114,22 +1075,15 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			portSelf[override.ID] = sharedPortSecrets(override.Ports)
 		}
 	}
-	exportInstanceByID := map[string]derive.ExportInstance{}
-	for _, ei := range model.ExportInstances {
-		exportInstanceByID[ei.ID] = ei
-	}
 	type sharedNeed struct{ from, to, port string }
 	var needs []sharedNeed
 	seenNeed := map[sharedNeed]bool{}
-	for _, e := range model.Edges {
-		from := e.FromInstance
-		if from == "" {
-			from = e.From.Instance
-		}
+	for e := range model.Edges() {
+		from := e.Source()
 		var wants confgen.UpstreamDecls
 		switch {
 		case e.FromInstance != "":
-			ei, ok := exportInstanceByID[e.FromInstance]
+			ei, ok := model.ExportInstance(e.FromInstance)
 			if !ok {
 				continue
 			}
@@ -1245,7 +1199,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// Rule 13: account names rendered for one port are distinct.
 	type portKey struct{ instance, port string }
 	seenPorts := map[portKey]bool{}
-	for _, g := range model.Grants {
+	for g := range model.Grants() {
 		seenPorts[portKey{g.Instance, g.Port}] = true
 	}
 	portKeys := slices.SortedFunc(maps.Keys(seenPorts), func(a, b portKey) int {
@@ -1280,7 +1234,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			// on the node is the host mapping derived for it.
 			var mappings map[string]derive.Mapping
 			if inst.Containerised() && len(inst.Containers) > 0 && model != nil {
-				mappings = model.Mappings(g, inst.ID)
+				mappings = model.Mappings(inst.ID)
 			}
 			for portName, port := range inst.Ports {
 				binds := []string{inst.Bind}
@@ -1334,11 +1288,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		}
 	}
 
-	fanOutProxy := func(instance string) bool {
-		r, ok := authored(instance)
-		return ok && manifests[r.inst.Service].FansOut() && manifests[r.inst.Service].DispatchesBy() == confgen.DispatchName
-	}
-	for _, msg := range networkIssues(g, model, nodeByID, fanOutProxy) {
+	for _, msg := range networkIssues(g, model, nodeByID) {
 		add("%s", msg)
 	}
 
@@ -1519,7 +1469,7 @@ const sevenDays = 7 * 24 * time.Hour
 
 // networkIssues is rules 27 to 31: network ranges, hardware addresses,
 // hosts, names and dials.
-func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]inventory.Node, fansOut func(string) bool) []string {
+func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]inventory.Node) []string {
 	inv := g.Inventory()
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
@@ -1602,12 +1552,14 @@ func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]in
 	}
 
 	// Rule 30.
-	_, conflicts := derive.Names(g, fansOut)
-	out = append(out, conflicts...)
-	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
-		_, conflicts := derive.ContainerNames(g, id, fansOut)
-		for _, c := range conflicts {
-			out = append(out, fmt.Sprintf("node %q: %s", id, c))
+	if model != nil {
+		_, conflicts := model.Names()
+		out = append(out, conflicts...)
+		for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
+			_, conflicts := model.ContainerNames(id)
+			for _, c := range conflicts {
+				out = append(out, fmt.Sprintf("node %q: %s", id, c))
+			}
 		}
 	}
 
@@ -1637,7 +1589,7 @@ func dialIssues(g *resolve.Graph, model *derive.Model, from inventory.Program, f
 			continue
 		}
 		to, toNode, _ := g.Program(hop.Instance, resolve.SkipBroken)
-		if _, _, err := derive.ResolveAddress(g.Inventory(), from, fromNode, *to, toNode); err != nil {
+		if _, _, err := model.ResolveAddress(from, fromNode, *to, toNode); err != nil {
 			out = append(out, fmt.Sprintf("instance %q dials %q: %s", from.ID, name, err))
 		}
 	}

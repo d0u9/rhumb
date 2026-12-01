@@ -82,6 +82,12 @@ func derived(t *testing.T, inv *inventory.Root, manifests map[string]confgen.Man
 	return m
 }
 
+// underived is the model of a root that does not derive: its graph, and no
+// derived facts.
+func underived(inv *inventory.Root, manifests map[string]confgen.Manifest) *derive.Model {
+	return derive.Empty(resolve.Resolve(inv), manifests)
+}
+
 func messages(issues []Issue) []string {
 	out := make([]string, len(issues))
 	for i, iss := range issues {
@@ -116,7 +122,7 @@ func TestValidate_DuplicateInstanceID(t *testing.T) {
 	// anything, so this checks Validate's own pass over the inventory
 	// directly rather than routing through a Derive that would never reach
 	// it in practice.
-	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), underived(inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-srv" is defined more than once, in node `) {
 		t.Fatalf("Validate = %v, want a duplicate-instance issue", messages(got))
 	}
@@ -246,7 +252,7 @@ func TestValidate_CarriedCredentialRouteNotEnteringOnInternet(t *testing.T) {
 	// Derive treats as fatal; this rule reads only the inventory, so check
 	// it directly rather than through a Derive that would never get here.
 	manifests := validManifests()
-	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), underived(inv, manifests), nil)
 	if !containsSubstring(got, `user "yak": route "sea" enters "ss-srv", which has no address on a network reachable by their carried credential (tried: internet)`) {
 		t.Fatalf("Validate = %v, want a carried-credential-not-on-internet issue", messages(got))
 	}
@@ -267,7 +273,7 @@ func TestValidate_CarriedCredentialReachesPrivateNetwork(t *testing.T) {
 		t.Fatalf("Validate = %v, want home reachability accepted", messages(got))
 	}
 	found := false
-	for _, e := range model.Edges {
+	for e := range model.Edges() {
 		if e.Route == "sea" && strings.HasPrefix(e.FromInstance, "yak-") {
 			found = true
 			if e.Network != "home" || e.Address != "10.0.1.5" {
@@ -276,7 +282,7 @@ func TestValidate_CarriedCredentialReachesPrivateNetwork(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("Edges = %+v, want a carried sea edge for yak", model.Edges)
+		t.Fatalf("Edges = %+v, want a carried sea edge for yak", slices.Collect(model.Edges()))
 	}
 }
 
@@ -284,7 +290,7 @@ func TestValidate_CarriedCredentialWithoutUniversalNetwork(t *testing.T) {
 	inv := validInventory()
 	inv.Universal = ""
 	inv.Users["yak"] = inventory.User{Devices: inventory.DevicesNone, Access: []string{"sea"}}
-	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), underived(inv, validManifests()), nil)
 	if !containsSubstring(got, `user "yak": route "sea" enters "ss-srv", which has no address on a network reachable by their carried credential`) {
 		t.Fatalf("Validate = %v, want rule 12 checked without a universal network", messages(got))
 	}
@@ -295,7 +301,7 @@ func TestValidate_ReachesOnCredentialADeviceNames(t *testing.T) {
 	user := inv.Users["dana"]
 	user.Credentials = map[string]inventory.Credential{"default": {Reaches: []string{"home"}}}
 	inv.Users["dana"] = user
-	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), derived(t, inv, validManifests()), nil)
 	if !containsSubstring(got, `user "dana": credential "default" declares reaches, but a device of theirs names it`) {
 		t.Fatalf("Validate = %v, want reaches on a device-named credential reported", messages(got))
 	}
@@ -362,7 +368,7 @@ func TestValidate_UniversalNotInNetworksList(t *testing.T) {
 	inv := validInventory()
 	inv.Universal = "nonesuch"
 	manifests := validManifests()
-	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), underived(inv, manifests), nil)
 	if !containsSubstring(got, `universal "nonesuch" does not name a network in the list`) {
 		t.Fatalf("Validate = %v, want a bad-universal issue", messages(got))
 	}
@@ -1102,7 +1108,7 @@ func TestValidate_ContainerNetworks(t *testing.T) {
 		inventory.Instance{ID: "two", Service: "ssserver", Runtime: inventory.RuntimeDocker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
 		inventory.Instance{ID: "host", Service: "ssserver", Runtime: inventory.RuntimeHost, Containers: map[string]string{"apps": ""}},
 	)
-	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), derived(t, inv, validManifests()), nil)
 	for _, want := range []string{
 		`container networks "apps" and "wide" overlap`,
 		`container network "loose": subnet "not-a-prefix" is not a CIDR prefix`,

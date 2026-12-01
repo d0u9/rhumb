@@ -152,7 +152,7 @@ func TestDial_AccountOverLoopback(t *testing.T) {
 // template reading its secret fails rather than rendering an empty one.
 func TestDial_NoAccountOnUnauthenticatedPort(t *testing.T) {
 	l, m, _ := dialAccountRoot(t, "none", true)
-	for _, g := range l.Derived.Grants {
+	for g := range l.Derived.Grants() {
 		if g.Principal.ID == "srv/app-01" || g.Principal.ID == "srv/hub-01" {
 			t.Fatalf("grant from a dial into an unauthenticated port: %+v", g)
 		}

@@ -46,7 +46,7 @@ func TestProcess_OneFileForTwoInstances(t *testing.T) {
 	}
 
 	// Its ports publish as its members' do.
-	mp := l.Derived.Mappings(l.Resolved, "nce/xray-nce")
+	mp := l.Derived.Mappings("nce/xray-nce")
 	for _, port := range []string{"agents", "home", "sea"} {
 		if len(mp[port].Addresses) != 1 {
 			t.Fatalf("mapping %s = %+v", port, mp[port])

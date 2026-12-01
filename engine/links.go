@@ -16,15 +16,10 @@ import (
 // gives them. See docs/links.md#the-render-context.
 func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 	var out []render.Link
-	for _, l := range m.Data.Derived.Links {
-		var end string
-		switch instance {
-		case l.From:
+	for l := range m.Data.Derived.LinksOf(instance) {
+		end := "to"
+		if l.From == instance {
 			end = "from"
-		case l.To.Instance:
-			end = "to"
-		default:
-			continue
 		}
 		account := inventory.FlatID(l.From)
 		link := render.Link{Name: l.Name, End: end, Carries: m.carriesOf(l.Name)}
@@ -91,15 +86,12 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 // carriesOf is a link's mappings, the same at both ends, in key order.
 func (m Renderer) carriesOf(link string) []render.LinkMapping {
 	var out []render.LinkMapping
-	for _, mp := range m.Data.Derived.LinkMappings {
-		if mp.Link != link {
-			continue
-		}
+	for mp := range m.Data.Derived.LinkMappingsOn(link) {
 		entrance := render.LinkEndpoint{Instance: inventory.LocalName(mp.Entrance.Instance), Port: mp.Entrance.Port}
 		if inst := m.programByID(mp.Entrance.Instance); inst != nil {
 			p := inst.Ports[mp.Entrance.Port]
 			entrance.Number, entrance.Protocol = p.Number, p.ProtocolOr()
-			if m.Data.Manifests[inst.Service].Dispatch == confgen.DispatchName {
+			if m.Data.Derived.DispatchesByName(mp.Entrance.Instance) {
 				entrance.Published = m.publishedAt(mp.Target.Instance, mp.Target.Port)
 			}
 		}

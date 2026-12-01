@@ -189,18 +189,21 @@ type LinkMapping struct {
 
 // Model is everything Derive computes.
 type Model struct {
-	ExportInstances []ExportInstance
-	Edges           []Edge
+	exportInstances []ExportInstance
+	edges           []Edge
 	// Links is links.yaml resolved, in name order.
-	Links []Link
+	links []Link
 	// LinkMappings is every mapping riding a link, in link then key order.
-	LinkMappings []LinkMapping
+	linkMappings []LinkMapping
 	// Grants holds one entry per (principal, instance, port). Two routes
 	// entering one port do not make two credentials; see dedupeGrants.
-	Grants []Grant
+	grants []Grant
 
-	principals map[string]string
-	dials      map[string]map[string]resolve.Hop
+	g                   *resolve.Graph
+	manifests           map[string]confgen.Manifest
+	principals          map[string]string
+	dials               map[string]map[string]resolve.Hop
+	serviceDialProblems []string
 }
 
 // Principal is the user whose credential an authored instance carries
@@ -227,7 +230,7 @@ func (m *Model) Dials(instance string) map[string]resolve.Hop {
 func (m *Model) Principals(instance, port string) []Principal {
 	seen := map[[2]string]bool{}
 	var out []Principal
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance != instance || g.Port != port {
 			continue
 		}
@@ -316,16 +319,6 @@ func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[
 	return hops[i]
 }
 
-// forwards reports whether an instance's service moves bytes through without
-// terminating them.
-func forwards(instance string, g *resolve.Graph, manifests map[string]confgen.Manifest) bool {
-	inst, _, ok := g.Program(instance, resolve.SkipBroken)
-	if !ok {
-		return false
-	}
-	return manifests[inst.Service].Forwards
-}
-
 type instanceRef struct {
 	node inventory.Node
 	inst inventory.Program
@@ -348,7 +341,8 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		}
 	}
 
-	m := &Model{principals: derivePrincipals(g, manifests), dials: deriveDials(g, manifests)}
+	m := &Model{g: g, manifests: manifests, principals: derivePrincipals(g, manifests)}
+	m.dials, m.serviceDialProblems = deriveDials(g, manifests)
 
 	links, err := deriveLinks(g, m)
 	if err != nil {
@@ -409,7 +403,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 					continue
 				}
 				principal := credentialPrincipal(user, key, credential, manifest)
-				m.Grants = append(m.Grants, Grant{Principal: principal, Instance: terminalHop.Instance, Port: terminalHop.Port})
+				m.grants = append(m.grants, Grant{Principal: principal, Instance: terminalHop.Instance, Port: terminalHop.Port})
 			}
 
 			var ownedNodeIDs []string
@@ -459,9 +453,9 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 					if use.runs != "" {
 						derivedID := nodeID + "-" + use.profile
 						found := false
-						for i := range m.ExportInstances {
-							if m.ExportInstances[i].ID == derivedID {
-								m.ExportInstances[i].Routes = append(m.ExportInstances[i].Routes, routeName)
+						for i := range m.exportInstances {
+							if m.exportInstances[i].ID == derivedID {
+								m.exportInstances[i].Routes = append(m.exportInstances[i].Routes, routeName)
 								found = true
 							}
 						}
@@ -476,13 +470,13 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 								ci.Ports, ci.Bind = override.Ports, override.Bind
 								ci.Values = overlay(override.Values, use.values)
 							}
-							m.ExportInstances = append(m.ExportInstances, ci)
+							m.exportInstances = append(m.exportInstances, ci)
 						}
 						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
 						if err != nil {
 							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
 						}
-						m.Edges = append(m.Edges, Edge{
+						m.edges = append(m.edges, Edge{
 							Route: routeName, FromInstance: derivedID, To: entryHop, Terminal: terminalHop,
 							Address: address, Network: network, Port: entry.Ports[entryHop.Port].Number,
 						})
@@ -502,13 +496,13 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 							ci.Ports, ci.Bind = override.Ports, override.Bind
 							ci.Values = overlay(override.Values, use.values)
 						}
-						m.ExportInstances = append(m.ExportInstances, ci)
+						m.exportInstances = append(m.exportInstances, ci)
 
 						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
 						if err != nil {
 							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
 						}
-						m.Edges = append(m.Edges, Edge{
+						m.edges = append(m.edges, Edge{
 							Route:        routeName,
 							FromInstance: derivedID,
 							To:           entryHop,
@@ -537,7 +531,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				}
 				for _, export := range narrowExports(exports, user.Export) {
 					id := username + "-" + credential + "-" + inventory.FlatID(routeName) + "-" + terminal.Service + "-" + export
-					m.ExportInstances = append(m.ExportInstances, ExportInstance{
+					m.exportInstances = append(m.exportInstances, ExportInstance{
 						ID:         id,
 						User:       key,
 						Credential: credential,
@@ -554,7 +548,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 					if err != nil {
 						return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, key, err)
 					}
-					m.Edges = append(m.Edges, Edge{
+					m.edges = append(m.edges, Edge{
 						Route:        routeName,
 						FromInstance: id,
 						To:           entryHop,
@@ -609,19 +603,19 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				edge.Link, edge.Dialer = link, far.inst.ID
 				m.addLinkMapping(edge)
 			}
-			m.Edges = append(m.Edges, edge)
+			m.edges = append(m.edges, edge)
 			// A forwarder holds no credential: it never reads what passes
 			// through it, so there is nothing for it to authenticate with.
 			// The grant belongs to whatever dials into it, against the hop
 			// that terminates the chain.
-			if forwards(hops[i].Instance, g, manifests) {
+			if m.Forwards(hops[i].Instance) {
 				continue
 			}
 			var terminalService string
 			if inst, _, ok := g.Program(terminal.Instance, resolve.SkipBroken); ok {
 				terminalService = inst.Service
 			}
-			m.Grants = append(m.Grants, Grant{
+			m.grants = append(m.grants, Grant{
 				Principal: upstreamPrincipal(g, m, *from, manifests[terminalService]),
 				Instance:  terminal.Instance,
 				Port:      terminal.Port,
@@ -630,9 +624,9 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 	}
 
 	dialGrants(g, manifests, m)
-	m.Grants = dedupeGrants(m.Grants)
+	m.grants = dedupeGrants(m.grants)
 	m.bindUpstreamGrants(g, manifests)
-	slices.SortStableFunc(m.LinkMappings, func(a, b LinkMapping) int {
+	slices.SortStableFunc(m.linkMappings, func(a, b LinkMapping) int {
 		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
 	})
 	return m, nil

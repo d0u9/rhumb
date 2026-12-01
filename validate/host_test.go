@@ -121,7 +121,7 @@ func TestNetworkIssuesRule28(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inv := &inventory.Root{Networks: []string{"lan", "wan"}, Hosts: tc.hosts}
-			got := strings.Join(networkIssues(testGraph(inv), nil, nil, func(string) bool { return false }), "\n")
+			got := strings.Join(networkIssues(testGraph(inv), nil, nil), "\n")
 			if tc.want == "" && strings.Contains(got, "held by") {
 				t.Fatalf("unexpected conflict: %s", got)
 			}

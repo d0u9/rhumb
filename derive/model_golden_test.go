@@ -33,11 +33,11 @@ func dumpModel(t *testing.T, root string, l engine.Loaded) string {
 	t.Helper()
 	m := l.Derived
 	var out strings.Builder
-	writeSection(t, &out, root, "edges", m.Edges)
-	writeSection(t, &out, root, "grants", m.Grants)
-	writeSection(t, &out, root, "export instances", m.ExportInstances)
-	writeSection(t, &out, root, "links", m.Links)
-	writeSection(t, &out, root, "link mappings", m.LinkMappings)
+	writeSection(t, &out, root, "edges", slices.Collect(m.Edges()))
+	writeSection(t, &out, root, "grants", slices.Collect(m.Grants()))
+	writeSection(t, &out, root, "export instances", slices.Collect(m.ExportInstances()))
+	writeSection(t, &out, root, "links", slices.Collect(m.Links()))
+	writeSection(t, &out, root, "link mappings", slices.Collect(m.LinkMappings()))
 	// Principals and dials are answered per instance, written or derived.
 	type principal struct{ Instance, User string }
 	type dial struct {

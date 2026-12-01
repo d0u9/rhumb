@@ -189,11 +189,11 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	// The edge key denotes the same route connection across a node rename.
 	// A derived client ID starts with its node ID, so normalize that prefix.
 	oldEdges := map[string]derive.Edge{}
-	for _, edge := range l.Derived.Edges {
+	for edge := range l.Derived.Edges() {
 		oldEdges[edgeKey(edge, oldID, newID)] = edge
 	}
 	newEdges := map[string]derive.Edge{}
-	for _, edge := range after.Edges {
+	for edge := range after.Edges() {
 		newEdges[edgeKey(edge, newID, newID)] = edge
 	}
 	keys := map[string]bool{}

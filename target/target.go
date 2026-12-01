@@ -88,7 +88,7 @@ func List(g *resolve.Graph, model *derive.Model) []Target {
 			}
 		}
 	}
-	for _, ci := range model.ExportInstances {
+	for ci := range model.ExportInstances() {
 		out = append(out, Target{
 			Node:     ci.Node,
 			User:     ci.User,
@@ -134,15 +134,10 @@ func routesContaining(g *resolve.Graph, model *derive.Model, instance string) []
 			}
 		}
 	}
-	for _, l := range model.Links {
-		if l.From != instance && l.To.Instance != instance {
-			continue
-		}
-		for _, mp := range model.LinkMappings {
-			if mp.Link == l.Name {
-				for _, r := range mp.Routes {
-					seen[r] = true
-				}
+	for l := range model.LinksOf(instance) {
+		for mp := range model.LinkMappingsOn(l.Name) {
+			for _, r := range mp.Routes {
+				seen[r] = true
 			}
 		}
 	}

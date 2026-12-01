@@ -12,10 +12,10 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// ResolveAddress is the address rule an edge follows, for a caller that is
+// programAddress is the address rule an edge follows, for a caller that is
 // not an edge: a dial. See
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
-func ResolveAddress(inv *inventory.Root, from inventory.Program, fromNode inventory.Node, to inventory.Program, toNode inventory.Node) (address, network string, err error) {
+func programAddress(inv *inventory.Root, from inventory.Program, fromNode inventory.Node, to inventory.Program, toNode inventory.Node) (address, network string, err error) {
 	address, network, _, err = resolveEndpoint(from, fromNode, to, toNode, inv.Networks, inv.Universal)
 	return address, network, err
 }
@@ -55,7 +55,7 @@ type Name struct {
 	External bool `json:"-"`
 }
 
-// Names is every network's name table, in name order, and the conflicts
+// names is every network's name table, in name order, and the conflicts
 // rule 30 reports: duplicate names and invalid CNAME graphs on a network. See
 // docs/inventory.md#names-on-a-network.
 //
@@ -63,7 +63,7 @@ type Name struct {
 // route entered through one moves a name to the proxy's node, since a relay
 // forwards bytes and never answers to a name. A domain endpoint produces a
 // CNAME to that explicit external hostname.
-func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]Name, []string) {
+func names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]Name, []string) {
 	inv := g.Inventory()
 	front := fronts(g, fansOut)
 	tables := newNameTables("network")
@@ -134,7 +134,7 @@ func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 	return tables.result()
 }
 
-// ContainerNames is the name table of each container network on one node,
+// containerNames is the name table of each container network on one node,
 // and the conflicts rule 30 reports there. A name enters a container
 // network's table when the instance answering to it — the proxy in front of
 // the port, or the port's own instance when nothing fronts it — joins that
@@ -143,7 +143,7 @@ func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 //
 // A container network is a scope inside its node, so the tables are the
 // node's own: two nodes may each list a network of one name.
-func ContainerNames(g *resolve.Graph, nodeID string, fansOut func(instance string) bool) (map[string][]Name, []string) {
+func containerNames(g *resolve.Graph, nodeID string, fansOut func(instance string) bool) (map[string][]Name, []string) {
 	var node inventory.Node
 	for _, n := range g.Inventory().Nodes {
 		if n.ID != nodeID || n.Broken != "" {
@@ -292,9 +292,9 @@ type Reservation struct {
 	MAC                        string
 }
 
-// Reservations collects explicit interface reservations,
+// reservations collects explicit interface reservations,
 // in address order. See docs/inventory.md#what-the-router-is-given.
-func Reservations(inv *inventory.Root, network string) []Reservation {
+func reservations(inv *inventory.Root, network string) []Reservation {
 	var out []Reservation
 	for _, m := range inv.NetworkMembers() {
 		if m.Network != network || !m.Reservation {

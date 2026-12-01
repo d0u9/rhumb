@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -35,14 +33,7 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) > 0 {
 		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
 	}
-	tables, issues := derive.Names(l.Resolved, func(id string) bool {
-		inst, _, ok := l.Resolved.Program(id, resolve.IncludeBroken)
-		if !ok {
-			return false
-		}
-		m := l.Manifests[inst.Service]
-		return m.FansOut() && m.DispatchesBy() == confgen.DispatchName
-	})
+	tables, issues := l.Derived.Names()
 	if len(issues) > 0 {
 		return fmt.Errorf("invalid DNS: %s", issues[0])
 	}

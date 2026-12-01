@@ -90,8 +90,8 @@ func TestDerive_AddressResolution(t *testing.T) {
 	}
 
 	edgeTo := func(route, toInstance, toPort string) *Edge {
-		for i := range m.Edges {
-			e := &m.Edges[i]
+		for i := range m.edges {
+			e := &m.edges[i]
 			if e.Route == route && e.To.Instance == toInstance && e.To.Port == toPort {
 				return e
 			}
@@ -143,8 +143,8 @@ func TestDerive_ExportInstances(t *testing.T) {
 		t.Fatalf("Derive: %v", err)
 	}
 
-	ids := make([]string, 0, len(m.ExportInstances))
-	for _, ci := range m.ExportInstances {
+	ids := make([]string, 0, len(m.exportInstances))
+	for _, ci := range m.exportInstances {
 		ids = append(ids, ci.ID)
 	}
 	slices.Sort(ids)
@@ -171,7 +171,7 @@ func TestDerive_ExportInstances(t *testing.T) {
 	}
 
 	// A route with no ReachedBy still grants, but derives no instance.
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if slices.Contains(ci.Routes, "bin") {
 			t.Fatalf("ExportInstance %+v derived for a role with no ReachedBy", ci)
 		}
@@ -198,9 +198,9 @@ func TestDerive_ExportInstanceCarriesOverrideValues(t *testing.T) {
 	}
 
 	var phoneSEA *ExportInstance
-	for i := range m.ExportInstances {
-		if m.ExportInstances[i].ID == "phone-sea-ssserver-ss-json" {
-			phoneSEA = &m.ExportInstances[i]
+	for i := range m.exportInstances {
+		if m.exportInstances[i].ID == "phone-sea-ssserver-ss-json" {
+			phoneSEA = &m.exportInstances[i]
 		}
 	}
 	if phoneSEA == nil {
@@ -285,8 +285,8 @@ func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 	}
 
 	var phoneSEA, macbookSEA *ExportInstance
-	for i := range m.ExportInstances {
-		ci := &m.ExportInstances[i]
+	for i := range m.exportInstances {
+		ci := &m.exportInstances[i]
 		switch ci.ID {
 		case "phone-sea-ssserver-ss-link":
 			phoneSEA = ci
@@ -300,7 +300,7 @@ func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 	if phoneSEA.Export != "ss-link" {
 		t.Fatalf("phone-sea-ssserver-ss-link.Service = %q, want the one form the device asked for", phoneSEA.Export)
 	}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.Node == "phone" && slices.Contains(ci.Routes, "sea") && ci.Export != "ss-link" {
 			t.Fatalf("phone also derived %q, want only the form it asked for", ci.Export)
 		}
@@ -335,7 +335,7 @@ func TestDerive_ClientOfAPersonWithNoDevice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.ID == "yak-default-sea-ssserver-ss-link" {
 			if ci.Export != "ss-link" {
 				t.Fatalf("yak-default-sea-ssserver-ss-link.Service = %q, want the one form they asked for", ci.Export)
@@ -384,7 +384,7 @@ func TestDerive_TwoRoutesIntoOnePortAreOneGrant(t *testing.T) {
 	}
 
 	grants := 0
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.ID == "dana/default" {
 			grants++
 		}
@@ -394,7 +394,7 @@ func TestDerive_TwoRoutesIntoOnePortAreOneGrant(t *testing.T) {
 	}
 
 	clients := 0
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.Node == "phone" && ci.Export == "ss-json" {
 			clients++
 		}
@@ -436,7 +436,7 @@ func TestDerive_TwoDevicesOneCredentialShareOneSecret(t *testing.T) {
 	// Each device still renders its own file: they share a secret, not a
 	// configuration.
 	var files []string
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.Node != "" && slices.Contains(ci.Routes, "sea") {
 			files = append(files, ci.ID)
 		}
@@ -509,7 +509,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 
 	// Both credentials are accounts on the port the route enters.
 	var slots []string
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.Group == "dana" {
 			slots = append(slots, g.Principal.Slot)
 		}
@@ -521,7 +521,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 
 	// The device carries the one it names; the person carries the other.
 	var ids []string
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if slices.Contains(ci.Routes, "sea") && (ci.User == "dana" || ci.Node == "macbook") {
 			ids = append(ids, ci.ID)
 		}
@@ -531,7 +531,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 	if len(ids) != len(want) || ids[0] != want[0] || ids[1] != want[1] {
 		t.Fatalf("export instances for sea = %v, want %v", ids, want)
 	}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		switch ci.ID {
 		case "macbook-sea-ssserver-ss-json":
 			if ci.Credential != "mbp" || ci.Node != "macbook" {
@@ -561,7 +561,7 @@ func TestDerive_CredentialTwoDevicesShareIsNotAlsoThePersons(t *testing.T) {
 	}
 
 	var grants int
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.Group == "dana" {
 			grants++
 		}
@@ -569,7 +569,7 @@ func TestDerive_CredentialTwoDevicesShareIsNotAlsoThePersons(t *testing.T) {
 	if grants != 1 {
 		t.Fatalf("grants = %d, want one: two devices naming one credential are one account", grants)
 	}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.User == "dana" && ci.Node == "" {
 			t.Fatalf("%s is written for the person, but their devices already carry it", ci.ID)
 		}
@@ -607,7 +607,7 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 	// The narrowed credential is an account on the port sea enters and not
 	// on the one jp enters, while the unnarrowed one is on both.
 	got := map[string][]string{}
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Principal.Group == "dana" {
 			got[g.Instance] = append(got[g.Instance], g.Principal.Slot)
 		}
@@ -629,13 +629,13 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 	}
 
 	// The device carrying it takes no file on the route it cannot open.
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.Node == "macbook" && slices.Contains(ci.Routes, "jp") {
 			t.Fatalf("macbook has %s, but its credential does not open jp", ci.ID)
 		}
 	}
 	// Nor does an edge exist for one.
-	for _, e := range m.Edges {
+	for _, e := range m.edges {
 		if e.Route == "jp" && e.FromInstance == "macbook-jp-hysteria2-hy2-link" {
 			t.Fatalf("edge %s exists on a route its credential does not open", e.FromInstance)
 		}
@@ -664,7 +664,7 @@ func TestDerive_ProfilesWriteADeviceOutOncePerProfile(t *testing.T) {
 
 	byID := map[string]ExportInstance{}
 	var ids []string
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		if ci.Node == "macbook" {
 			byID[ci.ID] = ci
 			ids = append(ids, ci.ID)
@@ -724,9 +724,9 @@ func TestDerive_ForwarderIsDialedAndTheHopBehindItIsAuthenticatedAgainst(t *test
 	// The file is the terminating service's, not the relay's: nobody
 	// imports a share URI for a program that reads nothing.
 	var found *ExportInstance
-	for i := range m.ExportInstances {
-		if slices.Contains(m.ExportInstances[i].Routes, "sea-via-tzr") {
-			found = &m.ExportInstances[i]
+	for i := range m.exportInstances {
+		if slices.Contains(m.exportInstances[i].Routes, "sea-via-tzr") {
+			found = &m.exportInstances[i]
 			break
 		}
 	}
@@ -739,9 +739,9 @@ func TestDerive_ForwarderIsDialedAndTheHopBehindItIsAuthenticatedAgainst(t *test
 
 	// The edge dials the relay and names the hop the credential is at.
 	var edge *Edge
-	for i := range m.Edges {
-		if m.Edges[i].FromInstance == found.ID {
-			edge = &m.Edges[i]
+	for i := range m.edges {
+		if m.edges[i].FromInstance == found.ID {
+			edge = &m.edges[i]
 			break
 		}
 	}
@@ -783,7 +783,7 @@ func TestDerive_AForwarderRelayingOnwardHoldsNoCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Principal.ID == "fwd-home" {
 			t.Fatalf("grant %+v: a relay holds no credential", g)
 		}
@@ -815,8 +815,8 @@ func TestDerive_PrincipalMakesInstanceDialAsUser(t *testing.T) {
 		t.Fatalf("Derive: %v", err)
 	}
 	var got *Grant
-	for i := range m.Grants {
-		g := &m.Grants[i]
+	for i := range m.grants {
+		g := &m.grants[i]
 		if g.Instance == "ss-sea01" && g.Port == "alt" && g.Principal.Group == "repeater" {
 			got = g
 			break

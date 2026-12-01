@@ -9,7 +9,6 @@ import (
 	"io"
 	"text/tabwriter"
 
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -32,7 +31,7 @@ func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]s
 		return fmt.Errorf("invalid inventory: %s", problems[0].Message)
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	for _, r := range derive.Reservations(l.Inv, args[0]) {
+	for _, r := range l.Derived.Reservations(args[0]) {
 		fmt.Fprintf(w, "%s\t%s\t%s\n", r.Address, r.MAC, r.ID)
 	}
 	return w.Flush()

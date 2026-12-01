@@ -10,7 +10,6 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
@@ -49,7 +48,7 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	}
 
 	numbers := inst.Ports.Numbers()
-	mappings := m.Data.Derived.Mappings(m.Data.Resolved, instance)
+	mappings := m.Data.Derived.Mappings(instance)
 	published := m.publishedFor(instance)
 	names := slices.Sorted(maps.Keys(numbers))
 	for _, name := range names {
@@ -139,13 +138,8 @@ func encodeManifest(instance string, man bundle.Manifest) ([]byte, error) {
 // the manifest carries no ports, networks or accounts, and names the routes
 // the configuration was rendered with.
 func (m Renderer) profileManifest(instance string, t targetRef, files []artefact) ([]byte, error) {
-	var ci *derive.ExportInstance
-	for i := range m.Data.Derived.ExportInstances {
-		if c := &m.Data.Derived.ExportInstances[i]; c.ID == instance && c.Profile != "" && c.Export == "" {
-			ci = c
-		}
-	}
-	if ci == nil {
+	ci, ok := m.Data.Derived.ExportInstance(instance)
+	if !ok || ci.Profile == "" || ci.Export != "" {
 		return nil, nil
 	}
 	node, _ := m.Data.Resolved.Node(ci.Node, resolve.SkipBroken)

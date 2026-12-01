@@ -219,10 +219,7 @@ func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap
 	if inst, node, ok := m.Data.Resolved.Program(instance, resolve.SkipBroken); ok {
 		return instanceValues(*inst, node), nodeValues(node)
 	}
-	for _, ci := range m.Data.Derived.ExportInstances {
-		if ci.ID != instance {
-			continue
-		}
+	if ci, ok := m.Data.Derived.ExportInstance(instance); ok {
 		instanceMap = map[string]any{"id": ci.ID, "export": ci.Export, "bind": ci.Bind}
 		if len(ci.Ports) > 0 {
 			instanceMap["ports"] = ci.Ports.Numbers()
@@ -406,11 +403,8 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 // being rendered declared it needs from that hop; anything it did not ask for
 // is not read and does not reach its template.
 func (m Renderer) UpstreamFor(instance string, wants confgen.UpstreamDecls) (map[string]any, error) {
-	for i := range m.Data.Derived.Edges {
-		e := &m.Data.Derived.Edges[i]
-		if e.FromInstance == instance || e.From.Instance == instance {
-			return m.upstreamVia(instance, e, wants)
-		}
+	for e := range m.Data.Derived.EdgesFrom(instance) {
+		return m.upstreamVia(instance, &e, wants)
 	}
 	return nil, nil
 }
@@ -422,12 +416,11 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 	routes := m.routesOf(instance)
 	var out []map[string]any
 	for _, route := range routes {
-		for i := range m.Data.Derived.Edges {
-			e := &m.Data.Derived.Edges[i]
+		for e := range m.Data.Derived.EdgesFrom(instance) {
 			if e.FromInstance != instance || e.Route != route {
 				continue
 			}
-			up, err := m.upstreamVia(instance, e, wants)
+			up, err := m.upstreamVia(instance, &e, wants)
 			if err != nil {
 				return nil, fmt.Errorf("route %s: %w", route, err)
 			}
@@ -455,10 +448,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// it dials: derive granted it none, and there is no file under it. It
 	// reads an address and a port and moves bytes between them. See
 	// docs/inventory.md#a-service-that-forwards.
-	relaying := false
-	if inst := m.programByID(instance); inst != nil {
-		relaying = m.Data.Manifests[inst.Service].Forwards
-	}
+	relaying := m.Data.Derived.Forwards(instance)
 
 	g, granted := m.Data.Derived.UpstreamGrant(edge)
 	group, slot, account := g.Principal.Group, g.Principal.Slot, g.Principal.Name
@@ -613,10 +603,7 @@ type Renderer struct {
 // routesOf is the routes a derived instance is rendered with: its own,
 // narrowed by m.Routes.
 func (m Renderer) routesOf(instance string) []string {
-	for _, ci := range m.Data.Derived.ExportInstances {
-		if ci.ID != instance {
-			continue
-		}
+	if ci, ok := m.Data.Derived.ExportInstance(instance); ok {
 		only, narrowed := m.Routes[instance]
 		if !narrowed {
 			return ci.Routes
@@ -658,7 +645,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 		return nil
 	}
 	var out []render.Downstream
-	for _, e := range m.Data.Derived.Edges {
+	for e := range m.Data.Derived.EdgesFrom(instance) {
 		if e.From.Instance != instance {
 			continue
 		}
@@ -811,7 +798,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	instanceMap["deploy"] = overlay
 
 	mapping := map[string]render.Mapping{}
-	for port, hm := range m.Data.Derived.Mappings(m.Data.Resolved, instance) {
+	for port, hm := range m.Data.Derived.Mappings(instance) {
 		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
 	}
 
@@ -865,7 +852,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 		if !ok {
 			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)
 		}
-		addr, _, err := derive.ResolveAddress(m.Data.Inv, *from, fromNode, *to, toNode)
+		addr, _, err := m.Data.Derived.ResolveAddress(*from, fromNode, *to, toNode)
 		if err != nil {
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
@@ -901,12 +888,8 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 // node, for the names template function. Rule 33 keeps a container
 // network's name from being a network's, so the two never share a key.
 func (m Renderer) names(node string) (map[string][]render.Name, error) {
-	fansOut := func(instance string) bool {
-		inst := m.programByID(instance)
-		return inst != nil && m.Data.Manifests[inst.Service].FansOut() && m.Data.Manifests[inst.Service].DispatchesBy() == confgen.DispatchName
-	}
-	tables, problems := derive.Names(m.Data.Resolved, fansOut)
-	containers, containerProblems := derive.ContainerNames(m.Data.Resolved, node, fansOut)
+	tables, problems := m.Data.Derived.Names()
+	containers, containerProblems := m.Data.Derived.ContainerNames(node)
 	problems = append(problems, containerProblems...)
 	problems = append(problems, m.Data.Inv.HostProblems...)
 	if m.Data.Inv.HostsBroken != "" {

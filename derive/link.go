@@ -48,9 +48,9 @@ func deriveLinks(g *resolve.Graph, m *Model) (linkEnds, error) {
 		if err != nil {
 			return ends, fmt.Errorf("derive: link %q: %w", name, err)
 		}
-		m.Links = append(m.Links, Link{Name: name, From: fromID, To: hop, Address: address, Network: network, Port: port.Number})
+		m.links = append(m.links, Link{Name: name, From: fromID, To: hop, Address: address, Network: network, Port: port.Number})
 		flat := inventory.FlatID(fromID)
-		m.Grants = append(m.Grants, Grant{
+		m.grants = append(m.grants, Grant{
 			Principal: Principal{Kind: PrincipalInstance, ID: fromID, Name: flat, Group: flat, Slot: inventory.DefaultCredential},
 			Instance:  hop.Instance, Port: hop.Port,
 		})
@@ -86,8 +86,8 @@ func (ends linkEnds) riding(instance, node string, g *resolve.Graph) (string, in
 // however many routes cross them.
 func (m *Model) addLinkMapping(e Edge) {
 	key := inventory.LocalName(e.From.Instance) + "." + e.From.Port + "--" + inventory.LocalName(e.To.Instance) + "." + e.To.Port
-	for i := range m.LinkMappings {
-		mp := &m.LinkMappings[i]
+	for i := range m.linkMappings {
+		mp := &m.linkMappings[i]
 		if mp.Link == e.Link && mp.Key == key {
 			if !slices.Contains(mp.Routes, e.Route) {
 				mp.Routes = append(mp.Routes, e.Route)
@@ -96,7 +96,7 @@ func (m *Model) addLinkMapping(e Edge) {
 			return
 		}
 	}
-	m.LinkMappings = append(m.LinkMappings, LinkMapping{
+	m.linkMappings = append(m.linkMappings, LinkMapping{
 		Link: e.Link, Key: key, Entrance: e.From, Target: e.To,
 		Address: e.Address, Container: e.Container, Port: e.Port, Routes: []string{e.Route},
 	})
@@ -115,7 +115,7 @@ func PortAuthenticates(manifest confgen.Manifest, m *Model, instance, port strin
 
 // IsLinkPort reports whether some link's to names instance's port.
 func (m *Model) IsLinkPort(instance, port string) bool {
-	for _, l := range m.Links {
+	for _, l := range m.links {
 		if l.To.Instance == instance && l.To.Port == port {
 			return true
 		}

@@ -94,8 +94,8 @@ func TestEndToEnd_OneTargetRenders(t *testing.T) {
 	// Render the derived client side too: laptop-sea-ssserver-ss-json, whose upstream is
 	// ss-srv:main, resolved to srv's internet address.
 	var upstream map[string]any
-	for _, e := range model.Edges {
-		if e.FromInstance == "laptop-sea-ssserver-ss-json" {
+	for e := range model.EdgesFrom("laptop-sea-ssserver-ss-json") {
+		{
 			upstreamSecret, err := secretstore.ReadValue(secretsRoot, secretstore.Path{
 				Instance: "ss-srv", Port: "main", Group: "dana", Name: "default",
 			})

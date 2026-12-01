@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -80,7 +81,7 @@ func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive.Derive: %v", err)
 	}
-	if len(model.ExportInstances) == 0 {
+	if len(slices.Collect(model.ExportInstances())) == 0 {
 		t.Fatal("nothing derived — the example's routes and access grant nothing")
 	}
 

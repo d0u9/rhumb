@@ -242,10 +242,8 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 
 	// Now the client side: dana's macbook connecting to ss-sea01:main.
 	var edge *derive.Edge
-	for i := range model.Edges {
-		if model.Edges[i].FromInstance == "macbook-sea-ssserver-ss-json" {
-			edge = &model.Edges[i]
-		}
+	for e := range model.EdgesFrom("macbook-sea-ssserver-ss-json") {
+		edge = &e
 	}
 	if edge == nil {
 		t.Fatal("no edge for macbook-sea-ssserver-ss-json")

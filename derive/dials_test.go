@@ -29,7 +29,7 @@ var rssDial = confgen.DialDecl{Service: "rss", Port: "web"}
 // network is chosen over one elsewhere on the LAN.
 func TestServiceDial_InnermostScopeWins(t *testing.T) {
 	inv := dialInventory()
-	got, err := ServiceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
+	got, err := serviceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
 	if err != nil || got != "home/rss:web" {
 		t.Fatalf("ServiceDial = %q, %v; want home/rss:web", got, err)
 	}
@@ -43,7 +43,7 @@ func TestServiceDial_TwoInOneScopeIsAnError(t *testing.T) {
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "other", Networks: inventory.Networks{"lan": "10.0.0.4"}, Instances: []inventory.Instance{
 		{ID: "other/rss", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 80})},
 	}})
-	_, err := ServiceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
+	_, err := serviceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
 	if err == nil || !strings.Contains(err.Error(), "far/rss, other/rss") {
 		t.Fatalf("err = %v, want both candidates named", err)
 	}
@@ -55,7 +55,7 @@ func TestDeriveDials_KeepsAWrittenDial(t *testing.T) {
 	inv := dialInventory()
 	inv.Nodes[0].Instances[0].Dials = map[string]string{"rss": "far/rss:web"}
 	digest := inv.Nodes[0].Instances[0].ID
-	got := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
+	got, _ := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
 	if hop := got[digest]["rss"]; hop.Instance != "far/rss" || hop.Port != "web" || len(inv.Nodes[0].Instances[0].Dials) != 1 {
 		t.Fatalf("dials = %v, inventory %v; want the written one", got[digest], inv.Nodes[0].Instances[0].Dials)
 	}
@@ -65,7 +65,7 @@ func TestDeriveDials_KeepsAWrittenDial(t *testing.T) {
 // and the instance does not write is derived into the model only.
 func TestDeriveDials_DeclaredDialLivesInTheModel(t *testing.T) {
 	inv := dialInventory()
-	got := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
+	got, _ := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
 	if hop := got["home/digest"]["rss"]; hop.Instance != "home/rss" || hop.Port != "web" {
 		t.Fatalf("dials = %v, want home/rss:web", got["home/digest"])
 	}

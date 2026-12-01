@@ -48,14 +48,14 @@ func TestUpstreamGrantPrincipal(t *testing.T) {
 				t.Fatal(err)
 			}
 			var edge *Edge
-			for i := range model.Edges {
-				e := &model.Edges[i]
+			for i := range model.edges {
+				e := &model.edges[i]
 				if tc.derived == "" && e.From.Instance == "node-1/client" {
 					edge = e
 					break
 				}
 				if tc.derived != "" {
-					for _, ci := range model.ExportInstances {
+					for _, ci := range model.exportInstances {
 						if e.FromInstance == ci.ID && (ci.Node == tc.derived || ci.Node == "" && ci.User == tc.derived) {
 							edge = e
 							break

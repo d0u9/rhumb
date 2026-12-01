@@ -305,6 +305,10 @@ func (m Manifest) NamesAccountsByPerson() bool { return m.Accounts == AccountsPe
 // not there, which does not fan out — answers without being copied first.
 func (m Manifest) FansOut() bool { return m.Downstreams == DownstreamsMany }
 
+// DispatchesByName reports whether an instance of this service is a proxy
+// that fans out and tells its routes apart by name.
+func (m Manifest) DispatchesByName() bool { return m.FansOut() && m.DispatchesBy() == DispatchName }
+
 // DispatchesBy is how a fan-out instance of this service tells its routes
 // apart, DispatchName when the manifest leaves it out.
 func (m Manifest) DispatchesBy() string {

@@ -16,7 +16,7 @@ func (m *Model) UpstreamGrant(e *Edge) (Grant, bool) {
 
 // DialGrant is the grant instance holds, as itself, on the port hop dials.
 func (m *Model) DialGrant(instance string, hop resolve.Hop) (Grant, bool) {
-	for _, g := range m.Grants {
+	for _, g := range m.grants {
 		if g.Instance == hop.Instance && g.Port == hop.Port && g.Principal.Kind == PrincipalInstance && g.Principal.ID == instance {
 			return g, true
 		}
@@ -27,11 +27,11 @@ func (m *Model) DialGrant(instance string, hop resolve.Hop) (Grant, bool) {
 func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confgen.Manifest) {
 	inv := g.Inventory()
 	exports := map[string]ExportInstance{}
-	for _, ci := range m.ExportInstances {
+	for _, ci := range m.exportInstances {
 		exports[ci.ID] = ci
 	}
-	for i := range m.Edges {
-		e := &m.Edges[i]
+	for i := range m.edges {
+		e := &m.edges[i]
 		hop := e.Terminal
 		if hop.Instance == "" {
 			hop = e.To
@@ -53,13 +53,13 @@ func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confge
 			principal = credentialPrincipal(user, ci.User, ci.Credential, manifests[to.Service])
 		} else {
 			from, _, ok := g.Program(e.From.Instance, resolve.SkipBroken)
-			if !ok || forwards(e.From.Instance, g, manifests) {
+			if !ok || m.Forwards(e.From.Instance) {
 				continue
 			}
 			principal = upstreamPrincipal(g, m, *from, manifests[to.Service])
 		}
-		for j := range m.Grants {
-			g := &m.Grants[j]
+		for j := range m.grants {
+			g := &m.grants[j]
 			if g.Instance == hop.Instance && g.Port == hop.Port && g.Principal.Kind == principal.Kind && g.Principal.ID == principal.ID {
 				e.upstreamGrant = g
 				break
