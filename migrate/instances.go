@@ -7,39 +7,31 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // renameMigrationInstances changes authored IDs, process members and typed
 // route-hop and dial references in the preview snapshot. Opaque values,
 // paths and secrets remain manual work.
-func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rename) (map[string][]string, error) {
+func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex int, sourceNode string, changes []Rename) (map[string][]string, error) {
 	refs := map[string][]string{}
 	if len(changes) == 0 {
 		return refs, nil
 	}
 	node := &inv.Nodes[nodeIndex]
-	all := map[string]bool{}
-	for _, inst := range node.Instances {
-		all[inventory.LocalName(inst.ID)] = true
-	}
 	changesByID := map[string]string{}
 	for _, change := range changes {
-		found := false
-		for _, inst := range node.Instances {
-			if inventory.LocalName(inst.ID) == change.From && inst.Service != "" {
-				found = true
-				refs[change.From] = append(refs[change.From], inst.Path+": id")
-				if strings.Contains(filepath.Base(inst.Path), change.From) {
-					refs[change.From] = append(refs[change.From], "manual review: filename "+inst.Path+" retains old instance ID")
-				}
-			}
-		}
-		if !found {
+		i, ok := migrationAuthoredPosition(g, sourceNode, change.From)
+		if !ok {
 			return nil, fmt.Errorf("node %q has no authored instance %q", node.ID, change.From)
 		}
-		if all[change.To] {
+		inst := node.Instances[i]
+		refs[change.From] = append(refs[change.From], inst.Path+": id")
+		if strings.Contains(filepath.Base(inst.Path), change.From) {
+			refs[change.From] = append(refs[change.From], "manual review: filename "+inst.Path+" retains old instance ID")
+		}
+		if migrationHasInstance(g, sourceNode, change.To) {
 			return nil, fmt.Errorf("instance %q already exists", change.To)
 		}
 		changesByID[node.ID+inventory.QualifiedSep+change.From] = node.ID + inventory.QualifiedSep + change.To
@@ -71,7 +63,7 @@ func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rena
 			inst := &other.Instances[i]
 			var dials map[string]string
 			for name, raw := range inst.Dials {
-				hop, err := derive.ParseHop(raw)
+				hop, err := g.Hop(raw)
 				if err != nil {
 					return nil, err
 				}
@@ -93,7 +85,7 @@ func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rena
 	inv.Routes = cloneRoutes(inv.Routes)
 	for name, route := range inv.Routes {
 		for i, raw := range route.Hops {
-			hop, err := derive.ParseHop(raw)
+			hop, err := g.Hop(raw)
 			if err != nil {
 				return nil, err
 			}
@@ -116,14 +108,31 @@ func renameMigrationInstances(inv *inventory.Root, nodeIndex int, changes []Rena
 	return named, nil
 }
 
+func migrationAuthoredPosition(g *resolve.Graph, node, name string) (int, bool) {
+	owner, position, ok := g.AuthoredPosition(node+inventory.QualifiedSep+name, resolve.IncludeBroken)
+	if !ok {
+		// Direct inventory callers can supply an unqualified local ID.
+		owner, position, ok = g.AuthoredPosition(name, resolve.IncludeBroken)
+	}
+	return position, ok && owner == node
+}
+
+func migrationHasInstance(g *resolve.Graph, node, name string) bool {
+	_, owner, ok := g.Instance(node+inventory.QualifiedSep+name, resolve.IncludeBroken)
+	if !ok {
+		_, owner, ok = g.Instance(name, resolve.IncludeBroken)
+	}
+	return ok && owner.ID == node
+}
+
 // renameMigrationNode moves every instance of a renamed node to the new
 // node's name, and every hop and dial that reached it with them.
-func renameMigrationNode(inv *inventory.Root, nodeIndex int, oldID, newID string) error {
+func renameMigrationNode(inv *inventory.Root, g *resolve.Graph, nodeIndex int, oldID, newID string) error {
 	if oldID == newID {
 		return nil
 	}
 	requalify := func(raw string) (string, error) {
-		hop, err := derive.ParseHop(raw)
+		hop, err := g.Hop(raw)
 		if err != nil {
 			return "", err
 		}

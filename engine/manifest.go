@@ -13,6 +13,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // manifestFor renders instance's manifest from the same values its
@@ -31,12 +32,7 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	if inst == nil {
 		return nil, nil
 	}
-	var node inventory.Node
-	for _, n := range m.Data.Inv.Nodes {
-		if n.Broken == "" && n.ID == t.Node {
-			node = n
-		}
-	}
+	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
 
 	man := bundle.Manifest{
 		Schema:   bundle.Schema,
@@ -53,7 +49,7 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	}
 
 	numbers := inst.Ports.Numbers()
-	mappings := m.Data.Derived.Mappings(m.Data.Inv, instance)
+	mappings := m.Data.Derived.Mappings(m.Data.Resolved, instance)
 	published := m.publishedFor(instance)
 	names := slices.Sorted(maps.Keys(numbers))
 	for _, name := range names {
@@ -152,12 +148,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 	if ci == nil {
 		return nil, nil
 	}
-	var node inventory.Node
-	for _, n := range m.Data.Inv.Nodes {
-		if n.Broken == "" && n.ID == ci.Node {
-			node = n
-		}
-	}
+	node, _ := m.Data.Resolved.Node(ci.Node, resolve.SkipBroken)
 	man := bundle.Manifest{
 		Schema:   bundle.Schema,
 		Node:     t.Node,

@@ -13,6 +13,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -42,7 +43,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if broken := inventory.BrokenFiles(l.Inv); len(broken) != 0 {
 		return fmt.Errorf("current inventory is broken:\n  %s", strings.Join(broken, "\n  "))
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
 		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
 	}
 
@@ -103,14 +104,14 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		}
 		inv.Nodes[index].Instances = instances
 	}
-	if err := renameMigrationNode(&inv, index, oldID, newID); err != nil {
+	if err := renameMigrationNode(&inv, l.Resolved, index, oldID, newID); err != nil {
 		return err
 	}
-	publishedRefs, err := renameMigrationPublished(&inv, index, publishedChanges)
+	publishedRefs, err := renameMigrationPublished(&inv, l.Resolved, index, oldID, publishedChanges)
 	if err != nil {
 		return err
 	}
-	instanceRefs, err := renameMigrationInstances(&inv, index, instanceChanges)
+	instanceRefs, err := renameMigrationInstances(&inv, l.Resolved, index, oldID, instanceChanges)
 	if err != nil {
 		return err
 	}
@@ -120,15 +121,17 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	}
 
 	inv.ResolveHosts()
-	after, err := derive.Derive(&inv, l.Manifests)
+	graph := resolve.Resolve(&inv)
+	after, err := derive.Derive(graph, l.Manifests)
 	if err != nil {
 		return fmt.Errorf("target inventory cannot derive routes: %w", err)
 	}
-	if issues := validate.Validate(&inv, l.Manifests, l.Exports, after, nil); len(issues) != 0 {
+	if issues := validate.Validate(graph, l.Manifests, l.Exports, after, nil); len(issues) != 0 {
 		return fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	newLoaded := l
 	newLoaded.Inv, newLoaded.Derived = &inv, after
+	newLoaded.Resolved = graph
 	if snapshot != nil && snapshot(l, newLoaded) {
 		return nil
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 )
@@ -188,7 +189,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 
 // findTarget locates instance among the tree's targets.
 func (m Renderer) findTarget(instance string) (targetRef, error) {
-	for _, t := range target.List(m.Data.Inv, m.Data.Derived) {
+	for _, t := range target.List(m.Data.Resolved, m.Data.Derived) {
 		if t.Instance != instance {
 			continue
 		}
@@ -215,15 +216,8 @@ type targetRef struct {
 // instanceAndNode builds the instance and node datasources for instance,
 // whether it is a real, authored instance or one derive.Derive produced.
 func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap map[string]any) {
-	for _, n := range m.Data.Inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, inst := range n.Instances {
-			if inst.ID == instance && inst.Service != "" {
-				return instanceValues(inst, n), nodeValues(n)
-			}
-		}
+	if inst, node, ok := m.Data.Resolved.Authored(instance, resolve.SkipBroken); ok {
+		return instanceValues(*inst, node), nodeValues(node)
 	}
 	for _, ci := range m.Data.Derived.ExportInstances {
 		if ci.ID != instance {
@@ -239,12 +233,8 @@ func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap
 		if len(ci.Values) > 0 {
 			instanceMap["values"] = ci.Values
 		}
-		if ci.Node != "" {
-			for _, n := range m.Data.Inv.Nodes {
-				if n.ID == ci.Node && n.Broken == "" {
-					nodeMap = nodeValues(n)
-				}
-			}
+		if n, ok := m.Data.Resolved.Node(ci.Node, resolve.SkipBroken); ok {
+			nodeMap = nodeValues(n)
 		}
 		return instanceMap, nodeMap
 	}
@@ -801,12 +791,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	// The instance as every other render sees it, plus what only a
 	// deployment reads: what delivers the process, and the values that
 	// start it.
-	var node inventory.Node
-	for _, n := range m.Data.Inv.Nodes {
-		if n.Broken == "" && n.ID == t.Node {
-			node = n
-		}
-	}
+	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
 	instanceMap := instanceValues(*inst, node)
 	instanceMap["runtime"] = inst.RuntimeOr()
 	overlay := inst.Deploy
@@ -820,7 +805,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	instanceMap["deploy"] = overlay
 
 	mapping := map[string]render.Mapping{}
-	for port, hm := range m.Data.Derived.Mappings(m.Data.Inv, instance) {
+	for port, hm := range m.Data.Derived.Mappings(m.Data.Resolved, instance) {
 		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
 	}
 
@@ -869,7 +854,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 	}
 	out := map[string]render.Downstream{}
 	for name, value := range from.Dials {
-		hop, err := derive.ParseHop(value)
+		hop, err := m.Data.Resolved.Hop(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
@@ -912,14 +897,8 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 // realInstance finds an authored instance or override and its node.
 // Like InstanceByID, it retains broken nodes for diagnostic callers.
 func (m Renderer) realInstance(instance string) (*inventory.Instance, inventory.Node) {
-	for _, n := range m.Data.Inv.Nodes {
-		for i := range n.Instances {
-			if n.Instances[i].ID == instance {
-				return &n.Instances[i], n
-			}
-		}
-	}
-	return nil, inventory.Node{}
+	inst, node, _ := m.Data.Resolved.Instance(instance, resolve.IncludeBroken)
+	return inst, node
 }
 
 // names is every network's name table and each container network's on
@@ -930,8 +909,8 @@ func (m Renderer) names(node string) (map[string][]render.Name, error) {
 		inst := m.InstanceByID(instance)
 		return inst != nil && m.Data.Manifests[inst.Service].FansOut() && m.Data.Manifests[inst.Service].DispatchesBy() == confgen.DispatchName
 	}
-	tables, problems := derive.Names(m.Data.Inv, fansOut)
-	containers, containerProblems := derive.ContainerNames(m.Data.Inv, node, fansOut)
+	tables, problems := derive.Names(m.Data.Resolved, fansOut)
+	containers, containerProblems := derive.ContainerNames(m.Data.Resolved, node, fansOut)
 	problems = append(problems, containerProblems...)
 	problems = append(problems, m.Data.Inv.HostProblems...)
 	if m.Data.Inv.HostsBroken != "" {

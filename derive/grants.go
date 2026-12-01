@@ -2,7 +2,7 @@ package derive
 
 import (
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // UpstreamGrant is the grant edge's dialler holds at the hop it
@@ -15,7 +15,7 @@ func (m *Model) UpstreamGrant(e *Edge) (Grant, bool) {
 }
 
 // DialGrant is the grant instance holds, as itself, on the port hop dials.
-func (m *Model) DialGrant(instance string, hop Hop) (Grant, bool) {
+func (m *Model) DialGrant(instance string, hop resolve.Hop) (Grant, bool) {
 	for _, g := range m.Grants {
 		if g.Instance == hop.Instance && g.Port == hop.Port && g.Principal.Kind == PrincipalInstance && g.Principal.ID == instance {
 			return g, true
@@ -24,7 +24,8 @@ func (m *Model) DialGrant(instance string, hop Hop) (Grant, bool) {
 	return Grant{}, false
 }
 
-func (m *Model) bindUpstreamGrants(inv *inventory.Root, instances map[string]instanceRef, manifests map[string]confgen.Manifest) {
+func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confgen.Manifest) {
+	inv := g.Inventory()
 	exports := map[string]ExportInstance{}
 	for _, ci := range m.ExportInstances {
 		exports[ci.ID] = ci
@@ -35,8 +36,8 @@ func (m *Model) bindUpstreamGrants(inv *inventory.Root, instances map[string]ins
 		if hop.Instance == "" {
 			hop = e.To
 		}
-		to, ok := instances[hop.Instance]
-		if !ok || !PortAuthenticates(manifests[to.inst.Service], m, hop.Instance, hop.Port) {
+		to, _, ok := g.Instance(hop.Instance, resolve.SkipBroken)
+		if !ok || !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 			continue
 		}
 		var principal Principal
@@ -49,13 +50,13 @@ func (m *Model) bindUpstreamGrants(inv *inventory.Root, instances map[string]ins
 			if !ok {
 				continue
 			}
-			principal = credentialPrincipal(user, ci.User, ci.Credential, manifests[to.inst.Service])
+			principal = credentialPrincipal(user, ci.User, ci.Credential, manifests[to.Service])
 		} else {
-			from, ok := instances[e.From.Instance]
-			if !ok || forwards(e.From.Instance, instances, manifests) {
+			from, _, ok := g.Instance(e.From.Instance, resolve.SkipBroken)
+			if !ok || forwards(e.From.Instance, g, manifests) {
 				continue
 			}
-			principal = upstreamPrincipal(inv, from.inst, manifests[to.inst.Service])
+			principal = upstreamPrincipal(inv, *from, manifests[to.Service])
 		}
 		for j := range m.Grants {
 			g := &m.Grants[j]

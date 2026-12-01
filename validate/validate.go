@@ -29,6 +29,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // Issue is one validation failure, naming what it read and where.
@@ -111,7 +112,8 @@ func deployKeys(deploy map[string]any) []string {
 // both, and every .previous file's modification time — keyed by the path
 // of the secret it is the previous value of, exactly what
 // secretstore.PreviousModTimes returns — for rule 16. previous may be nil.
-func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
+func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
+	inv := g.Inventory()
 	var issues []Issue
 	add := func(format string, args ...any) {
 		issues = append(issues, Issue{fmt.Sprintf(format, args...)})
@@ -131,13 +133,10 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 
 	userKeys := slices.Sorted(maps.Keys(inv.Users))
 
-	// realInstances is every authored, non-override instance: the ones a hop
-	// can name and a service manifest describes.
-	realInstances := map[string]instRef{}
+	// Collect diagnostic locations and overrides in authored order.
 	var realDupes []string
 	realPaths := map[string][]string{}
 	overridesByNode := map[string][]inventory.Instance{}
-	portByInstance := map[string]inventory.Ports{}
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
 			continue
@@ -150,7 +149,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			if strings.ContainsAny(inst.Name, inventory.QualifiedSep+":") {
 				add("node %q: instance id %q may not contain %q or %q; the node is already part of its key", n.ID, inst.Name, inventory.QualifiedSep, ":")
 			}
-			if _, dup := realInstances[inst.ID]; dup {
+			if len(realPaths[inst.ID]) > 0 {
 				realDupes = append(realDupes, inst.ID)
 			}
 			where := inst.Path
@@ -158,8 +157,6 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				where = "node " + strconv.Quote(n.ID)
 			}
 			realPaths[inst.ID] = append(realPaths[inst.ID], where)
-			realInstances[inst.ID] = instRef{nodeID: n.ID, inst: inst}
-			portByInstance[inst.ID] = inst.Ports
 		}
 	}
 	slices.Sort(realDupes)
@@ -167,6 +164,13 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		add("instance %q is defined more than once, in %s", id, strings.Join(realPaths[id], ", "))
 	}
 
+	authored := func(id string) (instRef, bool) {
+		inst, node, ok := g.Authored(id, resolve.SkipBroken)
+		if !ok {
+			return instRef{}, false
+		}
+		return instRef{nodeID: node.ID, inst: *inst}, true
+	}
 	// Rule 1: instance identifiers unique, derived ones included, and
 	// universal, if written, names a network in the list.
 	if inv.Universal != "" && !slices.Contains(inv.Networks, inv.Universal) {
@@ -190,7 +194,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			}
 			add("instance %q is derived more than once, by routes %s", id, strings.Join(routes, ", "))
 		}
-		if r, ok := realInstances[id]; ok {
+		if r, ok := authored(id); ok {
 			add("instance %q is both a real instance (on node %q) and a derived client instance", id, r.nodeID)
 		}
 	}
@@ -198,9 +202,9 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// Rule 2: instance.service names a service; instance.role names one of
 	// its roles; a reached_by names another role of the same service; a
 	// shared names one of that role's own secrets.
-	realIDs := slices.Sorted(maps.Keys(realInstances))
+	realIDs := slices.Sorted(maps.Keys(realPaths))
 	for _, id := range realIDs {
-		r := realInstances[id]
+		r, _ := authored(id)
 		manifest, ok := manifests[r.inst.Service]
 		if !ok {
 			add("instance %q: service %q is not defined", id, r.inst.Service)
@@ -268,7 +272,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// enters must therefore already be present in users.yaml.
 	principalRouteNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, id := range realIDs {
-		r := realInstances[id]
+		r, _ := authored(id)
 		if r.inst.Principal == "" {
 			continue
 		}
@@ -278,14 +282,13 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			continue
 		}
 		for _, routeName := range principalRouteNames {
-			route := inv.Routes[routeName]
-			if len(route.Hops) < 2 {
+			hops := g.Hops(routeName)
+			if len(hops) < 2 {
 				continue
 			}
 			enters := false
-			for _, raw := range route.Hops[:len(route.Hops)-1] {
-				hop, err := derive.ParseHop(raw)
-				if err == nil && hop.Instance == id {
+			for _, hop := range hops[:len(hops)-1] {
+				if hop.Instance != "" && hop.Instance == id {
 					enters = true
 					break
 				}
@@ -323,11 +326,11 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			if !ok || len(route.Hops) == 0 {
 				continue
 			}
-			hop, err := derive.ParseHop(route.Hops[0])
-			if err != nil {
+			hop := g.Hops(routeName)[0]
+			if hop.Instance == "" {
 				continue
 			}
-			entry, ok := realInstances[hop.Instance]
+			entry, ok := authored(hop.Instance)
 			if !ok {
 				continue
 			}
@@ -436,37 +439,16 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		checkExport(fmt.Sprintf("user %q", key), inv.Users[key].Export, servicesReached[key])
 	}
 
-	// Rule 4 and 9: every hop names an existing instance and existing port
-	// on it; no route names one instance twice.
+	// Rules 4 and 9: authored route references.
 	routeNames := slices.Sorted(maps.Keys(inv.Routes))
-	for _, routeName := range routeNames {
-		route := inv.Routes[routeName]
-		seen := map[string]bool{}
-		for _, raw := range route.Hops {
-			hop, err := derive.ParseHop(raw)
-			if err != nil {
-				add("route %q: %s", routeName, err)
-				continue
-			}
-			if seen[hop.Instance] {
-				add("route %q names instance %q twice", routeName, hop.Instance)
-			}
-			seen[hop.Instance] = true
-
-			ports, ok := portByInstance[hop.Instance]
-			if !ok {
-				add("route %q: hop %q names an instance that does not exist", routeName, raw)
-				continue
-			}
-			if _, ok := ports[hop.Port]; !ok {
-				add("route %q: hop %q: instance %q has no port %q", routeName, raw, hop.Instance, hop.Port)
-			}
-		}
+	for _, p := range g.RouteProblems() {
+		issues = append(issues, Issue{p.Message})
 	}
 
 	// Rule 5: no port named "self".
 	for _, id := range realIDs {
-		if _, ok := realInstances[id].inst.Ports["self"]; ok {
+		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		if _, ok := inst.Ports["self"]; ok {
 			add("instance %q: port \"self\" is reserved", id)
 		}
 	}
@@ -476,7 +458,8 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// misspelling is silent everywhere but here, and the error lists the
 	// three rather than leaving a reader to guess which word was meant.
 	for _, id := range realIDs {
-		switch runtime := realInstances[id].inst.Runtime; runtime {
+		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		switch runtime := inst.Runtime; runtime {
 		case "", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman:
 		default:
 			add("instance %q: runtime %q is not %q, %q or %q",
@@ -538,7 +521,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	}
 	held := map[[3]string][]string{}
 	for _, id := range realIDs {
-		ref := realInstances[id]
+		ref, _ := authored(id)
 		inst := ref.inst
 		if len(inst.Members) > 0 {
 			continue // the process copies its members' container facts, not another claim.
@@ -620,7 +603,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	for _, issue := range processIssues(inv, manifests) {
 		add("%s", issue)
 	}
-	for _, issue := range linkIssues(inv, manifests, realInstances) {
+	for _, issue := range linkIssues(g, manifests) {
 		add("%s", issue)
 	}
 
@@ -680,11 +663,11 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		if r.Scope == "" || len(r.Hops) == 0 {
 			continue
 		}
-		entry, err := derive.ParseHop(r.Hops[0])
-		if err != nil {
+		entry := g.Hops(name)[0]
+		if entry.Instance == "" {
 			continue
 		}
-		ref, ok := realInstances[entry.Instance]
+		ref, ok := authored(entry.Instance)
 		if !ok {
 			continue
 		}
@@ -760,7 +743,8 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// beside it, and a second spelling of either is the thing the second
 	// file exists to remove.
 	for _, id := range realIDs {
-		inst := realInstances[id].inst
+		ref, _ := authored(id)
+		inst := ref.inst
 		if inst.Deploy == nil {
 			continue
 		}
@@ -894,7 +878,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// than the instance so that a proxy does not become a fan-out by
 	// accident of how many routes happen to name it.
 	fansOut := func(instance string) bool {
-		r, ok := realInstances[instance]
+		r, ok := authored(instance)
 		if !ok {
 			return false
 		}
@@ -910,7 +894,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// an instance does not become a relay by accident of where it sits in a
 	// route.
 	forwards := func(instance string) bool {
-		r, ok := realInstances[instance]
+		r, ok := authored(instance)
 		if !ok {
 			return false
 		}
@@ -923,12 +907,12 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// file with an address and no account, since the account belongs to the
 	// hop that ends the chain and there is none.
 	for _, routeName := range routeNames {
-		hops := inv.Routes[routeName].Hops
+		hops := g.Hops(routeName)
 		if len(hops) == 0 {
 			continue
 		}
-		last, err := derive.ParseHop(hops[len(hops)-1])
-		if err != nil {
+		last := hops[len(hops)-1]
+		if last.Instance == "" {
 			continue // rule 4 already reported this hop.
 		}
 		if forwards(last.Instance) {
@@ -955,19 +939,19 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	type downstream struct {
 		route string
 		entry string
-		hop   derive.Hop
+		hop   resolve.Hop
 	}
 	downstreamsOf := map[string][]downstream{}
 	for _, routeName := range routeNames {
 		hops := inv.Routes[routeName].Hops
 		for i := 0; i+1 < len(hops); i++ {
-			cur, err := derive.ParseHop(hops[i])
-			if err != nil {
+			cur := g.Hops(routeName)[i]
+			if cur.Instance == "" {
 				continue // rule 4 already reported this hop.
 			}
 			if fansOut(cur.Instance) {
-				next, err := derive.ParseHop(hops[i+1])
-				if err != nil {
+				next := g.Hops(routeName)[i+1]
+				if next.Instance == "" {
 					continue // rule 4 again.
 				}
 				downstreamsOf[cur.Instance] = append(downstreamsOf[cur.Instance], downstream{route: routeName, entry: cur.Port, hop: next})
@@ -988,7 +972,8 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	publishedOf := map[string]map[string]string{}
 	for _, id := range realIDs {
 		names := map[string]string{}
-		for name, p := range realInstances[id].inst.Ports {
+		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		for name, p := range inst.Ports {
 			names[name] = p.Published
 		}
 		publishedOf[id] = names
@@ -997,7 +982,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	// dispatchesBy is how a fan-out instance tells its routes apart, which
 	// decides which of the two rules below applies to it.
 	dispatchesBy := func(instance string) string {
-		r, ok := realInstances[instance]
+		r, ok := authored(instance)
 		if !ok {
 			return confgen.DispatchName
 		}
@@ -1081,9 +1066,10 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 		portNames := slices.Sorted(maps.Keys(publishedOf[id]))
 		for _, name := range portNames {
 			if published := publishedOf[id][name]; published != "" {
-				p := realInstances[id].inst.Ports[name]
+				inst, node, _ := g.Authored(id, resolve.SkipBroken)
+				p := inst.Ports[name]
 				byName[published] = append(byName[published], publishedAt{
-					node: realInstances[id].nodeID, instance: id, port: name,
+					node: node.ID, instance: id, port: name,
 					endpoint: fmt.Sprintf("%d/%s", p.Number, p.ProtocolOr()),
 					fronted:  fronted[id+":"+name],
 				})
@@ -1156,7 +1142,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 				wants = exports[confgen.ExportKey(ei.Service, ei.Export)].Upstream
 			}
 		default:
-			inst, ok := realInstances[e.From.Instance]
+			inst, ok := authored(e.From.Instance)
 			if !ok {
 				continue
 			}
@@ -1235,11 +1221,11 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			if !ok || len(route.Hops) == 0 {
 				continue // rule 6 already reported the missing route.
 			}
-			hop, err := derive.ParseHop(route.Hops[0])
-			if err != nil {
+			hop := g.Hops(routeName)[0]
+			if hop.Instance == "" {
 				continue
 			}
-			r, ok := realInstances[hop.Instance]
+			r, ok := authored(hop.Instance)
 			if !ok {
 				continue // rule 4 already reported the missing instance.
 			}
@@ -1302,7 +1288,7 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 			// on the node is the host mapping derived for it.
 			var mappings map[string]derive.Mapping
 			if inst.Containerised() && len(inst.Containers) > 0 && model != nil {
-				mappings = model.Mappings(inv, inst.ID)
+				mappings = model.Mappings(g, inst.ID)
 			}
 			for portName, port := range inst.Ports {
 				binds := []string{inst.Bind}
@@ -1357,10 +1343,10 @@ func Validate(inv *inventory.Root, manifests map[string]confgen.Manifest, export
 	}
 
 	fanOutProxy := func(instance string) bool {
-		r, ok := realInstances[instance]
+		r, ok := authored(instance)
 		return ok && manifests[r.inst.Service].FansOut() && manifests[r.inst.Service].DispatchesBy() == confgen.DispatchName
 	}
-	for _, msg := range networkIssues(inv, nodeByID, fanOutProxy) {
+	for _, msg := range networkIssues(g, nodeByID, fanOutProxy) {
 		add("%s", msg)
 	}
 
@@ -1452,7 +1438,8 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 // linkIssues is rules 37, 39 and 40 for links.yaml; derive enforces 38 and
 // 41, since an edge that resolves no address has no model to validate. See
 // docs/links.md#validation.
-func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real map[string]instRef) []string {
+func linkIssues(g *resolve.Graph, manifests map[string]confgen.Manifest) []string {
+	inv := g.Inventory()
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	if inv.LinksBroken != "" {
@@ -1468,36 +1455,29 @@ func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real
 	// on node, for rule 40.
 	ends := map[string]map[string][]string{}
 	for _, name := range names {
-		l := inv.Links[name]
-		from, okFrom := real[l.From]
-		if !okFrom {
-			add("link %q: from %q is not an authored instance", name, l.From)
+		for _, p := range g.LinkProblems(name) {
+			out = append(out, p.Message)
 		}
-		hop, err := derive.ParseHop(l.To)
-		if err != nil {
-			add("link %q: %s", name, err)
+		fromID, hop, parsed := g.LinkEnds(name)
+		if !parsed {
 			continue
 		}
-		to, okTo := real[hop.Instance]
-		if !okTo {
-			add("link %q: to %q is not an authored instance", name, hop.Instance)
-		} else if _, ok := to.inst.Ports[hop.Port]; !ok {
-			add("link %q: %s has no port %q", name, hop.Instance, hop.Port)
-		}
+		from, fromNode, okFrom := g.Authored(fromID, resolve.SkipBroken)
+		to, toNode, okTo := g.Authored(hop.Instance, resolve.SkipBroken)
 		if !okFrom || !okTo {
 			continue
 		}
-		if from.nodeID == to.nodeID {
-			add("link %q: both ends run on %s; two instances on one node need no link", name, from.nodeID)
+		if fromNode.ID == toNode.ID {
+			add("link %q: both ends run on %s; two instances on one node need no link", name, fromNode.ID)
 		}
-		if !manifests[from.inst.Service].LinkFrom() {
-			add("link %q: from %s: service %s does not declare link.from", name, l.From, from.inst.Service)
+		if !manifests[from.Service].LinkFrom() {
+			add("link %q: from %s: service %s does not declare link.from", name, fromID, from.Service)
 		}
-		if !manifests[to.inst.Service].LinkTo() {
-			add("link %q: to %s: service %s does not declare link.to", name, hop.Instance, to.inst.Service)
+		if !manifests[to.Service].LinkTo() {
+			add("link %q: to %s: service %s does not declare link.to", name, hop.Instance, to.Service)
 		}
 		toPorts[hop.Instance+":"+hop.Port] = true
-		for _, pair := range [][2]string{{l.From, to.nodeID}, {hop.Instance, from.nodeID}} {
+		for _, pair := range [][2]string{{fromID, toNode.ID}, {hop.Instance, fromNode.ID}} {
 			if ends[pair[0]] == nil {
 				ends[pair[0]] = map[string][]string{}
 			}
@@ -1508,9 +1488,9 @@ func linkIssues(inv *inventory.Root, manifests map[string]confgen.Manifest, real
 	// Rule 39: a port is a route's or a link's, never both.
 	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, name := range routeNames {
-		for _, raw := range inv.Routes[name].Hops {
-			if hop, err := derive.ParseHop(raw); err == nil && toPorts[hop.Instance+":"+hop.Port] {
-				add("route %q: hop %s is a link's to port; a port is a route's or a link's, never both", name, raw)
+		for i, hop := range g.Hops(name) {
+			if hop.Instance != "" && toPorts[hop.Instance+":"+hop.Port] {
+				add("route %q: hop %s is a link's to port; a port is a route's or a link's, never both", name, inv.Routes[name].Hops[i])
 			}
 		}
 	}
@@ -1535,7 +1515,8 @@ const sevenDays = 7 * 24 * time.Hour
 
 // networkIssues is rules 27 to 31: network ranges, hardware addresses,
 // hosts, names and dials.
-func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fansOut func(string) bool) []string {
+func networkIssues(g *resolve.Graph, nodeByID map[string]inventory.Node, fansOut func(string) bool) []string {
+	inv := g.Inventory()
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 
@@ -1617,51 +1598,30 @@ func networkIssues(inv *inventory.Root, nodeByID map[string]inventory.Node, fans
 	}
 
 	// Rule 30.
-	_, conflicts := derive.Names(inv, fansOut)
+	_, conflicts := derive.Names(g, fansOut)
 	out = append(out, conflicts...)
 	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
-		_, conflicts := derive.ContainerNames(inv, id, fansOut)
+		_, conflicts := derive.ContainerNames(g, id, fansOut)
 		for _, c := range conflicts {
 			out = append(out, fmt.Sprintf("node %q: %s", id, c))
 		}
 	}
 
 	// Rule 31.
-	nodeOf := map[string]inventory.Node{}
-	instOf := map[string]inventory.Instance{}
-	portsOf := map[string]inventory.Ports{}
-	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
-		for _, inst := range nodeByID[id].Instances {
-			if inst.Service != "" {
-				nodeOf[inst.ID] = nodeByID[id]
-				instOf[inst.ID] = inst
-				portsOf[inst.ID] = inst.Ports
-			}
-		}
-	}
 	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
 		for _, inst := range nodeByID[id].Instances {
 			names := slices.Sorted(maps.Keys(inst.Dials))
 			for _, name := range names {
-				hop, err := derive.ParseHop(inst.Dials[name])
-				if err != nil {
-					add("instance %q dials %q as %q, which is not [<node>/]<instance>:<port>", inst.ID, name, inst.Dials[name])
+				if p := g.DialProblem(inst.ID, name); p.Message != "" {
+					out = append(out, p.Message)
 					continue
 				}
-				to, ok := nodeOf[hop.Instance]
-				switch {
-				case !ok:
-					add("instance %q dials %q at instance %q, which does not exist", inst.ID, name, hop.Instance)
-					continue
-				case hop.Instance == inst.ID:
-					add("instance %q dials itself as %q", inst.ID, name)
+				hop, ok := g.Dial(inst.ID, name)
+				if !ok {
 					continue
 				}
-				if _, ok := portsOf[hop.Instance][hop.Port]; !ok {
-					add("instance %q dials %q at %s, and %q has no port %q", inst.ID, name, inst.Dials[name], hop.Instance, hop.Port)
-					continue
-				}
-				if _, _, err := derive.ResolveAddress(inv, inst, nodeByID[id], instOf[hop.Instance], to); err != nil {
+				to, toNode, _ := g.Authored(hop.Instance, resolve.SkipBroken)
+				if _, _, err := derive.ResolveAddress(inv, inst, nodeByID[id], *to, toNode); err != nil {
 					add("instance %q dials %q: %s", inst.ID, name, err)
 				}
 			}

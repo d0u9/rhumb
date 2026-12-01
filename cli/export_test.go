@@ -126,7 +126,7 @@ func exportAll(t *testing.T, root, secretsDir string) (engine.Renderer, []string
 		t.Fatalf("load: %v", err)
 	}
 	var instances []string
-	for _, n := range buildTree(target.List(l.Inv, l.Derived)) {
+	for _, n := range buildTree(target.List(l.Resolved, l.Derived)) {
 		for _, inst := range n.instances {
 			if inst.broken == "" {
 				instances = append(instances, inst.name)

@@ -11,6 +11,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/validate"
 )
@@ -48,11 +49,12 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 	for _, def := range confRoot.Exports {
 		exportDefs[def.Name] = def.Export
 	}
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("derive.Derive: %v", err)
 	}
-	for _, issue := range validate.Validate(inv, manifests, exportDefs, model, nil) {
+	for _, issue := range validate.Validate(graph, manifests, exportDefs, model, nil) {
 		t.Errorf("validate: %s", issue.Message)
 	}
 

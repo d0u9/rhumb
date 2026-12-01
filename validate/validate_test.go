@@ -9,6 +9,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // validInventory is a small, clean inventory: one server node with two
@@ -71,7 +72,8 @@ func validExports() map[string]confgen.Export {
 
 func derived(t *testing.T, inv *inventory.Root, manifests map[string]confgen.Manifest) *derive.Model {
 	t.Helper()
-	m, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	m, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -98,7 +100,7 @@ func containsSubstring(issues []Issue, substr string) bool {
 func TestValidate_CleanInventoryHasNoIssues(t *testing.T) {
 	inv := validInventory()
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if len(got) != 0 {
 		t.Fatalf("Validate = %v, want none", messages(got))
 	}
@@ -112,7 +114,7 @@ func TestValidate_DuplicateInstanceID(t *testing.T) {
 	// anything, so this checks Validate's own pass over the inventory
 	// directly rather than routing through a Derive that would never reach
 	// it in practice.
-	got := Validate(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
 	if !containsSubstring(got, `instance "ss-srv" is defined more than once, in node `) {
 		t.Fatalf("Validate = %v, want a duplicate-instance issue", messages(got))
 	}
@@ -122,7 +124,7 @@ func TestValidate_UnknownServiceAndRole(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Service = "nonesuch"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `service "nonesuch" is not defined`) {
 		t.Fatalf("Validate = %v, want an unknown-service issue", messages(got))
 	}
@@ -132,7 +134,7 @@ func TestValidate_UnknownService(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Service = "nonesuch"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `service "nonesuch" is not defined`) {
 		t.Fatalf("Validate = %v, want an unknown-service issue", messages(got))
 	}
@@ -146,7 +148,7 @@ func TestValidate_NodeExportNotInExportsDir(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[2].Export = "nonesuch"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `node "laptop": export "nonesuch" is not one of the ways ssserver is written out`) {
 		t.Fatalf("Validate = %v, want a bad export issue", messages(got))
 	}
@@ -157,7 +159,7 @@ func TestValidate_HopNamesMissingInstanceOrPort(t *testing.T) {
 	inv.Routes["broken-instance"] = inventory.Route{Hops: []string{"nonesuch:main"}}
 	inv.Routes["broken-port"] = inventory.Route{Hops: []string{"ss-srv:nonesuch"}}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `names an instance that does not exist`) {
 		t.Fatalf("Validate = %v, want a missing-instance issue", messages(got))
 	}
@@ -170,7 +172,7 @@ func TestValidate_ReservedSelfPort(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Ports["self"] = inventory.Port{Number: 1234}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `port "self" is reserved`) {
 		t.Fatalf("Validate = %v, want a reserved-port issue", messages(got))
 	}
@@ -181,7 +183,7 @@ func TestValidate_UnknownRouteInAccessAndUnknownOwner(t *testing.T) {
 	inv.Users["dana"] = inventory.User{Username: "dana", Access: []string{"sea", "nonesuch"}}
 	inv.Nodes[2].Owner = "nonesuch"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `access names route "nonesuch"`) {
 		t.Fatalf("Validate = %v, want an unknown-route issue", messages(got))
 	}
@@ -194,7 +196,7 @@ func TestValidate_OverrideMatchesNothingDerived(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[2].Instances[0].ID = "laptop-typo-route"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `overrides nothing this node derives`) {
 		t.Fatalf("Validate = %v, want an unmatched-override issue", messages(got))
 	}
@@ -204,7 +206,7 @@ func TestValidate_OverrideSettingServiceOrRole(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[2].Instances[0].Service = "shadowsocks-rust"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `sets service or role; an override may only set ports and bind`) {
 		t.Fatalf("Validate = %v, want an invalid-override issue", messages(got))
 	}
@@ -217,7 +219,7 @@ func TestValidate_DifferentSuccessorsForOneNonTerminalHop(t *testing.T) {
 	})
 	inv.Routes["chain2"] = inventory.Route{Hops: []string{"ss-relay:main", "ss-relay-b:main"}}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `has different successors in routes`) {
 		t.Fatalf("Validate = %v, want a rule-based-routing issue", messages(got))
 	}
@@ -227,7 +229,7 @@ func TestValidate_RouteNamesOneInstanceTwice(t *testing.T) {
 	inv := validInventory()
 	inv.Routes["loop"] = inventory.Route{Hops: []string{"ss-relay:main", "ss-srv:alt", "ss-relay:main"}}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `names instance "ss-relay" twice`) {
 		t.Fatalf("Validate = %v, want a repeated-instance issue", messages(got))
 	}
@@ -240,7 +242,7 @@ func TestValidate_CarriedCredentialRouteNotEnteringOnInternet(t *testing.T) {
 	// Derive treats as fatal; this rule reads only the inventory, so check
 	// it directly rather than through a Derive that would never get here.
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
 	if !containsSubstring(got, `user "yak": route "sea" enters "ss-srv", which has no address on a network reachable by their carried credential (tried: internet)`) {
 		t.Fatalf("Validate = %v, want a carried-credential-not-on-internet issue", messages(got))
 	}
@@ -256,7 +258,7 @@ func TestValidate_CarriedCredentialReachesPrivateNetwork(t *testing.T) {
 	}
 	// Derive must resolve the carried file on home too, not only validate it.
 	model := derived(t, inv, validManifests())
-	got := Validate(inv, validManifests(), validExports(), model, nil)
+	got := validateInventory(inv, validManifests(), validExports(), model, nil)
 	if containsSubstring(got, `user "yak": route "sea" enters "ss-srv"`) {
 		t.Fatalf("Validate = %v, want home reachability accepted", messages(got))
 	}
@@ -278,7 +280,7 @@ func TestValidate_CarriedCredentialWithoutUniversalNetwork(t *testing.T) {
 	inv := validInventory()
 	inv.Universal = ""
 	inv.Users["yak"] = inventory.User{Devices: inventory.DevicesNone, Access: []string{"sea"}}
-	got := Validate(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
 	if !containsSubstring(got, `user "yak": route "sea" enters "ss-srv", which has no address on a network reachable by their carried credential`) {
 		t.Fatalf("Validate = %v, want rule 12 checked without a universal network", messages(got))
 	}
@@ -289,7 +291,7 @@ func TestValidate_ReachesOnCredentialADeviceNames(t *testing.T) {
 	user := inv.Users["dana"]
 	user.Credentials = map[string]inventory.Credential{"default": {Reaches: []string{"home"}}}
 	inv.Users["dana"] = user
-	got := Validate(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
 	if !containsSubstring(got, `user "dana": credential "default" declares reaches, but a device of theirs names it`) {
 		t.Fatalf("Validate = %v, want reaches on a device-named credential reported", messages(got))
 	}
@@ -301,7 +303,7 @@ func TestValidate_CredentialReachesUnknownNetwork(t *testing.T) {
 		Devices: inventory.DevicesNone, Access: []string{"sea"},
 		Credentials: map[string]inventory.Credential{"default": {Reaches: []string{"unknown"}}},
 	}
-	got := Validate(inv, validManifests(), validExports(), derived(t, inv, validManifests()), nil)
+	got := validateInventory(inv, validManifests(), validExports(), derived(t, inv, validManifests()), nil)
 	if !containsSubstring(got, `user "yak": credential "default" reaches unknown network "unknown"`) {
 		t.Fatalf("Validate = %v, want unknown network issue", messages(got))
 	}
@@ -318,7 +320,7 @@ func TestValidate_DuplicateAccountNameOnOnePort(t *testing.T) {
 	}
 	manifests := validManifests()
 	model := derived(t, inv, manifests)
-	got := Validate(inv, manifests, validExports(), model, nil)
+	got := validateInventory(inv, manifests, validExports(), model, nil)
 	if !containsSubstring(got, `account "dana-default" is rendered by more than one principal`) {
 		t.Fatalf("Validate = %v, want a duplicate-account issue", messages(got))
 	}
@@ -330,7 +332,7 @@ func TestValidate_TwoInstancesBindTheSameAddressAndPort(t *testing.T) {
 		ID: "other-srv", Service: "ssserver", Ports: inventory.PortsOf(map[string]int{"main": 38250}),
 	})
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `bind the same address, port and protocol`) {
 		t.Fatalf("Validate = %v, want a bind-collision issue", messages(got))
 	}
@@ -346,7 +348,7 @@ func TestValidate_SamePortDifferentProtocolIsNotACollision(t *testing.T) {
 		Ports: inventory.Ports{"main": {Number: 38250, Protocol: inventory.ProtocolUDP}},
 	})
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, `bind the same address, port and protocol`) {
 		t.Fatalf("Validate = %v, want no collision: one is udp and one is tcp", messages(got))
 	}
@@ -356,7 +358,7 @@ func TestValidate_UniversalNotInNetworksList(t *testing.T) {
 	inv := validInventory()
 	inv.Universal = "nonesuch"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, manifests, validExports(), &derive.Model{}, nil)
 	if !containsSubstring(got, `universal "nonesuch" does not name a network in the list`) {
 		t.Fatalf("Validate = %v, want a bad-universal issue", messages(got))
 	}
@@ -368,7 +370,7 @@ func TestValidate_UserExportNotInExportsDir(t *testing.T) {
 	yak.Export = "nonesuch"
 	inv.Users["yak"] = yak
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `user "yak": export "nonesuch" is not one of the ways ssserver is written out`) {
 		t.Fatalf("Validate = %v, want a bad export issue", messages(got))
 	}
@@ -380,7 +382,7 @@ func TestValidate_StalePrevious(t *testing.T) {
 	previous := map[string]time.Time{
 		"ss-srv/main/node/laptop": time.Now().Add(-8 * 24 * time.Hour),
 	}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), previous)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), previous)
 	if !containsSubstring(got, `ss-srv/main/node/laptop.previous`) || !containsSubstring(got, "seven-day limit") {
 		t.Fatalf("Validate = %v, want a stale-.previous issue", messages(got))
 	}
@@ -392,7 +394,7 @@ func TestValidate_RecentPreviousIsNotAnIssue(t *testing.T) {
 	previous := map[string]time.Time{
 		"ss-srv/main/node/laptop": time.Now().Add(-6 * 24 * time.Hour),
 	}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), previous)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), previous)
 	if containsSubstring(got, "seven-day limit") {
 		t.Fatalf("Validate = %v, want no stale-.previous issue for a six-day-old file", messages(got))
 	}
@@ -413,14 +415,14 @@ func TestValidate_PortHandsOutUnknownSecret(t *testing.T) {
 	port.Self = []string{"nonesuch.main"}
 	inst.Ports["main"] = port
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `hands out "nonesuch"`) {
 		t.Fatalf("Validate = %v, want a port handing out an undeclared secret", messages(got))
 	}
 
 	port.Self = []string{"psk.main"}
 	inst.Ports["main"] = port
-	got = Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got = validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "hands out") {
 		t.Fatalf("Validate = %v, want no issue once the name is declared", messages(got))
 	}
@@ -440,14 +442,14 @@ func TestValidate_PortNamesASetWithoutItsKey(t *testing.T) {
 	port := inst.Ports["main"]
 	port.Self = []string{"psk"}
 	inst.Ports["main"] = port
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, "which is a set: name one of its keys") {
 		t.Fatalf("Validate = %v, want a set named without a key", messages(got))
 	}
 
 	port.Self = []string{"tls_key.main"}
 	inst.Ports["main"] = port
-	got = Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got = validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, "is one value and takes no key") {
 		t.Fatalf("Validate = %v, want a single value named with a key", messages(got))
 	}
@@ -465,7 +467,7 @@ func TestValidate_InstanceSelfOutsideTheServiceList(t *testing.T) {
 	manifests["ssserver"] = ss
 	inv.Nodes[0].Instances[0].Self = map[string][]string{"psk": {"main"}, "nonesuch": nil}
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `self "nonesuch" is not one of "ssserver"'s own secrets`) {
 		t.Fatalf("Validate = %v, want a self outside the service's list issue", messages(got))
 	}
@@ -482,7 +484,7 @@ func TestValidate_InstanceSelfKeysOnASingleValue(t *testing.T) {
 	manifests["ssserver"] = ss
 	inv.Nodes[0].Instances[0].Self = map[string][]string{"tls_key": {"main"}}
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, "takes no keys") {
 		t.Fatalf("Validate = %v, want a keyed single value issue", messages(got))
 	}
@@ -499,7 +501,7 @@ func TestValidate_DevicesNoneBesideANodeFile(t *testing.T) {
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "yak-phone", Owner: "yak"})
 
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `user "yak": devices: none says this inventory holds no node file for them, but yak-phone is theirs`) {
 		t.Fatalf("Validate = %v, want the contradiction named", messages(got))
 	}
@@ -519,7 +521,7 @@ func TestValidate_CredentialNarrowsToARouteItsOwnerDoesNotHold(t *testing.T) {
 		},
 	}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `credential "mbp" names route "nonesuch"`) {
 		t.Fatalf("Validate = %v, want a credential narrowed past its owner's access", messages(got))
 	}
@@ -535,7 +537,7 @@ func TestValidate_CredentialNarrowedWithinItsOwnersAccessIsFine(t *testing.T) {
 	}
 	inv.Users["dana"] = user
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, `credential "mbp"`) {
 		t.Fatalf("Validate = %v, want nothing reported for a credential within its owner's access", messages(got))
 	}
@@ -554,7 +556,7 @@ func TestValidate_UpstreamSharedFromAPortThatHandsOutNothing(t *testing.T) {
 	ss.Upstream = confgen.UpstreamDecls{confgen.UpstreamShared: {}}
 	manifests["ssserver"] = ss
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay" needs the shared secrets of ss-srv:alt`) {
 		t.Fatalf("Validate = %v, want the relay's unmet need named", messages(got))
 	}
@@ -565,7 +567,7 @@ func TestValidate_UpstreamSharedFromAPortThatHandsOutNothing(t *testing.T) {
 	port := inst.Ports["alt"]
 	port.Self = []string{"psk.alt"}
 	inst.Ports["alt"] = port
-	got = Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got = validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "needs the shared secrets") {
 		t.Fatalf("Validate = %v, want no issue once the port hands one out", messages(got))
 	}
@@ -582,7 +584,7 @@ func TestValidate_RouteEndingOnAForwarderIsReported(t *testing.T) {
 	manifests["realm"] = confgen.Manifest{Auth: confgen.AuthNone, Forwards: true, Template: "t"}
 	inv.Routes["dead"] = inventory.Route{Hops: []string{"ss-relay:main"}}
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `route "dead" ends on "ss-relay", which forwards`) {
 		t.Fatalf("Validate = %v, want the route that terminates nowhere named", messages(got))
 	}
@@ -609,7 +611,7 @@ func TestValidate_PortDispatchKeepsOneSuccessorPerPort(t *testing.T) {
 	inv.Routes["chain"] = inventory.Route{Hops: []string{"ss-relay:main", "ss-srv:alt"}}
 	inv.Routes["clash"] = inventory.Route{Hops: []string{"ss-relay:main", "ss-srv:main"}}
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `its port "main" has different successors in routes`) {
 		t.Fatalf("Validate = %v, want one port's two successors named", messages(got))
 	}
@@ -621,7 +623,7 @@ func TestValidate_PortDispatchKeepsOneSuccessorPerPort(t *testing.T) {
 
 	// The same relay with one route per port is ordinary.
 	inv.Routes["clash"] = inventory.Route{Hops: []string{"ss-relay:other", "ss-srv:main"}}
-	got = Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got = validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "different successors") {
 		t.Fatalf("Validate = %v, want nothing reported for one successor per port", messages(got))
 	}
@@ -641,7 +643,7 @@ func TestValidate_UpstreamSharedOptionalFromAPortThatHandsOutNothing(t *testing.
 	ss.Upstream = confgen.UpstreamDecls{confgen.UpstreamShared: {Optional: true}}
 	manifests["ssserver"] = ss
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "needs the shared secrets") {
 		t.Fatalf("Validate = %v, want nothing owed for an optional declaration", messages(got))
 	}
@@ -654,7 +656,7 @@ func TestValidate_UpstreamSharedUndeclaredIsNotAnIssue(t *testing.T) {
 	inv := validInventory()
 	manifests := validManifests()
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "needs the shared secrets") {
 		t.Fatalf("Validate = %v, want nothing owed to a service that did not ask", messages(got))
 	}
@@ -684,7 +686,7 @@ func fanOutInventory() (*inventory.Root, map[string]confgen.Manifest) {
 
 func TestValidate_FanOutIsNotRuleBasedRouting(t *testing.T) {
 	inv, manifests := fanOutInventory()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if len(got) != 0 {
 		t.Fatalf("Validate = %v, want none", messages(got))
 	}
@@ -696,7 +698,7 @@ func TestValidate_FanOutIsNotRuleBasedRouting(t *testing.T) {
 func TestValidate_TwoSuccessorsWithoutFanOut(t *testing.T) {
 	inv, manifests := fanOutInventory()
 	manifests["caddy"] = confgen.Manifest{Auth: confgen.AuthNone, Template: "t"}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "proxy" has different successors in routes "clip" and "vault"`) {
 		t.Fatalf("Validate = %v, want a successor issue", messages(got))
 	}
@@ -710,7 +712,7 @@ func TestValidate_TwoSuccessorsWithoutFanOut(t *testing.T) {
 func TestValidate_FanOutDownstreamWithoutPublished(t *testing.T) {
 	inv, manifests := fanOutInventory()
 	inv.Nodes[0].Instances[2].Ports["web"] = inventory.Port{Number: 8222}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "proxy" reaches vault:web in route "vault", which declares no published name`) {
 		t.Fatalf("Validate = %v, want a missing-published issue", messages(got))
 	}
@@ -721,7 +723,7 @@ func TestValidate_FanOutDownstreamWithoutPublished(t *testing.T) {
 func TestValidate_PublishedNameSharedBehindAProxy(t *testing.T) {
 	inv, manifests := fanOutInventory()
 	inv.Nodes[0].Instances[3].Ports["web"] = inventory.Port{Number: 8080, Published: "vault.example.com"}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `published name "vault.example.com" is declared by bin:web and vault:web, and a proxy in front of one cannot tell them apart`) {
 		t.Fatalf("Validate = %v, want a duplicate-published issue", messages(got))
 	}
@@ -734,7 +736,7 @@ func TestValidate_PublishedNameSharedOnDifferentPorts(t *testing.T) {
 	inv.Routes = map[string]inventory.Route{}
 	inv.Nodes[0].Instances[2].Ports["web"] = inventory.Port{Number: 8222, Published: "host.example.com"}
 	inv.Nodes[0].Instances[3].Ports["web"] = inventory.Port{Number: 8222, Protocol: inventory.ProtocolUDP, Published: "host.example.com"}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, `published name "host.example.com"`) {
 		t.Fatalf("Validate = %v, want no duplicate-published issue", messages(got))
 	}
@@ -752,7 +754,7 @@ func TestValidate_PublishedNameSharedAcrossNodes(t *testing.T) {
 	other := inv.Nodes[0]
 	other.ID, other.Instances = "other", []inventory.Instance{bin}
 	inv.Nodes = append(inv.Nodes, other)
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `published name "host.example.com" is declared by bin:web on other and vault:web on `+inv.Nodes[0].ID+`, and one name reaches one machine`) {
 		t.Fatalf("Validate = %v, want a duplicate-published issue", messages(got))
 	}
@@ -765,7 +767,7 @@ func TestValidate_PublishedNameSharedOnOnePort(t *testing.T) {
 	inv.Routes = map[string]inventory.Route{}
 	inv.Nodes[0].Instances[2].Ports["web"] = inventory.Port{Number: 8222, Published: "host.example.com"}
 	inv.Nodes[0].Instances[3].Ports["web"] = inventory.Port{Number: 8222, Published: "host.example.com"}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `published name "host.example.com" is declared by bin:web and vault:web, both on 8222/tcp`) {
 		t.Fatalf("Validate = %v, want a duplicate-published issue", messages(got))
 	}
@@ -804,7 +806,7 @@ func TestValidate_Profiles(t *testing.T) {
 			inv := validInventory()
 			inv.Nodes[2].Instances = nil
 			c.edit(&inv.Nodes[2])
-			got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+			got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 			if !containsSubstring(got, c.want) {
 				t.Fatalf("Validate = %v, want %q", messages(got), c.want)
 			}
@@ -822,7 +824,7 @@ func TestValidate_ProfilesAreClean(t *testing.T) {
 		"browser": {Access: []string{"sea"}},
 	}
 	manifests := validManifests()
-	if got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil); len(got) != 0 {
+	if got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil); len(got) != 0 {
 		t.Fatalf("Validate = %v, want no issues", messages(got))
 	}
 }
@@ -850,7 +852,7 @@ func TestValidate_PortDispatchFrontsNoName(t *testing.T) {
 	inv.Routes["chain"] = inventory.Route{Hops: []string{"ss-relay:main", "ss-srv:alt"}}
 	inv.Routes["second"] = inventory.Route{Hops: []string{"ss-relay:other", "ss-srv:main"}}
 
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "cannot tell them apart") {
 		t.Fatalf("Validate = %v, want no name ambiguity behind a relay", messages(got))
 	}
@@ -863,7 +865,7 @@ func TestValidate_UnknownRuntime(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Runtime = "dokcer"
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `runtime "dokcer" is not "host", "docker" or "podman"`) {
 		t.Fatalf("Validate = %v, want an unknown-runtime issue", messages(got))
 	}
@@ -876,7 +878,7 @@ func TestValidate_KnownRuntimeIsNotAnIssue(t *testing.T) {
 		inv := validInventory()
 		inv.Nodes[0].Instances[0].Runtime = runtime
 		manifests := validManifests()
-		got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 		if len(got) != 0 {
 			t.Fatalf("Validate with runtime %q = %v, want none", runtime, messages(got))
 		}
@@ -890,7 +892,7 @@ func TestValidate_DeployWithoutADeployDirectory(t *testing.T) {
 	inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1"}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `holds neither a deploy/ directory nor a docker.yaml`) {
 		t.Fatalf("Validate = %v, want a missing-deploy-directory issue", messages(got))
 	}
@@ -911,7 +913,7 @@ func TestValidate_DeployOnAHostProcess(t *testing.T) {
 		inv := validInventory()
 		inv.Nodes[0].Instances[0].Deploy = tc.deploy
 		manifests := validManifests()
-		got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 		if tc.want == "" {
 			if len(got) != 0 {
 				t.Fatalf("Validate with deploy %v = %v, want none", tc.deploy, messages(got))
@@ -937,7 +939,7 @@ func TestValidate_DeployWritingPortsOrSecrets(t *testing.T) {
 		inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", key: "whatever"}
 		manifests := validManifests()
 		manifests["ssserver"] = confgen.Manifest{Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t", Deploys: true}
-		got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 		if !containsSubstring(got, want) {
 			t.Fatalf("Validate with deploy %q = %v, want %q", key, messages(got), want)
 		}
@@ -952,7 +954,7 @@ func TestValidate_DeployOnAContainerOfAServiceThatDeploysIsFine(t *testing.T) {
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", "restart": "unless-stopped"}
 	manifests := validManifests()
 	manifests["ssserver"] = confgen.Manifest{Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t", Deploys: true}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if len(got) != 0 {
 		t.Fatalf("Validate = %v, want none", messages(got))
 	}
@@ -972,7 +974,7 @@ func principalInventory() (*inventory.Root, map[string]confgen.Manifest) {
 
 func TestValidate_PrincipalIsKnownAuthorisedAndConsumed(t *testing.T) {
 	inv, manifests := principalInventory()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if len(got) != 0 {
 		t.Fatalf("Validate = %v, want none", messages(got))
 	}
@@ -981,7 +983,7 @@ func TestValidate_PrincipalIsKnownAuthorisedAndConsumed(t *testing.T) {
 func TestValidate_PrincipalMustNameAUser(t *testing.T) {
 	inv, manifests := principalInventory()
 	inv.Nodes[1].Instances[0].Principal = "nobody"
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay": principal "nobody" is not a user`) {
 		t.Fatalf("Validate = %v, want unknown principal", messages(got))
 	}
@@ -990,7 +992,7 @@ func TestValidate_PrincipalMustNameAUser(t *testing.T) {
 func TestValidate_PrincipalMustHoldTheRoute(t *testing.T) {
 	inv, manifests := principalInventory()
 	inv.Users["repeater"] = inventory.User{Devices: inventory.DevicesNone}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay": principal "repeater"'s "default" credential has no access to route "chain"`) {
 		t.Fatalf("Validate = %v, want unauthorised principal", messages(got))
 	}
@@ -1008,7 +1010,7 @@ func TestValidate_PrincipalDefaultCredentialMustNotNarrowAwayTheRoute(t *testing
 			"default": {Access: []string{"sea"}},
 		},
 	}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay": principal "repeater"'s "default" credential has no access to route "chain"`) {
 		t.Fatalf("Validate = %v, want the narrowed default credential reported", messages(got))
 	}
@@ -1023,7 +1025,7 @@ func TestValidate_PrincipalMustKeepADefaultCredential(t *testing.T) {
 		Access:      []string{"chain"},
 		Credentials: map[string]inventory.Credential{"relay": {}},
 	}
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay": principal "repeater"'s "default" credential has no access to route "chain"`) {
 		t.Fatalf("Validate = %v, want the missing default credential reported", messages(got))
 	}
@@ -1034,7 +1036,7 @@ func TestValidate_PrincipalNeedsAnUpstreamConsumer(t *testing.T) {
 	manifest := manifests["ssserver"]
 	manifest.Upstream = nil
 	manifests["ssserver"] = manifest
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `instance "ss-relay": principal "repeater" is unused because service "ssserver" declares no upstream`) {
 		t.Fatalf("Validate = %v, want unused principal", messages(got))
 	}
@@ -1071,7 +1073,7 @@ func TestValidate_TwoCredentialsOnAPersonNamedPort(t *testing.T) {
 	manifests := map[string]confgen.Manifest{
 		"samba": {Auth: confgen.AuthPerPrincipal, Accounts: confgen.AccountsPerson, Template: "t", Output: "smb.conf"},
 	}
-	got := Validate(inv, manifests, nil, derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, nil, derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `account "erin" is rendered by more than one principal`) {
 		t.Fatalf("issues = %v, want rule 13 to report erin's two credentials", messages(got))
 	}
@@ -1096,7 +1098,7 @@ func TestValidate_ContainerNetworks(t *testing.T) {
 		inventory.Instance{ID: "two", Service: "ssserver", Runtime: inventory.RuntimeDocker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
 		inventory.Instance{ID: "host", Service: "ssserver", Runtime: inventory.RuntimeHost, Containers: map[string]string{"apps": ""}},
 	)
-	got := Validate(inv, validManifests(), validExports(), &derive.Model{}, nil)
+	got := validateInventory(inv, validManifests(), validExports(), &derive.Model{}, nil)
 	for _, want := range []string{
 		`container networks "apps" and "wide" overlap`,
 		`container network "loose": subnet "not-a-prefix" is not a CIDR prefix`,
@@ -1126,7 +1128,7 @@ func containerScopeInventory() *inventory.Root {
 func TestValidate_RouteScopedToAContainerNetworkItsEntryJoins(t *testing.T) {
 	inv := containerScopeInventory()
 	manifests := validManifests()
-	for _, iss := range Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil) {
+	for _, iss := range validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil) {
 		if strings.Contains(iss.Message, "br") {
 			t.Fatalf("Validate = %v, want no issue about the br scope", iss.Message)
 		}
@@ -1138,7 +1140,7 @@ func TestValidate_RouteScopedToAContainerNetworkItsEntryDoesNotJoin(t *testing.T
 	inv.Nodes[0].Containers = append(inv.Nodes[0].Containers, inventory.ContainerNetwork{Name: "apps", Subnet: "172.29.0.0/24"})
 	inv.Nodes[0].Instances[0].Containers = map[string]string{"apps": ""}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `route "br/dns" is scoped to container network "br", and its entry ss-srv:alt does not join it`) {
 		t.Fatalf("Validate = %v, want an entry-not-joined issue", messages(got))
 	}
@@ -1148,7 +1150,7 @@ func TestValidate_CredentialOpeningAContainerScopedRoute(t *testing.T) {
 	inv := containerScopeInventory()
 	inv.Users["dana"] = inventory.User{Username: "dana", Access: []string{"sea", "br/dns"}}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `opens route "br/dns", scoped to a container network`) {
 		t.Fatalf("Validate = %v, want a container-scope credential issue", messages(got))
 	}
@@ -1158,7 +1160,7 @@ func TestValidate_ContainerNetworkNamedLikeANetwork(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Containers = []inventory.ContainerNetwork{{Name: "home", Subnet: "172.29.250.0/24"}}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `node "srv": container network "home" has the name of a network or a node`) {
 		t.Fatalf("Validate = %v, want an ambiguous-name issue", messages(got))
 	}
@@ -1178,7 +1180,7 @@ func TestValidate_ContainersOnOnePortPublishedApart(t *testing.T) {
 	})
 	inv.Routes["br/dns"] = inventory.Route{Hops: []string{"ss-srv2:alt"}, Scope: "br"}
 	manifests := validManifests()
-	got := Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if containsSubstring(got, "bind the same address") {
 		t.Fatalf("Validate = %v, want no bind collision: ss-srv2:alt publishes nowhere", messages(got))
 	}
@@ -1186,7 +1188,7 @@ func TestValidate_ContainersOnOnePortPublishedApart(t *testing.T) {
 	// Without the scope ss-srv2:alt is reached from outside, published on
 	// the node's address like ss-srv:alt, and the two collide.
 	delete(inv.Routes, "br/dns")
-	got = Validate(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	got = validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, "ss-srv2:alt, ss-srv:alt bind the same address, port and protocol (203.0.113.10:49217/tcp)") {
 		t.Fatalf("Validate = %v, want the two published on one host address to collide", messages(got))
 	}
@@ -1238,7 +1240,8 @@ func TestValidate_LinkRules(t *testing.T) {
 				tc.edit(inv, manifests)
 			}
 			var got []string
-			for _, issue := range linkIssues(inv, manifests, realOf(inv)) {
+			g := resolve.Resolve(inv)
+			for _, issue := range linkIssues(g, manifests) {
 				got = append(got, issue)
 			}
 			joined := strings.Join(got, "\n")
@@ -1247,16 +1250,6 @@ func TestValidate_LinkRules(t *testing.T) {
 			}
 		})
 	}
-}
-
-func realOf(inv *inventory.Root) map[string]instRef {
-	out := map[string]instRef{}
-	for _, n := range inv.Nodes {
-		for _, inst := range n.Instances {
-			out[inst.ID] = instRef{nodeID: n.ID, inst: inst}
-		}
-	}
-	return out
 }
 
 func TestValidate_ProcessRules(t *testing.T) {
@@ -1296,4 +1289,14 @@ func TestValidate_ProcessRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+func validateInventory(inv *inventory.Root, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
+	g := resolve.Resolve(inv)
+	return Validate(g, manifests, exports, model, previous)
+}
+
+func testGraph(inv *inventory.Root) *resolve.Graph {
+	g := resolve.Resolve(inv)
+	return g
 }

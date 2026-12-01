@@ -39,7 +39,7 @@ var principalManifests = map[string]confgen.Manifest{
 // upstream gets none even though one user holds its route.
 func TestFillPrincipals_OneUserIsFilled(t *testing.T) {
 	inv := principalInventory()
-	FillPrincipals(inv, principalManifests)
+	FillPrincipals(testGraph(inv), principalManifests)
 	local, proxy := inv.Nodes[0].Instances[0], inv.Nodes[0].Instances[1]
 	if local.Principal != "repeater" || !local.PrincipalDerived {
 		t.Fatalf("local principal = %q derived %v, want repeater derived", local.Principal, local.PrincipalDerived)
@@ -54,7 +54,7 @@ func TestFillPrincipals_OneUserIsFilled(t *testing.T) {
 func TestFillPrincipals_SeveralUsersFillNothing(t *testing.T) {
 	inv := principalInventory()
 	inv.Users["dana"] = inventory.User{Access: []string{"out", "web"}}
-	FillPrincipals(inv, principalManifests)
+	FillPrincipals(testGraph(inv), principalManifests)
 	if p := inv.Nodes[0].Instances[0].Principal; p != "" {
 		t.Fatalf("principal = %q, want none", p)
 	}
@@ -64,7 +64,7 @@ func TestFillPrincipals_SeveralUsersFillNothing(t *testing.T) {
 func TestFillPrincipals_KeepsAWrittenPrincipal(t *testing.T) {
 	inv := principalInventory()
 	inv.Nodes[0].Instances[0].Principal = "dana"
-	FillPrincipals(inv, principalManifests)
+	FillPrincipals(testGraph(inv), principalManifests)
 	local := inv.Nodes[0].Instances[0]
 	if local.Principal != "dana" || local.PrincipalDerived {
 		t.Fatalf("principal = %q derived %v, want dana written", local.Principal, local.PrincipalDerived)

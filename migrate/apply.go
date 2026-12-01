@@ -16,6 +16,7 @@ import (
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -314,7 +315,7 @@ func applyMigrationEdits(root string, edits []migrationEdit, expected engine.Loa
 	if broken := inventory.BrokenFiles(actual.Inv); len(broken) != 0 {
 		return rollback(fmt.Errorf("applied inventory is broken: %s", strings.Join(broken, "; ")))
 	}
-	if issues := validate.Validate(actual.Inv, actual.Manifests, actual.Exports, actual.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(actual.Resolved, actual.Manifests, actual.Exports, actual.Derived, nil); len(issues) != 0 {
 		return rollback(fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message))
 	}
 	if !migrationInventoryEqual(actual.Inv, expected.Inv) {
@@ -401,20 +402,12 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	if broken := inventory.BrokenFiles(l.Inv); len(broken) != 0 {
 		return false, fmt.Errorf("current inventory is broken: %s", strings.Join(broken, "; "))
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
 		return false, fmt.Errorf("current inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
-	var oldPresent bool
-	var node *inventory.Node
-	for i := range l.Inv.Nodes {
-		if l.Inv.Nodes[i].ID == oldID {
-			oldPresent = true
-		}
-		if l.Inv.Nodes[i].ID == newID {
-			node = &l.Inv.Nodes[i]
-		}
-	}
-	if node == nil || oldID != newID && oldPresent {
+	_, oldPresent := l.Resolved.Node(oldID, resolve.IncludeBroken)
+	node, newPresent := l.Resolved.Node(newID, resolve.IncludeBroken)
+	if !newPresent || oldID != newID && oldPresent {
 		return false, nil
 	}
 	if len(hostChanges) != 0 && node.Host == "" {
@@ -444,7 +437,7 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		if name == "" {
 			name = change.From
 		}
-		ok := migrationNodeNetworks(l.Inv, *node)[name]
+		ok := migrationNodeNetworks(l.Inv, node)[name]
 		if !ok {
 			return false, nil
 		}
@@ -457,14 +450,13 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		}
 	}
 	instanceNames := map[string]string{}
+	prefix := node.ID + inventory.QualifiedSep
 	for _, change := range instances {
 		instanceNames[change.From] = change.To
-		for _, inst := range node.Instances {
-			if inventory.LocalName(inst.ID) == change.From {
-				return false, nil
-			}
+		if _, _, present := l.Resolved.Instance(prefix+change.From, resolve.IncludeBroken); present {
+			return false, nil
 		}
-		if !migrationNodeHasInstance(node, change.To) {
+		if _, _, present := l.Resolved.Instance(prefix+change.To, resolve.IncludeBroken); !present {
 			return false, nil
 		}
 	}
@@ -481,24 +473,10 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		if renamed := instanceNames[instanceID]; renamed != "" {
 			instanceID = renamed
 		}
-		found := false
-		for _, inst := range node.Instances {
-			if inventory.LocalName(inst.ID) == instanceID && inst.Ports[change.Port].Published == change.To {
-				found = true
-			}
-		}
-		if !found {
+		inst, _, present := l.Resolved.Instance(prefix+instanceID, resolve.IncludeBroken)
+		if !present || inst.Ports[change.Port].Published != change.To {
 			return false, nil
 		}
 	}
 	return true, nil
-}
-
-func migrationNodeHasInstance(node *inventory.Node, id string) bool {
-	for _, inst := range node.Instances {
-		if inventory.LocalName(inst.ID) == id {
-			return true
-		}
-	}
-	return false
 }

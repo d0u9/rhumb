@@ -7,6 +7,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // fixture loads docs/fixtures/reverse-exit, or one of its variants.
@@ -47,7 +48,7 @@ func edgeOf(t *testing.T, m *Model, route, from string) Edge {
 
 func TestDerive_LinkReverseExit(t *testing.T) {
 	inv, manifests := fixture(t, "")
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 		t.Fatalf("Links = %+v", m.Links)
 	}
 	l := m.Links[0]
-	if l.Name != "home-nce" || l.From != "home/agent-home" || l.To != (Hop{"nce/relay-nce", "agents"}) ||
+	if l.Name != "home-nce" || l.From != "home/agent-home" || l.To != (resolve.Hop{Instance: "nce/relay-nce", Port: "agents"}) ||
 		l.Address != "nce.example.net" || l.Network != "internet" || l.Port != 40000 {
 		t.Fatalf("Link = %+v", l)
 	}
@@ -84,7 +85,7 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 	}
 	mp := m.LinkMappings[0]
 	if mp.Link != "home-nce" || mp.Key != "relay-nce.home--ss-home.users" ||
-		mp.Entrance != (Hop{"nce/relay-nce", "home"}) || mp.Target != (Hop{"home/ss-home", "users"}) ||
+		mp.Entrance != (resolve.Hop{Instance: "nce/relay-nce", Port: "home"}) || mp.Target != (resolve.Hop{Instance: "home/ss-home", Port: "users"}) ||
 		mp.Address != "127.0.0.1" || strings.Join(mp.Routes, ",") != "home-exit" {
 		t.Fatalf("LinkMapping = %+v", mp)
 	}
@@ -92,7 +93,7 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 
 func TestDerive_LinkFarEndSharesAContainerNetwork(t *testing.T) {
 	inv, manifests := fixture(t, "shared-container")
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestDerive_LinkErrors(t *testing.T) {
 	} {
 		t.Run(variant, func(t *testing.T) {
 			inv, manifests := fixture(t, variant)
-			_, err := Derive(inv, manifests)
+			_, err := deriveInventory(inv, manifests)
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("err = %v, want one containing %q", err, want)
 			}
@@ -123,7 +124,7 @@ func TestDerive_LinkErrors(t *testing.T) {
 func TestDerive_LinkMappingsDeduplicateAndFarEndMayBeTarget(t *testing.T) {
 	inv, manifests := fixture(t, "")
 	inv.Routes["home-exit-2"] = inventory.Route{Hops: []string{"nce/relay-nce:home", "home/ss-home:users"}}
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestDerive_LinkMappingsDeduplicateAndFarEndMayBeTarget(t *testing.T) {
 
 	inv, manifests = fixture(t, "")
 	inv.Links["home-nce"] = inventory.Link{From: "home/ss-home", To: "nce/relay-nce:agents"}
-	m, err = Derive(inv, manifests)
+	m, err = deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,11 +145,11 @@ func TestDerive_LinkMappingsDeduplicateAndFarEndMayBeTarget(t *testing.T) {
 
 func TestMappings_FollowWhoDials(t *testing.T) {
 	inv, manifests := fixture(t, "")
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := m.Mappings(inv, "nce/relay-nce")
+	relay := m.Mappings(testGraph(inv), "nce/relay-nce")
 	for _, port := range []string{"agents", "home"} {
 		if got := relay[port].Addresses; len(got) != 1 || got[0] == PublishLoopback {
 			t.Fatalf("relay %s = %+v, want the internet address only", port, relay[port])
@@ -156,7 +157,7 @@ func TestMappings_FollowWhoDials(t *testing.T) {
 	}
 	// ss-home is a host process dialled by agent-home beside it: loopback
 	// only, never a public address.
-	if got := m.Mappings(inv, "home/ss-home")["users"].Addresses; len(got) != 1 || got[0] != PublishLoopback {
+	if got := m.Mappings(testGraph(inv), "home/ss-home")["users"].Addresses; len(got) != 1 || got[0] != PublishLoopback {
 		t.Fatalf("ss-home users = %v, want loopback only", got)
 	}
 }

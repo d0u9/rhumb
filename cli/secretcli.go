@@ -70,7 +70,7 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	// A path whose shape is opaque — a private key, a vendor's keyfile — is
 	// one rhumb never invents. It stays missing, which is the report someone
 	// acts on, so it is named apart from what is about to be written.
-	generated, opaque := engine.GeneratedSecrets(l.Inv, l.Manifests, res.Missing)
+	generated, opaque := engine.GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
 
 	if len(opaque) > 0 {
 		fmt.Fprintf(out, "%s nothing generates, still missing:\n", plural(len(opaque), "path"))
@@ -101,7 +101,7 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		}
 	}
 
-	if err := engine.GenerateSecrets(secretsDir, generated, l.Inv, l.Manifests); err != nil {
+	if err := engine.GenerateSecrets(secretsDir, generated, l.Resolved, l.Manifests); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "generated %s\n", plural(len(generated), "path"))

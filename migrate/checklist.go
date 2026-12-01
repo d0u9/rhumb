@@ -14,6 +14,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -158,7 +159,7 @@ func migrationNodeAddresses(l engine.Loaded, nodeID string) []string {
 func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []migrationRuntime {
 	r := engine.Renderer{Data: l, RootPath: root, SecretsDir: secrets}
 	var out []migrationRuntime
-	for _, item := range target.List(l.Inv, l.Derived) {
+	for _, item := range target.List(l.Resolved, l.Derived) {
 		if item.Node != nodeID || item.Service == "" || item.Export != "" || item.Broken != "" {
 			continue
 		}
@@ -563,33 +564,13 @@ func migrationInline(values []string) string {
 }
 
 func migrationListenerless(l engine.Loaded, nodeID, instanceID string) bool {
-	for _, node := range l.Inv.Nodes {
-		if node.ID != nodeID {
-			continue
-		}
-		for _, instance := range node.Instances {
-			if instance.ID == instanceID {
-				return len(instance.Ports) == 0
-			}
-		}
-	}
-	return false
+	inst, node, ok := l.Resolved.Instance(instanceID, resolve.IncludeBroken)
+	return ok && node.ID == nodeID && len(inst.Ports) == 0
 }
 
 func migrationHasInstanceDeployScript(l engine.Loaded, item target.Target, name string) bool {
-	containerised := false
-	for _, node := range l.Inv.Nodes {
-		if node.ID != item.Node {
-			continue
-		}
-		for _, instance := range node.Instances {
-			if instance.ID == item.Instance {
-				containerised = instance.Containerised()
-				break
-			}
-		}
-	}
-	if !containerised {
+	inst, node, ok := l.Resolved.Instance(item.Instance, resolve.IncludeBroken)
+	if !ok || node.ID != item.Node || !inst.Containerised() {
 		return false
 	}
 	return slices.ContainsFunc(l.Deploys[item.Service].Files, func(file confgen.File) bool { return file.Output == name })

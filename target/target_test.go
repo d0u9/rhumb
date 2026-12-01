@@ -8,6 +8,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // fixture is a small inventory: one server node, one managed client node,
@@ -49,7 +50,8 @@ func fixture(t *testing.T) (*inventory.Root, *derive.Model) {
 		"ssserver": {Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t"},
 		"ss-json":  {Auth: confgen.AuthNone, Template: "t"},
 	}
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -67,7 +69,7 @@ func instanceNames(ts []Target) []string {
 
 func TestList_RealAndDerivedInstances(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 
 	var clean []Target
 	for _, tg := range targets {
@@ -90,7 +92,7 @@ func TestList_RealAndDerivedInstances(t *testing.T) {
 
 func TestList_BrokenNodeContributesOneTarget(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 
 	var found *Target
 	for i := range targets {
@@ -111,7 +113,7 @@ func TestList_BrokenNodeContributesOneTarget(t *testing.T) {
 
 func TestList_FieldsOnRealAndDerivedTargets(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 
 	byInstance := map[string]Target{}
 	for _, tg := range targets {
@@ -142,7 +144,7 @@ func TestList_FieldsOnRealAndDerivedTargets(t *testing.T) {
 
 func TestGroupByNode(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 	groups := GroupByNode(targets)
 
 	byNode := map[string]int{}
@@ -160,7 +162,7 @@ func TestGroupByNode(t *testing.T) {
 
 func TestMatch_ByEachField(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 
 	cases := []struct {
 		selector string
@@ -195,7 +197,7 @@ func TestMatch_ByEachField(t *testing.T) {
 
 func TestMatch_AllTermsMustMatch(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 	// node:srv holds only a shadowsocks-rust instance, so combined with an
 	// unrelated service the AND of both terms matches nothing — were this an
 	// OR, node:srv alone would still produce ss-srv.
@@ -206,7 +208,7 @@ func TestMatch_AllTermsMustMatch(t *testing.T) {
 
 func TestMatch_NothingIsAnError(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 	if _, err := Match("instance:nonesuch", targets); err == nil {
 		t.Fatal("Match: want an error for a selector matching nothing")
 	}
@@ -245,11 +247,12 @@ func TestMatch_DocumentedExamples(t *testing.T) {
 		"hysteria2": {Auth: confgen.AuthPerPrincipal, Exports: []string{"sing-box"}, Template: "t"},
 		"sing-box":  {Auth: confgen.AuthNone, Template: "t"},
 	}
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 
 	cases := []struct {
 		selector string
@@ -284,7 +287,7 @@ func TestMatch_DocumentedExamples(t *testing.T) {
 
 func TestMatch_UnknownFieldIsAnError(t *testing.T) {
 	inv, model := fixture(t)
-	targets := List(inv, model)
+	targets := List(testGraph(inv), model)
 	if _, err := Match("bogus:x", targets); err == nil {
 		t.Fatal("Match: want an error for an unknown field")
 	}
@@ -293,13 +296,15 @@ func TestMatch_UnknownFieldIsAnError(t *testing.T) {
 func TestMatch_ProfileNarrowsToOneUseOfADevice(t *testing.T) {
 	inv, _ := fixture(t)
 	inv.Nodes[2].Profiles = map[string]inventory.Profile{"singbox": {}, "browser": {}}
-	model, err := derive.Derive(inv, map[string]confgen.Manifest{
+	manifests := map[string]confgen.Manifest{
 		"ssserver": {Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t"},
-	})
+	}
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	matched, err := Match("node:laptop profile:singbox", List(inv, model))
+	matched, err := Match("node:laptop profile:singbox", List(testGraph(inv), model))
 	if err != nil {
 		t.Fatalf("Match: %v", err)
 	}
@@ -338,11 +343,12 @@ func TestList_LinkEndCarriesItsRoutes(t *testing.T) {
 	for _, s := range cg.Services {
 		manifests[s.Name] = s.Manifest
 	}
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tg := range List(inv, model) {
+	for _, tg := range List(testGraph(inv), model) {
 		if tg.Instance == "home/agent-home" {
 			if len(tg.Routes) != 1 || tg.Routes[0] != "home-exit" {
 				t.Fatalf("Routes = %v, want [home-exit]", tg.Routes)
@@ -351,4 +357,9 @@ func TestList_LinkEndCarriesItsRoutes(t *testing.T) {
 		}
 	}
 	t.Fatal("agent-home not listed")
+}
+
+func testGraph(inv *inventory.Root) *resolve.Graph {
+	g := resolve.Resolve(inv)
+	return g
 }

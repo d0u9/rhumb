@@ -6,6 +6,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // worked builds the inventory in docs/inventory.md, in full: the
@@ -83,7 +84,7 @@ func workedManifests() map[string]confgen.Manifest {
 }
 
 func TestDerive_AddressResolution(t *testing.T) {
-	m, err := Derive(worked(), workedManifests())
+	m, err := deriveInventory(worked(), workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -131,13 +132,13 @@ func TestDerive_NoSharedNetworkIsAnError(t *testing.T) {
 		Networks:  []string{"home", "internet"},
 		Universal: "internet",
 	}
-	if _, err := Derive(inv, workedManifests()); err == nil {
+	if _, err := deriveInventory(inv, workedManifests()); err == nil {
 		t.Fatal("Derive: want an error for nodes sharing no network")
 	}
 }
 
 func TestDerive_ExportInstances(t *testing.T) {
-	m, err := Derive(worked(), workedManifests())
+	m, err := deriveInventory(worked(), workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -191,7 +192,7 @@ func TestDerive_ExportInstanceCarriesOverrideValues(t *testing.T) {
 		inv.Nodes[i].Instances[0].Values = map[string]any{"note": "office SIM"}
 	}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -211,7 +212,7 @@ func TestDerive_ExportInstanceCarriesOverrideValues(t *testing.T) {
 }
 
 func TestDerive_GrantsAndPrincipalTables(t *testing.T) {
-	m, err := Derive(worked(), workedManifests())
+	m, err := deriveInventory(worked(), workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -278,7 +279,7 @@ func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 	manifests["ssserver"] = ss
 	manifests["ss-link"] = confgen.Manifest{Auth: confgen.AuthNone, Template: "t"}
 
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -330,7 +331,7 @@ func TestDerive_ClientOfAPersonWithNoDevice(t *testing.T) {
 	manifests["ssserver"] = ss
 	manifests["ss-link"] = confgen.Manifest{Auth: confgen.AuthNone, Template: "t"}
 
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -377,7 +378,7 @@ func TestDerive_TwoRoutesIntoOnePortAreOneGrant(t *testing.T) {
 	dana.Access = append(dana.Access, "sea-again")
 	inv.Users["dana"] = dana
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -410,7 +411,7 @@ func TestDerive_TwoRoutesIntoOnePortAreOneGrant(t *testing.T) {
 // password on a laptop and a phone actually has.
 func TestDerive_TwoDevicesOneCredentialShareOneSecret(t *testing.T) {
 	inv := worked()
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -459,7 +460,7 @@ func TestDerive_SecondCredentialIsItsOwnPrincipal(t *testing.T) {
 		ID: "work-laptop", Owner: "dana", Reaches: []string{"home"}, Credential: "work",
 	})
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -501,7 +502,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 		}
 	}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -554,7 +555,7 @@ func TestDerive_CredentialTwoDevicesShareIsNotAlsoThePersons(t *testing.T) {
 		Credentials: map[string]inventory.Credential{"default": {Note: "the laptop and the phone"}},
 	}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -598,7 +599,7 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 		}
 	}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -656,7 +657,7 @@ func TestDerive_ProfilesWriteADeviceOutOncePerProfile(t *testing.T) {
 		}
 	}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -715,7 +716,7 @@ func TestDerive_ForwarderIsDialedAndTheHopBehindItIsAuthenticatedAgainst(t *test
 	manifests := workedManifests()
 	manifests["realm"] = confgen.Manifest{Auth: confgen.AuthNone, Forwards: true, Template: "t"}
 
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -778,7 +779,7 @@ func TestDerive_AForwarderRelayingOnwardHoldsNoCredential(t *testing.T) {
 	manifests := workedManifests()
 	manifests["realm"] = confgen.Manifest{Auth: confgen.AuthNone, Forwards: true, Template: "t"}
 
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -809,7 +810,7 @@ func TestDerive_PrincipalMakesInstanceDialAsUser(t *testing.T) {
 	}
 	inv.Users["repeater"] = inventory.User{Devices: inventory.DevicesNone, Export: inventory.ExportNone, Access: []string{"home-sea"}}
 
-	m, err := Derive(inv, workedManifests())
+	m, err := deriveInventory(inv, workedManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -852,7 +853,7 @@ func fileServer(accounts string, users map[string]inventory.User) (*inventory.Ro
 
 func accountNames(t *testing.T, inv *inventory.Root, manifests map[string]confgen.Manifest) []string {
 	t.Helper()
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -897,7 +898,7 @@ func TestDerive_AccountNamedByPersonKeepsTheCredentialsSecret(t *testing.T) {
 	inv, manifests := fileServer(confgen.AccountsPerson, map[string]inventory.User{
 		"erin": {Devices: inventory.DevicesNone, Access: []string{"files"}},
 	})
-	m, err := Derive(inv, manifests)
+	m, err := deriveInventory(inv, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -905,4 +906,14 @@ func TestDerive_AccountNamedByPersonKeepsTheCredentialsSecret(t *testing.T) {
 	if len(p) != 1 || p[0].Group != "erin" || p[0].Slot != "default" {
 		t.Fatalf("principal = %+v, want erin's default credential", p)
 	}
+}
+
+func deriveInventory(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model, error) {
+	g := resolve.Resolve(inv)
+	return Derive(g, manifests)
+}
+
+func testGraph(inv *inventory.Root) *resolve.Graph {
+	g := resolve.Resolve(inv)
+	return g
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -60,15 +61,11 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 // Secret block; one of an instance's own takes its declaration's, falling
 // back to the service's, and a field takes the field's. A confgen.KindOpaque
 // shape is never generated: see confgen.KindOpaque.
-func SecretShape(inv *inventory.Root, manifests map[string]confgen.Manifest, p secretstore.Path) (confgen.Secret, bool) {
+func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secretstore.Path) (confgen.Secret, bool) {
 	var manifest confgen.Manifest
-	found := false
-	for _, n := range inv.Nodes {
-		for _, inst := range n.Instances {
-			if inst.ID == p.Instance {
-				manifest, found = manifests[inst.Service], true
-			}
-		}
+	inst, _, found := g.Instance(p.Instance, resolve.IncludeBroken)
+	if found {
+		manifest = manifests[inst.Service]
 	}
 	if !found || p.Port != secretstore.SelfPort {
 		return manifest.Secret, manifest.Secret.Kind != confgen.KindOpaque
@@ -121,9 +118,9 @@ func SelfSecrets(manifest confgen.Manifest, id string, inst inventory.Instance) 
 // key or a vendor's keyfile, which nothing here can invent. Both are returned in the
 // order given, so a caller can say what it is about to write before writing
 // it, and name the rest as still missing.
-func GeneratedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, missing []secretstore.Path) (generated, opaque []secretstore.Path) {
+func GeneratedSecrets(g *resolve.Graph, manifests map[string]confgen.Manifest, missing []secretstore.Path) (generated, opaque []secretstore.Path) {
 	for _, p := range missing {
-		if _, ok := SecretShape(inv, manifests, p); ok {
+		if _, ok := SecretShape(g, manifests, p); ok {
 			generated = append(generated, p)
 		} else {
 			opaque = append(opaque, p)
@@ -133,8 +130,8 @@ func GeneratedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest
 }
 
 // GenerateSecrets writes every generated path in missing under root.
-func GenerateSecrets(root string, missing []secretstore.Path, inv *inventory.Root, manifests map[string]confgen.Manifest) error {
+func GenerateSecrets(root string, missing []secretstore.Path, g *resolve.Graph, manifests map[string]confgen.Manifest) error {
 	return secretstore.Generate(root, missing, func(p secretstore.Path) (confgen.Secret, bool) {
-		return SecretShape(inv, manifests, p)
+		return SecretShape(g, manifests, p)
 	})
 }

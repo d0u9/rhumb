@@ -10,6 +10,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -31,17 +32,15 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	if broken := inventory.BrokenFiles(l.Inv); len(broken) > 0 {
 		return fmt.Errorf("invalid inventory: %s", broken[0])
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) > 0 {
+	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) > 0 {
 		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
 	}
-	services := map[string]string{}
-	for _, n := range l.Inv.Nodes {
-		for _, inst := range n.Instances {
-			services[inst.ID] = inst.Service
+	tables, issues := derive.Names(l.Resolved, func(id string) bool {
+		inst, _, ok := l.Resolved.Instance(id, resolve.IncludeBroken)
+		if !ok {
+			return false
 		}
-	}
-	tables, issues := derive.Names(l.Inv, func(id string) bool {
-		m := l.Manifests[services[id]]
+		m := l.Manifests[inst.Service]
 		return m.FansOut() && m.DispatchesBy() == confgen.DispatchName
 	})
 	if len(issues) > 0 {

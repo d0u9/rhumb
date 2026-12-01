@@ -9,8 +9,8 @@ import (
 
 	"github.com/d0u9/rhumb/engine"
 
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // migrationDNSReview describes inventory evidence only. DNS zones and their
@@ -35,8 +35,8 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 			reverse[inst.ID] = oldID + inventory.QualifiedSep + local
 		}
 	}
-	oldFacts := migrationPublishedFacts(before.Inv, nil)
-	newFacts := migrationPublishedFacts(after.Inv, reverse)
+	oldFacts := migrationPublishedFacts(before.Resolved, nil)
+	newFacts := migrationPublishedFacts(after.Resolved, reverse)
 	keys := map[string]bool{}
 	for key := range oldFacts {
 		keys[key] = true
@@ -90,15 +90,10 @@ type migrationPublishedFact struct {
 
 type migrationIngress struct{ route, node string }
 
-func migrationPublishedFacts(inv *inventory.Root, reverse map[string]string) map[string]migrationPublishedFact {
+func migrationPublishedFacts(g *resolve.Graph, reverse map[string]string) map[string]migrationPublishedFact {
 	facts := map[string]migrationPublishedFact{}
-	owner := map[string]string{}
-	for _, node := range inv.Nodes {
-		for _, inst := range node.Instances {
-			owner[inst.ID] = node.ID
-		}
-	}
-	for _, node := range inv.Nodes {
+
+	for _, node := range g.Inventory().Nodes {
 		for _, inst := range node.Instances {
 			for portName, port := range inst.Ports {
 				if port.Published == "" {
@@ -109,18 +104,19 @@ func migrationPublishedFacts(inv *inventory.Root, reverse map[string]string) map
 					identity = old
 				}
 				fact := migrationPublishedFact{name: port.Published, host: node.ID, service: inst.Service}
-				for routeName, route := range inv.Routes {
-					if len(route.Hops) == 0 {
+				for routeName := range g.Inventory().Routes {
+					hops := g.Hops(routeName)
+					if len(hops) == 0 {
 						continue
 					}
-					entry, err := derive.ParseHop(route.Hops[0])
-					if err != nil {
+					entry := hops[0]
+					if entry.Instance == "" {
 						continue // inventory validation reports malformed hops
 					}
-					for _, raw := range route.Hops {
-						hop, err := derive.ParseHop(raw)
-						if err == nil && hop.Instance == inst.ID && hop.Port == portName {
-							fact.ingress = append(fact.ingress, migrationIngress{route: routeName, node: owner[entry.Instance]})
+					for _, hop := range hops {
+						if hop.Instance != "" && hop.Instance == inst.ID && hop.Port == portName {
+							_, entryNode, _ := g.Instance(entry.Instance, resolve.IncludeBroken)
+							fact.ingress = append(fact.ingress, migrationIngress{route: routeName, node: entryNode.ID})
 							break
 						}
 					}

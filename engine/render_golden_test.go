@@ -63,7 +63,7 @@ func TestRenderGolden(t *testing.T) {
 			}
 		}
 		renderer := Renderer{Data: l, RootPath: root, SecretsDir: secrets}
-		targets := target.List(l.Inv, l.Derived)
+		targets := target.List(l.Resolved, l.Derived)
 		if len(targets) == 0 {
 			t.Fatalf("%s has no targets", name)
 		}

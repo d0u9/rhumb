@@ -70,7 +70,7 @@ func validateStagedMigration(root string, edits []migrationEdit, expected engine
 	if broken := inventory.BrokenFiles(loaded.Inv); len(broken) != 0 {
 		return fmt.Errorf("staged migration has broken inventory: %s", broken[0])
 	}
-	if issues := validate.Validate(loaded.Inv, loaded.Manifests, loaded.Exports, loaded.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(loaded.Resolved, loaded.Manifests, loaded.Exports, loaded.Derived, nil); len(issues) != 0 {
 		return fmt.Errorf("staged migration is invalid: %s", issues[0].Message)
 	}
 	if !migrationInventoryEqual(loaded.Inv, expected.Inv) {

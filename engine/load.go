@@ -6,6 +6,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // Loaded is the bootstrap every rhumb command starts from: the inventory,
@@ -29,6 +30,7 @@ type Loaded struct {
 	// regardless.
 	ServiceProblems []string
 	Derived         *derive.Model
+	Resolved        *resolve.Graph
 }
 
 // Load reads rootPath's inventory and services/, and derives from both.
@@ -90,8 +92,9 @@ func Load(rootPath string) (Loaded, error) {
 	l.ExportDirs = exportDirs
 
 	derive.FillServiceDials(inv, manifests)
-	derive.FillPrincipals(inv, manifests)
-	model, err := derive.Derive(inv, manifests)
+	l.Resolved = resolve.Resolve(inv)
+	derive.FillPrincipals(l.Resolved, manifests)
+	model, err := derive.Derive(l.Resolved, manifests)
 	if err != nil {
 		return l, err
 	}

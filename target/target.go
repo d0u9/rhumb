@@ -15,6 +15,7 @@ import (
 
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // Target is one instance, real or derived, with the fields a selector
@@ -65,7 +66,8 @@ func (t Target) String() string {
 // node, then instance. A broken node contributes one target naming the node
 // and carrying its parse error, since a node file that will not parse names
 // no instances to list individually.
-func List(inv *inventory.Root, model *derive.Model) []Target {
+func List(g *resolve.Graph, model *derive.Model) []Target {
+	inv := g.Inventory()
 	var out []Target
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
@@ -81,9 +83,9 @@ func List(inv *inventory.Root, model *derive.Model) []Target {
 			if _, ok := n.Processes[inst.Process]; ok && inst.Process != "" {
 				continue // a process's member: the process renders and deploys it.
 			}
-			routes := routesContaining(inv, model, inst.ID)
+			routes := routesContaining(g, model, inst.ID)
 			for _, member := range inst.Members {
-				routes = append(routes, routesContaining(inv, model, member)...)
+				routes = append(routes, routesContaining(g, model, member)...)
 			}
 			routes = dedupeSorted(routes)
 			out = append(out, Target{
@@ -123,12 +125,11 @@ func valueOr(v, fallback string) string {
 // routesContaining is every route naming instance as any of its hops, and
 // every route with an edge riding a link instance ends: a link's from end
 // is no route's hop, yet its configuration carries the route's mapping.
-func routesContaining(inv *inventory.Root, model *derive.Model, instance string) []string {
+func routesContaining(g *resolve.Graph, model *derive.Model, instance string) []string {
 	seen := map[string]bool{}
-	for name, route := range inv.Routes {
-		for _, raw := range route.Hops {
-			hop, err := derive.ParseHop(raw)
-			if err == nil && hop.Instance == instance {
+	for name := range g.Inventory().Routes {
+		for _, hop := range g.Hops(name) {
+			if hop.Instance != "" && hop.Instance == instance {
 				seen[name] = true
 				break
 			}

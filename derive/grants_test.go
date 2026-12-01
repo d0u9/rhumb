@@ -6,6 +6,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestUpstreamGrantPrincipal(t *testing.T) {
@@ -42,7 +43,7 @@ func TestUpstreamGrantPrincipal(t *testing.T) {
 				"example-client": {Auth: confgen.AuthNone, Forwards: tc.forwards},
 				"example-server": {Auth: confgen.AuthPerPrincipal, Exports: []string{"example-export"}, Accounts: tc.accounts},
 			}
-			model, err := Derive(inv, manifests)
+			model, err := deriveInventory(inv, manifests)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,11 +99,11 @@ func TestDialGrant(t *testing.T) {
 	}}}}
 	for _, auth := range []string{confgen.AuthNone, confgen.AuthPerPrincipal} {
 		t.Run(auth, func(t *testing.T) {
-			model, err := Derive(inv, map[string]confgen.Manifest{"example-server": {Auth: auth}})
+			model, err := deriveInventory(inv, map[string]confgen.Manifest{"example-server": {Auth: auth}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			hop := Hop{Instance: "node-1/server", Port: "users"}
+			hop := resolve.Hop{Instance: "node-1/server", Port: "users"}
 			got, ok := model.DialGrant("node-1/client", hop)
 			if auth == confgen.AuthNone {
 				if ok {
@@ -117,7 +118,7 @@ func TestDialGrant(t *testing.T) {
 			if _, ok := model.DialGrant("node-1/other", hop); ok {
 				t.Fatal("another instance holds the grant")
 			}
-			if _, ok := model.DialGrant("node-1/client", Hop{Instance: hop.Instance, Port: "other"}); ok {
+			if _, ok := model.DialGrant("node-1/client", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
 				t.Fatal("another port has the grant")
 			}
 		})

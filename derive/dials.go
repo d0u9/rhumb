@@ -8,6 +8,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // ServiceDial is the one instance of decl.Service a caller dials when it
@@ -134,24 +135,16 @@ func ServiceDialIssues(inv *inventory.Root, manifests map[string]confgen.Manifes
 // port that authenticates nobody grants nothing. A dial is still no edge:
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
-func dialGrants(instances map[string]instanceRef, manifests map[string]confgen.Manifest, m *Model) {
-	ids := slices.Sorted(maps.Keys(instances))
-	for _, id := range ids {
-		from := instances[id].inst
-		names := slices.Sorted(maps.Keys(from.Dials))
-		for _, name := range names {
-			hop, err := ParseHop(from.Dials[name])
-			if err != nil {
-				continue // validate reports it.
-			}
-			to, ok := instances[hop.Instance]
+func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Model) {
+	for _, id := range g.InstanceIDs(resolve.SkipBroken) {
+		from, _, _ := g.Instance(id, resolve.SkipBroken)
+		for _, name := range slices.Sorted(maps.Keys(from.Dials)) {
+			hop, ok := g.Dial(id, name)
 			if !ok {
 				continue
 			}
-			if _, ok := to.inst.Ports[hop.Port]; !ok {
-				continue
-			}
-			if !PortAuthenticates(manifests[to.inst.Service], m, hop.Instance, hop.Port) {
+			to, _, _ := g.Instance(hop.Instance, resolve.SkipBroken)
+			if !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 				continue
 			}
 			flat := inventory.FlatID(from.ID)

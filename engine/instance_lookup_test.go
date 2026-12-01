@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestInstanceLookupsRetainBrokenPolicy(t *testing.T) {
@@ -15,6 +16,7 @@ func TestInstanceLookupsRetainBrokenPolicy(t *testing.T) {
 					ID: "node-1/app", Service: service, Ports: inventory.Ports{"web": {Self: []string{"example-key"}}},
 				}},
 			}}}}}
+			m.Data.Resolved = resolve.Resolve(m.Data.Inv)
 			t.Run(broken+"/"+service, func(t *testing.T) {
 				inst := m.InstanceByID("node-1/app")
 				real, node := m.realInstance("node-1/app")

@@ -6,6 +6,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // FillPrincipals writes a principal into every instance that dials an
@@ -14,16 +15,17 @@ import (
 // who may use those routes; when it names one user, the instance can only be
 // carrying that user's credential. With none or several, the instance keeps
 // dialling as itself unless it writes a principal.
-func FillPrincipals(inv *inventory.Root, manifests map[string]confgen.Manifest) {
+func FillPrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) {
+	inv := g.Inventory()
 	entered := map[string][]string{}
-	for name, route := range inv.Routes {
-		if len(route.Hops) < 2 {
+	for name := range inv.Routes {
+		hops := g.Hops(name)
+		if len(hops) < 2 {
 			continue
 		}
 		seen := map[string]bool{}
-		for _, raw := range route.Hops[:len(route.Hops)-1] {
-			hop, err := ParseHop(raw)
-			if err != nil || seen[hop.Instance] {
+		for _, hop := range hops[:len(hops)-1] {
+			if hop.Instance == "" || seen[hop.Instance] {
 				continue
 			}
 			seen[hop.Instance] = true

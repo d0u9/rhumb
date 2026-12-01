@@ -65,11 +65,11 @@ func mappingManifests() map[string]confgen.Manifest {
 
 func mappingsOf(t *testing.T, inv *inventory.Root, instance string) map[string]Mapping {
 	t.Helper()
-	m, err := Derive(inv, mappingManifests())
+	m, err := deriveInventory(inv, mappingManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	return m.Mappings(inv, instance)
+	return m.Mappings(testGraph(inv), instance)
 }
 
 // TestMappings_PortEnteredOnlyFromItsOwnNodePublishesOnLoopback is the case
@@ -250,7 +250,7 @@ func TestMappings_DirectRouteIntoAContainerStillPublishesOnThisNodesAddress(t *t
 // TestDerive_EdgeInsideAContainerNetworkDialsByName: the address is the
 // downstream's own name on the network, and the edge says which network.
 func TestDerive_EdgeInsideAContainerNetworkDialsByName(t *testing.T) {
-	m, err := Derive(containerInventory(), mappingManifests())
+	m, err := deriveInventory(containerInventory(), mappingManifests())
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestDerive_ContainerDialingItsHostIsAnError(t *testing.T) {
 	inv := containerInventory()
 	inv.Nodes[0].Instances[1].Runtime = ""
 	inv.Nodes[0].Instances[1].Containers = nil
-	if _, err := Derive(inv, mappingManifests()); err == nil {
+	if _, err := deriveInventory(inv, mappingManifests()); err == nil {
 		t.Fatal("Derive succeeded, want an error for a container dialling a host process beside it")
 	}
 }
@@ -296,7 +296,7 @@ func TestDerive_TwoSharedContainersDialOverTheNodesFirst(t *testing.T) {
 	inv.Nodes[0].Containers = append([]inventory.ContainerNetwork{{Name: "tailnet", Subnet: "172.29.250.0/24"}}, inv.Nodes[0].Containers...)
 	inv.Nodes[0].Instances[0].Containers = map[string]string{"web": "", "tailnet": "172.29.250.10"}
 	inv.Nodes[0].Instances[1].Containers = map[string]string{"web": "", "tailnet": ""}
-	m, err := Derive(inv, mappingManifests())
+	m, err := deriveInventory(inv, mappingManifests())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	inv.Nodes[0].Instances[1].Ports["web"] = web
 	fansOut := func(instance string) bool { return instance == "caddy-sea01" }
 
-	got, conflicts := ContainerNames(inv, "sea1", fansOut)
+	got, conflicts := ContainerNames(testGraph(inv), "sea1", fansOut)
 	if len(conflicts) != 0 {
 		t.Fatalf("conflicts = %v, want none", conflicts)
 	}
@@ -345,7 +345,7 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	if len(got) != 1 || len(got["tailnet"]) != 1 || got["tailnet"][0] != want[0] {
 		t.Fatalf("ContainerNames = %+v, want tailnet holding %+v alone", got, want)
 	}
-	if other, _ := ContainerNames(inv, "hel1", fansOut); len(other) != 0 {
+	if other, _ := ContainerNames(testGraph(inv), "hel1", fansOut); len(other) != 0 {
 		t.Fatalf("ContainerNames on another node = %+v, want none", other)
 	}
 }

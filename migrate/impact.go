@@ -27,10 +27,10 @@ type migrationTargetWork struct {
 func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, root, secrets, oldID, newID string) []migrationTargetWork {
 	oldTargets := map[string]target.Target{}
 	newTargets := map[string]target.Target{}
-	for _, t := range target.List(before.Inv, before.Derived) {
+	for _, t := range target.List(before.Resolved, before.Derived) {
 		oldTargets[migrationTargetKey(t, oldID, newID)] = t
 	}
-	for _, t := range target.List(after.Inv, after.Derived) {
+	for _, t := range target.List(after.Resolved, after.Derived) {
 		newTargets[migrationTargetKey(t, newID, newID)] = t
 	}
 	keys := make([]string, 0, len(oldTargets)+len(newTargets))

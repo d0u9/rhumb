@@ -14,13 +14,13 @@ func TestProcess_OneFileForTwoInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
 
 	// The process is the target; its members are not.
 	var found bool
-	for _, tg := range target.List(l.Inv, l.Derived) {
+	for _, tg := range target.List(l.Resolved, l.Derived) {
 		switch tg.Instance {
 		case "nce/relay-nce", "nce/tunnel-nce":
 			t.Fatalf("member %s listed as a target", tg.Instance)
@@ -46,7 +46,7 @@ func TestProcess_OneFileForTwoInstances(t *testing.T) {
 	}
 
 	// Its ports publish as its members' do.
-	mp := l.Derived.Mappings(l.Inv, "nce/xray-nce")
+	mp := l.Derived.Mappings(l.Resolved, "nce/xray-nce")
 	for _, port := range []string{"agents", "home", "sea"} {
 		if len(mp[port].Addresses) != 1 {
 			t.Fatalf("mapping %s = %+v", port, mp[port])

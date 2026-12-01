@@ -56,15 +56,17 @@ named where one exists; a missing guard is not permission.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
-- `derive` computes graph facts from an inventory and its manifests: edges,
-  addresses, grants, principals, names, dials.
+- `resolve` indexes nodes and instances and checks inventory references
+  once, before derivation. It imports only `inventory`. Guarded.
+- `derive` computes graph facts from a resolved inventory and its
+  manifests: edges, addresses, grants, principals, names, dials.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
   imports only `confgen`, for value shapes. Guarded.
 - `validate` reports problems in an inventory and its derivation.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given.
-- `engine` loads a root through `inventory`, `confgen` and `derive`,
+- `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   assembles render contexts, renders exports and manifests, and joins
   derived grants with secret storage (implied paths and value shapes). It
   writes no file itself and never decides a graph fact.
@@ -234,10 +236,7 @@ in the change that fixes it.
   fails the migration.
 - The dispatch-by-name predicate is rebuilt in `validate`, `cli/dnscli.go`
   and `engine`; `validate` redefines `forwards`, `fansOut` and
-  `dispatchesBy`; instances are looked up by ID in ad-hoc loops across
-  packages.
-- Hop, link and dial references are resolved in both `derive` and
-  `validate`.
+  `dispatchesBy`.
 - `engine`, `migrate`, `target`, `topology` and `validate` scan
   `derive.Model`'s `Edges`, `Grants` and `ExportInstances` directly.
 - `upstream` (a map), `dial` (`Downstream` with an account) and a link's
@@ -278,6 +277,6 @@ in the change that fixes it.
   same page documents.
 - 31 functions exceed 80 lines; the longest are `validate.Validate`,
   `derive.Derive` and `engine.containerFor`.
-- `migrate` copies parts of the inventory by hand. Replace these copies
-  with one `Root.Clone`.
+- `migrate` copies parts of the inventory by hand, and finds nodes in
+  those copies by position. Replace the copies with one `Root.Clone`.
 - `examples/` and `docs/fixtures/` name real programs.

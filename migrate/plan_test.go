@@ -11,6 +11,7 @@ import (
 	"github.com/d0u9/rhumb/engine"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestCompareExportFilesDistinguishesNestedOutputs(t *testing.T) {
@@ -51,7 +52,8 @@ func TestMigrateInstanceRenameRejectsCollision(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "srv", Instances: []inventory.Instance{
 		{ID: "old", Service: "samba"}, {ID: "taken", Service: "samba"},
 	}}}}
-	_, err := renameMigrationInstances(inv, 0, []Rename{{From: "old", To: "taken"}})
+	g := resolve.Resolve(inv)
+	_, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "old", To: "taken"}})
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("error = %v", err)
 	}
@@ -112,7 +114,8 @@ func TestMigrateInstanceRenameRewritesDialsOnEveryNode(t *testing.T) {
 		}},
 	}}
 	original := inv.Nodes[1].Instances[0].Dials
-	refs, err := renameMigrationInstances(inv, 0, []Rename{{From: "rss-old", To: "rss-new"}})
+	g := resolve.Resolve(inv)
+	refs, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "rss-old", To: "rss-new"}})
 	if err != nil {
 		t.Fatal(err)
 	}

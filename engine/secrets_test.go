@@ -10,6 +10,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -46,7 +47,8 @@ func testInventory() (*inventory.Root, map[string]confgen.Manifest) {
 
 func mustDerive(t *testing.T, inv *inventory.Root, manifests map[string]confgen.Manifest) *derive.Model {
 	t.Helper()
-	m, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	m, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -191,7 +193,8 @@ func TestGenerate_OpaqueIsNeverGenerated(t *testing.T) {
 	implied := ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests))
 
 	root := t.TempDir()
-	if err := GenerateSecrets(root, implied, inv, manifests); err != nil {
+	graph := resolve.Resolve(inv)
+	if err := GenerateSecrets(root, implied, graph, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "srv", "ss-srv", "self", "psk")); err != nil {
@@ -226,7 +229,8 @@ func TestImpliedPaths_LinkPort(t *testing.T) {
 		manifests[s.Name] = s.Manifest
 	}
 	paths := func() []string {
-		model, err := derive.Derive(inv, manifests)
+		graph := resolve.Resolve(inv)
+		model, err := derive.Derive(graph, manifests)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +291,8 @@ func TestSecretShapeSelection(t *testing.T) {
 		{port: secretstore.SelfPort, name: "record", field: "value", want: confgen.Secret{Kind: "base64", Bytes: 8}, generated: true},
 	} {
 		p := secretstore.Path{Instance: "node-1/app", Port: tc.port, Name: tc.name, Field: tc.field}
-		shape, generated := SecretShape(inv, manifests, p)
+		graph := resolve.Resolve(inv)
+		shape, generated := SecretShape(graph, manifests, p)
 		if shape != tc.want || generated != tc.generated {
 			t.Fatalf("%s: shape=%+v,%v; want %+v,%v", p, shape, generated, tc.want, tc.generated)
 		}

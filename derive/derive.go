@@ -1,7 +1,7 @@
 // Package derive computes everything docs/inventory.md says is
 // derived, never written by hand: export instances, edges between hops with
 // their resolved addresses, grants and per-port principal tables. It is a
-// pure function of an already-parsed inventory and the service manifests
+// pure function of a resolved inventory and the service manifests
 // its routes' entry hops name — it touches no filesystem itself.
 // UpstreamGrant answers which credential an edge uses; DialGrant answers
 // which account an instance holds on a port it dials.
@@ -19,23 +19,8 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
-
-// Hop is one parsed element of a route's hops list: "<node>/<instance>:<port>".
-// Instance is the whole <node>/<instance>, an instance's ID.
-type Hop struct {
-	Instance string
-	Port     string
-}
-
-// ParseHop splits "<node>/<instance>:<port>" into instance ID and port.
-func ParseHop(s string) (Hop, error) {
-	instance, port, ok := strings.Cut(s, ":")
-	if !ok || instance == "" || port == "" {
-		return Hop{}, fmt.Errorf("hop %q: want <node>/<instance>:<port>", s)
-	}
-	return Hop{Instance: instance, Port: port}, nil
-}
 
 // PrincipalKind is what kind of thing a Principal is, per
 // docs/inventory.md#the-model.
@@ -127,11 +112,11 @@ type Edge struct {
 	// upstreamGrant is bound from the generated grants after deduplication.
 	upstreamGrant *Grant
 	Route         string
-	// From is the empty Hop for the edge out of an export instance;
+	// From is the empty resolve.Hop for the edge out of an export instance;
 	// FromInstance names it instead.
-	From         Hop
+	From         resolve.Hop
 	FromInstance string
-	To           Hop
+	To           resolve.Hop
 	// Address is the address the From side dials, per
 	// docs/inventory.md#networks-and-how-an-address-is-chosen.
 	Address string
@@ -157,7 +142,7 @@ type Edge struct {
 	// it authenticates against are two different machines, and the file it
 	// is given is built from both. See
 	// docs/inventory.md#a-service-that-forwards.
-	Terminal Hop
+	Terminal resolve.Hop
 }
 
 // DialerOr is the instance that dials To: Dialer for an edge riding a link,
@@ -177,7 +162,7 @@ func (e Edge) DialerOr() string {
 type Link struct {
 	Name    string
 	From    string
-	To      Hop
+	To      resolve.Hop
 	Address string
 	Network string
 	Port    int
@@ -193,8 +178,8 @@ type LinkMapping struct {
 	// generates, such as an frp proxy's, so that adding a route renames
 	// nothing.
 	Key       string
-	Entrance  Hop
-	Target    Hop
+	Entrance  resolve.Hop
+	Target    resolve.Hop
 	Address   string
 	Container string
 	Port      int
@@ -299,10 +284,10 @@ func overlay(over, base map[string]any) map[string]any {
 // forwards to its end answers the last hop it walked — nothing terminates it,
 // which validate reports as the mistake it is, and deriving something here
 // keeps that report reachable.
-func terminalHopFrom(hops []Hop, i int, instances map[string]instanceRef, manifests map[string]confgen.Manifest) Hop {
+func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[string]confgen.Manifest) resolve.Hop {
 	for i+1 < len(hops) {
-		inst, ok := instances[hops[i].Instance]
-		if !ok || manifests[inst.inst.Service].Terminates() {
+		inst, _, ok := g.Instance(hops[i].Instance, resolve.SkipBroken)
+		if !ok || manifests[inst.Service].Terminates() {
 			return hops[i]
 		}
 		i++
@@ -312,12 +297,12 @@ func terminalHopFrom(hops []Hop, i int, instances map[string]instanceRef, manife
 
 // forwards reports whether an instance's service moves bytes through without
 // terminating them.
-func forwards(instance string, instances map[string]instanceRef, manifests map[string]confgen.Manifest) bool {
-	inst, ok := instances[instance]
+func forwards(instance string, g *resolve.Graph, manifests map[string]confgen.Manifest) bool {
+	inst, _, ok := g.Instance(instance, resolve.SkipBroken)
 	if !ok {
 		return false
 	}
-	return manifests[inst.inst.Service].Forwards
+	return manifests[inst.Service].Forwards
 }
 
 type instanceRef struct {
@@ -330,25 +315,21 @@ type instanceRef struct {
 // entry hops name, keyed by service name. Only non-broken nodes are
 // considered; a broken node's instances are invisible to Derive, the same
 // way a broken service is invisible to confgen's own callers.
-func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model, error) {
-	instances := map[string]instanceRef{}
+func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, error) {
+	inv := g.Inventory()
+	if err := g.IndexError(); err != nil {
+		return nil, err
+	}
 	nodes := map[string]inventory.Node{}
 	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		nodes[n.ID] = n
-		for _, inst := range n.Instances {
-			if _, dup := instances[inst.ID]; dup {
-				return nil, fmt.Errorf("derive: instance %q is defined more than once", inst.ID)
-			}
-			instances[inst.ID] = instanceRef{node: n, inst: inst}
+		if n.Broken == "" {
+			nodes[n.ID] = n
 		}
 	}
 
 	m := &Model{}
 
-	links, err := deriveLinks(inv, instances, m)
+	links, err := deriveLinks(g, m)
 	if err != nil {
 		return nil, err
 	}
@@ -360,20 +341,15 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 		routeNames := slices.Concat(user.Access)
 		slices.Sort(routeNames)
 		for _, routeName := range routeNames {
-			route, ok := inv.Routes[routeName]
-			if !ok || len(route.Hops) == 0 {
+			routeHops := g.Hops(routeName)
+			if len(routeHops) == 0 {
 				continue
 			}
-			routeHops := make([]Hop, 0, len(route.Hops))
-			for _, raw := range route.Hops {
-				hop, err := ParseHop(raw)
-				if err != nil {
-					return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
-				}
-				routeHops = append(routeHops, hop)
+			if err := g.RouteError(routeName); err != nil {
+				return nil, err
 			}
 			entryHop := routeHops[0]
-			entry, ok := instances[entryHop.Instance]
+			entry, entryNode, ok := g.Instance(entryHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
@@ -382,12 +358,12 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 			// front of a server is the two being different machines, and
 			// the file this person is given is written for the service that
 			// ends the chain, in the format that service offers.
-			terminalHop := terminalHopFrom(routeHops, 0, instances, manifests)
-			terminal, ok := instances[terminalHop.Instance]
+			terminalHop := terminalHopFrom(routeHops, 0, g, manifests)
+			terminal, _, ok := g.Instance(terminalHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
-			manifest, ok := manifests[terminal.inst.Service]
+			manifest, ok := manifests[terminal.Service]
 			if !ok {
 				continue
 			}
@@ -475,45 +451,39 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 								Profile: use.profile, Values: use.values,
 								Ports: use.ports, Bind: use.bind,
 							}
-							for _, override := range n.Instances {
-								if inventory.LocalName(override.ID) == derivedID {
-									ci.Ports, ci.Bind = override.Ports, override.Bind
-									ci.Values = overlay(override.Values, use.values)
-									break
-								}
+							if override := exportOverride(g, n.ID, derivedID); override != nil {
+								ci.Ports, ci.Bind = override.Ports, override.Bind
+								ci.Values = overlay(override.Values, use.values)
 							}
 							m.ExportInstances = append(m.ExportInstances, ci)
 						}
-						address, network, err := resolveAddress(n, entry.node, inv.Networks, inv.Universal)
+						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
 						if err != nil {
 							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
 						}
 						m.Edges = append(m.Edges, Edge{
 							Route: routeName, FromInstance: derivedID, To: entryHop, Terminal: terminalHop,
-							Address: address, Network: network, Port: entry.inst.Ports[entryHop.Port].Number,
+							Address: address, Network: network, Port: entry.Ports[entryHop.Port].Number,
 						})
 						continue
 					}
 					for _, export := range narrowExports(exports, use.export) {
-						derivedID := nodeID + "-" + inventory.FlatID(routeName) + "-" + terminal.inst.Service + "-" + export
+						derivedID := nodeID + "-" + inventory.FlatID(routeName) + "-" + terminal.Service + "-" + export
 						if use.profile != "" {
 							derivedID += "-" + use.profile
 						}
 						ci := ExportInstance{
 							ID: derivedID, Node: nodeID, User: key, Credential: credential,
-							Service: terminal.inst.Service, Export: export, Routes: []string{routeName},
+							Service: terminal.Service, Export: export, Routes: []string{routeName},
 							Profile: use.profile, Values: use.values,
 						}
-						for _, override := range n.Instances {
-							if inventory.LocalName(override.ID) == derivedID {
-								ci.Ports, ci.Bind = override.Ports, override.Bind
-								ci.Values = overlay(override.Values, use.values)
-								break
-							}
+						if override := exportOverride(g, n.ID, derivedID); override != nil {
+							ci.Ports, ci.Bind = override.Ports, override.Bind
+							ci.Values = overlay(override.Values, use.values)
 						}
 						m.ExportInstances = append(m.ExportInstances, ci)
 
-						address, network, err := resolveAddress(n, entry.node, inv.Networks, inv.Universal)
+						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
 						if err != nil {
 							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
 						}
@@ -524,7 +494,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 							Terminal:     terminalHop,
 							Address:      address,
 							Network:      network,
-							Port:         entry.inst.Ports[entryHop.Port].Number,
+							Port:         entry.Ports[entryHop.Port].Number,
 						})
 					}
 				}
@@ -545,12 +515,12 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 					continue
 				}
 				for _, export := range narrowExports(exports, user.Export) {
-					id := username + "-" + credential + "-" + inventory.FlatID(routeName) + "-" + terminal.inst.Service + "-" + export
+					id := username + "-" + credential + "-" + inventory.FlatID(routeName) + "-" + terminal.Service + "-" + export
 					m.ExportInstances = append(m.ExportInstances, ExportInstance{
 						ID:         id,
 						User:       key,
 						Credential: credential,
-						Service:    terminal.inst.Service,
+						Service:    terminal.Service,
 						Export:     export,
 						Routes:     []string{routeName},
 					})
@@ -559,7 +529,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 					// `reaches` — resolve as if dialing from a node that
 					// reaches only those.
 					carrier := inventory.Node{Reaches: user.Credentials[credential].Reaches}
-					address, network, err := resolveAddress(carrier, entry.node, inv.Networks, inv.Universal)
+					address, network, err := resolveAddress(carrier, entryNode, inv.Networks, inv.Universal)
 					if err != nil {
 						return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, key, err)
 					}
@@ -570,7 +540,7 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 						Terminal:     terminalHop,
 						Address:      address,
 						Network:      network,
-						Port:         entry.inst.Ports[entryHop.Port].Number,
+						Port:         entry.Ports[entryHop.Port].Number,
 					})
 				}
 			}
@@ -580,48 +550,36 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 
 	for _, routeName := range routeNames {
-		route := inv.Routes[routeName]
-		hops := make([]Hop, 0, len(route.Hops))
-		for _, raw := range route.Hops {
-			hop, err := ParseHop(raw)
-			if err != nil {
-				return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
-			}
-			hops = append(hops, hop)
+		hops := g.Hops(routeName)
+		if err := g.RouteError(routeName); err != nil {
+			return nil, err
 		}
-
 		for i := 0; i+1 < len(hops); i++ {
-			from, ok := instances[hops[i].Instance]
-			if !ok {
-				return nil, fmt.Errorf("derive: route %q: hop %q: no such instance", routeName, hops[i].Instance)
+			if err := g.EdgeError(routeName, i); err != nil {
+				return nil, err
 			}
-			to, ok := instances[hops[i+1].Instance]
-			if !ok {
-				return nil, fmt.Errorf("derive: route %q: hop %q: no such instance", routeName, hops[i+1].Instance)
-			}
-			port, ok := to.inst.Ports[hops[i+1].Port]
-			if !ok {
-				return nil, fmt.Errorf("derive: route %q: %s has no port %q", routeName, hops[i+1].Instance, hops[i+1].Port)
-			}
-			link, far, err := links.riding(hops[i].Instance, to.node.ID, instances)
+			from, fromNode, _ := g.Instance(hops[i].Instance, resolve.SkipBroken)
+			to, toNode, _ := g.Instance(hops[i+1].Instance, resolve.SkipBroken)
+			port := to.Ports[hops[i+1].Port]
+			link, far, err := links.riding(hops[i].Instance, toNode.ID, g)
 			if err != nil {
 				return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
 			}
-			dialer := from
+			dialer, dialerNode := *from, fromNode
 			if link != "" {
-				dialer = far
+				dialer, dialerNode = far.inst, far.node
 			}
 			var address, network, container string
-			if dialer.inst.ID == to.inst.ID {
+			if dialer.ID == to.ID {
 				address = "127.0.0.1"
 			} else {
-				address, network, container, err = resolveEndpoint(dialer.inst, dialer.node, to.inst, to.node, inv.Networks, inv.Universal)
+				address, network, container, err = resolveEndpoint(dialer, dialerNode, *to, toNode, inv.Networks, inv.Universal)
 				if err != nil {
 					return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
 				}
 			}
 
-			terminal := terminalHopFrom(hops, i+1, instances, manifests)
+			terminal := terminalHopFrom(hops, i+1, g, manifests)
 			edge := Edge{
 				Route: routeName, From: hops[i], To: hops[i+1], Terminal: terminal,
 				Address: address, Network: network, Container: container, Port: port.Number,
@@ -635,24 +593,41 @@ func Derive(inv *inventory.Root, manifests map[string]confgen.Manifest) (*Model,
 			// through it, so there is nothing for it to authenticate with.
 			// The grant belongs to whatever dials into it, against the hop
 			// that terminates the chain.
-			if forwards(hops[i].Instance, instances, manifests) {
+			if forwards(hops[i].Instance, g, manifests) {
 				continue
 			}
+			var terminalService string
+			if inst, _, ok := g.Instance(terminal.Instance, resolve.SkipBroken); ok {
+				terminalService = inst.Service
+			}
 			m.Grants = append(m.Grants, Grant{
-				Principal: upstreamPrincipal(inv, from.inst, manifests[instances[terminal.Instance].inst.Service]),
+				Principal: upstreamPrincipal(inv, *from, manifests[terminalService]),
 				Instance:  terminal.Instance,
 				Port:      terminal.Port,
 			})
 		}
 	}
 
-	dialGrants(instances, manifests, m)
+	dialGrants(g, manifests, m)
 	m.Grants = dedupeGrants(m.Grants)
-	m.bindUpstreamGrants(inv, instances, manifests)
+	m.bindUpstreamGrants(g, manifests)
 	slices.SortStableFunc(m.LinkMappings, func(a, b LinkMapping) int {
 		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
 	})
 	return m, nil
+}
+
+// exportOverride finds a pinned export on its owning node. Direct inventory
+// callers can supply local IDs, whereas inventory.Load qualifies them.
+func exportOverride(g *resolve.Graph, node, id string) *inventory.Instance {
+	inst, owner, ok := g.Instance(node+inventory.QualifiedSep+id, resolve.SkipBroken)
+	if !ok {
+		inst, owner, ok = g.Instance(id, resolve.SkipBroken)
+	}
+	if ok && owner.ID == node {
+		return inst
+	}
+	return nil
 }
 
 // upstreamPrincipal is the account an authored instance uses at its next

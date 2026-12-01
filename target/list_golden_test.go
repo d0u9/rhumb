@@ -22,7 +22,7 @@ func TestListGolden(t *testing.T) {
 			expected[filepath.Join(name, "load-error.golden")] = golden.NormalizeRoot(root, []byte(err.Error()+"\n"))
 			continue
 		}
-		data, err := json.MarshalIndent(target.List(l.Inv, l.Derived), "", "  ")
+		data, err := json.MarshalIndent(target.List(l.Resolved, l.Derived), "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

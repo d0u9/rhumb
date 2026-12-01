@@ -72,7 +72,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Instance, node in
 	}
 	instanceMap["subnets"] = subnets
 	mapping := map[string]render.Mapping{}
-	for port, hm := range m.Data.Derived.Mappings(m.Data.Inv, instance) {
+	for port, hm := range m.Data.Derived.Mappings(m.Data.Resolved, instance) {
 		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
 	}
 	names, namesErr := m.names(node.ID)

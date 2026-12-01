@@ -7,6 +7,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // fixture is a small inventory: one server node with two instances, one
@@ -40,7 +41,8 @@ func fixture(t *testing.T) (*inventory.Root, *derive.Model) {
 		"ss-json":  {Auth: confgen.AuthNone, Template: "t"},
 		"microbin": {Auth: confgen.AuthNone, Template: "t"},
 	}
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -145,9 +147,9 @@ func TestBuild_BrokenNodeContributesNoShapes(t *testing.T) {
 
 func TestBuild_EdgeRidingALink(t *testing.T) {
 	model := &derive.Model{
-		Edges: []derive.Edge{{Route: "home-exit", From: derive.Hop{Instance: "nce/relay", Port: "home"},
-			To: derive.Hop{Instance: "home/ss", Port: "users"}, Link: "home-nce", Dialer: "home/agent"}},
-		Links: []derive.Link{{Name: "home-nce", From: "home/agent", To: derive.Hop{Instance: "nce/relay", Port: "agents"}}},
+		Edges: []derive.Edge{{Route: "home-exit", From: resolve.Hop{Instance: "nce/relay", Port: "home"},
+			To: resolve.Hop{Instance: "home/ss", Port: "users"}, Link: "home-nce", Dialer: "home/agent"}},
+		Links: []derive.Link{{Name: "home-nce", From: "home/agent", To: resolve.Hop{Instance: "nce/relay", Port: "agents"}}},
 	}
 	g := Build(&inventory.Root{}, model)
 	if len(g.Links) != 1 || g.Links[0] != (Link{Name: "home-nce", From: "home/agent", To: "nce/relay", ToPort: "agents"}) {

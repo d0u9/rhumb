@@ -67,6 +67,11 @@ something written by hand for every client reaching every server, which is the
 N×M table this model exists to avoid. What remains of it is the route, which is
 written once per chain, and the grant, which is derived.
 
+Once the inventory is loaded, the resolve stage indexes its instances and
+parses hop, link and dial references once. Derivation and validation read
+that shared graph. Resolve records broken references, and derivation
+computes addresses and the connections that can be made.
+
 ## Fixed names and example names
 
 Everything on this page is written in terms of one worked inventory, and most of

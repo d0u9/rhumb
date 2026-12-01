@@ -86,7 +86,7 @@ instances:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if issues := validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
 	return l, Renderer{Data: l, RootPath: root, SecretsDir: secrets}, secrets

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // ResolveAddress is the address rule an edge follows, for a caller that is
@@ -62,19 +63,9 @@ type Name struct {
 // route entered through one moves a name to the proxy's node, since a relay
 // forwards bytes and never answers to a name. A domain endpoint produces a
 // CNAME to that explicit external hostname.
-func Names(inv *inventory.Root, fansOut func(instance string) bool) (map[string][]Name, []string) {
-	nodeOf := map[string]inventory.Node{}
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, inst := range n.Instances {
-			if inst.Service != "" {
-				nodeOf[inst.ID] = n
-			}
-		}
-	}
-	front := fronts(inv, fansOut)
+func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]Name, []string) {
+	inv := g.Inventory()
+	front := fronts(g, fansOut)
 	tables := newNameTables("network")
 	add := tables.add
 
@@ -89,7 +80,7 @@ func Names(inv *inventory.Root, fansOut func(instance string) bool) (map[string]
 			for port, p := range inst.Ports {
 				at := n
 				if proxy, ok := front[inst.ID+":"+port]; ok {
-					if pn, ok := nodeOf[proxy]; ok {
+					if _, pn, ok := g.Authored(proxy, resolve.SkipBroken); ok {
 						at = pn
 					}
 				}
@@ -155,21 +146,15 @@ func Names(inv *inventory.Root, fansOut func(instance string) bool) (map[string]
 //
 // A container network is a scope inside its node, so the tables are the
 // node's own: two nodes may each list a network of one name.
-func ContainerNames(inv *inventory.Root, nodeID string, fansOut func(instance string) bool) (map[string][]Name, []string) {
+func ContainerNames(g *resolve.Graph, nodeID string, fansOut func(instance string) bool) (map[string][]Name, []string) {
 	var node inventory.Node
-	byID := map[string]inventory.Instance{}
-	for _, n := range inv.Nodes {
+	for _, n := range g.Inventory().Nodes {
 		if n.ID != nodeID || n.Broken != "" {
 			continue
 		}
 		node = n
-		for _, inst := range n.Instances {
-			if inst.Service != "" {
-				byID[inst.ID] = inst
-			}
-		}
 	}
-	front := fronts(inv, fansOut)
+	front := fronts(g, fansOut)
 	tables := newNameTables("container network")
 	for _, inst := range node.Instances {
 		if inst.Service == "" {
@@ -178,11 +163,11 @@ func ContainerNames(inv *inventory.Root, nodeID string, fansOut func(instance st
 		for port, p := range inst.Ports {
 			answering := inst
 			if proxy, ok := front[inst.ID+":"+port]; ok {
-				pi, onNode := byID[proxy]
-				if !onNode {
+				pi, proxyNode, ok := g.Authored(proxy, resolve.SkipBroken)
+				if !ok || proxyNode.ID != nodeID {
 					continue
 				}
-				answering = pi
+				answering = *pi
 			}
 			for _, c := range node.JoinedContainers(answering) {
 				address := answering.Containers[c.Name]
@@ -203,16 +188,19 @@ func ContainerNames(inv *inventory.Root, nodeID string, fansOut func(instance st
 // fronts is the proxy each proxied port answers through: a port reached
 // through a route answers where the route's first hop is, when that hop
 // dispatches by name. The first route in name order wins.
-func fronts(inv *inventory.Root, fansOut func(instance string) bool) map[string]string {
+func fronts(g *resolve.Graph, fansOut func(instance string) bool) map[string]string {
 	front := map[string]string{}
-	routeNames := slices.Sorted(maps.Keys(inv.Routes))
+	routeNames := slices.Sorted(maps.Keys(g.Inventory().Routes))
 	for _, name := range routeNames {
-		hops := inv.Routes[name].Hops
+		hops := g.Inventory().Routes[name].Hops
+		if len(hops) < 2 {
+			continue
+		}
+		first := g.Hops(name)[0]
+		if first.Instance == "" || !fansOut(first.Instance) {
+			continue
+		}
 		for i := 1; i < len(hops); i++ {
-			first, err := ParseHop(hops[0])
-			if err != nil || !fansOut(first.Instance) {
-				continue
-			}
 			if _, seen := front[hops[i]]; !seen {
 				front[hops[i]] = first.Instance
 			}

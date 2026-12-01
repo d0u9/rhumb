@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestMigrationNodeRenameRequalifiesProcessMembers(t *testing.T) {
@@ -14,7 +15,8 @@ func TestMigrationNodeRenameRequalifiesProcessMembers(t *testing.T) {
 		{ID: "node-1/app-b", Name: "app-b", Process: "program-a"},
 		{ID: "node-1/program-a", Name: "program-a", Members: members},
 	}}}}
-	if err := renameMigrationNode(inv, 0, "node-1", "node-2"); err != nil {
+	g := resolve.Resolve(inv)
+	if err := renameMigrationNode(inv, g, 0, "node-1", "node-2"); err != nil {
 		t.Fatal(err)
 	}
 	process := inv.Nodes[0].Instances[2]
@@ -43,10 +45,12 @@ func TestMigrationInstanceRenameUpdatesProcessMembers(t *testing.T) {
 				}},
 				{ID: "node-3", Instances: []inventory.Instance{{ID: "node-3/client", Dials: dials}}},
 			}, Routes: map[string]inventory.Route{"entry": {Hops: hops}}}
-			if err := renameMigrationNode(inv, 0, "node-1", targetNode); err != nil {
+			g := resolve.Resolve(inv)
+			if err := renameMigrationNode(inv, g, 0, "node-1", targetNode); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := renameMigrationInstances(inv, 0, []Rename{{From: "app-a", To: "app-c"}}); err != nil {
+			g = resolve.Resolve(inv)
+			if _, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "app-a", To: "app-c"}}); err != nil {
 				t.Fatal(err)
 			}
 			process := inv.Nodes[0].Instances[2]

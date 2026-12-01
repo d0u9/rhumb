@@ -9,6 +9,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // TestExampleInventoryLoadsDerivesAndValidates is
@@ -74,7 +75,8 @@ func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 		t.Fatal("no services found")
 	}
 
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("derive.Derive: %v", err)
 	}
@@ -82,7 +84,7 @@ func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 		t.Fatal("nothing derived — the example's routes and access grant nothing")
 	}
 
-	issues := Validate(inv, manifests, exportDefs, model, nil)
+	issues := validateInventory(inv, manifests, exportDefs, model, nil)
 	for _, issue := range issues {
 		t.Errorf("validate: %s", issue.Message)
 	}

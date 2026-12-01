@@ -8,6 +8,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // linkEnds indexes the resolved links by the instances ending them, for
@@ -28,42 +29,33 @@ type linkEnd struct {
 // instance whatever its `principal` says, since that chooses whose
 // credential a program carries to its route upstream, and a link is the
 // program's own session. See docs/links.md#a-link.
-func deriveLinks(inv *inventory.Root, instances map[string]instanceRef, m *Model) (linkEnds, error) {
+func deriveLinks(g *resolve.Graph, m *Model) (linkEnds, error) {
+	inv := g.Inventory()
 	ends := linkEnds{byInstance: map[string][]linkEnd{}}
 	names := slices.Sorted(maps.Keys(inv.Links))
 	for _, name := range names {
-		l := inv.Links[name]
-		from, ok := instances[l.From]
-		if !ok {
-			return ends, fmt.Errorf("derive: link %q: from %q: no such instance", name, l.From)
+		if err := g.LinkError(name); err != nil {
+			return ends, err
 		}
-		hop, err := ParseHop(l.To)
+		fromID, hop, _ := g.LinkEnds(name)
+		_, fromNode, _ := g.Instance(fromID, resolve.SkipBroken)
+		to, toNode, _ := g.Instance(hop.Instance, resolve.SkipBroken)
+		port := to.Ports[hop.Port]
+		if fromNode.ID == toNode.ID {
+			return ends, fmt.Errorf("derive: link %q: both ends run on %s, which needs no link", name, fromNode.ID)
+		}
+		address, network, err := resolveAddress(fromNode, toNode, inv.Networks, inv.Universal)
 		if err != nil {
 			return ends, fmt.Errorf("derive: link %q: %w", name, err)
 		}
-		to, ok := instances[hop.Instance]
-		if !ok {
-			return ends, fmt.Errorf("derive: link %q: to %q: no such instance", name, hop.Instance)
-		}
-		port, ok := to.inst.Ports[hop.Port]
-		if !ok {
-			return ends, fmt.Errorf("derive: link %q: %s has no port %q", name, hop.Instance, hop.Port)
-		}
-		if from.node.ID == to.node.ID {
-			return ends, fmt.Errorf("derive: link %q: both ends run on %s, which needs no link", name, from.node.ID)
-		}
-		address, network, err := resolveAddress(from.node, to.node, inv.Networks, inv.Universal)
-		if err != nil {
-			return ends, fmt.Errorf("derive: link %q: %w", name, err)
-		}
-		m.Links = append(m.Links, Link{Name: name, From: l.From, To: hop, Address: address, Network: network, Port: port.Number})
-		flat := inventory.FlatID(l.From)
+		m.Links = append(m.Links, Link{Name: name, From: fromID, To: hop, Address: address, Network: network, Port: port.Number})
+		flat := inventory.FlatID(fromID)
 		m.Grants = append(m.Grants, Grant{
-			Principal: Principal{Kind: PrincipalInstance, ID: l.From, Name: flat, Group: flat, Slot: inventory.DefaultCredential},
+			Principal: Principal{Kind: PrincipalInstance, ID: fromID, Name: flat, Group: flat, Slot: inventory.DefaultCredential},
 			Instance:  hop.Instance, Port: hop.Port,
 		})
-		ends.byInstance[l.From] = append(ends.byInstance[l.From], linkEnd{link: name, other: hop.Instance})
-		ends.byInstance[hop.Instance] = append(ends.byInstance[hop.Instance], linkEnd{link: name, other: l.From})
+		ends.byInstance[fromID] = append(ends.byInstance[fromID], linkEnd{link: name, other: hop.Instance})
+		ends.byInstance[hop.Instance] = append(ends.byInstance[hop.Instance], linkEnd{link: name, other: fromID})
 	}
 	return ends, nil
 }
@@ -71,13 +63,13 @@ func deriveLinks(inv *inventory.Root, instances map[string]instanceRef, m *Model
 // riding is the link an edge from instance to a node rides, and its far end:
 // the one link instance ends whose other end runs on that node. None is an
 // edge dialled directly; two is rule 40's ambiguity.
-func (ends linkEnds) riding(instance, node string, instances map[string]instanceRef) (string, instanceRef, error) {
+func (ends linkEnds) riding(instance, node string, g *resolve.Graph) (string, instanceRef, error) {
 	var names []string
 	var far instanceRef
 	for _, e := range ends.byInstance[instance] {
-		if other := instances[e.other]; other.node.ID == node {
+		if inst, at, ok := g.Instance(e.other, resolve.SkipBroken); ok && at.ID == node {
 			names = append(names, e.link)
-			far = other
+			far = instanceRef{node: at, inst: *inst}
 		}
 	}
 	switch len(names) {

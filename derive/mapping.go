@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // PublishEverywhere is the address a mapping binds when there is no single
@@ -41,7 +42,7 @@ type Mapping struct {
 }
 
 // Mappings is the host mapping of each of one instance's ports, by port
-// name, or nil when this inventory holds no such instance. It is derived
+// name, or nil for an unknown instance. It is derived
 // from `ports` and from the edges already resolved, and never written: a
 // port written twice is the second truth the deployment file exists to
 // remove.
@@ -59,28 +60,17 @@ type Mapping struct {
 // It answers for every instance, containerised or not. What runs the
 // process decides whether a deployment file is rendered; where its ports
 // are reached is the same question either way.
-func (m *Model) Mappings(inv *inventory.Root, instance string) map[string]Mapping {
-	var node inventory.Node
-	var inst inventory.Instance
-	found := false
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, i := range n.Instances {
-			if i.ID == instance {
-				node, inst, found = n, i, true
-			}
-		}
-	}
-	if !found || len(inst.Ports) == 0 {
+func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
+	inv := g.Inventory()
+	inst, node, ok := g.Instance(instance, resolve.SkipBroken)
+	if !ok || len(inst.Ports) == 0 {
 		return nil
 	}
 	// A process publishes what its members do: each port is one member's.
 	if len(inst.Members) > 0 {
 		out := map[string]Mapping{}
 		for _, member := range inst.Members {
-			maps.Copy(out, m.Mappings(inv, member))
+			maps.Copy(out, m.Mappings(g, member))
 		}
 		return out
 	}
@@ -90,14 +80,6 @@ func (m *Model) Mappings(inv *inventory.Root, instance string) map[string]Mappin
 	// person. A file a person carries has no node at all, and is another
 	// machine by definition.
 	nodeOf := map[string]string{}
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			continue
-		}
-		for _, i := range n.Instances {
-			nodeOf[i.ID] = n.ID
-		}
-	}
 	for _, ci := range m.ExportInstances {
 		nodeOf[ci.ID] = ci.Node
 	}
@@ -123,7 +105,13 @@ func (m *Model) Mappings(inv *inventory.Root, instance string) map[string]Mappin
 			}
 			// What matters is who dials: for an edge riding a link that is
 			// the link's far end, on this node, not the route's From.
-			if nodeOf[e.DialerOr()] == node.ID {
+			dialer := e.DialerOr()
+			at, derived := nodeOf[dialer]
+			if !derived {
+				_, n, _ := g.Instance(dialer, resolve.SkipBroken)
+				at = n.ID
+			}
+			if at == node.ID {
 				local = true
 				continue
 			}

@@ -70,7 +70,7 @@ func Check(out io.Writer, global Settings) error {
 	}
 
 	previous, previousErr := previousModTimes(secretsDir)
-	for _, issue := range validate.Validate(l.Inv, l.Manifests, l.Exports, l.Derived, previous) {
+	for _, issue := range validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, previous) {
 		problems = append(problems, issue.Message)
 	}
 
@@ -131,7 +131,7 @@ func checkSecrets(l engine.Loaded, secretsDir string) ([]string, error) {
 	// sync` for it is sending them to a command that will list it and write
 	// nothing, so the two are reported apart, as `secret sync` itself
 	// already reports them.
-	generated, opaque := engine.GeneratedSecrets(l.Inv, l.Manifests, res.Missing)
+	generated, opaque := engine.GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
 
 	var out []string
 	for _, p := range generated {
@@ -167,7 +167,7 @@ func Targets(out io.Writer, global Settings) error {
 		return err
 	}
 
-	groups := buildTree(target.List(l.Inv, l.Derived))
+	groups := buildTree(target.List(l.Resolved, l.Derived))
 	for _, g := range groups {
 		what := ""
 		if g.user {

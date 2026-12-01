@@ -14,6 +14,7 @@ import (
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -44,14 +45,15 @@ func TestEndToEnd_OneTargetRenders(t *testing.T) {
 		"ss-json": {Auth: confgen.AuthNone, Template: "t"},
 	}
 
-	model, err := derive.Derive(inv, manifests)
+	graph := resolve.Resolve(inv)
+	model, err := derive.Derive(graph, manifests)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
 
 	secretsRoot := t.TempDir()
 	implied := engine.ImpliedSecrets(inv, manifests, model)
-	if err := engine.GenerateSecrets(secretsRoot, implied, inv, manifests); err != nil {
+	if err := engine.GenerateSecrets(secretsRoot, implied, graph, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
