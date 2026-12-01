@@ -181,9 +181,11 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 			Template:     ssServerTemplate,
 			Defaults:     []byte(ssServerDefaults),
 			DefaultsKind: confgen.DefaultsElement,
-			Instance:     map[string]any{"id": "ss-sea01", "service": "ssserver", "ports": map[string]int{"main": 38250, "relay": 52146}},
-			Principals:   map[string][]render.Principal{port: principals},
-			Self:         own,
+			InstanceContext: render.InstanceContext{
+				Instance:   map[string]any{"id": "ss-sea01", "service": "ssserver", "ports": map[string]int{"main": 38250, "relay": 52146}},
+				Principals: map[string][]render.Principal{port: principals},
+				Self:       own,
+			},
 		})
 		if err != nil {
 			t.Fatalf("Render(%s): %v", port, err)
@@ -255,8 +257,10 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 		Template:     ssClientTemplate,
 		Defaults:     []byte(ssClientDefaults),
 		DefaultsKind: confgen.DefaultsElement,
-		Instance:     map[string]any{"id": "macbook-sea-ssserver-ss-json", "service": "ss-json"},
-		Upstream:     new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
+		InstanceContext: render.InstanceContext{
+			Instance: map[string]any{"id": "macbook-sea-ssserver-ss-json", "service": "ss-json"},
+			Upstream: new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render(client): %v", err)
@@ -285,8 +289,10 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 		Template:     ssClientTemplate,
 		Defaults:     []byte(ssClientDefaults),
 		DefaultsKind: confgen.DefaultsElement,
-		Instance:     map[string]any{"id": "phone-sea-ssserver-ss-json", "ports": map[string]int{"socks": 10080, "http": 18080}},
-		Upstream:     new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
+		InstanceContext: render.InstanceContext{
+			Instance: map[string]any{"id": "phone-sea-ssserver-ss-json", "ports": map[string]int{"socks": 10080, "http": 18080}},
+			Upstream: new(render.Reach{Address: edge.Address, Number: edge.Port, Shared: []string{psk("main")}}.WithCredential("example-account", principalSecret)),
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render(phone client): %v", err)
@@ -346,11 +352,13 @@ func TestRealWorld_Hysteria2ServerListensAndAuthenticates(t *testing.T) {
 		Template:     hy2ServerTemplate,
 		Defaults:     []byte(hy2ServerDefaults),
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     instance,
-		Principals: map[string][]render.Principal{
-			"main": {
-				{Name: "dana-default", Secret: "secret-dana"},
-				{Name: "erin", Secret: "secret-erin"},
+		InstanceContext: render.InstanceContext{
+			Instance: instance,
+			Principals: map[string][]render.Principal{
+				"main": {
+					{Name: "dana-default", Secret: "secret-dana"},
+					{Name: "erin", Secret: "secret-erin"},
+				},
 			},
 		},
 	})
@@ -443,8 +451,10 @@ func TestRealWorld_MicroBinServerEmitsOwnSecretsWhenEnabled(t *testing.T) {
 		Template:     microbinServerTemplate,
 		Defaults:     []byte(microbinServerDefaults),
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     instance,
-		Self:         own,
+		InstanceContext: render.InstanceContext{
+			Instance: instance,
+			Self:     own,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -481,7 +491,9 @@ func TestRealWorld_MicroBinServerSkipsOwnSecretsWhenDisabled(t *testing.T) {
 		Template:     microbinServerTemplate,
 		Defaults:     []byte(microbinServerDefaults),
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     instance,
+		InstanceContext: render.InstanceContext{
+			Instance: instance,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)

@@ -131,3 +131,43 @@ func TestRouteOriginKeepsListeningUpstream(t *testing.T) {
 		t.Fatalf("upstream error = %v, want both routes named", err)
 	}
 }
+
+func TestProcessOriginKeepsEveryUpstream(t *testing.T) {
+	root := copyOriginRoot(t)
+	routes, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "routes.yaml", string(routes)+
+		"  web-monitor:\n    hops: [host-a/monitor-01, host-b/proxy-01:https, host-b/web-01:web]\n")
+	writeOriginFile(t, root, "services/example-monitor/monitor.tmpl", `{{ toJSON upstreams }}`)
+	r := originRenderer(t, root)
+	want := string(identityArtefact(t, r, monitorOrigin))
+	for _, route := range []string{"push-monitor", "web-monitor"} {
+		if !strings.Contains(want, `"Route":"`+route+`"`) {
+			t.Fatalf("standalone monitor is missing %s: %s", route, want)
+		}
+	}
+
+	writeOriginFile(t, root, "nodes/host-a.yaml", `id: host-a
+host: host-a
+processes:
+  bundle-01:
+    service: example-bundle
+instances:
+  - id: monitor-01
+    service: example-monitor
+    process: bundle-01
+`)
+	writeOriginFile(t, root, "services/example-bundle/confgen.yaml",
+		"auth: none\ntemplate: bundle.tmpl\ndefaults: document\noutput: bundle.txt\n")
+	writeOriginFile(t, root, "services/example-bundle/bundle.tmpl",
+		`{{ range members }}{{ toJSON .Upstreams }}{{ end }}`)
+	r.Data, err = Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(identityArtefact(t, r, "host-a/bundle-01")); got != want {
+		t.Fatalf("process member upstreams = %s, want %s", got, want)
+	}
+}

@@ -90,11 +90,13 @@ named where one exists; a missing guard is not permission.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
-  and link peers share `Reach`.
+  and link peers share `Reach`. Targets and process members share
+  `InstanceContext`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
-  assembles render contexts, turns a service or an export into one
-  `renderSpec` through `sourceFor`, renders manifests, and joins
-  derived access with secret storage (implied paths and value shapes);
+  builds instance contexts only through `instanceContext`, turns a service
+  or an export into one `renderSpec` through `sourceFor`, renders
+  manifests, and joins derived access with secret storage (implied paths
+  and value shapes);
   `engine.AccessPath` is the one place an access becomes a secret path. It
   writes no file itself and never decides a graph fact.
 - `deploy` builds a bundle from an export. It imports only `bundle`; the
@@ -292,13 +294,11 @@ in the change that fixes it.
 - Reference kinds whose target `migrate` does not rename have no `Each`;
   `validate` checks their targets itself instead of through
   `resolve.ReferenceKinds`.
-- An instance's render context is assembled twice: `render.Input` in
-  `RenderTarget` and `render.Member` in `memberFor`, the latter a subset.
 - `secretstore.Mv` checks the target with `os.Stat` before `os.Rename`;
   a target appearing in between is overwritten. A no-replace rename needs
   per-platform syscalls.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- 17 functions exceed 80 lines; the longest include `cli.Export`.
+- 16 functions exceed 80 lines; the longest include `cli.Export`.
 - `examples/` and `docs/fixtures/` name real programs.

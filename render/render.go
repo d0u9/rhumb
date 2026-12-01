@@ -192,13 +192,41 @@ type Input struct {
 	// docs/export.md#two-kinds-of-defaults.
 	DefaultsKind string
 
+	InstanceContext
+	// Node is the node this instance runs on: id, networks. Nil for an
+	// unmanaged user's derived instance, who has no node.
+	Node map[string]any
+	// Names is every network's name table, by network, read with
+	// names "<network>".
+	Names map[string][]Name
+	// NamesError is reported only when a template reads names or flatnames.
+	NamesError error
+	// Members is, for a process, each instance it runs, in ID order, with
+	// what that instance would have been given on its own. Empty for every
+	// other instance. See docs/inventory.md#processes.
+	Members []Member
+	// Overlay is what lays over Defaults for a document render, when it is
+	// not the instance's own values: a deploy template merges the
+	// instance's `deploy` mapping instead, key by key, exactly as values
+	// lays over the service's own defaults. Nil means values, which is
+	// every other render — so an empty, non-nil map is how a deploy render
+	// of an instance that writes no `deploy` says the defaults stand alone.
+	Overlay map[string]any
+	// Mapping is this instance's ports' host mappings, by port. It is what
+	// a deploy template is rendered for, and it is absent from every other
+	// render: a configuration file describes what the program listens on
+	// inside its own namespace, which is what Instance already says.
+	Mapping map[string]Mapping
+}
+
+// InstanceContext is the data available both to a target and to a process member.
+type InstanceContext struct {
+	Name    string
+	Service string
 	// Instance is the render context's instance datasource: id, service,
 	// role, ports, bind. It is also what Defaults merges with or hands to
 	// the template, replacing what used to be a separate values file.
 	Instance map[string]any
-	// Node is the node this instance runs on: id, networks. Nil for an
-	// unmanaged user's derived instance, who has no node.
-	Node map[string]any
 	// Upstream is the next hop, resolved: address, port, the account name
 	// this instance connects as, and its secret. When this target's own
 	// manifest declares it needs them, it also holds the secrets that hop's
@@ -234,33 +262,12 @@ type Input struct {
 	// Dials is this instance's `dials`, resolved, by the caller's name for
 	// each. A template reads one with dial "<name>".
 	Dials map[string]Reach
-	// Names is every network's name table, by network, read with
-	// names "<network>".
-	Names map[string][]Name
-	// NamesError is reported only when a template reads names or flatnames.
-	NamesError error
-	// Members is, for a process, each instance it runs, in ID order, with
-	// what that instance would have been given on its own. Empty for every
-	// other instance. See docs/inventory.md#processes.
-	Members []Member
 	// Links is every link this instance ends, by name, read with links or
 	// link "<name>". Empty for an instance ending none.
 	Links []Link
 	// Principals is every port with auth: per-principal, each to the
 	// accounts and secrets of everything holding a grant on it.
 	Principals map[string][]Principal
-	// Overlay is what lays over Defaults for a document render, when it is
-	// not the instance's own values: a deploy template merges the
-	// instance's `deploy` mapping instead, key by key, exactly as values
-	// lays over the service's own defaults. Nil means values, which is
-	// every other render — so an empty, non-nil map is how a deploy render
-	// of an instance that writes no `deploy` says the defaults stand alone.
-	Overlay map[string]any
-	// Mapping is this instance's ports' host mappings, by port. It is what
-	// a deploy template is rendered for, and it is absent from every other
-	// render: a configuration file describes what the program listens on
-	// inside its own namespace, which is what Instance already says.
-	Mapping map[string]Mapping
 	// Self is the instance's own secrets, mirroring the tree under
 	// <instance>/self/: a string where the name is one file, a map where it
 	// is a set, a record of fields, or both. It is what the secret template
@@ -394,18 +401,4 @@ type LinkEndpoint struct {
 
 // Member is one instance a process runs, as a template for the process reads
 // it with members. Each field is what the instance's own render would carry.
-type Member struct {
-	Name        string
-	Service     string
-	Instance    map[string]any
-	Upstream    *Reach
-	Downstreams []Downstream
-	Links       []Link
-	Principals  map[string][]Principal
-	Published   map[string]string
-	Dials       map[string]Reach
-	// Self is the member's own secrets, what `secret` reads for an instance
-	// rendered on its own: a Shadowsocks port's PSK, a Hysteria2 obfs
-	// password. The process's own secret reads the process, which has none.
-	Self map[string]any
-}
+type Member = InstanceContext

@@ -75,9 +75,11 @@ func TestEndToEnd_OneTargetRenders(t *testing.T) {
 		Target:       target,
 		Template:     `{{ (node).id }}/{{ (instance).id }}: {{ range principals "main" }}{{ .Name }} {{ end }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     map[string]any{"id": srvInst.ID, "service": srvInst.Service},
-		Node:         map[string]any{"id": srvNode.ID},
-		Principals:   map[string][]render.Principal{"main": principals},
+		InstanceContext: render.InstanceContext{
+			Instance:   map[string]any{"id": srvInst.ID, "service": srvInst.Service},
+			Principals: map[string][]render.Principal{"main": principals},
+		},
+		Node: map[string]any{"id": srvNode.ID},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -111,7 +113,9 @@ func TestEndToEnd_OneTargetRenders(t *testing.T) {
 		Target:       render.Target{Service: "ss-json", Instance: "laptop-sea-ssserver-ss-json"},
 		Template:     `{{ (upstream).Address }}:{{ (upstream).Number }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Upstream:     upstream,
+		InstanceContext: render.InstanceContext{
+			Upstream: upstream,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)

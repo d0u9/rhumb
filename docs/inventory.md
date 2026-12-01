@@ -833,10 +833,9 @@ template: it renders nothing of its own.
 
 **The process is the target.** It is listed, selected and rendered in its
 members' place, and it belongs to every route its members do. Its template
-reads each member with `members`: name, service, instance, `upstream`,
-`downstreams`, `links`, `principals`, `published`, `dials` and `self` (its own
-secrets), each what that member would have been given on its own. Its ports are its members', published
-as theirs are; the name a port is published at stays the member's.
+reads each member with [`members`](#the-render-context). Its ports are its
+members', published as theirs are. The name a port is published at stays the
+member's.
 
 What one program shares, its members share: what runs it, its bind and its
 container networks. Port names and numbers are distinct across them, since
@@ -2766,6 +2765,10 @@ contract between this page and every template. Changing its shape breaks every
 template at once, so it is written down here and changes to it are breaking
 changes.
 
+`members` returns the same instance context each member would receive on its
+own. Each element has `Name`, `Service`, `Instance`, `Upstream`, `Upstreams`,
+`Downstreams`, `Published`, `PublishedNames`, `Dials`, `Links`, `Principals`
+and `Self` (the member's own secrets).
 ```yaml
 node:        the node this instance runs on: id, networks, and its
              container networks in order, each with name, subnet and

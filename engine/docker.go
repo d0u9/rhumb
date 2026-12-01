@@ -99,48 +99,25 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}
-	overlay := inst.Deploy
-	if overlay == nil {
-		overlay = map[string]any{}
-	}
-	if err := confgen.CheckDeployKeys("deploy", overlay); err != nil {
+	if err := confgen.CheckDeployKeys("deploy", inst.Deploy); err != nil {
 		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 	defaults, err := yaml.Marshal(docker.Defaults)
 	if err != nil {
 		return composeSettings{}, err
 	}
-	values, err := render.DeployValues(defaults, overlay)
+	spec := renderSpec{program: &inst, node: node, nodeID: node.ID, serviceName: inst.Service,
+		defaults: confgen.DefaultsDocument}
+	input, err := m.deploymentInput(instance, spec, composeTemplate, defaults)
+	if err != nil {
+		return composeSettings{}, err
+	}
+	values, err := render.DeployValues(defaults, input.Overlay)
 	if err != nil {
 		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 
-	instanceMap := instanceValues(inst, node)
-	instanceMap["runtime"] = inst.RuntimeOr()
-	instanceMap["deploy"] = overlay
-	var subnets []any
-	for _, c := range node.JoinedContainers(inst) {
-		subnets = append(subnets, c.Subnet)
-	}
-	instanceMap["subnets"] = subnets
-	mapping := map[string]render.Mapping{}
-	for port, hm := range m.Data.Derived.Mappings(instance) {
-		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
-	}
-	names, namesErr := m.names(node.ID)
-	view := dockerView{in: render.Input{
-		Target:         render.Target{Service: inst.Service, Instance: inventory.LocalName(instance)},
-		Defaults:       defaults,
-		DefaultsKind:   confgen.DefaultsDocument,
-		Instance:       instanceMap,
-		Overlay:        overlay,
-		Node:           nodeValues(node),
-		Published:      m.publishedFor(instance),
-		PublishedNames: m.publishedNamesFor(instance),
-		Names:          names,
-		NamesError:     namesErr,
-		Mapping:        mapping,
-	}}
+	view := dockerView{in: input}
 
 	return composeSettings{values: values, view: view, fail: fail}, nil
 }

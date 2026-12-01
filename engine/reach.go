@@ -92,18 +92,6 @@ func (m Renderer) reachShared(context string, hop resolve.Hop) ([]string, error)
 	return values, nil
 }
 
-// UpstreamFor returns the first outgoing reach, or nil for a terminal instance.
-func (m Renderer) UpstreamFor(instance string, wants confgen.UpstreamDecls) (*render.Reach, error) {
-	for e := range m.Data.Derived.EdgesFrom(instance) {
-		up, err := m.upstreamVia(instance, &e, wants)
-		if err != nil {
-			return nil, err
-		}
-		return &up, nil
-	}
-	return nil, nil
-}
-
 // UpstreamsFor returns each route a device profile or origin uses, in route order.
 func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]render.Reach, error) {
 	var out []render.Reach

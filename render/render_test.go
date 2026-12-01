@@ -14,7 +14,9 @@ func TestRender_DocumentDefaults_InstanceWinsOverDefaults(t *testing.T) {
 		Template:     "listen: {{ .listen }}\nlog: {{ .log }}\n",
 		Defaults:     []byte("listen: :443\nlog: warn\n"),
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     map[string]any{"values": map[string]any{"listen": ":8443"}},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{"values": map[string]any{"listen": ":8443"}},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -33,7 +35,9 @@ func TestRender_ElementDefaults_InstanceReachesTemplateUnmerged(t *testing.T) {
 		Template:     `{{ $d := index (defaults).servers 0 }}{{ $s := merge (index .servers 0) $d }}{{ $s.port }}/{{ $s.timeout }}`,
 		Defaults:     []byte("servers:\n  - timeout: 60\n    port: 8388\n"),
 		DefaultsKind: confgen.DefaultsElement,
-		Instance:     map[string]any{"servers": []any{map[string]any{"port": 9000}}},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{"servers": []any{map[string]any{"port": 9000}}},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -48,7 +52,9 @@ func TestRender_Secret_ReadsOwnByName(t *testing.T) {
 		Target:       Target{Service: "ssserver", Instance: "u-node-group-09"},
 		Template:     `{{ secret "auth_password" }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Self:         map[string]any{"auth_password": "hunter2"},
+		InstanceContext: InstanceContext{
+			Self: map[string]any{"auth_password": "hunter2"},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -63,7 +69,9 @@ func TestRender_Secret_MissingNameNamesIt(t *testing.T) {
 		Target:       Target{Service: "svc", Instance: "inst"},
 		Template:     `{{ secret "does-not-exist" }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Self:         map[string]any{"other": "x"},
+		InstanceContext: InstanceContext{
+			Self: map[string]any{"other": "x"},
+		},
 	})
 	if err == nil {
 		t.Fatal("Render: want error for missing secret")
@@ -81,12 +89,14 @@ func TestRender_NodeInstanceUpstreamAndPrincipals(t *testing.T) {
 		Target:       Target{Service: "ssserver", Instance: "ss-sea01"},
 		Template:     `{{ (node).id }} {{ (instance).id }} {{ (upstream).Address }}:{{ (upstream).Number }} {{ range principals "main" }}{{ .Name }}={{ .Secret }} {{ end }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     map[string]any{"id": "ss-sea01"},
-		Node:         map[string]any{"id": "u-node-group-09-01"},
-		Upstream:     &Reach{Address: "203.0.113.1", Number: 443},
-		Principals: map[string][]Principal{
-			"main": {{Name: "dana-macbook", Secret: "abc"}, {Name: "yak", Secret: "xyz"}},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{"id": "ss-sea01"},
+			Upstream: &Reach{Address: "203.0.113.1", Number: 443},
+			Principals: map[string][]Principal{
+				"main": {{Name: "dana-macbook", Secret: "abc"}, {Name: "yak", Secret: "xyz"}},
+			},
 		},
+		Node: map[string]any{"id": "u-node-group-09-01"},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -116,7 +126,9 @@ func TestRender_Required_MissingNamesWhatAndWhere(t *testing.T) {
 		Target:       Target{Service: "microbin", Instance: "u-node-group-09"},
 		Template:     `{{ required .auth_password "microbin auth password" }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     map[string]any{"other": 1},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{"other": 1},
+		},
 	})
 	if err == nil {
 		t.Fatal("Render: want error for missing required value")
@@ -173,7 +185,9 @@ func TestRender_OmitAndPick(t *testing.T) {
 		Target:       Target{Service: "s", Instance: "i"},
 		Template:     `{{ $m := omit . "b" }}{{ has $m "a" }}-{{ has $m "b" }}`,
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance:     map[string]any{"values": map[string]any{"a": 1, "b": 2}},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{"values": map[string]any{"a": 1, "b": 2}},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -275,9 +289,11 @@ func TestRender_Secret_NarrowsByKeyAndField(t *testing.T) {
 	in := Input{
 		Target:       Target{Service: "ssserver", Instance: "ss-sea01"},
 		DefaultsKind: confgen.DefaultsDocument,
-		Self: map[string]any{
-			"psk":     map[string]any{"users": "a", "relays": "b"},
-			"account": map[string]any{"main": map[string]any{"uuid": "u", "password": "p"}},
+		InstanceContext: InstanceContext{
+			Self: map[string]any{
+				"psk":     map[string]any{"users": "a", "relays": "b"},
+				"account": map[string]any{"main": map[string]any{"uuid": "u", "password": "p"}},
+			},
 		},
 	}
 	for _, tc := range []struct{ template, want string }{
@@ -309,7 +325,9 @@ func TestRender_Join(t *testing.T) {
 		Target:       Target{Service: "ss-json", Instance: "macbook-sea-ss-json"},
 		Template:     `{{ join ":" (upstream).Shared }}:{{ (upstream).Secret }}`,
 		DefaultsKind: confgen.DefaultsElement,
-		Upstream:     new(Reach{Shared: []string{"server-psk", "second-psk"}}.WithCredential("example-account", "user-psk")),
+		InstanceContext: InstanceContext{
+			Upstream: new(Reach{Shared: []string{"server-psk", "second-psk"}}.WithCredential("example-account", "user-psk")),
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -326,9 +344,11 @@ func TestRender_Downstreams(t *testing.T) {
 		Target:       Target{Service: "caddy", Instance: "proxy"},
 		DefaultsKind: confgen.DefaultsDocument,
 		Template:     "{{ range downstreams }}{{ .Published }} -> {{ .Address }}:{{ .Number }}\n{{ end }}",
-		Downstreams: []Downstream{
-			{Route: "clip", Instance: "bin", Port: "web", Published: "clip.example.com", Address: "10.0.0.11", Number: 8080},
-			{Route: "vault", Instance: "vault", Port: "web", Published: "vault.example.com", Address: "10.0.0.11", Number: 8222},
+		InstanceContext: InstanceContext{
+			Downstreams: []Downstream{
+				{Route: "clip", Instance: "bin", Port: "web", Published: "clip.example.com", Address: "10.0.0.11", Number: 8080},
+				{Route: "vault", Instance: "vault", Port: "web", Published: "vault.example.com", Address: "10.0.0.11", Number: 8222},
+			},
 		},
 	})
 	if err != nil {
@@ -364,7 +384,9 @@ func TestRender_Published(t *testing.T) {
 		Target:       Target{Service: "vaultwarden", Instance: "vault"},
 		DefaultsKind: confgen.DefaultsDocument,
 		Template:     `DOMAIN=https://{{ published "web" }}|{{ published "admin" }}`,
-		Published:    map[string]string{"web": "vault.example.com"},
+		InstanceContext: InstanceContext{
+			Published: map[string]string{"web": "vault.example.com"},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -384,9 +406,11 @@ func TestRender_DocumentDefaults_InstanceKeysStayOutOfTheDocument(t *testing.T) 
 		Template:     `{{ has . "id" }}|{{ .masquerade_url }}|{{ (instance).id }}`,
 		Defaults:     []byte("masquerade_url: https://example.org/\n"),
 		DefaultsKind: confgen.DefaultsDocument,
-		Instance: map[string]any{
-			"id":     "hy2-sea01-01",
-			"values": map[string]any{"masquerade_url": "https://other.example/"},
+		InstanceContext: InstanceContext{
+			Instance: map[string]any{
+				"id":     "hy2-sea01-01",
+				"values": map[string]any{"masquerade_url": "https://other.example/"},
+			},
 		},
 	})
 	if err != nil {
@@ -403,9 +427,11 @@ func TestRender_Links(t *testing.T) {
 		Target:       Target{Service: "agent", Instance: "agent"},
 		DefaultsKind: confgen.DefaultsDocument,
 		Template:     `{{ with link "home-nce" }}{{ .End }} {{ .Peer.Address }}:{{ .Peer.Number }}{{ range .Carries }} {{ .Entrance.Number }}>{{ .Target.Address }}:{{ .Target.Number }}{{ end }}{{ end }}`,
-		Links: []Link{{Name: "home-nce", End: "from",
-			Peer:    Reach{Instance: "relay", Port: "agents", Number: 40000, Address: "nce.example.net"},
-			Carries: []LinkMapping{{Key: "k", Entrance: LinkEndpoint{Number: 40001}, Target: LinkEndpoint{Address: "127.0.0.1", Number: 8388}}}}},
+		InstanceContext: InstanceContext{
+			Links: []Link{{Name: "home-nce", End: "from",
+				Peer:    Reach{Instance: "relay", Port: "agents", Number: 40000, Address: "nce.example.net"},
+				Carries: []LinkMapping{{Key: "k", Entrance: LinkEndpoint{Number: 40001}, Target: LinkEndpoint{Address: "127.0.0.1", Number: 8388}}}}},
+		},
 	}
 	out, err := Render(in)
 	if err != nil {

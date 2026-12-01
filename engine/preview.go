@@ -28,7 +28,7 @@ import (
 // file and one context, so an account table and the configuration naming it
 // cannot disagree about what the instance is.
 func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
-	t, spec, err := m.sourceFor(instance)
+	spec, err := m.sourceFor(instance)
 	if err != nil {
 		return nil, err
 	}
@@ -39,41 +39,15 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 		return nil, fmt.Errorf("reading defaults %s: %w", defaultsPath, err)
 	}
 
-	input, err := m.renderInput(instance, t, spec, defaultsBytes)
+	input, err := m.renderInput(instance, spec, defaultsBytes)
 	if err != nil {
 		return nil, err
 	}
 	return renderFiles(dir, spec.files, input)
 }
 
-func (m Renderer) renderInput(instance string, t targetRef, spec renderSpec, defaults []byte) (render.Input, error) {
-	instanceMap, nodeMap := m.instanceAndNode(instance, t.Node)
-
-	var err error
-	var own map[string]any
-	if m.SecretsDir != "" {
-		own, err = secretstore.ReadSelf(m.SecretsDir, m.secretID(instance))
-		if err != nil {
-			return render.Input{}, err
-		}
-	}
-
-	principals, err := m.principalsFor(instance)
-	if err != nil {
-		return render.Input{}, err
-	}
-
-	upstream, upstreams, err := m.renderUpstreams(instance, spec)
-	if err != nil {
-		return render.Input{}, err
-	}
-	downstreams := m.downstreamsFor(instance, spec.fansOut)
-	links, err := m.linksFor(instance)
-	if err != nil {
-		return render.Input{}, fmt.Errorf("%s: %w", instance, err)
-	}
-
-	dials, err := m.dialsFor(instance)
+func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte) (render.Input, error) {
+	context, err := m.instanceContext(instance, spec, programTemplate, nil)
 	if err != nil {
 		return render.Input{}, err
 	}
@@ -89,25 +63,16 @@ func (m Renderer) renderInput(instance string, t targetRef, spec renderSpec, def
 		}
 	}
 
-	names, namesErr := m.names(t.Node)
+	names, namesErr := m.names(spec.nodeID)
 	return render.Input{
-		Target:         render.Target{Service: t.Service, Instance: inventory.LocalName(instance)},
-		Defaults:       defaults,
-		DefaultsKind:   spec.defaults,
-		Instance:       instanceMap,
-		Node:           nodeMap,
-		Upstream:       upstream,
-		Upstreams:      upstreams,
-		Downstreams:    downstreams,
-		Published:      m.publishedFor(instance),
-		PublishedNames: m.publishedNamesFor(instance),
-		Dials:          dials,
-		Links:          links,
-		Members:        members,
-		Names:          names,
-		NamesError:     namesErr,
-		Principals:     principals,
-		Self:           own,
+		Target:          render.Target{Service: context.Service, Instance: context.Name},
+		Defaults:        defaults,
+		DefaultsKind:    spec.defaults,
+		InstanceContext: context,
+		Node:            spec.nodeMap(programTemplate),
+		Members:         members,
+		Names:           names,
+		NamesError:      namesErr,
 	}, nil
 }
 
@@ -134,9 +99,12 @@ func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Rea
 			upstream = &upstreams[0]
 		}
 	default:
-		upstream, err = m.UpstreamFor(instance, spec.wants)
-		if err != nil {
-			return nil, nil, err
+		for edge := range m.Data.Derived.EdgesFrom(instance) {
+			reach, err := m.upstreamVia(instance, &edge, spec.wants)
+			if err != nil {
+				return nil, nil, err
+			}
+			return &reach, nil, nil
 		}
 	}
 	return upstream, upstreams, nil
@@ -194,55 +162,6 @@ type targetRef struct {
 	Node    string
 	Service string
 	Export  string
-}
-
-// instanceAndNode builds the instance and node datasources for instance,
-// whether it is a real, authored instance or one derive.Derive produced.
-func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap map[string]any) {
-	if inst, node, ok := m.Data.Resolved.Program(instance, resolve.SkipBroken); ok {
-		return instanceValues(*inst, node), nodeValues(node)
-	}
-	if ci, ok := m.Data.Derived.ExportInstance(instance); ok {
-		instanceMap = map[string]any{"id": ci.ID, "export": ci.Export, "bind": ci.Bind}
-		if len(ci.Ports) > 0 {
-			instanceMap["ports"] = ci.Ports.Numbers()
-		}
-		if ci.Profile != "" {
-			instanceMap["profile"] = ci.Profile
-		}
-		if len(ci.Values) > 0 {
-			instanceMap["values"] = ci.Values
-		}
-		if n, ok := m.Data.Resolved.Node(ci.Node, resolve.SkipBroken); ok {
-			nodeMap = nodeValues(n)
-		}
-		return instanceMap, nodeMap
-	}
-	return nil, nil
-}
-
-func instanceValues(inst inventory.Program, n inventory.Node) map[string]any {
-	v := map[string]any{"id": inventory.LocalName(inst.ID), "service": inst.Service, "bind": inst.Bind}
-	// The container networks it joins, in its node's preference order, each
-	// with its range and the address fixed there, so a deploy template
-	// writes the whole network definition from one list.
-	if joined := n.JoinedContainers(inst); len(joined) > 0 {
-		containers := make([]any, 0, len(joined))
-		for _, c := range joined {
-			containers = append(containers, containerValues(c, inst.Containers[c.Name]))
-		}
-		v["containers"] = containers
-	}
-	if len(inst.Ports) > 0 {
-		// A template asks what an instance listens on, not how: the
-		// transport belongs to the model, and a role that needs it reads
-		// it from its own defaults.
-		v["ports"] = inst.Ports.Numbers()
-	}
-	if len(inst.Values) > 0 {
-		v["values"] = inst.Values
-	}
-	return v
 }
 
 func nodeValues(n inventory.Node) map[string]any {
@@ -602,33 +521,13 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 		return nil, fmt.Errorf("reading defaults %s: %w", defaultsPath, err)
 	}
 
-	// The instance as every other render sees it, plus what only a
-	// deployment reads: what delivers the process, and the values that
-	// start it.
 	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
-	instanceMap := instanceValues(*inst, node)
-	instanceMap["runtime"] = inst.RuntimeOr()
-	overlay := inst.Deploy
-	if overlay == nil {
-		// Non-nil and empty: this instance writes no `deploy`, so the
-		// service's own deployment defaults stand alone. Nil would mean
-		// the instance's `values` merge instead, which configure the
-		// program rather than start it.
-		overlay = map[string]any{}
+	spec := renderSpec{program: inst, node: node, nodeID: t.Node, serviceName: t.Service,
+		defaults: deploy.Defaults, fansOut: m.Data.Manifests[t.Service].FansOut()}
+	input, err := m.deploymentInput(instance, spec, deployTemplate, defaultsBytes)
+	if err != nil {
+		return nil, err
 	}
-	instanceMap["deploy"] = overlay
-
-	mapping := map[string]render.Mapping{}
-	for port, hm := range m.Data.Derived.Mappings(instance) {
-		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
-	}
-
-	var nodeMap map[string]any
-	if node.ID != "" {
-		nodeMap = nodeValues(node)
-	}
-
-	names, namesErr := m.names(t.Node)
 	out := make([]deployArtefact, 0, len(deploy.Files))
 	for _, file := range deploy.Files {
 		templatePath := filepath.Join(dir, file.Template)
@@ -636,21 +535,8 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading template %s: %w", templatePath, err)
 		}
-		rendered, err := render.Render(render.Input{
-			Target:         render.Target{Service: t.Service, Instance: inventory.LocalName(instance)},
-			Template:       string(templateBytes),
-			Defaults:       defaultsBytes,
-			DefaultsKind:   deploy.Defaults,
-			Instance:       instanceMap,
-			Overlay:        overlay,
-			Node:           nodeMap,
-			Downstreams:    m.downstreamsFor(instance, m.Data.Manifests[t.Service].FansOut()),
-			Published:      m.publishedFor(instance),
-			PublishedNames: m.publishedNamesFor(instance),
-			Names:          names,
-			NamesError:     namesErr,
-			Mapping:        mapping,
-		})
+		input.Template = string(templateBytes)
+		rendered, err := render.Render(input)
 		if err != nil {
 			return nil, err
 		}
