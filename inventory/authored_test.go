@@ -16,12 +16,16 @@ import (
 // design change; see AGENTS.md "Model integrity".
 var authoredOnly = map[string]bool{
 	"Credential.AccessWritten": true,
-	"Instance.ID":              true,
-	"Instance.Members":         true,
-	"Instance.Path":            true,
+	"Program.ID":               true,
+	"Program.Path":             true,
 	"Node.Broken":              true,
 	"Node.Group":               true,
 	"Node.Instances":           true,
+	"Node.Overrides":           true,
+	"Override.ID":              true,
+	"Override.Path":            true,
+	"Process.Members":          true,
+	"Process.Program":          true,
 	"Node.Networks":            true,
 	"Node.Path":                true,
 	"Node.Reaches":             true,
@@ -32,8 +36,13 @@ var authoredOnly = map[string]bool{
 	"User.AccessWritten":       true,
 	// Known violations: derive fills these into authored data. Remove each
 	// line with the change that moves its fact into derive.Model.
-	"Instance.DialsDerived":     true,
+	"Program.DialsDerived":      true,
 	"Instance.PrincipalDerived": true,
+	// Known violations: Load computes these. Node.Processes is each
+	// process's runtime gathered from its members; Override.Unpinnable is
+	// what an override writes beyond what it may pin.
+	"Node.Processes":      true,
+	"Override.Unpinnable": true,
 }
 
 // rootFields lists every field of Root. Root is assembled by Load from
@@ -79,6 +88,11 @@ func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {
 				}
 				for _, name := range f.Names {
 					found = append(found, spec.Name.Name+"."+name.Name)
+				}
+				if len(f.Names) == 0 {
+					if embedded, ok := f.Type.(*ast.Ident); ok {
+						found = append(found, spec.Name.Name+"."+embedded.Name)
+					}
 				}
 			}
 			return true

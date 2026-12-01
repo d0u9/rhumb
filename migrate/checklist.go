@@ -12,6 +12,7 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
@@ -160,7 +161,7 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []
 	r := engine.Renderer{Data: l, RootPath: root, SecretsDir: secrets}
 	var out []migrationRuntime
 	for _, item := range target.List(l.Resolved, l.Derived) {
-		if item.Node != nodeID || item.Service == "" || item.Export != "" || item.Broken != "" {
+		if item.Node != nodeID || item.Export != "" || item.Broken != "" {
 			continue
 		}
 		run := migrationRuntime{
@@ -564,12 +565,12 @@ func migrationInline(values []string) string {
 }
 
 func migrationListenerless(l engine.Loaded, nodeID, instanceID string) bool {
-	inst, node, ok := l.Resolved.Instance(instanceID, resolve.IncludeBroken)
+	inst, node, ok := derive.ProgramAt(l.Resolved, instanceID, resolve.IncludeBroken)
 	return ok && node.ID == nodeID && len(inst.Ports) == 0
 }
 
 func migrationHasInstanceDeployScript(l engine.Loaded, item target.Target, name string) bool {
-	inst, node, ok := l.Resolved.Instance(item.Instance, resolve.IncludeBroken)
+	inst, node, ok := derive.ProgramAt(l.Resolved, item.Instance, resolve.IncludeBroken)
 	if !ok || node.ID != item.Node || !inst.Containerised() {
 		return false
 	}

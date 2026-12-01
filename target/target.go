@@ -77,24 +77,15 @@ func List(g *resolve.Graph, model *derive.Model) []Target {
 			continue
 		}
 		for _, inst := range n.Instances {
-			if inst.Service == "" {
-				continue // an override, not a target of its own — the derived instance it pins is.
+			if n.HasProcess(inst.Process) {
+				continue // the process renders and deploys its members.
 			}
-			if _, ok := n.Processes[inst.Process]; ok && inst.Process != "" {
-				continue // a process's member: the process renders and deploys it.
+			out = append(out, programTarget(g, model, n, inst.ID, inst.Service, nil))
+		}
+		for _, proc := range n.Processes {
+			if proc.HasService() {
+				out = append(out, programTarget(g, model, n, proc.ID, proc.Service, proc.Members))
 			}
-			routes := routesContaining(g, model, inst.ID)
-			for _, member := range inst.Members {
-				routes = append(routes, routesContaining(g, model, member)...)
-			}
-			routes = dedupeSorted(routes)
-			out = append(out, Target{
-				Node:     n.ID,
-				User:     n.Owner,
-				Service:  inst.Service,
-				Instance: inst.ID,
-				Routes:   routes,
-			})
 		}
 	}
 	for _, ci := range model.ExportInstances {
@@ -113,6 +104,14 @@ func List(g *resolve.Graph, model *derive.Model) []Target {
 		return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Instance, b.Instance))
 	})
 	return out
+}
+
+func programTarget(g *resolve.Graph, model *derive.Model, n inventory.Node, id, service string, members []string) Target {
+	routes := routesContaining(g, model, id)
+	for _, member := range members {
+		routes = append(routes, routesContaining(g, model, member)...)
+	}
+	return Target{Node: n.ID, User: n.Owner, Service: service, Instance: id, Routes: dedupeSorted(routes)}
 }
 
 func valueOr(v, fallback string) string {

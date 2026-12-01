@@ -88,10 +88,7 @@ func Build(inv *inventory.Root, model *derive.Model) *Graph {
 		}
 		g.Containers = append(g.Containers, Container{ID: n.ID, Owner: n.Owner, Group: n.Group})
 
-		for _, inst := range n.Instances {
-			if inst.Service == "" {
-				continue // an override, not a shape of its own — see target.List.
-			}
+		for inst := range n.Programs() {
 			g.Shapes = append(g.Shapes, Shape{
 				Instance:  inst.ID,
 				Service:   inst.Service,

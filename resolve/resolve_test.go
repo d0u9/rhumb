@@ -25,21 +25,20 @@ func TestResolveBrokenPolicy(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{
 		{ID: "host-a", Broken: "example error", Instances: []inventory.Instance{
 			{ID: "host-a/example-service", Service: "example-service"},
-			{ID: "host-a/example-override"},
-		}},
+		}, Overrides: []inventory.Override{{ID: "host-a/example-override"}}},
 	}}
 	g := Resolve(inv)
 	if _, _, ok := g.Instance("host-a/example-service", SkipBroken); ok {
 		t.Fatal("SkipBroken found a broken instance")
 	}
-	if _, node, ok := g.Authored("host-a/example-service", IncludeBroken); !ok || node.Broken == "" {
+	if _, node, ok := g.Instance("host-a/example-service", IncludeBroken); !ok || node.Broken == "" {
 		t.Fatal("IncludeBroken lost the broken authored instance")
 	}
-	if _, _, ok := g.Authored("host-a/example-override", IncludeBroken); ok {
-		t.Fatal("Authored returned an override")
+	if _, _, ok := g.Instance("host-a/example-override", IncludeBroken); ok {
+		t.Fatal("Instance returned an override")
 	}
-	if _, _, ok := g.Instance("host-a/example-override", IncludeBroken); !ok {
-		t.Fatal("Instance lost an override")
+	if _, _, ok := g.Override("host-a/example-override", IncludeBroken); !ok {
+		t.Fatal("Override lost the broken override")
 	}
 }
 

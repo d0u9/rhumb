@@ -159,65 +159,59 @@ func migrationInstanceNode(doc *yaml.Node, id string) *yaml.Node {
 	return nil
 }
 
-func (m *migrationYAML) patchInstances(old, next []inventory.Instance) error {
-	if len(old) != len(next) {
-		return errors.New("migration changed instance count")
+func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
+	if inventory.LocalName(source.ID) == inventory.LocalName(target.ID) && migrationPublishedEqual(source.Ports, target.Ports) && reflect.DeepEqual(source.Dials, target.Dials) {
+		return nil
 	}
-	for i, source := range old {
-		target := next[i]
-		if inventory.LocalName(source.ID) == inventory.LocalName(target.ID) && migrationPublishedEqual(source.Ports, target.Ports) && reflect.DeepEqual(source.Dials, target.Dials) {
+	file, err := m.file(source.Path)
+	if err != nil {
+		return err
+	}
+	instance := migrationInstanceNode(&file.doc, inventory.LocalName(source.ID))
+	if instance == nil {
+		return fmt.Errorf("%s: instance %q was not found", source.Path, inventory.LocalName(source.ID))
+	}
+	changed, err := migrationSetField(instance, "id", inventory.LocalName(source.ID), inventory.LocalName(target.ID), source.Path+": id")
+	if err != nil {
+		return err
+	}
+	file.changed = file.changed || changed
+	_, dials := migrationMap(instance, "dials")
+	for name, sourceDial := range source.Dials {
+		if source.DialsDerived[name] {
 			continue
 		}
-		file, err := m.file(source.Path)
-		if err != nil {
-			return err
+		// A dial to its own node is usually written without the node;
+		// keep whichever form the file has.
+		from := migrationDialText(sourceDial, source.ID)
+		to := migrationDialText(target.Dials[name], target.ID)
+		if _, value := migrationMap(dials, name); value != nil && value.Value == sourceDial {
+			from, to = sourceDial, target.Dials[name]
 		}
-		instance := migrationInstanceNode(&file.doc, inventory.LocalName(source.ID))
-		if instance == nil {
-			return fmt.Errorf("%s: instance %q was not found", source.Path, inventory.LocalName(source.ID))
-		}
-		changed, err := migrationSetField(instance, "id", inventory.LocalName(source.ID), inventory.LocalName(target.ID), source.Path+": id")
+		changed, err = migrationSetField(dials, name, from, to, source.Path+": "+inventory.LocalName(source.ID)+".dials."+name)
 		if err != nil {
 			return err
 		}
 		file.changed = file.changed || changed
-		_, dials := migrationMap(instance, "dials")
-		for name, sourceDial := range source.Dials {
-			if source.DialsDerived[name] {
-				continue
-			}
-			// A dial to its own node is usually written without the node;
-			// keep whichever form the file has.
-			from := migrationDialText(sourceDial, source.ID)
-			to := migrationDialText(target.Dials[name], target.ID)
-			if _, value := migrationMap(dials, name); value != nil && value.Value == sourceDial {
-				from, to = sourceDial, target.Dials[name]
-			}
-			changed, err = migrationSetField(dials, name, from, to, source.Path+": "+inventory.LocalName(source.ID)+".dials."+name)
-			if err != nil {
-				return err
-			}
-			file.changed = file.changed || changed
+	}
+	_, ports := migrationMap(instance, "ports")
+	for portName, sourcePort := range source.Ports {
+		targetPort := target.Ports[portName]
+		if sourcePort.Published == targetPort.Published {
+			continue
 		}
-		_, ports := migrationMap(instance, "ports")
-		for portName, sourcePort := range source.Ports {
-			targetPort := target.Ports[portName]
-			if sourcePort.Published == targetPort.Published {
-				continue
-			}
-			_, port := migrationMap(ports, portName)
-			// published is a name or a list; the first entry is Published.
-			_, published := migrationMap(port, "published")
-			where := source.Path + ": ports." + portName + ".published"
-			if published != nil && published.Kind == yaml.SequenceNode && len(published.Content) > 0 {
-				published, where = published.Content[0], where+"[0]"
-			}
-			changed, err = migrationScalar(published, sourcePort.Published, targetPort.Published, where)
-			if err != nil {
-				return err
-			}
-			file.changed = file.changed || changed
+		_, port := migrationMap(ports, portName)
+		// published is a name or a list; the first entry is Published.
+		_, published := migrationMap(port, "published")
+		where := source.Path + ": ports." + portName + ".published"
+		if published != nil && published.Kind == yaml.SequenceNode && len(published.Content) > 0 {
+			published, where = published.Content[0], where+"[0]"
 		}
+		changed, err = migrationScalar(published, sourcePort.Published, targetPort.Published, where)
+		if err != nil {
+			return err
+		}
+		file.changed = file.changed || changed
 	}
 	return nil
 }
@@ -257,8 +251,25 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename)
 			}
 			file.changed = file.changed || changed
 		}
-		if err := m.patchInstances(source.Instances, target.Instances); err != nil {
-			return err
+		if len(source.Instances) != len(target.Instances) ||
+			len(source.Overrides) != len(target.Overrides) ||
+			len(source.Processes) != len(target.Processes) {
+			return errors.New("migration changed instance count")
+		}
+		for j, inst := range source.Instances {
+			if err := m.patchInstance(inst.Program, target.Instances[j].Program); err != nil {
+				return err
+			}
+		}
+		for j, o := range source.Overrides {
+			if err := m.patchInstance(o.Pinned(), target.Overrides[j].Pinned()); err != nil {
+				return err
+			}
+		}
+		for j, proc := range source.Processes {
+			if err := m.patchInstance(proc.Program, target.Processes[j].Program); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

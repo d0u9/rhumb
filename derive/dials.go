@@ -1,6 +1,7 @@
 package derive
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -16,9 +17,9 @@ import (
 // container network, then one node, then each network in preference order the
 // caller reaches — and exactly one of them. None anywhere, or two in the first
 // scope holding any, is an error saying which to write.
-func ServiceDial(inv *inventory.Root, from inventory.Instance, fromNode inventory.Node, decl confgen.DialDecl) (string, error) {
+func ServiceDial(inv *inventory.Root, from inventory.Program, fromNode inventory.Node, decl confgen.DialDecl) (string, error) {
 	type candidate struct {
-		inst inventory.Instance
+		inst inventory.Program
 		node inventory.Node
 	}
 	var all []candidate
@@ -26,12 +27,12 @@ func ServiceDial(inv *inventory.Root, from inventory.Instance, fromNode inventor
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
+		for inst := range n.Programs() {
 			if inst.Service != decl.Service || inst.ID == from.ID {
 				continue
 			}
 			if _, ok := inst.Ports[decl.Port]; ok {
-				all = append(all, candidate{inst, n})
+				all = append(all, candidate{*inst, n})
 			}
 		}
 	}
@@ -83,8 +84,7 @@ func FillServiceDials(inv *inventory.Root, manifests map[string]confgen.Manifest
 		if n.Broken != "" {
 			continue
 		}
-		for ii := range n.Instances {
-			inst := &n.Instances[ii]
+		for inst := range n.Programs() {
 			for name, decl := range manifests[inst.Service].Dials {
 				if _, written := inst.Dials[name]; written {
 					continue
@@ -114,12 +114,12 @@ func ServiceDialIssues(inv *inventory.Root, manifests map[string]confgen.Manifes
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
+		for inst := range n.Programs() {
 			for name, decl := range manifests[inst.Service].Dials {
 				if _, ok := inst.Dials[name]; ok {
 					continue
 				}
-				if _, err := ServiceDial(inv, inst, n, decl); err != nil {
+				if _, err := ServiceDial(inv, *inst, n, decl); err != nil {
 					out = append(out, fmt.Sprintf("instance %q dials %q by service: %s", inst.ID, name, err))
 				}
 			}
@@ -136,14 +136,24 @@ func ServiceDialIssues(inv *inventory.Root, manifests map[string]confgen.Manifes
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
 func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Model) {
-	for _, id := range g.InstanceIDs(resolve.SkipBroken) {
-		from, _, _ := g.Instance(id, resolve.SkipBroken)
+	var programs []*inventory.Program
+	for _, n := range g.Inventory().Nodes {
+		if n.Broken == "" {
+			programs = slices.AppendSeq(programs, n.Programs())
+			for _, override := range n.Overrides {
+				p := override.Pinned()
+				programs = append(programs, &p)
+			}
+		}
+	}
+	slices.SortFunc(programs, func(a, b *inventory.Program) int { return cmp.Compare(a.ID, b.ID) })
+	for _, from := range programs {
 		for _, name := range slices.Sorted(maps.Keys(from.Dials)) {
-			hop, ok := g.Dial(id, name)
+			hop, ok := g.Dial(from.ID, name)
 			if !ok {
 				continue
 			}
-			to, _, _ := g.Instance(hop.Instance, resolve.SkipBroken)
+			to, _, _ := routeProgram(g, hop.Instance, resolve.SkipBroken)
 			if !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 				continue
 			}

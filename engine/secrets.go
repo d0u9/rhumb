@@ -30,16 +30,13 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
-			if inst.Service == "" {
-				continue // an override, not a real instance.
-			}
+		for inst := range n.Programs() {
 			manifest, ok := manifests[inst.Service]
 			if !ok {
 				continue
 			}
 			roleOf[inst.ID] = manifest
-			for _, p := range SelfSecrets(manifest, inst.ID, inst) {
+			for _, p := range SelfSecrets(manifest, inst.ID, *inst) {
 				add(p)
 			}
 		}
@@ -63,7 +60,7 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 // shape is never generated: see confgen.KindOpaque.
 func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secretstore.Path) (confgen.Secret, bool) {
 	var manifest confgen.Manifest
-	inst, _, found := g.Instance(p.Instance, resolve.IncludeBroken)
+	inst, _, found := derive.ProgramAt(g, p.Instance, resolve.IncludeBroken)
 	if found {
 		manifest = manifests[inst.Service]
 	}
@@ -87,7 +84,7 @@ func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secr
 }
 
 // SelfSecrets is every path one instance's own secrets imply, in tree order.
-func SelfSecrets(manifest confgen.Manifest, id string, inst inventory.Instance) []secretstore.Path {
+func SelfSecrets(manifest confgen.Manifest, id string, inst inventory.Program) []secretstore.Path {
 	keys := inst.SelfKeys()
 	var out []secretstore.Path
 	for _, name := range inst.SelfNames(manifest.Self.Names()) {

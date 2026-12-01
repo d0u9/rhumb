@@ -103,6 +103,20 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 			}
 		}
 		inv.Nodes[index].Instances = instances
+		overrides := append([]inventory.Override(nil), inv.Nodes[index].Overrides...)
+		for i := range overrides {
+			if overrides[i].Path == oldPath {
+				overrides[i].Path = newPath
+			}
+		}
+		inv.Nodes[index].Overrides = overrides
+		processes := append([]inventory.Process(nil), inv.Nodes[index].Processes...)
+		for i := range processes {
+			if processes[i].Path == oldPath {
+				processes[i].Path = newPath
+			}
+		}
+		inv.Nodes[index].Processes = processes
 	}
 	if err := renameMigrationNode(&inv, l.Resolved, index, oldID, newID); err != nil {
 		return err

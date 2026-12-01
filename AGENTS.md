@@ -52,6 +52,9 @@ only packages listed above it, and the stricter limits noted. A guard is
 named where one exists; a missing guard is not permission.
 
 - `inventory` reads and normalises the generator root's inventory files.
+  Authored instances, overrides and processes have separate types; an
+  instance and a process share `Program`. Guarded by
+  `internal/shape/kinds_test.go`.
 - `confgen` reads service manifests.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
@@ -243,12 +246,13 @@ in the change that fixes it.
   `Peer` render one concept, reaching a port as oneself, in three shapes.
 - Route credentials follow `Terminates()`, so a hop that terminates the
   connection always becomes the next hop's principal.
+- An override still carries what it may not pin (`Override.Unpinnable`):
+  derivation reads its dials and runtime, and validation reports its
+  process. Overrides should accept only `bind`, `ports` and `values`.
+- `inventory.Load` writes each process's runtime and members into
+  `Node.Processes`, computed from its member instances.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
   runtime interface.
-- `inventory.Instance` holds three kinds told apart by field values: an
-  authored instance, an override (`Service == ""`) and a process instance
-  `Load` appends (`Members`). Consumers test `Service` against `""` in
-  eleven files.
 - `validate.Validate` is one 1,333-line function holding every numbered
   rule.
 - `render`'s `flatnames` calls `derive.FlattenNames` while a template

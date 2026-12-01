@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -93,16 +94,8 @@ type Host struct {
 
 // Instance is one service running on a node, and one rendered configuration file.
 type Instance struct {
-	// Name is the instance's id as written: unique within its node, which
-	// already says where it runs.
-	Name string `yaml:"id"`
-	// ID is the instance's key across the inventory, <node>/<name>. Set by
-	// Load, not part of the YAML; hops and dials name an instance by it.
-	ID      string `yaml:"-"`
-	Service string `yaml:"service"`
+	Program `yaml:",inline"`
 	Role    string `yaml:"role"`
-	Bind    string `yaml:"bind"`
-	Ports   Ports  `yaml:"ports"`
 	// Principal names the user whose credential this instance carries when
 	// it dials its upstream. Empty means the instance carries its own. It
 	// grants no access: validate requires the named user already to hold
@@ -112,6 +105,27 @@ type Instance struct {
 	// PrincipalDerived is set when Principal was filled rather than written,
 	// so a tool rewriting the file leaves it alone.
 	PrincipalDerived bool `yaml:"-"`
+	// Process names the running program this instance belongs to, for
+	// instances that share one: a server listening on two ports from one
+	// configuration file is two instances, because each port has its own
+	// principals and its own grants, and one process. Empty means this
+	// instance is a process of its own.
+	Process string `yaml:"process"`
+}
+
+// Program is what an authored instance and a process both are: a
+// service running on a node, with its ports, runtime, secrets and
+// parameters.
+type Program struct {
+	// Name is the instance's id as written: unique within its node, which
+	// already says where it runs.
+	Name string `yaml:"id"`
+	// ID is the instance's key across the inventory, <node>/<name>. Set by
+	// Load, not part of the YAML; hops and dials name an instance by it.
+	ID      string `yaml:"-"`
+	Service string `yaml:"service"`
+	Bind    string `yaml:"bind"`
+	Ports   Ports  `yaml:"ports"`
 	// Runtime says what delivers this process: RuntimeHost, RuntimeDocker
 	// or RuntimePodman. Unwritten, Load fills it from the node's own
 	// `runtime`, and from RuntimeHost when the node writes none either.
@@ -132,17 +146,6 @@ type Instance struct {
 	// keys are worth writing only for one no port hands out. See
 	// docs/inventory.md#a-services-own-secrets.
 	Self map[string][]string `yaml:"self"`
-	// Process names the running program this instance belongs to, for
-	// instances that share one: a server listening on two ports from one
-	// configuration file is two instances, because each port has its own
-	// principals and its own grants, and one process. Empty means this
-	// instance is a process of its own.
-	Process string `yaml:"process"`
-	// Members is set on the instance Load makes for an entry of a node's
-	// processes, and names its member instances, sorted. That instance is
-	// what renders and deploys; its members render nothing of their own.
-	// Empty on every authored instance.
-	Members []string `yaml:"-"`
 	// Values is this instance's own parameters — a Hysteria2 masquerade
 	// target, a MicroBin public path, an nginx server block — whatever its
 	// service and role need beyond where it runs and what it listens on.
@@ -158,6 +161,10 @@ type Instance struct {
 	// and the credential stays in the configuration file beside it. See
 	// docs/inventory.md#what-a-container-needs-beyond-the-model.
 	Deploy map[string]any `yaml:"deploy"`
+	// Path is the file this instance was written in, relative to the
+	// generator root: its node file, or its own file in the node's instance
+	// directory. Set by Load, not part of the YAML.
+	Path string `yaml:"-"`
 	// Dials names services this instance calls in passing, off any route:
 	// the caller's own name for the dependency to a hop,
 	// [<node>/]<instance>:<port>. The node defaults to this instance's own;
@@ -168,16 +175,11 @@ type Instance struct {
 	// DialsDerived names the dials resolved from the service's declaration
 	// rather than written, so a tool rewriting the file leaves them alone.
 	DialsDerived map[string]bool `yaml:"-"`
-
-	// Path is the file this instance was written in, relative to the
-	// generator root: its node file, or its own file in the node's instance
-	// directory. Set by Load, not part of the YAML.
-	Path string `yaml:"-"`
 }
 
 // RuntimeOr is what delivers this process, RuntimeHost when the instance
 // says nothing.
-func (i Instance) RuntimeOr() string {
+func (i Program) RuntimeOr() string {
 	if i.Runtime == "" {
 		return RuntimeHost
 	}
@@ -208,7 +210,7 @@ func (n Node) ContainerNames() []string {
 // JoinedContainers is the container networks inst joins, in its node's
 // preference order. A network the node does not list is left out; the
 // validator reports it.
-func (n Node) JoinedContainers(inst Instance) []ContainerNetwork {
+func (n Node) JoinedContainers(inst Program) []ContainerNetwork {
 	var out []ContainerNetwork
 	for _, c := range n.Containers {
 		if _, ok := inst.Containers[c.Name]; ok {
@@ -220,7 +222,7 @@ func (n Node) JoinedContainers(inst Instance) []ContainerNetwork {
 
 // SharedContainer is the first container network, in n's preference order,
 // that both a and b join, or "" when they share none.
-func (n Node) SharedContainer(a, b Instance) string {
+func (n Node) SharedContainer(a, b Program) string {
 	for _, c := range n.Containers {
 		_, inA := a.Containers[c.Name]
 		_, inB := b.Containers[c.Name]
@@ -233,7 +235,7 @@ func (n Node) SharedContainer(a, b Instance) string {
 
 // ContainerNames is the names of the container networks this instance
 // joins, sorted.
-func (i Instance) ContainerNames() []string {
+func (i Program) ContainerNames() []string {
 	if len(i.Containers) == 0 {
 		return []string{}
 	}
@@ -244,7 +246,7 @@ func (i Instance) ContainerNames() []string {
 // container, which is every runtime but RuntimeHost. It is what decides
 // whether `bind` is a host's interfaces or a container's, and so what the
 // graph badges and what a deployment file is rendered for.
-func (i Instance) Containerised() bool { return i.RuntimeOr() != RuntimeHost }
+func (i Program) Containerised() bool { return i.RuntimeOr() != RuntimeHost }
 
 // IsUser reports whether a name is a user key, which is how a node group
 // tells a person's devices from whoever hosts the machines.
@@ -330,7 +332,7 @@ func ParseSelfRef(ref string) SelfRef {
 // holds them all; one that writes `self` holds what it names, plus whatever
 // its ports hand out — naming a value on a port is saying the instance has
 // it. The result keeps declared's order.
-func (i Instance) SelfNames(declared []string) []string {
+func (i Program) SelfNames(declared []string) []string {
 	if i.Self == nil {
 		return declared
 	}
@@ -355,7 +357,7 @@ func (i Instance) SelfNames(declared []string) []string {
 // SelfKeys is the keys of each `set` secret this instance holds: what its
 // ports hand out, plus whatever it declares itself. The result is sorted,
 // so a caller walking it produces the same order every time.
-func (i Instance) SelfKeys() map[string][]string {
+func (i Program) SelfKeys() map[string][]string {
 	seen := map[string]map[string]bool{}
 	note := func(name, key string) {
 		if key == "" {
@@ -524,15 +526,14 @@ type Node struct {
 	// device's place. The two are not written together. See
 	// docs/inventory.md#a-device-with-several-profiles.
 	Profiles map[string]Profile `yaml:"profiles"`
-	// Instances is what the node runs, written inline or read from the
-	// directory the node names. decodeNode fills it; see instancesRef. Load
-	// appends one instance per entry of Processes, standing for the program
-	// that runs its members; see Instance.Members.
+	// Instances are the authored services, including process members.
 	Instances []Instance `yaml:"-"`
-	// Processes is the programs on this node that run several instances as
-	// one: one configuration file, one container or unit. Keyed by the name
-	// the members' `process` gives. See docs/inventory.md#processes.
-	Processes map[string]Process `yaml:"processes"`
+	// Overrides pin an instance derived for this node.
+	Overrides []Override `yaml:"-"`
+	// ProcessDecls is the authored programs and Processes holds their
+	// normalized runtime details and member IDs.
+	ProcessDecls map[string]ProcessDecl `yaml:"processes"`
+	Processes    []Process              `yaml:"-"`
 	// Credential names which of its owner's credentials this device uses.
 	// Empty means DefaultCredential. Two devices naming the same one hold
 	// the same secret — one password across a laptop and a phone is a thing
@@ -882,6 +883,7 @@ func loadNodes(root string) ([]Node, error) {
 		}
 		node.Group = group
 		qualifyInstances(&node)
+		splitOverrides(&node)
 		addProcesses(&node)
 		nodes = append(nodes, node)
 	}
@@ -1192,36 +1194,122 @@ func decodeStrictKind(data []byte, v any, kind yaml.Kind) error {
 // QualifiedSep separates a node from an instance name in an instance's ID.
 const QualifiedSep = "/"
 
-// Process is one entry of a node's processes: the program running its
-// members. Values, Deploy and Self are the program's own, as an instance's
-// are: Self narrows the secrets its service declares for itself to the ones
-// this process holds, so a process using none of an optional feature is not
-// asked for that feature's key. See Instance.Self.
-type Process struct {
+// Override pins the bind, ports and values of an instance derived for
+// a client node. It is written under `instances:` without a `service`.
+type Override struct {
+	Name   string         `yaml:"id"`
+	ID     string         `yaml:"-"`
+	Path   string         `yaml:"-"`
+	Bind   string         `yaml:"bind"`
+	Ports  Ports          `yaml:"ports"`
+	Values map[string]any `yaml:"values"`
+	// Unpinnable holds what an override writes beyond what it may pin.
+	// Known violation: derivation still reads its dials, and validation
+	// reports its process; see AGENTS.md.
+	Unpinnable Unpinnable `yaml:"-"`
+}
+
+// Unpinnable is what an override writes that only an authored instance
+// may set.
+type Unpinnable struct {
+	Dials      map[string]string
+	Process    string
+	Principal  string
+	Runtime    string
+	Containers map[string]string
+}
+
+// Pinned is the override as a program: what a reader of ports, bind and
+// values sees for the derived instance it pins.
+func (o Override) Pinned() Program {
+	return Program{Name: o.Name, ID: o.ID, Path: o.Path, Bind: o.Bind, Ports: o.Ports, Values: o.Values,
+		Runtime: o.Unpinnable.Runtime, Containers: o.Unpinnable.Containers, Dials: o.Unpinnable.Dials}
+}
+
+// ProcessDecl is the authored configuration for a program shared by members.
+type ProcessDecl struct {
 	Service string              `yaml:"service"`
 	Values  map[string]any      `yaml:"values"`
 	Deploy  map[string]any      `yaml:"deploy"`
 	Self    map[string][]string `yaml:"self"`
 }
 
-// addProcesses appends one instance per declared process. Its ports are its
+// Process is a shared runtime and its member instance IDs.
+type Process struct {
+	Program `yaml:"-"`
+	Members []string `yaml:"-"`
+}
+
+// HasMembers reports whether the process has any authored members.
+func (p Process) HasMembers() bool { return len(p.Members) > 0 }
+
+// ProcessName reports the declared membership, when present.
+func (i Instance) ProcessName() (string, bool) { return i.Process, i.Process != "" }
+
+// HasService reports whether the process declaration names a service.
+func (p Process) HasService() bool { return p.Service != "" }
+
+// Programs yields the runtime data of authored instances, followed by
+// processes with a service, in inventory order.
+func (n Node) Programs() iter.Seq[*Program] {
+	return func(yield func(*Program) bool) {
+		for i := range n.Instances {
+			if !yield(&n.Instances[i].Program) {
+				return
+			}
+		}
+		for i := range n.Processes {
+			if p := &n.Processes[i]; p.HasService() && !yield(&p.Program) {
+				return
+			}
+		}
+	}
+}
+
+// HasProcess reports whether name names a declared process on this node.
+func (n Node) HasProcess(name string) bool {
+	_, declared := n.ProcessDecls[name]
+	return name != "" && declared
+}
+
+func splitOverrides(node *Node) {
+	authored := node.Instances[:0]
+	for _, inst := range node.Instances {
+		if inst.Service != "" {
+			authored = append(authored, inst)
+			continue
+		}
+		node.Overrides = append(node.Overrides, Override{
+			Name: inst.Name, ID: inst.ID, Path: inst.Path,
+			Bind: inst.Bind, Ports: inst.Ports, Values: inst.Values,
+			Unpinnable: Unpinnable{
+				Dials: inst.Dials, Process: inst.Process, Principal: inst.Principal,
+				Runtime: inst.Runtime, Containers: inst.Containers,
+			},
+		})
+	}
+	clear(node.Instances[len(authored):])
+	node.Instances = authored
+}
+
+// addProcesses builds the runtime of each declared process. Its ports are its
 // members', which a process keeps distinct; what runs it, the container
 // networks it joins and its bind are its first member's, which validate
-// requires every member to share. A process no instance names still gets an
-// instance, so validate can report it.
+// requires every member to share. It retains declarations without members
+// so validation can report them.
 func addProcesses(node *Node) {
-	if node.Broken != "" || len(node.Processes) == 0 {
+	if node.Broken != "" || len(node.ProcessDecls) == 0 {
 		return
 	}
-	names := slices.Sorted(maps.Keys(node.Processes))
+	names := slices.Sorted(maps.Keys(node.ProcessDecls))
 	for _, name := range names {
-		decl := node.Processes[name]
-		proc := Instance{
+		decl := node.ProcessDecls[name]
+		proc := Process{Program: Program{
 			Name: name, ID: node.ID + QualifiedSep + name, Service: decl.Service,
 			Values: decl.Values, Deploy: decl.Deploy, Self: decl.Self, Path: node.Path, Ports: Ports{},
-		}
+		}}
 		for _, inst := range node.Instances {
-			if inst.Process != name || len(inst.Members) > 0 {
+			if inst.Process != name {
 				continue
 			}
 			if len(proc.Members) == 0 {
@@ -1240,7 +1328,7 @@ func addProcesses(node *Node) {
 		if proc.Runtime == "" {
 			proc.Runtime = node.Runtime
 		}
-		node.Instances = append(node.Instances, proc)
+		node.Processes = append(node.Processes, proc)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -453,13 +454,13 @@ func TestNode_SharedContainerFollowsTheNodesOrder(t *testing.T) {
 	proxy := Instance{Containers: map[string]string{"tailnet": "172.29.250.10", "apps": ""}}
 	app := Instance{Containers: map[string]string{"apps": "", "tailnet": ""}}
 	media := Instance{Containers: map[string]string{"media": ""}}
-	if got := node.SharedContainer(proxy, app); got != "apps" {
+	if got := node.SharedContainer(proxy.Program, app.Program); got != "apps" {
 		t.Errorf("SharedContainer(proxy, app) = %q, want apps", got)
 	}
-	if got := node.SharedContainer(proxy, media); got != "" {
+	if got := node.SharedContainer(proxy.Program, media.Program); got != "" {
 		t.Errorf("SharedContainer(proxy, media) = %q, want none", got)
 	}
-	joined := node.JoinedContainers(proxy)
+	joined := node.JoinedContainers(proxy.Program)
 	if len(joined) != 2 || joined[0].Name != "apps" || joined[1].Name != "tailnet" {
 		t.Errorf("JoinedContainers(proxy) = %v, want apps then tailnet", joined)
 	}
@@ -574,7 +575,7 @@ func TestLoad_ReverseExitFixtureLinks(t *testing.T) {
 func TestAddProcesses_SelfNarrowsTheProcess(t *testing.T) {
 	node := Node{
 		ID: "host-a",
-		Processes: map[string]Process{
+		ProcessDecls: map[string]ProcessDecl{
 			"proc-a": {Service: "svc", Self: map[string][]string{"key-a": nil}},
 			"proc-b": {Service: "svc"},
 		},
@@ -586,10 +587,8 @@ func TestAddProcesses_SelfNarrowsTheProcess(t *testing.T) {
 	addProcesses(&node)
 	declared := []string{"key-a", "key-b"}
 	got := map[string][]string{}
-	for _, inst := range node.Instances {
-		if inst.Name == "proc-a" || inst.Name == "proc-b" {
-			got[inst.Name] = inst.SelfNames(declared)
-		}
+	for _, proc := range node.Processes {
+		got[proc.Name] = proc.SelfNames(declared)
 	}
 	if fmt.Sprint(got["proc-a"]) != "[key-a]" {
 		t.Fatalf("proc-a holds %v, want only key-a", got["proc-a"])
@@ -607,7 +606,48 @@ func TestLoad_ProcessSelfIsAKnownField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if _, ok := n.Processes["proc-a"].Self["key-a"]; !ok {
-		t.Fatalf("self = %v, want key-a", n.Processes["proc-a"].Self)
+	if _, ok := n.ProcessDecls["proc-a"].Self["key-a"]; !ok {
+		t.Fatalf("self = %v, want key-a", n.ProcessDecls["proc-a"].Self)
+	}
+}
+
+func TestLoadSeparatesInstancesOverridesAndProcesses(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, NodesDir, "host-a.yaml"), `id: host-a
+instances:
+  directory: example-parts
+processes:
+  example-group: {service: example-service}
+`)
+	path := filepath.Join(NodesDir, "example-parts", "entries.yaml")
+	writeFile(t, filepath.Join(root, path), `- id: example-pin
+  bind: 127.0.0.1
+  ports: {web: 8080}
+  values: {example-option: true}
+  process: example-group
+- id: example-member
+  service: example-service
+  process: example-group
+  ports: {web: 8081}
+`)
+	inv, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := inv.Nodes[0]
+	if n.Broken != "" || len(n.Instances) != 1 || len(n.Overrides) != 1 || len(n.Processes) != 1 {
+		t.Fatalf("unexpected kinds: %+v", n)
+	}
+	if n.Instances[0].ID != "host-a/example-member" || n.Overrides[0].ID != "host-a/example-pin" ||
+		n.Overrides[0].Path != path || n.Overrides[0].Ports["web"].Number != 8080 {
+		t.Fatalf("instance or override lost its authored data: %+v", n)
+	}
+	p := n.Processes[0]
+	if p.ID != "host-a/example-group" || p.Ports["web"].Number != 8081 ||
+		!slices.Equal(p.Members, []string{"host-a/example-member"}) {
+		t.Fatalf("process did not retain its member and port: %+v", p)
+	}
+	if n.Overrides[0].Unpinnable.Process != "example-group" {
+		t.Fatalf("override lost the process it names: %+v", n.Overrides[0])
 	}
 }

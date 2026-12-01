@@ -1,7 +1,9 @@
 package validate
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +38,7 @@ func validInventory() *inventory.Root {
 				ID:      "laptop",
 				Owner:   "dana",
 				Reaches: []string{"home"},
-				Instances: []inventory.Instance{
+				Overrides: []inventory.Override{
 					{ID: "laptop-sea-ssserver-ss-json", Ports: inventory.PortsOf(map[string]int{"local": 1080})},
 				},
 			},
@@ -194,7 +196,7 @@ func TestValidate_UnknownRouteInAccessAndUnknownOwner(t *testing.T) {
 
 func TestValidate_OverrideMatchesNothingDerived(t *testing.T) {
 	inv := validInventory()
-	inv.Nodes[2].Instances[0].ID = "laptop-typo-route"
+	inv.Nodes[2].Overrides[0].ID = "laptop-typo-route"
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `overrides nothing this node derives`) {
@@ -204,7 +206,9 @@ func TestValidate_OverrideMatchesNothingDerived(t *testing.T) {
 
 func TestValidate_OverrideSettingServiceOrRole(t *testing.T) {
 	inv := validInventory()
-	inv.Nodes[2].Instances[0].Service = "shadowsocks-rust"
+	o := inv.Nodes[2].Overrides[0]
+	inv.Nodes[2].Overrides = nil
+	inv.Nodes[2].Instances = []inventory.Instance{{ID: o.ID, Ports: o.Ports, Service: "example-client"}}
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 	if !containsSubstring(got, `sets service or role; an override may only set ports and bind`) {
@@ -804,7 +808,7 @@ func TestValidate_Profiles(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			inv := validInventory()
-			inv.Nodes[2].Instances = nil
+			inv.Nodes[2].Overrides = nil
 			c.edit(&inv.Nodes[2])
 			got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 			if !containsSubstring(got, c.want) {
@@ -816,7 +820,7 @@ func TestValidate_Profiles(t *testing.T) {
 
 func TestValidate_ProfilesAreClean(t *testing.T) {
 	inv := validInventory()
-	inv.Nodes[2].Instances = []inventory.Instance{
+	inv.Nodes[2].Overrides = []inventory.Override{
 		{ID: "laptop-sea-ssserver-ss-json-browser", Values: map[string]any{"local_port": 7890}},
 	}
 	inv.Nodes[2].Profiles = map[string]inventory.Profile{
@@ -1278,7 +1282,7 @@ func TestValidate_ProcessRules(t *testing.T) {
 		"undeclared": {func(n *inventory.Node) { n.Instances[0].Process = "other" }, `process "other" is not one of`},
 		"runtime":    {func(n *inventory.Node) { n.Instances[0].Runtime = inventory.RuntimeDocker }, "differ in runtime"},
 		"number":     {func(n *inventory.Node) { n.Instances[1].Ports = inventory.PortsOf(map[string]int{"sea": 40000}) }, "both listen on 40000/tcp"},
-		"no service": {func(n *inventory.Node) { n.Instances[len(n.Instances)-1].Service = "" }, "names no service"},
+		"no service": {func(n *inventory.Node) { n.Processes[0].Service = "" }, "names no service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inv := load()
@@ -1299,4 +1303,48 @@ func validateInventory(inv *inventory.Root, manifests map[string]confgen.Manifes
 func testGraph(inv *inventory.Root) *resolve.Graph {
 	g := resolve.Resolve(inv)
 	return g
+}
+
+func TestInvalidOverrideReferencesRetainTheirDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	nodes := filepath.Join(root, "nodes")
+	if err := os.MkdirAll(nodes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nodes, "host-a.yaml"), []byte(`id: host-a
+instances:
+  - id: example-pin
+    dials: {example-target: 'host-b/example-missing:web'}
+    process: example-missing
+  - id: example-member
+    service: example-service
+    process: example-group
+    ports: {web: 8080}
+  - id: example-conflict
+    process: example-group
+    ports: {web: 8080}
+processes:
+  example-group: {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := inventory.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifests := map[string]confgen.Manifest{"example-service": {Template: "example.tmpl"}}
+	got := messages(validateInventory(inv, manifests, nil, derived(t, inv, manifests), nil))
+	want := []string{
+		`instance "host-a/example-pin": process "example-missing" is not one of node "host-a"'s processes`,
+		`process "host-a/example-group" names no service`,
+		`process "host-a/example-group": host-a/example-member:web and host-a/example-conflict:web both listen on 8080/tcp`,
+		`process "host-a/example-group": port "web" is both host-a/example-member's and host-a/example-conflict's`,
+		`node "host-a": instance "host-a/example-pin" overrides nothing this node derives (check the route name)`,
+		`node "host-a": instance "host-a/example-conflict" overrides nothing this node derives (check the route name)`,
+		`node "host-a": instance "host-a/example-group" overrides nothing this node derives (check the route name)`,
+		`instance "host-a/example-pin" dials "example-target" at instance "host-b/example-missing", which does not exist`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
 }

@@ -39,8 +39,8 @@ func FillPrincipals(g *resolve.Graph, manifests map[string]confgen.Manifest) {
 		if n.Broken != "" {
 			continue
 		}
-		for ii := range n.Instances {
-			inst := &n.Instances[ii]
+		for i := range n.Instances {
+			inst := &n.Instances[i]
 			routes := entered[inst.ID]
 			if inst.Principal != "" || len(manifests[inst.Service].Upstream) == 0 || len(routes) == 0 {
 				continue

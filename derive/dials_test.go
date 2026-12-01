@@ -29,7 +29,7 @@ var rssDial = confgen.DialDecl{Service: "rss", Port: "web"}
 // network is chosen over one elsewhere on the LAN.
 func TestServiceDial_InnermostScopeWins(t *testing.T) {
 	inv := dialInventory()
-	got, err := ServiceDial(inv, inv.Nodes[0].Instances[0], inv.Nodes[0], rssDial)
+	got, err := ServiceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
 	if err != nil || got != "home/rss:web" {
 		t.Fatalf("ServiceDial = %q, %v; want home/rss:web", got, err)
 	}
@@ -43,7 +43,7 @@ func TestServiceDial_TwoInOneScopeIsAnError(t *testing.T) {
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "other", Networks: inventory.Networks{"lan": "10.0.0.4"}, Instances: []inventory.Instance{
 		{ID: "other/rss", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 80})},
 	}})
-	_, err := ServiceDial(inv, inv.Nodes[0].Instances[0], inv.Nodes[0], rssDial)
+	_, err := ServiceDial(inv, inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
 	if err == nil || !strings.Contains(err.Error(), "far/rss, other/rss") {
 		t.Fatalf("err = %v, want both candidates named", err)
 	}

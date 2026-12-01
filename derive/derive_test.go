@@ -48,7 +48,7 @@ func worked() *inventory.Root {
 			ID:      "phone",
 			Owner:   "dana",
 			Reaches: []string{"home"},
-			Instances: []inventory.Instance{
+			Overrides: []inventory.Override{
 				{ID: "phone-sea-ssserver-ss-json", Ports: inventory.PortsOf(map[string]int{"socks": 10080, "http": 18080})},
 			},
 		},
@@ -189,7 +189,7 @@ func TestDerive_ExportInstanceCarriesOverrideValues(t *testing.T) {
 		if inv.Nodes[i].ID != "phone" {
 			continue
 		}
-		inv.Nodes[i].Instances[0].Values = map[string]any{"note": "office SIM"}
+		inv.Nodes[i].Overrides[0].Values = map[string]any{"note": "office SIM"}
 	}
 
 	m, err := deriveInventory(inv, workedManifests())
@@ -652,7 +652,7 @@ func TestDerive_ProfilesWriteADeviceOutOncePerProfile(t *testing.T) {
 			"singbox": {Export: "ss-json", Values: map[string]any{"local_port": 2080}},
 			"browser": {Values: map[string]any{"local_port": 1080, "mode": "tcp_only"}, Access: []string{"sea", "jp"}},
 		}
-		inv.Nodes[i].Instances = []inventory.Instance{
+		inv.Nodes[i].Overrides = []inventory.Override{
 			{ID: "macbook-sea-ssserver-ss-json-browser", Values: map[string]any{"local_port": 7890}},
 		}
 	}

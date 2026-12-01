@@ -37,15 +37,14 @@ func ParseHop(s string) (Hop, error) {
 	return Hop{Instance: instance, Port: port}, nil
 }
 
-type instanceRef struct {
-	inst *inventory.Instance
-	node *inventory.Node
-	pos  int
+type recordRef[T any] struct {
+	value *T
+	node  *inventory.Node
+	pos   int
 }
 
-type instanceEntry struct {
-	first, healthy            instanceRef
-	authored, healthyAuthored instanceRef
+type recordEntry[T any] struct {
+	first, healthy recordRef[T]
 }
 
 type parsedHop struct {
@@ -83,7 +82,9 @@ type dial struct {
 // included. They use different lookups and different wording on purpose.
 type Graph struct {
 	inv           *inventory.Root
-	instances     map[string]instanceEntry
+	instances     map[string]recordEntry[inventory.Instance]
+	overrides     map[string]recordEntry[inventory.Override]
+	processes     map[string]recordEntry[inventory.Process]
 	nodes         map[string]nodeEntry
 	hops          map[string]parsedHop
 	routes        map[string]route
@@ -100,8 +101,11 @@ type nodeEntry struct{ first, healthy *inventory.Node }
 // references. Address selection is the responsibility of derive.
 func Resolve(inv *inventory.Root) *Graph {
 	g := &Graph{
-		inv: inv, instances: map[string]instanceEntry{}, nodes: map[string]nodeEntry{},
-		hops: map[string]parsedHop{}, routes: map[string]route{}, links: map[string]link{},
+		inv: inv, nodes: map[string]nodeEntry{},
+		instances: map[string]recordEntry[inventory.Instance]{},
+		overrides: map[string]recordEntry[inventory.Override]{},
+		processes: map[string]recordEntry[inventory.Process]{},
+		hops:      map[string]parsedHop{}, routes: map[string]route{}, links: map[string]link{},
 		dials: map[dialKey]dial{},
 	}
 	g.indexInstances()
@@ -122,14 +126,10 @@ func Resolve(inv *inventory.Root) *Graph {
 			continue
 		}
 		for _, inst := range node.Instances {
-			for _, name := range slices.Sorted(maps.Keys(inst.Dials)) {
-				result, issue := g.resolveDial(inst.ID, name, inst.Dials[name])
-				if issue.Message != "" {
-					problems = append(problems, issue)
-					result.problem = len(problems)
-				}
-				g.dials[dialKey{inst.ID, name}] = result
-			}
+			problems = g.resolveDials(inst.ID, inst.Dials, problems)
+		}
+		for _, override := range node.Overrides {
+			problems = g.resolveDials(override.ID, override.Unpinnable.Dials, problems)
 		}
 	}
 	g.problems = problems
@@ -137,6 +137,15 @@ func Resolve(inv *inventory.Root) *Graph {
 }
 
 func (g *Graph) indexInstances() {
+	seen := map[string]bool{}
+	note := func(id string, node *inventory.Node) {
+		if node.Broken == "" {
+			if seen[id] && g.indexError == nil {
+				g.indexError = fmt.Errorf("derive: instance %q is defined more than once", id)
+			}
+			seen[id] = true
+		}
+	}
 	for ni := range g.inv.Nodes {
 		node := &g.inv.Nodes[ni]
 		n := g.nodes[node.ID]
@@ -147,29 +156,34 @@ func (g *Graph) indexInstances() {
 			n.healthy = node
 		}
 		g.nodes[node.ID] = n
-		for ii := range node.Instances {
-			inst := &node.Instances[ii]
-			ref := instanceRef{inst: inst, node: node, pos: ii}
-			entry := g.instances[inst.ID]
-			if entry.first.inst == nil {
-				entry.first = ref
-			}
-			if inst.Service != "" && entry.authored.inst == nil {
-				entry.authored = ref
-			}
-			if node.Broken == "" {
-				if entry.healthy.inst == nil {
-					entry.healthy = ref
-				} else if g.indexError == nil {
-					g.indexError = fmt.Errorf("derive: instance %q is defined more than once", inst.ID)
-				}
-				if inst.Service != "" && entry.healthyAuthored.inst == nil {
-					entry.healthyAuthored = ref
-				}
-			}
-			g.instances[inst.ID] = entry
+
+		for i := range node.Instances {
+			item := &node.Instances[i]
+			note(item.ID, node)
+			indexRecord(g.instances, item.ID, recordRef[inventory.Instance]{item, node, i})
+		}
+		for i := range node.Overrides {
+			item := &node.Overrides[i]
+			note(item.ID, node)
+			indexRecord(g.overrides, item.ID, recordRef[inventory.Override]{item, node, i})
+		}
+		for i := range node.Processes {
+			item := &node.Processes[i]
+			note(item.ID, node)
+			indexRecord(g.processes, item.ID, recordRef[inventory.Process]{item, node, i})
 		}
 	}
+}
+
+func indexRecord[T any](index map[string]recordEntry[T], id string, ref recordRef[T]) {
+	entry := index[id]
+	if entry.first.value == nil {
+		entry.first = ref
+	}
+	if ref.node.Broken == "" && entry.healthy.value == nil {
+		entry.healthy = ref
+	}
+	index[id] = entry
 }
 
 // Problems is every reference diagnostic validate reports, in a stable order.
@@ -194,51 +208,68 @@ func (g *Graph) Inventory() *inventory.Root { return g.inv }
 // prevents deriving an unambiguous model.
 func (g *Graph) IndexError() error { return g.indexError }
 
-func instanceResult(ref instanceRef) (*inventory.Instance, inventory.Node, bool) {
-	if ref.inst == nil {
+func (e recordEntry[T]) ref(policy BrokenPolicy) recordRef[T] {
+	if policy == IncludeBroken {
+		return e.first
+	}
+	return e.healthy
+}
+
+func recordResult[T any](ref recordRef[T]) (*T, inventory.Node, bool) {
+	if ref.value == nil {
 		return nil, inventory.Node{}, false
 	}
-	return ref.inst, *ref.node, true
+	return ref.value, *ref.node, true
 }
 
-// Instance returns any instance matching id, including an override.
+// Instance looks up an authored instance.
 func (g *Graph) Instance(id string, policy BrokenPolicy) (*inventory.Instance, inventory.Node, bool) {
-	entry := g.instances[id]
-	if policy == IncludeBroken {
-		return instanceResult(entry.first)
-	}
-	return instanceResult(entry.healthy)
+	return recordResult(g.instances[id].ref(policy))
 }
 
-// Authored returns an instance matching id with a declared service.
-func (g *Graph) Authored(id string, policy BrokenPolicy) (*inventory.Instance, inventory.Node, bool) {
-	entry := g.instances[id]
-	if policy == IncludeBroken {
-		return instanceResult(entry.authored)
-	}
-	return instanceResult(entry.healthyAuthored)
+// Override looks up an override of a derived export.
+func (g *Graph) Override(id string, policy BrokenPolicy) (*inventory.Override, inventory.Node, bool) {
+	return recordResult(g.overrides[id].ref(policy))
 }
 
-// AuthoredPosition returns the node and slice position used to locate
-// the same authored instance in a migration's copy of the inventory.
-func (g *Graph) AuthoredPosition(id string, policy BrokenPolicy) (string, int, bool) {
-	ref := g.instances[id].healthyAuthored
-	if policy == IncludeBroken {
-		ref = g.instances[id].authored
-	}
-	if ref.inst == nil {
+// Process looks up a declared process.
+func (g *Graph) Process(id string, policy BrokenPolicy) (*inventory.Process, inventory.Node, bool) {
+	return recordResult(g.processes[id].ref(policy))
+}
+
+// InstancePosition locates an authored instance in the node's instance slice.
+func (g *Graph) InstancePosition(id string, policy BrokenPolicy) (string, int, bool) {
+	ref := g.instances[id].ref(policy)
+	if ref.value == nil {
 		return "", 0, false
 	}
 	return ref.node.ID, ref.pos, true
 }
 
-// InstanceIDs returns the indexed IDs in name order.
-func (g *Graph) InstanceIDs(policy BrokenPolicy) []string {
-	ids := slices.Sorted(maps.Keys(g.instances))
-	if policy == IncludeBroken {
-		return ids
+// programPorts accepts the two inventory kinds that provide a service.
+func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
+	if i, _, ok := g.Instance(id, SkipBroken); ok {
+		return i.Ports, true
 	}
-	return slices.DeleteFunc(ids, func(id string) bool { return g.instances[id].healthy.inst == nil })
+	if p, _, ok := g.Process(id, SkipBroken); ok && p.HasService() {
+		return p.Ports, true
+	}
+	return nil, false
+}
+
+// referencePorts preserves the derive-time check for referenced IDs,
+// including entries validation will later reject as service endpoints.
+func (g *Graph) referencePorts(id string) (inventory.Ports, bool) {
+	if i, _, ok := g.Instance(id, SkipBroken); ok {
+		return i.Ports, true
+	}
+	if o, _, ok := g.Override(id, SkipBroken); ok {
+		return o.Ports, true
+	}
+	if p, _, ok := g.Process(id, SkipBroken); ok {
+		return p.Ports, true
+	}
+	return nil, false
 }
 
 func (g *Graph) parse(raw string) (Hop, error) {
@@ -318,10 +349,10 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 			problems = append(problems, Problem{fmt.Sprintf("route %q names instance %q twice", name, hop.Instance)})
 		}
 		seen[hop.Instance] = true
-		inst, _, ok := g.Authored(hop.Instance, SkipBroken)
+		ports, ok := g.programPorts(hop.Instance)
 		if !ok {
 			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q names an instance that does not exist", name, raw)})
-		} else if _, ok := inst.Ports[hop.Port]; !ok {
+		} else if _, ok := ports[hop.Port]; !ok {
 			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q: instance %q has no port %q", name, raw, hop.Instance, hop.Port)})
 		}
 	}
@@ -335,14 +366,14 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 }
 
 func (g *Graph) edgeError(name string, from, to Hop) error {
-	if _, _, ok := g.Instance(from.Instance, SkipBroken); !ok {
+	if _, ok := g.referencePorts(from.Instance); !ok {
 		return fmt.Errorf("derive: route %q: hop %q: no such instance", name, from.Instance)
 	}
-	inst, _, ok := g.Instance(to.Instance, SkipBroken)
+	ports, ok := g.referencePorts(to.Instance)
 	if !ok {
 		return fmt.Errorf("derive: route %q: hop %q: no such instance", name, to.Instance)
 	}
-	if _, ok := inst.Ports[to.Port]; !ok {
+	if _, ok := ports[to.Port]; !ok {
 		return fmt.Errorf("derive: route %q: %s has no port %q", name, to.Instance, to.Port)
 	}
 	return nil
@@ -352,8 +383,8 @@ func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Probl
 	var problems []Problem
 	hop, err := g.parse(authored.To)
 	l := link{from: authored.From, to: hop, syntax: err}
-	_, _, fromExists := g.Instance(l.from, SkipBroken)
-	to, _, toExists := g.Instance(hop.Instance, SkipBroken)
+	_, fromExists := g.referencePorts(l.from)
+	to, toExists := g.referencePorts(hop.Instance)
 	switch {
 	case !fromExists:
 		l.loadError = fmt.Errorf("derive: link %q: from %q: no such instance", name, l.from)
@@ -362,25 +393,37 @@ func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Probl
 	case !toExists:
 		l.loadError = fmt.Errorf("derive: link %q: to %q: no such instance", name, hop.Instance)
 	default:
-		if _, ok := to.Ports[hop.Port]; !ok {
+		if _, ok := to[hop.Port]; !ok {
 			l.loadError = fmt.Errorf("derive: link %q: %s has no port %q", name, hop.Instance, hop.Port)
 		}
 	}
 
-	if _, _, ok := g.Authored(l.from, SkipBroken); !ok {
+	if _, ok := g.programPorts(l.from); !ok {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: from %q is not an authored instance", name, l.from)})
 	}
 	if err != nil {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: %s", name, err)})
 		return l, problems
 	}
-	to, _, ok := g.Authored(hop.Instance, SkipBroken)
+	to, ok := g.programPorts(hop.Instance)
 	if !ok {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: to %q is not an authored instance", name, hop.Instance)})
-	} else if _, ok := to.Ports[hop.Port]; !ok {
+	} else if _, ok := to[hop.Port]; !ok {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: %s has no port %q", name, hop.Instance, hop.Port)})
 	}
 	return l, problems
+}
+
+func (g *Graph) resolveDials(instance string, dials map[string]string, problems []Problem) []Problem {
+	for _, name := range slices.Sorted(maps.Keys(dials)) {
+		result, issue := g.resolveDial(instance, name, dials[name])
+		if issue.Message != "" {
+			problems = append(problems, issue)
+			result.problem = len(problems)
+		}
+		g.dials[dialKey{instance, name}] = result
+	}
+	return problems
 }
 
 func (g *Graph) resolveDial(instance, name, raw string) (dial, Problem) {
@@ -390,17 +433,17 @@ func (g *Graph) resolveDial(instance, name, raw string) (dial, Problem) {
 	}
 	d := dial{hop: hop}
 	var problem Problem
-	if to, _, ok := g.Instance(hop.Instance, SkipBroken); ok {
-		_, d.exists = to.Ports[hop.Port]
+	if to, ok := g.referencePorts(hop.Instance); ok {
+		_, d.exists = to[hop.Port]
 	}
-	to, _, ok := g.Authored(hop.Instance, SkipBroken)
+	to, ok := g.programPorts(hop.Instance)
 	switch {
 	case !ok:
 		problem.Message = fmt.Sprintf("instance %q dials %q at instance %q, which does not exist", instance, name, hop.Instance)
 	case hop.Instance == instance:
 		problem.Message = fmt.Sprintf("instance %q dials itself as %q", instance, name)
 	default:
-		if _, ok := to.Ports[hop.Port]; !ok {
+		if _, ok := to[hop.Port]; !ok {
 			problem.Message = fmt.Sprintf("instance %q dials %q at %s, and %q has no port %q", instance, name, raw, hop.Instance, hop.Port)
 		}
 	}

@@ -15,7 +15,7 @@ import (
 // ResolveAddress is the address rule an edge follows, for a caller that is
 // not an edge: a dial. See
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
-func ResolveAddress(inv *inventory.Root, from inventory.Instance, fromNode inventory.Node, to inventory.Instance, toNode inventory.Node) (address, network string, err error) {
+func ResolveAddress(inv *inventory.Root, from inventory.Program, fromNode inventory.Node, to inventory.Program, toNode inventory.Node) (address, network string, err error) {
 	address, network, _, err = resolveEndpoint(from, fromNode, to, toNode, inv.Networks, inv.Universal)
 	return address, network, err
 }
@@ -30,7 +30,7 @@ func ResolveAddress(inv *inventory.Root, from inventory.Instance, fromNode inven
 // container itself, and reaching the host takes a gateway this model does
 // not carry. A container on no container network shares the host's, and
 // dials loopback like a host process.
-func resolveEndpoint(from inventory.Instance, fromNode inventory.Node, to inventory.Instance, toNode inventory.Node, networkPref []string, universal string) (address, network, container string, err error) {
+func resolveEndpoint(from inventory.Program, fromNode inventory.Node, to inventory.Program, toNode inventory.Node, networkPref []string, universal string) (address, network, container string, err error) {
 	if fromNode.ID != toNode.ID {
 		address, network, err = resolveAddress(fromNode, toNode, networkPref, universal)
 		return address, network, "", err
@@ -73,14 +73,11 @@ func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
-			if inst.Service == "" {
-				continue
-			}
+		for inst := range n.Programs() {
 			for port, p := range inst.Ports {
 				at := n
 				if proxy, ok := front[inst.ID+":"+port]; ok {
-					if _, pn, ok := g.Authored(proxy, resolve.SkipBroken); ok {
+					if _, pn, ok := ProgramAt(g, proxy, resolve.SkipBroken); ok {
 						at = pn
 					}
 				}
@@ -156,14 +153,11 @@ func ContainerNames(g *resolve.Graph, nodeID string, fansOut func(instance strin
 	}
 	front := fronts(g, fansOut)
 	tables := newNameTables("container network")
-	for _, inst := range node.Instances {
-		if inst.Service == "" {
-			continue
-		}
+	for inst := range node.Programs() {
 		for port, p := range inst.Ports {
-			answering := inst
+			answering := *inst
 			if proxy, ok := front[inst.ID+":"+port]; ok {
-				pi, proxyNode, ok := g.Authored(proxy, resolve.SkipBroken)
+				pi, proxyNode, ok := ProgramAt(g, proxy, resolve.SkipBroken)
 				if !ok || proxyNode.ID != nodeID {
 					continue
 				}

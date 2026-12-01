@@ -42,14 +42,7 @@ func (i Issue) Error() string { return i.Message }
 // instRef is one authored instance, with the node it was found on.
 type instRef struct {
 	nodeID string
-	inst   inventory.Instance
-}
-
-// isOverride reports whether inst is a client override rather than a full
-// instance definition: docs/inventory.md says "service and role
-// may not be written in an override", so an instance naming neither is one.
-func isOverride(inst inventory.Instance) bool {
-	return inst.Service == ""
+	inst   inventory.Program
 }
 
 // credentialsCarriedThemselves returns the credentials this person keeps that
@@ -136,16 +129,13 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// Collect diagnostic locations and overrides in authored order.
 	var realDupes []string
 	realPaths := map[string][]string{}
-	overridesByNode := map[string][]inventory.Instance{}
+	overridesByNode := map[string][]inventory.Override{}
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
-			if isOverride(inst) {
-				overridesByNode[n.ID] = append(overridesByNode[n.ID], inst)
-				continue
-			}
+		overridesByNode[n.ID] = append(overridesByNode[n.ID], n.Overrides...)
+		for inst := range n.Programs() {
 			if strings.ContainsAny(inst.Name, inventory.QualifiedSep+":") {
 				add("node %q: instance id %q may not contain %q or %q; the node is already part of its key", n.ID, inst.Name, inventory.QualifiedSep, ":")
 			}
@@ -164,8 +154,14 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		add("instance %q is defined more than once, in %s", id, strings.Join(realPaths[id], ", "))
 	}
 
+	principalOf := func(id string) string {
+		if inst, _, ok := g.Instance(id, resolve.SkipBroken); ok {
+			return inst.Principal
+		}
+		return ""
+	}
 	authored := func(id string) (instRef, bool) {
-		inst, node, ok := g.Authored(id, resolve.SkipBroken)
+		inst, node, ok := derive.ProgramAt(g, id, resolve.SkipBroken)
 		if !ok {
 			return instRef{}, false
 		}
@@ -262,8 +258,8 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 				add("service %q: export %q declares no template, so it writes nothing", r.inst.Service, name)
 			}
 		}
-		if r.inst.Principal != "" && len(role.Upstream) == 0 {
-			add("instance %q: principal %q is unused because service %q declares no upstream", id, r.inst.Principal, r.inst.Service)
+		if principalOf(id) != "" && len(role.Upstream) == 0 {
+			add("instance %q: principal %q is unused because service %q declares no upstream", id, principalOf(id), r.inst.Service)
 		}
 	}
 
@@ -272,13 +268,12 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// enters must therefore already be present in users.yaml.
 	principalRouteNames := slices.Sorted(maps.Keys(inv.Routes))
 	for _, id := range realIDs {
-		r, _ := authored(id)
-		if r.inst.Principal == "" {
+		if principalOf(id) == "" {
 			continue
 		}
-		user, ok := inv.Users[r.inst.Principal]
+		user, ok := inv.Users[principalOf(id)]
 		if !ok {
-			add("instance %q: principal %q is not a user", id, r.inst.Principal)
+			add("instance %q: principal %q is not a user", id, principalOf(id))
 			continue
 		}
 		for _, routeName := range principalRouteNames {
@@ -303,7 +298,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			// it, and not whether they keep a `default` at all.
 			if !user.OpensRoute(inventory.DefaultCredential, routeName) {
 				add("instance %q: principal %q's %q credential has no access to route %q",
-					id, r.inst.Principal, inventory.DefaultCredential, routeName)
+					id, principalOf(id), inventory.DefaultCredential, routeName)
 			}
 		}
 	}
@@ -447,7 +442,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 
 	// Rule 5: no port named "self".
 	for _, id := range realIDs {
-		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
 		if _, ok := inst.Ports["self"]; ok {
 			add("instance %q: port \"self\" is reserved", id)
 		}
@@ -458,7 +453,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// misspelling is silent everywhere but here, and the error lists the
 	// three rather than leaving a reader to guess which word was meant.
 	for _, id := range realIDs {
-		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
 		switch runtime := inst.Runtime; runtime {
 		case "", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman:
 		default:
@@ -521,10 +516,9 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	}
 	held := map[[3]string][]string{}
 	for _, id := range realIDs {
-		ref, _ := authored(id)
-		inst := ref.inst
-		if len(inst.Members) > 0 {
-			continue // the process copies its members' container facts, not another claim.
+		inst, instanceNode, ok := g.Instance(id, resolve.SkipBroken)
+		if !ok {
+			continue // A process copies its members' container facts.
 		}
 		if !inst.Containerised() {
 			if len(inst.Containers) > 0 {
@@ -537,7 +531,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			add("instance %q runs in a container and binds %q: inside a container only %q is reachable, and what the host publishes is derived from the edges into it",
 				id, inst.Bind, inventory.ContainerBind)
 		}
-		node := nodeByID[ref.nodeID]
+		node := nodeByID[instanceNode.ID]
 		byName := map[string]inventory.ContainerNetwork{}
 		for _, c := range node.Containers {
 			byName[c.Name] = c
@@ -546,7 +540,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			c, ok := byName[name]
 			if !ok {
 				add("instance %q joins container network %q, which node %q does not list in `containers`",
-					id, name, ref.nodeID)
+					id, name, instanceNode.ID)
 				continue
 			}
 			address := inst.Containers[name]
@@ -565,10 +559,10 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 				add("instance %q: address %s on container network %q is the network's gateway", id, address, name)
 			}
 			owner := id
-			if _, declared := node.Processes[inst.Process]; inst.Process != "" && declared {
-				owner = ref.nodeID + inventory.QualifiedSep + inst.Process
+			if node.HasProcess(inst.Process) {
+				owner = instanceNode.ID + inventory.QualifiedSep + inst.Process
 			}
-			key := [3]string{ref.nodeID, name, canonicalAddress(address)}
+			key := [3]string{instanceNode.ID, name, canonicalAddress(address)}
 			owners := held[key]
 			if slices.Contains(owners, owner) {
 				continue
@@ -843,17 +837,21 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 
 	// Rule 7: an override's identifier matches an instance the owner's
 	// access derives for that node, and it sets neither service nor role.
-	for _, nodeID := range nodeIDsInOrder {
-		for _, inst := range overridesByNode[nodeID] {
-			matched := false
-			for _, ci := range derivedByID[inventory.LocalName(inst.ID)] {
-				if ci.Node == nodeID {
-					matched = true
-					break
-				}
+	checkOverride := func(nodeID, id string) {
+		for _, ci := range derivedByID[inventory.LocalName(id)] {
+			if ci.Node == nodeID {
+				return
 			}
-			if !matched {
-				add("node %q: instance %q overrides nothing this node derives (check the route name)", nodeID, inst.ID)
+		}
+		add("node %q: instance %q overrides nothing this node derives (check the route name)", nodeID, id)
+	}
+	for _, nodeID := range nodeIDsInOrder {
+		for _, o := range overridesByNode[nodeID] {
+			checkOverride(nodeID, o.ID)
+		}
+		for _, p := range nodeByID[nodeID].Processes {
+			if !p.HasService() {
+				checkOverride(nodeID, p.ID)
 			}
 		}
 	}
@@ -865,10 +863,8 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		if n.Owner == "" {
 			continue
 		}
-		for _, inst := range n.Instances {
-			if !isOverride(inst) {
-				add("node %q: instance %q sets service or role; an override may only set ports and bind", nodeID, inst.ID)
-			}
+		for inst := range n.Programs() {
+			add("node %q: instance %q sets service or role; an override may only set ports and bind", nodeID, inst.ID)
 		}
 	}
 
@@ -972,7 +968,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	publishedOf := map[string]map[string]string{}
 	for _, id := range realIDs {
 		names := map[string]string{}
-		inst, _, _ := g.Authored(id, resolve.SkipBroken)
+		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
 		for name, p := range inst.Ports {
 			names[name] = p.Published
 		}
@@ -1066,7 +1062,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		portNames := slices.Sorted(maps.Keys(publishedOf[id]))
 		for _, name := range portNames {
 			if published := publishedOf[id][name]; published != "" {
-				inst, node, _ := g.Authored(id, resolve.SkipBroken)
+				inst, node, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
 				p := inst.Ports[name]
 				byName[published] = append(byName[published], publishedAt{
 					node: node.ID, instance: id, port: name,
@@ -1108,12 +1104,11 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		if n.Broken != "" {
 			continue
 		}
-		for _, inst := range n.Instances {
-			ports := map[string][]string{}
-			for name, p := range inst.Ports {
-				ports[name] = p.Self
-			}
-			portSelf[inst.ID] = ports
+		for inst := range n.Programs() {
+			portSelf[inst.ID] = sharedPortSecrets(inst.Ports)
+		}
+		for _, override := range n.Overrides {
+			portSelf[override.ID] = sharedPortSecrets(override.Ports)
 		}
 	}
 	exportInstanceByID := map[string]derive.ExportInstance{}
@@ -1277,12 +1272,6 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	for _, nodeID := range nodeIDsInOrder {
 		seen := map[bound][]string{}
 		for _, inst := range nodeByID[nodeID].Instances {
-			if isOverride(inst) {
-				continue // a client's own local listeners, not reachable from outside.
-			}
-			if len(inst.Members) > 0 {
-				continue // a process's ports are its members', checked as theirs.
-			}
 			// A container on a container network binds inside its own
 			// network namespace, where nothing else listens: what it holds
 			// on the node is the host mapping derived for it.
@@ -1353,6 +1342,14 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	return issues
 }
 
+func sharedPortSecrets(ports inventory.Ports) map[string][]string {
+	out := make(map[string][]string, len(ports))
+	for name, port := range ports {
+		out[name] = port.Self
+	}
+	return out
+}
+
 // processIssues is rules 42 and 43: what an instance's `process` names, and
 // what one program running several instances requires of them. See
 // docs/inventory.md#processes.
@@ -1365,37 +1362,33 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 		}
 		names := map[string]bool{}
 		for _, inst := range n.Instances {
-			if len(inst.Members) == 0 {
-				names[inst.Name] = true
+			names[inst.Name] = true
+			if name, named := inst.ProcessName(); named && !n.HasProcess(name) {
+				add("instance %q: process %q is not one of node %q's processes", inst.ID, name, n.ID)
 			}
 		}
-		for _, inst := range n.Instances {
-			// Rule 42: a process is declared, and declared once.
-			if len(inst.Members) == 0 {
-				if inst.Process != "" {
-					if _, ok := n.Processes[inst.Process]; !ok {
-						add("instance %q: process %q is not one of node %q's processes", inst.ID, inst.Process, n.ID)
-					}
-				}
-				continue
+		for _, override := range n.Overrides {
+			names[override.Name] = true
+			if name := override.Unpinnable.Process; name != "" && !n.HasProcess(name) {
+				add("instance %q: process %q is not one of node %q's processes", override.ID, name, n.ID)
 			}
-			if names[inst.Name] {
-				add("node %q: process %q has an instance's name", n.ID, inst.Name)
+		}
+		for _, proc := range n.Processes {
+			if !proc.HasMembers() {
+				continue // Rule 43 reports an empty process below.
 			}
-			if inst.Service == "" {
-				add("process %q names no service", inst.ID)
-			} else if m, ok := manifests[inst.Service]; ok && len(m.Renders()) == 0 {
-				add("process %q: service %q renders nothing", inst.ID, inst.Service)
+			if names[proc.Name] {
+				add("node %q: process %q has an instance's name", n.ID, proc.Name)
+			}
+			if !proc.HasService() {
+				add("process %q names no service", proc.ID)
+			} else if m, ok := manifests[proc.Service]; ok && len(m.Renders()) == 0 {
+				add("process %q: service %q renders nothing", proc.ID, proc.Service)
 			}
 		}
 		// Rule 43: the members share what runs them, and listen apart.
-		for name := range n.Processes {
-			var members []inventory.Instance
-			for _, inst := range n.Instances {
-				if inst.Process == name && len(inst.Members) == 0 {
-					members = append(members, inst)
-				}
-			}
+		for name := range n.ProcessDecls {
+			members := processMembersForValidation(n, name)
 			id := n.ID + inventory.QualifiedSep + name
 			if len(members) == 0 {
 				add("process %q: no instance names it", id)
@@ -1435,6 +1428,40 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 	return out
 }
 
+// processMembersForValidation retains diagnostics for a process name
+// written on an override, without making the override an authored instance.
+func processMembersForValidation(node inventory.Node, name string) []inventory.Program {
+	var members []inventory.Program
+	for _, inst := range node.Instances {
+		if inst.Process == name {
+			members = append(members, inst.Program)
+		}
+	}
+	authoredCount := len(members)
+	for _, override := range node.Overrides {
+		if override.Unpinnable.Process == name {
+			members = append(members, override.Pinned())
+		}
+	}
+	if len(members) == authoredCount {
+		return members
+	}
+	for _, process := range node.Processes {
+		if process.Name != name {
+			continue
+		}
+		order := make(map[string]int, len(process.Members))
+		for i, id := range process.Members {
+			order[id] = i + 1
+		}
+		slices.SortStableFunc(members, func(a, b inventory.Program) int {
+			return cmp.Compare(cmp.Or(order[a.ID], len(order)+1), cmp.Or(order[b.ID], len(order)+1))
+		})
+		break
+	}
+	return members
+}
+
 // linkIssues is rules 37, 39 and 40 for links.yaml; derive enforces 38 and
 // 41, since an edge that resolves no address has no model to validate. See
 // docs/links.md#validation.
@@ -1462,8 +1489,8 @@ func linkIssues(g *resolve.Graph, manifests map[string]confgen.Manifest) []strin
 		if !parsed {
 			continue
 		}
-		from, fromNode, okFrom := g.Authored(fromID, resolve.SkipBroken)
-		to, toNode, okTo := g.Authored(hop.Instance, resolve.SkipBroken)
+		from, fromNode, okFrom := derive.ProgramAt(g, fromID, resolve.SkipBroken)
+		to, toNode, okTo := derive.ProgramAt(g, hop.Instance, resolve.SkipBroken)
 		if !okFrom || !okTo {
 			continue
 		}
@@ -1609,22 +1636,31 @@ func networkIssues(g *resolve.Graph, nodeByID map[string]inventory.Node, fansOut
 
 	// Rule 31.
 	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
-		for _, inst := range nodeByID[id].Instances {
-			names := slices.Sorted(maps.Keys(inst.Dials))
-			for _, name := range names {
-				if p := g.DialProblem(inst.ID, name); p.Message != "" {
-					out = append(out, p.Message)
-					continue
-				}
-				hop, ok := g.Dial(inst.ID, name)
-				if !ok {
-					continue
-				}
-				to, toNode, _ := g.Authored(hop.Instance, resolve.SkipBroken)
-				if _, _, err := derive.ResolveAddress(inv, inst, nodeByID[id], *to, toNode); err != nil {
-					add("instance %q dials %q: %s", inst.ID, name, err)
-				}
-			}
+		node := nodeByID[id]
+		for inst := range node.Programs() {
+			out = append(out, dialIssues(g, *inst, node)...)
+		}
+		for _, override := range node.Overrides {
+			out = append(out, dialIssues(g, override.Pinned(), node)...)
+		}
+	}
+	return out
+}
+
+func dialIssues(g *resolve.Graph, from inventory.Program, fromNode inventory.Node) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(from.Dials)) {
+		if p := g.DialProblem(from.ID, name); p.Message != "" {
+			out = append(out, p.Message)
+			continue
+		}
+		hop, ok := g.Dial(from.ID, name)
+		if !ok {
+			continue
+		}
+		to, toNode, _ := derive.ProgramAt(g, hop.Instance, resolve.SkipBroken)
+		if _, _, err := derive.ResolveAddress(g.Inventory(), from, fromNode, *to, toNode); err != nil {
+			out = append(out, fmt.Sprintf("instance %q dials %q: %s", from.ID, name, err))
 		}
 	}
 	return out

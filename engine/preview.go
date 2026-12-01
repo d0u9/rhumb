@@ -100,7 +100,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	downstreams := m.downstreamsFor(instance, fansOut)
 	switch {
 	case fansOut:
-	case t.Export == "" && m.InstanceByID(instance) == nil:
+	case t.Export == "" && m.programByID(instance) == nil:
 		// A device profile's program: one process over every route it is
 		// rendered with.
 		upstreams, err = m.UpstreamsFor(instance, wants)
@@ -131,8 +131,8 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	}
 
 	var members []render.Member
-	if inst := m.InstanceByID(instance); inst != nil {
-		for _, id := range inst.Members {
+	if proc, _, ok := m.Data.Resolved.Process(instance, resolve.IncludeBroken); ok {
+		for _, id := range proc.Members {
 			mb, err := m.memberFor(id)
 			if err != nil {
 				return nil, err
@@ -216,7 +216,7 @@ type targetRef struct {
 // instanceAndNode builds the instance and node datasources for instance,
 // whether it is a real, authored instance or one derive.Derive produced.
 func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap map[string]any) {
-	if inst, node, ok := m.Data.Resolved.Authored(instance, resolve.SkipBroken); ok {
+	if inst, node, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.SkipBroken); ok {
 		return instanceValues(*inst, node), nodeValues(node)
 	}
 	for _, ci := range m.Data.Derived.ExportInstances {
@@ -241,7 +241,7 @@ func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap
 	return nil, nil
 }
 
-func instanceValues(inst inventory.Instance, n inventory.Node) map[string]any {
+func instanceValues(inst inventory.Program, n inventory.Node) map[string]any {
 	v := map[string]any{"id": inventory.LocalName(inst.ID), "service": inst.Service, "bind": inst.Bind}
 	// The container networks it joins, in its node's preference order, each
 	// with its range and the address fixed there, so a deploy template
@@ -312,7 +312,7 @@ func containerValues(c inventory.ContainerNetwork, address string) map[string]an
 // instance.
 func (m Renderer) principalsFor(instance string) (map[string][]render.Principal, error) {
 	var ports inventory.Ports
-	if inst := m.InstanceByID(instance); inst != nil {
+	if inst := m.programByID(instance); inst != nil {
 		ports = inst.Ports
 	}
 	if len(ports) == 0 {
@@ -340,7 +340,7 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 	// A process's member is no target of its own, so its service is read
 	// from the instance itself.
 	service := ""
-	if inst := m.InstanceByID(instance); inst != nil {
+	if inst := m.programByID(instance); inst != nil {
 		service = inst.Service
 	} else if t, err := m.findTarget(instance); err == nil {
 		service = t.Service
@@ -439,7 +439,7 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 				terminal = e.To
 			}
 			up["route"] = route
-			if inst := m.InstanceByID(terminal.Instance); inst != nil {
+			if inst := m.programByID(terminal.Instance); inst != nil {
 				up["service"] = inst.Service
 			}
 			out = append(out, up)
@@ -456,7 +456,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// reads an address and a port and moves bytes between them. See
 	// docs/inventory.md#a-service-that-forwards.
 	relaying := false
-	if inst := m.InstanceByID(instance); inst != nil {
+	if inst := m.programByID(instance); inst != nil {
 		relaying = m.Data.Manifests[inst.Service].Forwards
 	}
 
@@ -536,7 +536,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// from holding a second copy of it. Nothing is filtered: these are
 	// configuration, and the secrets a client is given arrive as shared.
 	if wants.Wants(confgen.UpstreamValues) {
-		if to := m.InstanceByID(creds.Instance); to != nil && len(to.Values) > 0 {
+		if to := m.programByID(creds.Instance); to != nil && len(to.Values) > 0 {
 			out["values"] = to.Values
 		} else {
 			out["values"] = map[string]any{}
@@ -550,7 +550,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// forwarded route from an ordinary one by asking whether it is there.
 	if creds.Instance != edge.To.Instance {
 		exit := map[string]any{"instance": creds.Instance, "port": creds.Port}
-		if to := m.InstanceByID(creds.Instance); to != nil {
+		if to := m.programByID(creds.Instance); to != nil {
 			exit["number"] = to.Ports[creds.Port].Number
 			if p := to.Ports[creds.Port].Published; p != "" {
 				exit["published"] = p
@@ -565,11 +565,11 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 // it, in the order it writes them, or nil when it hands out nothing. See
 // docs/inventory.md#a-secret-several-people-hold.
 func destinationSelf(m Renderer, instance, port string) []string {
-	inst, node := m.realInstance(instance)
-	// Retain this read's Broken exclusion; diagnostic lookups elsewhere
-	// intentionally still find instances from broken nodes.
-	if inst != nil && node.Broken == "" {
-		return inst.Ports[port].Self
+	if p, _, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.SkipBroken); ok {
+		return p.Ports[port].Self
+	}
+	if o, _, ok := m.Data.Resolved.Override(instance, resolve.SkipBroken); ok {
+		return o.Ports[port].Self
 	}
 	return nil
 }
@@ -672,10 +672,10 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 			Entry:     e.From.Port,
 			Link:      e.Link,
 		}
-		if from := m.InstanceByID(instance); from != nil {
+		if from := m.programByID(instance); from != nil {
 			d.EntryNumber = from.Ports[e.From.Port].Number
 		}
-		if to := m.InstanceByID(e.To.Instance); to != nil {
+		if to := m.programByID(e.To.Instance); to != nil {
 			port := to.Ports[e.To.Port]
 			d.Title, d.Description = port.Title, port.Description
 			proxy := map[string]any{}
@@ -693,7 +693,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 // behind a proxy renders the same string the proxy matches on — Vaultwarden's
 // DOMAIN is the case it exists for — so both sides read one value.
 func (m Renderer) publishedFor(instance string) map[string]string {
-	inst := m.InstanceByID(instance)
+	inst := m.programByID(instance)
 	if inst == nil {
 		return nil
 	}
@@ -713,18 +713,24 @@ func (m Renderer) publishedFor(instance string) map[string]string {
 // reported a fan-out downstream that has none, so rendering an empty match
 // here does not hide anything.
 func (m Renderer) publishedAt(instance, port string) string {
-	inst := m.InstanceByID(instance)
+	inst := m.programByID(instance)
 	if inst == nil {
 		return ""
 	}
 	return inst.Ports[port].Published
 }
 
-// InstanceByID finds an authored instance or override in the inventory.
-// Keep broken nodes visible here for diagnostic callers.
-func (m Renderer) InstanceByID(instance string) *inventory.Instance {
-	inst, _ := m.realInstance(instance)
-	return inst
+// programByID reads runtime facts for rendering, retaining broken nodes
+// for diagnostic callers. An override can supply its pinned render values.
+func (m Renderer) programByID(id string) *inventory.Program {
+	if p, _, ok := derive.ProgramAt(m.Data.Resolved, id, resolve.IncludeBroken); ok {
+		return p
+	}
+	if o, _, ok := m.Data.Resolved.Override(id, resolve.IncludeBroken); ok {
+		p := o.Pinned()
+		return &p
+	}
+	return nil
 }
 
 // artefact is one file a render writes: the rendered bytes, the name they
@@ -769,7 +775,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	if t.Export != "" {
 		return nil, nil
 	}
-	inst := m.InstanceByID(instance)
+	inst := m.programByID(instance)
 	if inst == nil || !inst.Containerised() {
 		return nil, nil
 	}
@@ -848,8 +854,8 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 // dialsFor is this instance's `dials`, resolved as an edge would be. See
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error) {
-	from, fromNode := m.realInstance(instance)
-	if from == nil || from.Service == "" || len(from.Dials) == 0 {
+	from, fromNode, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.IncludeBroken)
+	if !ok || len(from.Dials) == 0 {
 		return nil, nil
 	}
 	out := map[string]render.Downstream{}
@@ -858,8 +864,8 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 		if err != nil {
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
-		to, toNode := m.realInstance(hop.Instance)
-		if to == nil || to.Service == "" {
+		to, toNode, ok := derive.ProgramAt(m.Data.Resolved, hop.Instance, resolve.IncludeBroken)
+		if !ok {
 			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)
 		}
 		addr, _, err := derive.ResolveAddress(m.Data.Inv, *from, fromNode, *to, toNode)
@@ -894,19 +900,12 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 	return out, nil
 }
 
-// realInstance finds an authored instance or override and its node.
-// Like InstanceByID, it retains broken nodes for diagnostic callers.
-func (m Renderer) realInstance(instance string) (*inventory.Instance, inventory.Node) {
-	inst, node, _ := m.Data.Resolved.Instance(instance, resolve.IncludeBroken)
-	return inst, node
-}
-
 // names is every network's name table and each container network's on
 // node, for the names template function. Rule 33 keeps a container
 // network's name from being a network's, so the two never share a key.
 func (m Renderer) names(node string) (map[string][]render.Name, error) {
 	fansOut := func(instance string) bool {
-		inst := m.InstanceByID(instance)
+		inst := m.programByID(instance)
 		return inst != nil && m.Data.Manifests[inst.Service].FansOut() && m.Data.Manifests[inst.Service].DispatchesBy() == confgen.DispatchName
 	}
 	tables, problems := derive.Names(m.Data.Resolved, fansOut)
@@ -935,7 +934,7 @@ func (m Renderer) names(node string) (map[string][]render.Name, error) {
 // publishedNamesFor is every name each of this instance's ports is
 // published at.
 func (m Renderer) publishedNamesFor(instance string) map[string][]string {
-	inst := m.InstanceByID(instance)
+	inst := m.programByID(instance)
 	if inst == nil {
 		return nil
 	}

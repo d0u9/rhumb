@@ -34,6 +34,14 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 			}
 			reverse[inst.ID] = oldID + inventory.QualifiedSep + local
 		}
+		for _, o := range node.Overrides {
+			local := inventory.LocalName(o.ID)
+			reverse[o.ID] = oldID + inventory.QualifiedSep + cmp.Or(renamed[local], local)
+		}
+		for _, p := range node.Processes {
+			local := inventory.LocalName(p.ID)
+			reverse[p.ID] = oldID + inventory.QualifiedSep + cmp.Or(renamed[local], local)
+		}
 	}
 	oldFacts := migrationPublishedFacts(before.Resolved, nil)
 	newFacts := migrationPublishedFacts(after.Resolved, reverse)
@@ -54,9 +62,7 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 		if item.Name == "" {
 			item.Name = old.name
 		}
-		if item.Service == "" {
-			item.Service = old.service
-		}
+		item.Service = cmp.Or(item.Service, old.service)
 		instance, port, _ := strings.Cut(key, ":")
 		item.Service += "/" + inventory.LocalName(instance)
 		item.Port = port
@@ -93,40 +99,62 @@ type migrationIngress struct{ route, node string }
 func migrationPublishedFacts(g *resolve.Graph, reverse map[string]string) map[string]migrationPublishedFact {
 	facts := map[string]migrationPublishedFact{}
 
-	for _, node := range g.Inventory().Nodes {
-		for _, inst := range node.Instances {
-			for portName, port := range inst.Ports {
-				if port.Published == "" {
+	add := func(node, id, service string, ports inventory.Ports) {
+		for portName, port := range ports {
+			if port.Published == "" {
+				continue
+			}
+			identity := id
+			if old := reverse[identity]; old != "" {
+				identity = old
+			}
+			fact := migrationPublishedFact{name: port.Published, host: node, service: service}
+			for routeName := range g.Inventory().Routes {
+				hops := g.Hops(routeName)
+				if len(hops) == 0 {
 					continue
 				}
-				identity := inst.ID
-				if old := reverse[identity]; old != "" {
-					identity = old
+				entry := hops[0]
+				if entry.Instance == "" {
+					continue // inventory validation reports malformed hops
 				}
-				fact := migrationPublishedFact{name: port.Published, host: node.ID, service: inst.Service}
-				for routeName := range g.Inventory().Routes {
-					hops := g.Hops(routeName)
-					if len(hops) == 0 {
-						continue
-					}
-					entry := hops[0]
-					if entry.Instance == "" {
-						continue // inventory validation reports malformed hops
-					}
-					for _, hop := range hops {
-						if hop.Instance != "" && hop.Instance == inst.ID && hop.Port == portName {
-							_, entryNode, _ := g.Instance(entry.Instance, resolve.IncludeBroken)
-							fact.ingress = append(fact.ingress, migrationIngress{route: routeName, node: entryNode.ID})
-							break
-						}
+				for _, hop := range hops {
+					if hop.Instance != "" && hop.Instance == id && hop.Port == portName {
+						entryNode := migrationEntryNode(g, entry.Instance)
+						fact.ingress = append(fact.ingress, migrationIngress{route: routeName, node: entryNode})
+						break
 					}
 				}
-				slices.SortFunc(fact.ingress, func(a, b migrationIngress) int { return cmp.Compare(a.route, b.route) })
-				facts[identity+":"+portName] = fact
 			}
+			slices.SortFunc(fact.ingress, func(a, b migrationIngress) int { return cmp.Compare(a.route, b.route) })
+			facts[identity+":"+portName] = fact
+		}
+	}
+	for _, node := range g.Inventory().Nodes {
+		for _, inst := range node.Instances {
+			add(node.ID, inst.ID, inst.Service, inst.Ports)
+		}
+		for _, override := range node.Overrides {
+			add(node.ID, override.ID, "", override.Ports)
+		}
+		for _, proc := range node.Processes {
+			add(node.ID, proc.ID, proc.Service, proc.Ports)
 		}
 	}
 	return facts
+}
+
+func migrationEntryNode(g *resolve.Graph, id string) string {
+	if _, node, ok := g.Instance(id, resolve.IncludeBroken); ok {
+		return node.ID
+	}
+	if _, node, ok := g.Override(id, resolve.IncludeBroken); ok {
+		return node.ID
+	}
+	if _, node, ok := g.Process(id, resolve.IncludeBroken); ok {
+		return node.ID
+	}
+	return ""
 }
 
 func migrationDNSAffected(old, new migrationPublishedFact, hadOld, hasNew bool, oldID, newID string, nodeChanged bool) bool {

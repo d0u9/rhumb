@@ -51,7 +51,7 @@ func Check(out io.Writer, global Settings) error {
 	problems = append(problems, inventory.BrokenFiles(l.Inv)...)
 	problems = append(problems, l.ServiceProblems...)
 	for _, n := range l.Inv.Nodes {
-		for _, inst := range n.Instances {
+		for inst := range n.Programs() {
 			if _, ok := l.Dockers[inst.Service]; ok && inst.Deploy != nil {
 				if err := confgen.CheckDeployKeys(fmt.Sprintf("instance %q", inst.ID), inst.Deploy); err != nil {
 					problems = append(problems, err.Error())

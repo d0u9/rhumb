@@ -41,7 +41,7 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 		if l.Network != "" && l.Network == m.Data.Inv.Universal {
 			peer.Published = m.publishedAt(l.To.Instance, l.To.Port)
 		}
-		to := m.InstanceByID(l.To.Instance)
+		to := m.programByID(l.To.Instance)
 		var toRole confgen.Manifest
 		if to != nil {
 			toRole = m.Data.Manifests[to.Service]
@@ -57,7 +57,7 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 		}
 
 		var wants confgen.UpstreamDecls
-		if from := m.InstanceByID(instance); from != nil {
+		if from := m.programByID(instance); from != nil {
 			if role := m.Data.Manifests[from.Service]; role.LinkFrom() {
 				wants = *role.Link.From
 			}
@@ -96,7 +96,7 @@ func (m Renderer) carriesOf(link string) []render.LinkMapping {
 			continue
 		}
 		entrance := render.LinkEndpoint{Instance: inventory.LocalName(mp.Entrance.Instance), Port: mp.Entrance.Port}
-		if inst := m.InstanceByID(mp.Entrance.Instance); inst != nil {
+		if inst := m.programByID(mp.Entrance.Instance); inst != nil {
 			p := inst.Ports[mp.Entrance.Port]
 			entrance.Number, entrance.Protocol = p.Number, p.ProtocolOr()
 			if m.Data.Manifests[inst.Service].Dispatch == confgen.DispatchName {
@@ -104,7 +104,7 @@ func (m Renderer) carriesOf(link string) []render.LinkMapping {
 			}
 		}
 		target := render.LinkEndpoint{Instance: inventory.LocalName(mp.Target.Instance), Port: mp.Target.Port, Number: mp.Port, Address: mp.Address}
-		if inst := m.InstanceByID(mp.Target.Instance); inst != nil {
+		if inst := m.programByID(mp.Target.Instance); inst != nil {
 			target.Protocol = inst.Ports[mp.Target.Port].ProtocolOr()
 		}
 		routes := make([]string, len(mp.Routes))

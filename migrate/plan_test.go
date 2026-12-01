@@ -143,9 +143,9 @@ instances:
       rss: rss-old:http # the reader
 `)
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
-	source := []inventory.Instance{{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-old:http"}}}
-	target := []inventory.Instance{{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-new:http"}}}
-	if err := m.patchInstances(source, target); err != nil {
+	source := inventory.Program{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-old:http"}}
+	target := inventory.Program{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-new:http"}}
+	if err := m.patchInstance(source, target); err != nil {
 		t.Fatal(err)
 	}
 	file := m.files["nodes/srv.yaml"]

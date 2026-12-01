@@ -5,6 +5,7 @@ import (
 
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -12,8 +13,8 @@ import (
 // on its own: its service's declarations decide what it is handed, as they
 // would for an instance that is its own process.
 func (m Renderer) memberFor(id string) (render.Member, error) {
-	inst, node := m.realInstance(id)
-	if inst == nil || inst.Service == "" {
+	inst, node, ok := m.Data.Resolved.Instance(id, resolve.IncludeBroken)
+	if !ok {
 		return render.Member{}, fmt.Errorf("process member %s: not found", id)
 	}
 	manifest, ok := m.Data.Manifests[inst.Service]

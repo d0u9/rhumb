@@ -60,15 +60,24 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 	for _, change := range instances {
 		renamed[change.From] = true
 	}
-	for _, inst := range oldNode.Instances {
-		if renamed[inst.ID] {
-			continue
+	note := func(id, path string) {
+		if renamed[id] {
+			return
 		}
 		for _, term := range slices.Sorted(maps.Keys(terms)) {
-			if strings.Contains(inst.ID, term) {
-				rep.InstanceIDs = append(rep.InstanceIDs, fmt.Sprintf("%s contains %s (%s)", mdCode(inst.ID), mdCode(term), mdCode(inst.Path)))
+			if strings.Contains(id, term) {
+				rep.InstanceIDs = append(rep.InstanceIDs, fmt.Sprintf("%s contains %s (%s)", mdCode(id), mdCode(term), mdCode(path)))
 			}
 		}
+	}
+	for _, inst := range oldNode.Instances {
+		note(inst.ID, inst.Path)
+	}
+	for _, override := range oldNode.Overrides {
+		note(override.ID, override.Path)
+	}
+	for _, proc := range oldNode.Processes {
+		note(proc.ID, proc.Path)
 	}
 	slices.Sort(rep.InstanceIDs)
 	return nil

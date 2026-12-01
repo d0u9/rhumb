@@ -13,13 +13,12 @@ func TestMigrationNodeRenameRequalifiesProcessMembers(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-2", Instances: []inventory.Instance{
 		{ID: "node-1/app-a", Name: "app-a", Process: "program-a"},
 		{ID: "node-1/app-b", Name: "app-b", Process: "program-a"},
-		{ID: "node-1/program-a", Name: "program-a", Members: members},
-	}}}}
+	}, Processes: []inventory.Process{{Program: inventory.Program{ID: "node-1/program-a", Name: "program-a"}, Members: members}}}}}
 	g := resolve.Resolve(inv)
 	if err := renameMigrationNode(inv, g, 0, "node-1", "node-2"); err != nil {
 		t.Fatal(err)
 	}
-	process := inv.Nodes[0].Instances[2]
+	process := inv.Nodes[0].Processes[0]
 	if !slices.Equal(process.Members, []string{"node-2/app-a", "node-2/app-b"}) {
 		t.Fatalf("renamed process references old members: %v", process.Members)
 	}
@@ -41,8 +40,7 @@ func TestMigrationInstanceRenameUpdatesProcessMembers(t *testing.T) {
 				{ID: targetNode, Instances: []inventory.Instance{
 					{ID: "node-1/app-a", Name: "app-a", Service: "example", Process: "program-a"},
 					{ID: "node-1/app-b", Name: "app-b", Service: "example", Process: "program-a"},
-					{ID: "node-1/program-a", Name: "program-a", Service: "example", Members: members},
-				}},
+				}, Processes: []inventory.Process{{Program: inventory.Program{ID: "node-1/program-a", Name: "program-a", Service: "example"}, Members: members}}},
 				{ID: "node-3", Instances: []inventory.Instance{{ID: "node-3/client", Dials: dials}}},
 			}, Routes: map[string]inventory.Route{"entry": {Hops: hops}}}
 			g := resolve.Resolve(inv)
@@ -53,7 +51,7 @@ func TestMigrationInstanceRenameUpdatesProcessMembers(t *testing.T) {
 			if _, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "app-a", To: "app-c"}}); err != nil {
 				t.Fatal(err)
 			}
-			process := inv.Nodes[0].Instances[2]
+			process := inv.Nodes[0].Processes[0]
 			if !slices.Equal(process.Members, []string{targetNode + "/app-c", targetNode + "/app-b"}) {
 				t.Fatalf("process references stale members: %v", process.Members)
 			}

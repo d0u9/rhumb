@@ -43,7 +43,7 @@ func (v dockerView) str(s string) (string, error) {
 
 // containerFor resolves instance's container from its service's docker.yaml
 // and fills files' places and ports' transports.
-func (m Renderer) containerFor(instance string, inst inventory.Instance, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
+func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}

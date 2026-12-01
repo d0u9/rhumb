@@ -62,17 +62,19 @@ type Mapping struct {
 // are reached is the same question either way.
 func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 	inv := g.Inventory()
-	inst, node, ok := g.Instance(instance, resolve.SkipBroken)
-	if !ok || len(inst.Ports) == 0 {
-		return nil
-	}
-	// A process publishes what its members do: each port is one member's.
-	if len(inst.Members) > 0 {
+	if proc, _, ok := g.Process(instance, resolve.SkipBroken); ok {
+		if len(proc.Ports) == 0 {
+			return nil
+		}
 		out := map[string]Mapping{}
-		for _, member := range inst.Members {
+		for _, member := range proc.Members {
 			maps.Copy(out, m.Mappings(g, member))
 		}
 		return out
+	}
+	inst, node, ok := routeProgram(g, instance, resolve.SkipBroken)
+	if !ok || len(inst.Ports) == 0 {
+		return nil
 	}
 
 	// Which node each edge leaves from: the hop's own instance for an edge
@@ -108,7 +110,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 			dialer := e.DialerOr()
 			at, derived := nodeOf[dialer]
 			if !derived {
-				_, n, _ := g.Instance(dialer, resolve.SkipBroken)
+				_, n, _ := routeProgram(g, dialer, resolve.SkipBroken)
 				at = n.ID
 			}
 			if at == node.ID {

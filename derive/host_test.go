@@ -23,7 +23,7 @@ func TestHostDerivedNetworkValues(t *testing.T) {
 		t.Fatalf("reservation: %v", rows)
 	}
 	caller := inventory.Node{ID: "caller", Reaches: []string{"home"}}
-	address, network, err := ResolveAddress(inv, inventory.Instance{}, caller, inst, inv.Nodes[0])
+	address, network, err := ResolveAddress(inv, inventory.Program{}, caller, inst.Program, inv.Nodes[0])
 	if err != nil || address != "10.0.0.10" || network != "home" {
 		t.Fatalf("dial: %s %s %v", address, network, err)
 	}

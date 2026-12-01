@@ -242,8 +242,8 @@ func TestValidateContainerAddressConflictOncePerOwner(t *testing.T) {
 					Runtime: inventory.RuntimeDocker, Containers: map[string]string{"apps": address}}
 			}
 			inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1",
-				Processes:  map[string]inventory.Process{"program-a": {Service: "example"}},
-				Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "2001:db8::/64"}},
+				ProcessDecls: map[string]inventory.ProcessDecl{"program-a": {Service: "example"}},
+				Containers:   []inventory.ContainerNetwork{{Name: "apps", Subnet: "2001:db8::/64"}},
 				Instances: []inventory.Instance{
 					instance(independent, "", "2001:db8::5"),
 					instance("app-a", "program-a", "2001:db8::5"),
@@ -272,7 +272,7 @@ func TestValidateProcessAddressOwnershipBoundaries(t *testing.T) {
 			}
 		}, 0, nil},
 		{"undeclared process cannot merge claims", func(inv *inventory.Root) {
-			inv.Nodes[0].Processes = nil
+			inv.Nodes[0].ProcessDecls = nil
 		}, 3, []string{"both hold", `process "program-a" is not one of`}},
 		{"second network address mismatch", func(inv *inventory.Root) {
 			n := &inv.Nodes[0]
@@ -281,7 +281,7 @@ func TestValidateProcessAddressOwnershipBoundaries(t *testing.T) {
 			n.Instances[1].Containers["jobs"] = "10.0.1.6"
 		}, 1, []string{"differ in container addresses"}},
 		{"distinct processes still conflict", func(inv *inventory.Root) {
-			inv.Nodes[0].Processes["program-b"] = inventory.Process{Service: "example"}
+			inv.Nodes[0].ProcessDecls["program-b"] = inventory.ProcessDecl{Service: "example"}
 			inv.Nodes[0].Instances[1].Process = "program-b"
 		}, 1, []string{"both hold", "node-1/program-a", "node-1/program-b"}},
 		{"same local process name on another node", func(inv *inventory.Root) {
@@ -295,8 +295,8 @@ func TestValidateProcessAddressOwnershipBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1",
-				Processes:  map[string]inventory.Process{"program-a": {Service: "example"}},
-				Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "10.0.0.0/24"}},
+				ProcessDecls: map[string]inventory.ProcessDecl{"program-a": {Service: "example"}},
+				Containers:   []inventory.ContainerNetwork{{Name: "apps", Subnet: "10.0.0.0/24"}},
 			}}}
 			for _, name := range []string{"app-a", "app-b"} {
 				inv.Nodes[0].Instances = append(inv.Nodes[0].Instances, inventory.Instance{ID: "node-1/" + name,

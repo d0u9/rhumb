@@ -25,10 +25,10 @@ func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	if m.InstanceByID(instance) == nil {
+	if m.programByID(instance) == nil {
 		return m.profileManifest(instance, t, files)
 	}
-	inst := m.InstanceByID(instance)
+	inst := m.programByID(instance)
 	if inst == nil {
 		return nil, nil
 	}

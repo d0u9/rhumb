@@ -24,6 +24,9 @@ func renameMigrationPublished(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 	for _, change := range changes {
 		i, ok := migrationAuthoredPosition(g, sourceNode, change.Instance)
 		if !ok {
+			if p, _, found := g.Process(sourceNode+inventory.QualifiedSep+change.Instance, resolve.IncludeBroken); found && p.HasService() {
+				return nil, fmt.Errorf("instance %q has no published name on port %q", change.Instance, change.Port)
+			}
 			return nil, fmt.Errorf("node %q has no authored instance %q", node.ID, change.Instance)
 		}
 		inst := &node.Instances[i]

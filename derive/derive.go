@@ -286,7 +286,7 @@ func overlay(over, base map[string]any) map[string]any {
 // keeps that report reachable.
 func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[string]confgen.Manifest) resolve.Hop {
 	for i+1 < len(hops) {
-		inst, _, ok := g.Instance(hops[i].Instance, resolve.SkipBroken)
+		inst, _, ok := routeProgram(g, hops[i].Instance, resolve.SkipBroken)
 		if !ok || manifests[inst.Service].Terminates() {
 			return hops[i]
 		}
@@ -298,7 +298,7 @@ func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[
 // forwards reports whether an instance's service moves bytes through without
 // terminating them.
 func forwards(instance string, g *resolve.Graph, manifests map[string]confgen.Manifest) bool {
-	inst, _, ok := g.Instance(instance, resolve.SkipBroken)
+	inst, _, ok := routeProgram(g, instance, resolve.SkipBroken)
 	if !ok {
 		return false
 	}
@@ -307,7 +307,7 @@ func forwards(instance string, g *resolve.Graph, manifests map[string]confgen.Ma
 
 type instanceRef struct {
 	node inventory.Node
-	inst inventory.Instance
+	inst inventory.Program
 }
 
 // Derive computes export instances, edges and grants from an inventory
@@ -349,7 +349,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				return nil, err
 			}
 			entryHop := routeHops[0]
-			entry, entryNode, ok := g.Instance(entryHop.Instance, resolve.SkipBroken)
+			entry, entryNode, ok := routeProgram(g, entryHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
@@ -359,7 +359,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 			// the file this person is given is written for the service that
 			// ends the chain, in the format that service offers.
 			terminalHop := terminalHopFrom(routeHops, 0, g, manifests)
-			terminal, _, ok := g.Instance(terminalHop.Instance, resolve.SkipBroken)
+			terminal, _, ok := routeProgram(g, terminalHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
@@ -558,8 +558,8 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 			if err := g.EdgeError(routeName, i); err != nil {
 				return nil, err
 			}
-			from, fromNode, _ := g.Instance(hops[i].Instance, resolve.SkipBroken)
-			to, toNode, _ := g.Instance(hops[i+1].Instance, resolve.SkipBroken)
+			from, fromNode, _ := routeProgram(g, hops[i].Instance, resolve.SkipBroken)
+			to, toNode, _ := routeProgram(g, hops[i+1].Instance, resolve.SkipBroken)
 			port := to.Ports[hops[i+1].Port]
 			link, far, err := links.riding(hops[i].Instance, toNode.ID, g)
 			if err != nil {
@@ -597,11 +597,11 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				continue
 			}
 			var terminalService string
-			if inst, _, ok := g.Instance(terminal.Instance, resolve.SkipBroken); ok {
+			if inst, _, ok := routeProgram(g, terminal.Instance, resolve.SkipBroken); ok {
 				terminalService = inst.Service
 			}
 			m.Grants = append(m.Grants, Grant{
-				Principal: upstreamPrincipal(inv, *from, manifests[terminalService]),
+				Principal: upstreamPrincipal(g, *from, manifests[terminalService]),
 				Instance:  terminal.Instance,
 				Port:      terminal.Port,
 			})
@@ -619,15 +619,40 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 
 // exportOverride finds a pinned export on its owning node. Direct inventory
 // callers can supply local IDs, whereas inventory.Load qualifies them.
-func exportOverride(g *resolve.Graph, node, id string) *inventory.Instance {
-	inst, owner, ok := g.Instance(node+inventory.QualifiedSep+id, resolve.SkipBroken)
+func exportOverride(g *resolve.Graph, node, id string) *inventory.Override {
+	override, owner, ok := g.Override(node+inventory.QualifiedSep+id, resolve.SkipBroken)
 	if !ok {
-		inst, owner, ok = g.Instance(id, resolve.SkipBroken)
+		override, owner, ok = g.Override(id, resolve.SkipBroken)
 	}
 	if ok && owner.ID == node {
-		return inst
+		return override
 	}
 	return nil
+}
+
+// ProgramAt reads the runtime shared by instances and declared processes.
+func ProgramAt(g *resolve.Graph, id string, policy resolve.BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
+	if inst, node, ok := g.Instance(id, policy); ok {
+		return &inst.Program, node, true
+	}
+	if proc, node, ok := g.Process(id, policy); ok && proc.HasService() {
+		return &proc.Program, node, true
+	}
+	return nil, inventory.Node{}, false
+}
+
+func routeProgram(g *resolve.Graph, id string, policy resolve.BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
+	if p, node, ok := ProgramAt(g, id, policy); ok {
+		return p, node, true
+	}
+	if o, node, ok := g.Override(id, policy); ok {
+		p := o.Pinned()
+		return &p, node, true
+	}
+	if p, node, ok := g.Process(id, policy); ok {
+		return &p.Program, node, true
+	}
+	return nil, inventory.Node{}, false
 }
 
 // upstreamPrincipal is the account an authored instance uses at its next
@@ -635,10 +660,10 @@ func exportOverride(g *resolve.Graph, node, id string) *inventory.Instance {
 // binding instead selects an already-authorised user's default credential;
 // validation reports an unknown or unauthorised name, while this safe fallback
 // keeps derivation available so the full check report can still be produced.
-func upstreamPrincipal(inv *inventory.Root, inst inventory.Instance, terminal confgen.Manifest) Principal {
-	if inst.Principal != "" {
-		if user, ok := inv.Users[inst.Principal]; ok {
-			return credentialPrincipal(user, inst.Principal, inventory.DefaultCredential, terminal)
+func upstreamPrincipal(g *resolve.Graph, inst inventory.Program, terminal confgen.Manifest) Principal {
+	if authored, _, ok := g.Instance(inst.ID, resolve.SkipBroken); ok && authored.Principal != "" {
+		if user, ok := g.Inventory().Users[authored.Principal]; ok {
+			return credentialPrincipal(user, authored.Principal, inventory.DefaultCredential, terminal)
 		}
 	}
 	return Principal{

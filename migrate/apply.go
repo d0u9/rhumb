@@ -450,13 +450,12 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		}
 	}
 	instanceNames := map[string]string{}
-	prefix := node.ID + inventory.QualifiedSep
 	for _, change := range instances {
 		instanceNames[change.From] = change.To
-		if _, _, present := l.Resolved.Instance(prefix+change.From, resolve.IncludeBroken); present {
+		if migrationHasInstance(l.Resolved, node.ID, change.From) {
 			return false, nil
 		}
-		if _, _, present := l.Resolved.Instance(prefix+change.To, resolve.IncludeBroken); !present {
+		if !migrationHasInstance(l.Resolved, node.ID, change.To) {
 			return false, nil
 		}
 	}
@@ -473,10 +472,23 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 		if renamed := instanceNames[instanceID]; renamed != "" {
 			instanceID = renamed
 		}
-		inst, _, present := l.Resolved.Instance(prefix+instanceID, resolve.IncludeBroken)
-		if !present || inst.Ports[change.Port].Published != change.To {
+		id := node.ID + inventory.QualifiedSep + instanceID
+		if !migrationPublishedApplied(l.Resolved, id, change) {
 			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func migrationPublishedApplied(g *resolve.Graph, id string, change PublishedChange) bool {
+	if i, _, ok := g.Instance(id, resolve.IncludeBroken); ok {
+		return i.Ports[change.Port].Published == change.To
+	}
+	if o, _, ok := g.Override(id, resolve.IncludeBroken); ok {
+		return o.Ports[change.Port].Published == change.To
+	}
+	if p, _, ok := g.Process(id, resolve.IncludeBroken); ok {
+		return p.Ports[change.Port].Published == change.To
+	}
+	return false
 }

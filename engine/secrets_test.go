@@ -259,7 +259,7 @@ func TestSelfSecretsTreeOrder(t *testing.T) {
 	}}
 	inst := inventory.Instance{ID: "node-1/app", Self: map[string][]string{"plain": nil, "record": nil, "set": {"bob", "alice"}}}
 	var got []string
-	for _, p := range SelfSecrets(manifest, "node-2/app", inst) {
+	for _, p := range SelfSecrets(manifest, "node-2/app", inst.Program) {
 		got = append(got, filepath.ToSlash(p.String()))
 	}
 	want := []string{"node-2/app/self/plain", "node-2/app/self/record/name", "node-2/app/self/record/password", "node-2/app/self/set/alice", "node-2/app/self/set/bob"}
