@@ -2,13 +2,156 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
 )
+
+type hostRuntime struct{}
+
+func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options) error {
+	platform := platformFor(m, opt)
+	mgr, err := managerFor(platform)
+	if err != nil {
+		return err
+	}
+	svc, err := LoadService(m.Service, opt.Services)
+	if err != nil {
+		return err
+	}
+	if err := mgr.check(svc, platform); err != nil {
+		return fmt.Errorf("service %q: %w", m.Service, err)
+	}
+	download := downloadFor(m, opt)
+	source := svc.Source()
+	if source == SourceRelease && opt.Binary == "" && download == DownloadInstall {
+		source = sourceReleaseOnMachine
+		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
+			return err
+		}
+	}
+	label := Label(m, opt.LabelPrefix)
+	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
+		return err
+	}
+
+	if err := stageHostFiles(m, src, dst, opt.Services); err != nil {
+		return err
+	}
+	bin := filepath.Join(dst, "bin", svc.Binary.Name)
+	switch {
+	case opt.Binary != "":
+		source = SourceRelease // carried in the bundle like a release
+		err = copyFile(opt.Binary, bin, 0o755)
+	case source == SourceRelease && download == DownloadBuild:
+		err = fetch(svc, platform, bin)
+	case source == SourceRelease:
+		err = fmt.Errorf("download %q is not %s or %s", download, DownloadBuild, DownloadInstall)
+	}
+	if err != nil {
+		return err
+	}
+	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, opt.Tool, mgr))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
+}
+
+// platformFor is the GOOS/GOARCH a host bundle is for: the builder's
+// choice, else the node's, else the building machine's.
+func platformFor(m bundle.Manifest, opt Options) string {
+	return cmp.Or(opt.Platform, m.Platform, runtime.GOOS+"/"+runtime.GOARCH)
+}
+
+// downloadFor is when a release is downloaded: the builder's choice, else
+// the node's, else on the machine.
+func downloadFor(m bundle.Manifest, opt Options) string {
+	return cmp.Or(opt.Download, m.Download, DownloadInstall)
+}
+
+func stageHostFiles(m bundle.Manifest, src, dst, services string) error {
+	for _, d := range []string{"bin", "conf"} {
+		if err := os.RemoveAll(filepath.Join(dst, d)); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dst, "conf"), 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dst, "bin"), 0o755); err != nil {
+		return err
+	}
+	for _, f := range m.Files {
+		mode := os.FileMode(0o600)
+		if f.Executable {
+			mode = 0o700
+		}
+		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, "conf", f.Path), mode); err != nil {
+			return err
+		}
+	}
+	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
+		return err
+	}
+	ships, err := shipped(m.Service, services)
+	if err != nil {
+		return err
+	}
+	for name, data := range ships {
+		if err := os.WriteFile(filepath.Join(dst, "bin", name), data, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
+	var d Description
+	d.Platform = platformFor(m, opt)
+	mgr, err := managerFor(d.Platform)
+	if err != nil {
+		d.Err = err
+		return d
+	}
+	d.Manager = mgr.name(Service{})
+	svc, err := LoadService(m.Service, opt.Services)
+	if err != nil {
+		d.Err = err
+		return d
+	}
+	d.Manager = mgr.name(svc)
+	if err := mgr.check(svc, d.Platform); err != nil {
+		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
+	}
+	switch {
+	case opt.Binary != "":
+		d.Binary = "local " + opt.Binary
+	case svc.Binary.Release != nil:
+		r := svc.Binary.Release
+		d.Binary = svc.Binary.Name + " " + r.Version + " release, downloaded "
+		if downloadFor(m, opt) != DownloadBuild {
+			d.Binary += "on the machine"
+		} else {
+			d.Binary += "now"
+		}
+		if _, err := r.URLFor(d.Platform); err != nil && d.Err == nil {
+			d.Err = err
+		}
+	case svc.Binary.Apt != "":
+		d.Binary = "apt package " + svc.Binary.Apt
+	case svc.Binary.Path != "":
+		d.Binary = svc.Binary.Path + " on the machine"
+	}
+	return d
+}
 
 // manager is a host service manager: everything that differs between the
 // systems a host bundle registers with. Each lives in its own file; generic

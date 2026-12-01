@@ -22,48 +22,9 @@ type Description struct {
 // Describe says what Build would make of the instance m with opt, without
 // reading or writing anything but the service definitions.
 func Describe(m bundle.Manifest, opt Options) Description {
-	if m.Container != nil {
-		return Description{Manager: "docker compose"}
-	}
-	var d Description
-	if m.Runtime != "host" {
-		d.Err = fmt.Errorf("runs in %s, and its service holds no docker.yaml", m.Runtime)
-		return d
-	}
-	d.Platform = platformFor(m, opt)
-	mgr, err := managerFor(d.Platform)
+	rt, err := runtimeFor(m)
 	if err != nil {
-		d.Err = err
-		return d
+		return Description{Err: fmt.Errorf("runs in %s, and %w", m.Runtime, err)}
 	}
-	d.Manager = mgr.name(Service{})
-	svc, err := LoadService(m.Service, opt.Services)
-	if err != nil {
-		d.Err = err
-		return d
-	}
-	d.Manager = mgr.name(svc)
-	if err := mgr.check(svc, d.Platform); err != nil {
-		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
-	}
-	switch {
-	case opt.Binary != "":
-		d.Binary = "local " + opt.Binary
-	case svc.Binary.Release != nil:
-		r := svc.Binary.Release
-		d.Binary = svc.Binary.Name + " " + r.Version + " release, downloaded "
-		if downloadFor(m, opt) != DownloadBuild {
-			d.Binary += "on the machine"
-		} else {
-			d.Binary += "now"
-		}
-		if _, err := r.URLFor(d.Platform); err != nil && d.Err == nil {
-			d.Err = err
-		}
-	case svc.Binary.Apt != "":
-		d.Binary = "apt package " + svc.Binary.Apt
-	case svc.Binary.Path != "":
-		d.Binary = svc.Binary.Path + " on the machine"
-	}
-	return d
+	return rt.describe(m, opt)
 }

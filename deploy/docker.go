@@ -17,6 +17,16 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 )
 
+type containerRuntime struct{}
+
+func (containerRuntime) build(m bundle.Manifest, src, dst string, opt Options) error {
+	return buildDocker(m, src, dst, opt.LabelPrefix, opt.Tool, opt.Relabel)
+}
+
+func (containerRuntime) describe(bundle.Manifest, Options) Description {
+	return Description{Manager: "docker compose"}
+}
+
 // Compose is the compose file of a containerised instance: one project, one
 // service, joined to networks that exist outside it. Every container rhumb
 // starts is written this way, so a service's own knowledge is only what its
@@ -114,6 +124,44 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 	if c == nil {
 		return nil, fmt.Errorf("%s/%s: the manifest has no container", m.Node, m.Instance)
 	}
+	svc := composeService(c)
+	if volumes := composeVolumes(c); len(volumes) > 0 {
+		svc["volumes"] = volumes
+	}
+	ports, err := composePorts(m)
+	if err != nil {
+		return nil, err
+	}
+	if len(ports) > 0 {
+		svc["ports"] = ports
+	}
+	joins, networks := composeNetworks(m)
+	if len(joins) > 0 {
+		svc["networks"] = joins
+	}
+
+	for k, v := range c.Privileges {
+		if _, taken := svc[k]; taken {
+			return nil, fmt.Errorf("%s/%s: privilege %s is a key rhumb writes", m.Node, m.Instance, k)
+		}
+		svc[k] = v
+	}
+
+	doc := map[string]any{"services": map[string]any{c.Name: svc}}
+	if len(networks) > 0 {
+		doc["networks"] = networks
+	}
+	if len(c.Volumes) > 0 {
+		named := make(map[string]any, len(c.Volumes))
+		for name := range c.Volumes {
+			named[name] = map[string]any{}
+		}
+		doc["volumes"] = named
+	}
+	return doc, nil
+}
+
+func composeService(c *bundle.Container) map[string]any {
 	svc := map[string]any{
 		"container_name": c.Name,
 		"hostname":       c.Hostname,
@@ -139,6 +187,10 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		svc["environment"] = c.Environment
 	}
 
+	return svc
+}
+
+func composeVolumes(c *bundle.Container) []any {
 	var volumes []any
 	for _, mt := range c.Mounts {
 		v := map[string]any{"type": "bind", "source": mt.Source, "target": mt.Target}
@@ -153,10 +205,10 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 	for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {
 		volumes = append(volumes, map[string]any{"type": "volume", "source": name, "target": c.Volumes[name]})
 	}
-	if len(volumes) > 0 {
-		svc["volumes"] = volumes
-	}
+	return volumes
+}
 
+func composePorts(m bundle.Manifest) ([]string, error) {
 	var ports []string
 	for _, p := range m.Ports {
 		host := p.Port
@@ -178,10 +230,10 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 			}
 		}
 	}
-	if len(ports) > 0 {
-		svc["ports"] = ports
-	}
+	return ports, nil
+}
 
+func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 	joins := map[string]any{}
 	networks := map[string]any{}
 	for _, n := range m.Networks {
@@ -192,29 +244,7 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		joins[n.Name] = join
 		networks[n.Name] = map[string]any{"external": true, "name": n.Name}
 	}
-	if len(joins) > 0 {
-		svc["networks"] = joins
-	}
-
-	for k, v := range c.Privileges {
-		if _, taken := svc[k]; taken {
-			return nil, fmt.Errorf("%s/%s: privilege %s is a key rhumb writes", m.Node, m.Instance, k)
-		}
-		svc[k] = v
-	}
-
-	doc := map[string]any{"services": map[string]any{c.Name: svc}}
-	if len(networks) > 0 {
-		doc["networks"] = networks
-	}
-	if len(c.Volumes) > 0 {
-		named := map[string]any{}
-		for name := range c.Volumes {
-			named[name] = map[string]any{}
-		}
-		doc["volumes"] = named
-	}
-	return doc, nil
+	return joins, networks
 }
 
 // buildDocker writes the bundle of a containerised instance: its files, the

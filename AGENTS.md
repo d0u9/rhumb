@@ -183,7 +183,9 @@ does not follow one yet, "Known violations" says so.
 
 ## Host service managers — mandatory
 
-The worked example of a strategy with a registry.
+`runtimeFor` in `deploy/runtime.go` selects `hostRuntime` or
+`containerRuntime`. The host runtime uses `managerFor` to select systemd
+or launchd.
 
 - `deploy/host.go` holds the internal manager interface, `managerFor`,
   shared `hostCtl` data and shell template blocks: `requires`, `notice`,
@@ -197,8 +199,8 @@ The worked example of a strategy with a registry.
   `deploy/boundary_test.go`; move code instead of weakening the guard.
 - Refusals are defined once, in each manager's `check`; Build and Describe
   call it and agree.
-- Container bundles are not host managers; their code is `deploy/docker.go`
-  and `deploy/ctl.go`.
+- `containerRuntime` builds and describes Compose bundles in
+  `deploy/docker.go`, with control script support in `deploy/ctl.go`.
 
 ## Configuration, secrets and output
 
@@ -252,8 +254,6 @@ in the change that fixes it.
 
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
-- `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
-  runtime interface.
 - `validate.Validate` is one 1,180-line function holding every numbered
   rule.
 - `render`'s `flatnames` calls `derive.FlattenNames` while a template
@@ -280,6 +280,6 @@ in the change that fixes it.
 - `docs/inventory.md` and `docs/export.md` keep the original build plan
   under "Milestones", and "Boundaries" denies the `published` list the
   same page documents.
-- 24 functions exceed 80 lines; the longest are `validate.Validate`
+- 22 functions exceed 80 lines; the longest are `validate.Validate`
   and `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -121,99 +119,12 @@ func Build(src, dst string, opt Options) error {
 	if opt.InstallRoot != "" && !path.IsAbs(opt.InstallRoot) {
 		return fmt.Errorf("install root %q is not absolute", opt.InstallRoot)
 	}
-	if m.Container != nil {
-		return buildDocker(m, src, dst, prefix, tool, opt.Relabel)
-	}
-	if m.Runtime != "host" {
-		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: its service holds no docker.yaml", m.Node, m.Instance, m.Runtime)
-	}
-	platform := platformFor(m, opt)
-	mgr, err := managerFor(platform)
+	rt, err := runtimeFor(m)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
 	}
-	svc, err := LoadService(m.Service, opt.Services)
-	if err != nil {
-		return err
-	}
-	if err := mgr.check(svc, platform); err != nil {
-		return fmt.Errorf("service %q: %w", m.Service, err)
-	}
-	download := downloadFor(m, opt)
-	source := svc.Source()
-	if source == SourceRelease && opt.Binary == "" && download == DownloadInstall {
-		source = sourceReleaseOnMachine
-		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
-			return err
-		}
-	}
-	label := Label(m, prefix)
-	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
-		return err
-	}
-
-	for _, d := range []string{"bin", "conf"} {
-		if err := os.RemoveAll(filepath.Join(dst, d)); err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(filepath.Join(dst, "conf"), 0o700); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(dst, "bin"), 0o755); err != nil {
-		return err
-	}
-	for _, f := range m.Files {
-		mode := os.FileMode(0o600)
-		if f.Executable {
-			mode = 0o700
-		}
-		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, "conf", f.Path), mode); err != nil {
-			return err
-		}
-	}
-	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
-		return err
-	}
-	ships, err := shipped(m.Service, opt.Services)
-	if err != nil {
-		return err
-	}
-	for name, data := range ships {
-		if err := os.WriteFile(filepath.Join(dst, "bin", name), data, 0o755); err != nil {
-			return err
-		}
-	}
-	bin := filepath.Join(dst, "bin", svc.Binary.Name)
-	switch {
-	case opt.Binary != "":
-		source = SourceRelease // carried in the bundle like a release
-		err = copyFile(opt.Binary, bin, 0o755)
-	case source == SourceRelease && download == DownloadBuild:
-		err = fetch(svc, platform, bin)
-	case source == SourceRelease:
-		err = fmt.Errorf("download %q is not %s or %s", download, DownloadBuild, DownloadInstall)
-	}
-	if err != nil {
-		return err
-	}
-	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr))
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
-}
-
-// platformFor is the GOOS/GOARCH a host bundle is for: the builder's
-// choice, else the node's, else the building machine's.
-func platformFor(m bundle.Manifest, opt Options) string {
-	return cmp.Or(opt.Platform, m.Platform, runtime.GOOS+"/"+runtime.GOARCH)
-}
-
-// downloadFor is when a release is downloaded: the builder's choice, else
-// the node's, else on the machine.
-func downloadFor(m bundle.Manifest, opt Options) string {
-	return cmp.Or(opt.Download, m.Download, DownloadInstall)
+	opt.LabelPrefix, opt.Tool = prefix, tool
+	return rt.build(m, src, dst, opt)
 }
 
 // checkReplace refuses to build into dst when its ctl is another bundle's.

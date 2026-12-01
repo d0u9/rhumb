@@ -36,3 +36,21 @@ func TestHostManagerBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestBundleRuntimeBoundary(t *testing.T) {
+	for _, name := range []string{"build.go", "describe.go"} {
+		t.Run(name, func(t *testing.T) {
+			set := token.NewFileSet()
+			file, err := parser.ParseFile(set, name, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Container" {
+					t.Errorf("%s: bundle runtime selection belongs in runtimeFor", set.Position(sel.Pos()))
+				}
+				return true
+			})
+		})
+	}
+}
