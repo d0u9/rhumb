@@ -79,7 +79,8 @@ named where one exists; a missing guard is not permission.
   writes nothing into the inventory; `engine/authored_test.go` checks
   that loading leaves each golden root's inventory as read.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
-  imports only `confgen`, for value shapes. Guarded.
+  imports only `confgen`, for value shapes, and `publish`, to create files.
+  Guarded.
 - `validate` reports problems in an inventory and its derivation.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
@@ -272,8 +273,9 @@ in the change that fixes it.
   `resolve.ReferenceKinds`.
 - An instance's render context is assembled twice: `render.Input` in
   `RenderTarget` and `render.Member` in `memberFor`, the latter a subset.
-- `secretstore.Generate` writes secrets with `os.Stat` then
-  `os.WriteFile`, not `publish.Create`.
+- `secretstore.Mv` checks the target with `os.Stat` before `os.Rename`;
+  a target appearing in between is overwritten. A no-replace rename needs
+  per-platform syscalls.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.

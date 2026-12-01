@@ -14,6 +14,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/publish"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -163,7 +164,9 @@ func applyMigrationSecretCopies(root string, copies []migrationSecretCopy) error
 		if err := makeMigrationSecretParents(root, filepath.Dir(copy.to)); err != nil {
 			return err
 		}
-		if err := writeMigrationFile(path, data, 0o600, true); err != nil {
+		// Published whole or not at all: a crash leaves no truncated secret
+		// at the destination for a later run to take as already copied.
+		if err := publish.Create(path, data, 0o600, 0o700); err != nil {
 			return fmt.Errorf("copying secret %s: %w", copy.to, err)
 		}
 		readback, err := readMigrationSecret(root, copy.to)

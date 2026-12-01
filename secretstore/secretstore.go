@@ -9,6 +9,7 @@ package secretstore
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/publish"
 )
 
 // SelfPort is the reserved port segment an instance's own secrets sit under,
@@ -195,17 +197,14 @@ func Generate(root string, missing []Path, shape func(Path) (confgen.Secret, boo
 			continue
 		}
 		full := filepath.Join(root, p.String())
-		if _, err := os.Stat(full); err == nil {
-			return fmt.Errorf("secretstore: %s already exists, refusing to overwrite", full)
-		}
 		value, err := generateValue(spec)
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			return fmt.Errorf("secretstore: %w", err)
-		}
-		if err := os.WriteFile(full, []byte(value), 0o600); err != nil {
+		if err := publish.Create(full, []byte(value), 0o600, 0o700); err != nil {
+			if errors.Is(err, publish.ErrExists) {
+				return fmt.Errorf("secretstore: %s already exists, refusing to overwrite", full)
+			}
 			return fmt.Errorf("secretstore: writing %s: %w", full, err)
 		}
 	}

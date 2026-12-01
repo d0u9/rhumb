@@ -82,7 +82,8 @@ func TestInit_NeverOverwrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := filepath.Join(root, inventory.UsersFilename)
-	if err := os.WriteFile(mine, []byte("users: {dana: {access: []}}\n"), 0o644); err != nil {
+	const original = "users: {dana: {access: []}}\n"
+	if err := os.WriteFile(mine, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -95,7 +96,7 @@ func TestInit_NeverOverwrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(kept), "dana") {
+	if string(kept) != original {
 		t.Fatalf("users.yaml = %q, want the file that was already there", kept)
 	}
 	if !strings.Contains(out.String(), "kept   "+mine) {

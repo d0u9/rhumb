@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/publish"
 )
 
 // Init runs `rhumb init [<dir>] [--secrets <dir>] [--gitignore]`.
@@ -59,14 +59,11 @@ func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, gl
 
 	var written, kept []string
 	for _, path := range paths {
-		if _, err := os.Stat(path); err == nil {
-			kept = append(kept, path)
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(planned[path]), 0o644); err != nil {
+		if err := publish.Create(path, []byte(planned[path]), 0o644, 0o755); err != nil {
+			if errors.Is(err, publish.ErrExists) {
+				kept = append(kept, path)
+				continue
+			}
 			return err
 		}
 		written = append(written, path)

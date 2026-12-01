@@ -1,6 +1,8 @@
 package secretstore_test
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,9 +85,22 @@ func TestSync_MissingAndGenerate(t *testing.T) {
 		t.Fatal("generated secret is empty")
 	}
 
-	// Generate refuses to overwrite.
-	if err := engine.GenerateSecrets(root, res.Missing, graph, manifests); err == nil {
-		t.Fatal("Generate: want an error the second time, the file already exists")
+	for path, want := range map[string]fs.FileMode{full: 0o600, filepath.Dir(full): 0o700} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %04o, want %04o", path, got, want)
+		}
+	}
+
+	wantErr := "secretstore: " + full + " already exists, refusing to overwrite"
+	if err := engine.GenerateSecrets(root, res.Missing, graph, manifests); err == nil || err.Error() != wantErr {
+		t.Fatalf("Generate error = %v, want %q", err, wantErr)
+	}
+	if got, err := os.ReadFile(full); err != nil || !bytes.Equal(data, got) {
+		t.Fatalf("Generate changed the existing file, read error: %v", err)
 	}
 
 	// A second Sync now finds nothing missing and nothing orphaned.
@@ -469,5 +484,25 @@ func TestReadersDropComments(t *testing.T) {
 	own, err := secretstore.ReadSelf(root, "node-1/ss-01")
 	if err != nil || own["web_password_hash"] != "hash" {
 		t.Errorf("ReadSelf = %v, %v", own, err)
+	}
+}
+
+func TestSyncIgnoresPublishTemporaryFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "host-a", "example-server", "self")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, ".x.rhumb-part"), filepath.Join(dir, ".example-key.123.rhumb-part")} {
+		if err := os.WriteFile(path, []byte("synthetic partial value"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := secretstore.Sync(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Orphaned) != 0 {
+		t.Fatalf("temporary files reported as orphaned: %v", result.Orphaned)
 	}
 }
