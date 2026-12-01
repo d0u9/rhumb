@@ -10,6 +10,17 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
+// Principal is the user whose credential an authored instance carries
+// upstream, written or derived; false when it dials as itself.
+func (m *Model) Principal(instance string) (string, bool) {
+	user, ok := m.principals[instance]
+	return user, ok
+}
+
+// Dials is every dial an instance makes, the ones it writes and the ones
+// its service declares, resolved to the hop each reaches.
+func (m *Model) Dials(instance string) map[string]resolve.Hop { return m.dials[instance] }
+
 // Edges is every edge, for a view that lists them all.
 func (m *Model) Edges() iter.Seq[Edge] { return slices.Values(m.edges) }
 
@@ -44,6 +55,39 @@ func (m *Model) EdgesFrom(instance string) iter.Seq[Edge] {
 			}
 		}
 	}
+}
+
+// EdgeOn is the edge from starts on route.
+func (m *Model) EdgeOn(route, from string) (Edge, bool) {
+	i := slices.IndexFunc(m.edges, func(e Edge) bool { return e.Route == route && e.Source() == from })
+	if i < 0 {
+		return Edge{}, false
+	}
+	return m.edges[i], true
+}
+
+// EdgesInto is every edge whose To is instance, in model order.
+func (m *Model) EdgesInto(instance string) iter.Seq[Edge] {
+	return func(yield func(Edge) bool) {
+		for _, e := range m.edges {
+			if e.To.Instance == instance && !yield(e) {
+				return
+			}
+		}
+	}
+}
+
+// ExportInstanceFor is the export instance route derives for user, or,
+// with no user, for node.
+func (m *Model) ExportInstanceFor(route, user, node string) (ExportInstance, bool) {
+	var found ExportInstance
+	ok := false
+	for _, ci := range m.exportInstances {
+		if slices.Contains(ci.Routes, route) && (user != "" && ci.User == user || node != "" && ci.Node == node) {
+			found, ok = ci, true
+		}
+	}
+	return found, ok
 }
 
 // LinksOf is every link instance ends, from or to, in name order.
@@ -111,13 +155,8 @@ func (m *Model) DispatchesByName(instance string) bool {
 }
 
 // ServiceDialProblems is every dial a service declares that an instance
-// neither writes nor resolves, sorted. A nil model has none.
-func (m *Model) ServiceDialProblems() []string {
-	if m == nil {
-		return nil
-	}
-	return m.serviceDialProblems
-}
+// neither writes nor resolves, sorted.
+func (m *Model) ServiceDialProblems() []string { return m.serviceDialProblems }
 
 // Names is every network's name table, in name order, and the conflicts.
 // See names.
@@ -141,9 +180,17 @@ func (m *Model) ResolveAddress(from inventory.Program, fromNode inventory.Node, 
 	return programAddress(m.g.Inventory(), from, fromNode, to, toNode)
 }
 
-// Empty is a model of g holding no derived facts: what validate checks a
-// root against when deriving it fails, so every rule that does not need a
-// derived fact still reports.
+// Empty is a model of g holding no derived facts, for checking what needs
+// none, as validate's tests do of roots that do not derive.
 func Empty(g *resolve.Graph, manifests map[string]confgen.Manifest) *Model {
 	return &Model{g: g, manifests: manifests}
+}
+
+// TerminalHop is the hop the edge's source authenticates against: Terminal
+// when To forwards, To otherwise.
+func (e Edge) TerminalHop() resolve.Hop {
+	if e.Terminal.Instance == "" {
+		return e.To
+	}
+	return e.Terminal
 }

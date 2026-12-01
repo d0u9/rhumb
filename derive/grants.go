@@ -32,10 +32,7 @@ func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confge
 	}
 	for i := range m.edges {
 		e := &m.edges[i]
-		hop := e.Terminal
-		if hop.Instance == "" {
-			hop = e.To
-		}
+		hop := e.TerminalHop()
 		to, _, ok := g.Program(hop.Instance, resolve.SkipBroken)
 		if !ok || !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 			continue

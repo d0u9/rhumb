@@ -1112,10 +1112,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		// at, which is the hop behind a relay rather than the relay itself:
 		// a forwarder holds nothing to hand over. See
 		// docs/inventory.md#a-service-that-forwards.
-		to := e.Terminal
-		if to.Instance == "" {
-			to = e.To
-		}
+		to := e.TerminalHop()
 		if len(portSelf[to.Instance][to.Port]) > 0 {
 			continue
 		}
@@ -1233,7 +1230,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 			// network namespace, where nothing else listens: what it holds
 			// on the node is the host mapping derived for it.
 			var mappings map[string]derive.Mapping
-			if inst.Containerised() && len(inst.Containers) > 0 && model != nil {
+			if inst.Containerised() && len(inst.Containers) > 0 {
 				mappings = model.Mappings(inst.ID)
 			}
 			for portName, port := range inst.Ports {
@@ -1552,14 +1549,12 @@ func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]in
 	}
 
 	// Rule 30.
-	if model != nil {
-		_, conflicts := model.Names()
-		out = append(out, conflicts...)
-		for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
-			_, conflicts := model.ContainerNames(id)
-			for _, c := range conflicts {
-				out = append(out, fmt.Sprintf("node %q: %s", id, c))
-			}
+	_, conflicts := model.Names()
+	out = append(out, conflicts...)
+	for _, id := range slices.Sorted(maps.Keys(nodeByID)) {
+		_, conflicts := model.ContainerNames(id)
+		for _, c := range conflicts {
+			out = append(out, fmt.Sprintf("node %q: %s", id, c))
 		}
 	}
 

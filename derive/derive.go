@@ -206,24 +206,6 @@ type Model struct {
 	serviceDialProblems []string
 }
 
-// Principal is the user whose credential an authored instance carries
-// upstream, written or derived; false when it dials as itself.
-func (m *Model) Principal(instance string) (string, bool) {
-	user, ok := m.principals[instance]
-	return user, ok
-}
-
-// Dials is every dial an instance makes, the ones it writes and the ones
-// its service declares, resolved to the hop each reaches.
-// A nil model, as validate is given for a root that does not derive,
-// has none.
-func (m *Model) Dials(instance string) map[string]resolve.Hop {
-	if m == nil {
-		return nil
-	}
-	return m.dials[instance]
-}
-
 // Principals returns the Grants' principals for one instance's port, sorted
 // by Name and deduplicated by (Kind, ID) — the account table one port
 // renders.

@@ -416,10 +416,7 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 	routes := m.routesOf(instance)
 	var out []map[string]any
 	for _, route := range routes {
-		for e := range m.Data.Derived.EdgesFrom(instance) {
-			if e.FromInstance != instance || e.Route != route {
-				continue
-			}
+		if e, ok := m.Data.Derived.EdgeOn(route, instance); ok {
 			up, err := m.upstreamVia(instance, &e, wants)
 			if err != nil {
 				return nil, fmt.Errorf("route %s: %w", route, err)
@@ -427,10 +424,7 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 			if up == nil {
 				up = map[string]any{}
 			}
-			terminal := e.Terminal
-			if terminal.Instance == "" {
-				terminal = e.To
-			}
+			terminal := e.TerminalHop()
 			up["route"] = route
 			if inst := m.programByID(terminal.Instance); inst != nil {
 				up["service"] = inst.Service
@@ -458,10 +452,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// relay terminates nothing, so a client dials one machine and
 	// authenticates against another. derive resolved which, and reading
 	// Terminal here is the whole of the difference.
-	creds := edge.Terminal
-	if creds.Instance == "" {
-		creds = edge.To
-	}
+	creds := edge.TerminalHop()
 
 	// derive grants nothing to a forwarder or at a port that authenticates
 	// nobody, so there is a credential to read exactly when there is a grant.

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -121,7 +122,7 @@ func TestNetworkIssuesRule28(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inv := &inventory.Root{Networks: []string{"lan", "wan"}, Hosts: tc.hosts}
-			got := strings.Join(networkIssues(testGraph(inv), nil, nil), "\n")
+			got := strings.Join(networkIssues(testGraph(inv), derive.Empty(testGraph(inv), nil), nil), "\n")
 			if tc.want == "" && strings.Contains(got, "held by") {
 				t.Fatalf("unexpected conflict: %s", got)
 			}
