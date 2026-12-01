@@ -1,0 +1,33 @@
+{
+  "Dir": "/srv/example-override",
+  "Name": "example-override",
+  "Hostname": "override.example.com",
+  "Image": "registry.example.com/example:override",
+  "Restart": "on-failure",
+  "User": "1002:1003",
+  "DNS": [
+    "198.51.100.53"
+  ],
+  "EnvFiles": null,
+  "Environment": null,
+  "Mounts": [
+    {
+      "Source": "/srv/example-override/data",
+      "Target": "/data",
+      "ReadOnly": false,
+      "Propagation": "",
+      "Create": false,
+      "Mode": "",
+      "Owner": ""
+    }
+  ],
+  "Volumes": null,
+  "Privileges": null,
+  "Reload": null,
+  "RestartOn": null,
+  "Check": null,
+  "Setup": "",
+  "Compose": "",
+  "OneShot": false,
+  "Teardown": ""
+}

@@ -1,0 +1,63 @@
+package engine
+
+import (
+	"encoding/json"
+	"flag"
+	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/golden"
+	"github.com/d0u9/rhumb/inventory"
+)
+
+var updateComposeFields = flag.Bool("update-compose-fields", false, "write compose field baselines")
+
+func TestComposeFieldsGolden(t *testing.T) {
+	r := identityRenderer(t, "../derive/testdata/caller-identity")
+	const id = "host-b/gate-01"
+	inst := *r.programByID(id)
+	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Accounts = map[string]inventory.Account{
+		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: 1003},
+	}
+	docker := confgen.Docker{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
+	expected := map[string][]byte{}
+	for _, tc := range []struct {
+		name   string
+		deploy map[string]any
+	}{
+		{"fallbacks", nil},
+		{"defaults", map[string]any{
+			"dir": "/srv/example-default", "container_name": "example-default", "hostname": "default.example.com",
+			"image": "registry.example.com/example:default", "restart": "always", "account": "example-default",
+			"dns": []any{"192.0.2.53"}, "volumes": []any{map[string]any{"source": "/srv/example-default/data", "target": "/data"}},
+		}},
+		{"overrides", map[string]any{
+			"dir": "/srv/example-override", "container_name": "example-override", "hostname": "override.example.com",
+			"image": "registry.example.com/example:override", "restart": "on-failure", "account": "example-override",
+			"dns": []any{"198.51.100.53"}, "volumes": []any{map[string]any{"source": "/srv/example-override/data", "target": "/data"}},
+		}},
+	} {
+		switch tc.name {
+		case "defaults":
+			docker.Defaults = tc.deploy
+		case "overrides":
+			inst.Deploy = tc.deploy
+		}
+		var manifest bundle.Manifest
+		if err := r.containerFor(id, inst, node, docker, &manifest); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		c := manifest.Container
+		if c == nil || c.Image == "" {
+			t.Fatalf("%s did not resolve a container image", tc.name)
+		}
+		data, err := json.MarshalIndent(c, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected[tc.name+".golden"] = append(data, '\n')
+	}
+	golden.CheckDir(t, "testdata/compose-fields", expected, *updateComposeFields)
+}

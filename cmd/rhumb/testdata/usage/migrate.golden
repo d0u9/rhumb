@@ -1,0 +1,19 @@
+Usage of rhumb migrate:
+  -apply
+    	write the plan into the root
+  -instance value
+    	migration plan: instance changes
+  -network value
+    	migration plan: network changes
+  -node value
+    	migration plan: node changes
+  -published value
+    	migration plan: published changes
+  -route value
+    	migration plan: route changes
+  -scenario value
+    	migration plan: scenario changes
+  -y	same as --yes
+  -yes
+    	apply without asking
+rhumb: flag: help requested

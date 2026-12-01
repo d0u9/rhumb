@@ -1,0 +1,21 @@
+{
+  "Dir": "/srv/docker/example-gate",
+  "Name": "gate-01",
+  "Hostname": "gate-01",
+  "Image": "registry.example.com/example:default",
+  "Restart": "",
+  "User": "",
+  "DNS": null,
+  "EnvFiles": null,
+  "Environment": null,
+  "Mounts": null,
+  "Volumes": null,
+  "Privileges": null,
+  "Reload": null,
+  "RestartOn": null,
+  "Check": null,
+  "Setup": "",
+  "Compose": "",
+  "OneShot": false,
+  "Teardown": ""
+}

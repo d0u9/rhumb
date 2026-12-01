@@ -1,0 +1,20 @@
+Usage of rhumb deploy build:
+  -bin string
+    	bundle this program instead of what the source gives
+  -download string
+    	when a release is downloaded: install, by ctl on the machine, or build, into the bundle; the node's download, else install, by default
+  -install-root string
+    	where a Linux host bundle with no dir is installed, as <root>/<service>; /srv/rhumb by default
+  -label-prefix string
+    	prefix of the service manager label, <prefix>.<node>.<instance>; rhumb by default
+  -platform string
+    	target os/arch, this machine's by default
+  -relabel
+    	replace a bundle of the same instance built under another label prefix; not for a macOS bundle
+  -services string
+    	directory of service definitions
+  -to string
+    	bundle directory to write
+  -tool string
+    	tool name for bundle ownership markers; rhumb by default
+rhumb: flag: help requested

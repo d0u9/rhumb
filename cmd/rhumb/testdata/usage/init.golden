@@ -1,0 +1,4 @@
+Usage of rhumb init:
+  -gitignore
+    	also write a .gitignore into the secrets root
+rhumb: flag: help requested

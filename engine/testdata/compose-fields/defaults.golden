@@ -1,0 +1,33 @@
+{
+  "Dir": "/srv/example-default",
+  "Name": "example-default",
+  "Hostname": "default.example.com",
+  "Image": "registry.example.com/example:default",
+  "Restart": "always",
+  "User": "1001:1001",
+  "DNS": [
+    "192.0.2.53"
+  ],
+  "EnvFiles": null,
+  "Environment": null,
+  "Mounts": [
+    {
+      "Source": "/srv/example-default/data",
+      "Target": "/data",
+      "ReadOnly": false,
+      "Propagation": "",
+      "Create": false,
+      "Mode": "",
+      "Owner": ""
+    }
+  ],
+  "Volumes": null,
+  "Privileges": null,
+  "Reload": null,
+  "RestartOn": null,
+  "Check": null,
+  "Setup": "",
+  "Compose": "",
+  "OneShot": false,
+  "Teardown": ""
+}

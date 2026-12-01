@@ -1,0 +1,13 @@
+Usage of rhumb export:
+  -format value
+    	with --to -, yaml writes every file as one document
+  -overwrite
+    	replace files the destination already holds
+  -to value
+    	write into this directory, or - for stdout
+  -y	same as --yes
+  -yes
+    	write without asking
+  -zip value
+    	write into this .zip
+rhumb: flag: help requested

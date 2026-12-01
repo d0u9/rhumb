@@ -1,0 +1,18 @@
+usage: rhumb [--root dir] [--secrets dir] <command> [flags] [args]
+
+commands:
+  check                        report every problem in the root and its secrets
+  targets                      list every target, grouped by node
+  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -
+  secret sync [--yes]          generate the secrets the inventory implies
+  init [dir] [--gitignore]     write the scaffold a generator root starts from
+  dns <network>                print backend-neutral DNS records as JSON
+  reservations <network>       print the address reservations a router should hold
+  migrate node --node from=<old>,to=<new> [--network ...] [--apply --yes]
+                               report, or apply, moving a node's workload to another node
+  deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file] [--services dir]
+                               bundle one exported instance with its program and ctl
+  deploy gc [--yes]            list, or remove, what deleted bundles left registered
+
+--root and --secrets default to $RHUMB_ROOT and $RHUMB_SECRETS.
+rhumb: no command given
