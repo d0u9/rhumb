@@ -1196,7 +1196,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// Rule 13: account names rendered for one port are distinct.
 	type portKey struct{ instance, port string }
 	seenPorts := map[portKey]bool{}
-	for g := range model.Grants() {
+	for g := range model.Accesses() {
 		seenPorts[portKey{g.Instance, g.Port}] = true
 	}
 	portKeys := slices.SortedFunc(maps.Keys(seenPorts), func(a, b portKey) int {

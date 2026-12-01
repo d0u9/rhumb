@@ -3,7 +3,7 @@
 // their resolved addresses, grants and per-port principal tables. It is a
 // pure function of a resolved inventory and the service manifests
 // its routes' entry hops name — it touches no filesystem itself.
-// UpstreamGrant answers which credential an edge uses; DialGrant answers
+// UpstreamAccess answers which credential an edge uses; DialAccess answers
 // which account an instance holds on a port it dials.
 //
 // The rules are in docs/inventory.md#what-is-derived and
@@ -55,11 +55,12 @@ type Principal struct {
 	Slot  string
 }
 
-// Grant is one credential a principal needs for one port of one instance.
-type Grant struct {
+// Access records a principal’s access to a port and the sources that grant it.
+type Access struct {
 	Principal Principal
 	Instance  string
 	Port      string
+	Sources   []Source
 }
 
 // ExportInstance is one file written out for a person: one credential of
@@ -109,9 +110,7 @@ type ExportInstance struct {
 // Edge is one resolved hop-to-hop connection: either between two adjacent
 // hops of a route, or from an export instance to the route's entry hop.
 type Edge struct {
-	// upstreamGrant is bound from the generated grants after deduplication.
-	upstreamGrant *Grant
-	Route         string
+	Route string
 	// From is the empty resolve.Hop for the edge out of an export instance;
 	// FromInstance names it instead.
 	From         resolve.Hop
@@ -195,9 +194,8 @@ type Model struct {
 	links []Link
 	// LinkMappings is every mapping riding a link, in link then key order.
 	linkMappings []LinkMapping
-	// Grants holds one entry per (principal, instance, port). Two routes
-	// entering one port do not make two credentials; see dedupeGrants.
-	grants []Grant
+	accesses     []Access
+	accessIndex  map[accessKey]int // Used only while deriving access.
 
 	g                   *resolve.Graph
 	manifests           map[string]confgen.Manifest
@@ -206,13 +204,13 @@ type Model struct {
 	serviceDialProblems []string
 }
 
-// Principals returns the Grants' principals for one instance's port, sorted
+// Principals returns the access holders for one instance's port, sorted
 // by Name and deduplicated by (Kind, ID) — the account table one port
 // renders.
 func (m *Model) Principals(instance, port string) []Principal {
 	seen := map[[2]string]bool{}
 	var out []Principal
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Instance != instance || g.Port != port {
 			continue
 		}
@@ -284,45 +282,20 @@ func overlay(over, base map[string]any) map[string]any {
 	return out
 }
 
-// terminalHopFrom walks forward from a hop over every instance whose service
-// forwards, and answers the first one that terminates: the hop whose account
-// table a client reaching this one authenticates against. A chain that
-// forwards to its end answers the last hop it walked — nothing terminates it,
-// which validate reports as the mistake it is, and deriving something here
-// keeps that report reachable.
-func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[string]confgen.Manifest) resolve.Hop {
-	for i+1 < len(hops) {
-		inst, _, ok := g.Program(hops[i].Instance, resolve.SkipBroken)
-		if !ok || manifests[inst.Service].Terminates() {
-			return hops[i]
-		}
-		i++
-	}
-	return hops[i]
-}
-
 type instanceRef struct {
 	node inventory.Node
 	inst inventory.Program
 }
 
-// Derive computes export instances, edges and grants from an inventory
+// Derive computes export instances, edges and access from an inventory
 // already loaded by inventory.Load, and the service manifests its routes'
 // entry hops name, keyed by service name. Only non-broken nodes are
 // considered; a broken node's instances are invisible to Derive, the same
 // way a broken service is invisible to confgen's own callers.
 func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, error) {
-	inv := g.Inventory()
 	if err := g.IndexError(); err != nil {
 		return nil, err
 	}
-	nodes := map[string]inventory.Node{}
-	for _, n := range inv.Nodes {
-		if n.Broken == "" {
-			nodes[n.ID] = n
-		}
-	}
-
 	m := &Model{g: g, manifests: manifests, principals: derivePrincipals(g, manifests)}
 	m.dials, m.serviceDialProblems = deriveDials(g, manifests)
 
@@ -331,236 +304,66 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		return nil, err
 	}
 
-	userKeys := slices.Sorted(maps.Keys(inv.Users))
+	terminals := m.routeTerminals()
+	users, err := m.deriveExports(terminals)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.deriveRouteEdges(links, terminals); err != nil {
+		return nil, err
+	}
+	m.accessIndex = make(map[accessKey]int)
+	m.accessFromLinks()
+	m.accessFromUsers(users)
+	m.accessFromHops()
+	m.accessFromDials()
+	m.accessIndex = nil
+	slices.SortStableFunc(m.linkMappings, func(a, b LinkMapping) int {
+		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
+	})
+	return m, nil
+}
 
-	for _, key := range userKeys {
-		user := inv.Users[key]
-		routeNames := slices.Concat(user.Access)
-		slices.Sort(routeNames)
-		for _, routeName := range routeNames {
-			routeHops := g.Hops(routeName)
-			if len(routeHops) == 0 {
-				continue
-			}
-			if err := g.RouteError(routeName); err != nil {
-				return nil, err
-			}
-			entryHop := routeHops[0]
-			entry, entryNode, ok := g.Program(entryHop.Instance, resolve.SkipBroken)
-			if !ok {
-				continue
-			}
-			// What the client dials is the entry hop; what it authenticates
-			// against is the first hop that terminates anything. A relay in
-			// front of a server is the two being different machines, and
-			// the file this person is given is written for the service that
-			// ends the chain, in the format that service offers.
-			terminalHop := terminalHopFrom(routeHops, 0, g, manifests)
-			terminal, _, ok := g.Program(terminalHop.Instance, resolve.SkipBroken)
-			if !ok {
-				continue
-			}
-			manifest, ok := manifests[terminal.Service]
-			if !ok {
-				continue
-			}
-			// A service with no Exports produces no file for anyone —
-			// MicroBin is reached from a browser — but the grant and its
-			// secret still exist; only the written files do not.
-			exports := manifest.Exports
-
-			username := user.UsernameOr(key)
-
-			// A credential is an account because the person declares it,
-			// not because a device happens to name it: how many passwords
-			// someone keeps is theirs to decide, and a device chooses among
-			// them rather than bringing them into being. So every declared
-			// credential is a grant on this route's entry port.
-			for _, credential := range user.CredentialNames() {
-				// A credential may open fewer routes than the person holds:
-				// a laptop's password is revocable on its own, and being
-				// able to take it off one line without taking it off the
-				// rest is why someone keeps a second one at all.
-				if !user.OpensRoute(credential, routeName) {
-					continue
-				}
-				principal := credentialPrincipal(user, key, credential, manifest)
-				m.grants = append(m.grants, Grant{Principal: principal, Instance: terminalHop.Instance, Port: terminalHop.Port})
-			}
-
-			var ownedNodeIDs []string
-			usedByADevice := map[string]bool{}
-			for id, n := range nodes {
-				if n.Owner == key {
-					ownedNodeIDs = append(ownedNodeIDs, id)
-					usedByADevice[n.CredentialOr()] = true
-				}
-			}
-			slices.Sort(ownedNodeIDs)
-
-			for _, nodeID := range ownedNodeIDs {
-				n := nodes[nodeID]
-				// A device carries one credential and nothing else, so a
-				// route that credential does not open is a route this device
-				// cannot take, however the person's own access reads.
-				if !user.OpensRoute(n.CredentialOr(), routeName) {
-					continue
-				}
-				// The device does not hold a credential of its own: it
-				// names one of its owner's, and two devices naming the
-				// same one are one principal with one secret between them.
-				credential := n.CredentialOr()
-
-				// docs/inventory.md#which-export-a-person-receives:
-				// the service names every way it may be written out, and the
-				// node's `export` narrows to one of them; export: none
-				// narrows to nothing. A service naming none writes no file,
-				// and `export` does not bring one back.
-				//
-				// One file per device per route per export: two devices
-				// sharing a credential still each need their own, because
-				// their local ports differ.
-				//
-				// A device with profiles is written out once per profile
-				// instead, each profile narrowing in the device's place.
-				for _, use := range usesOf(n) {
-					if len(use.access) > 0 && !slices.Contains(use.access, routeName) {
-						continue
-					}
-					// A profile that runs a program is that one process:
-					// one instance of the program's service, whose
-					// upstreams are every route it opens, each an edge.
-					// The program's own service renders its configuration;
-					// the terminal's exports are for files a person carries.
-					if use.runs != "" {
-						derivedID := nodeID + "-" + use.profile
-						found := false
-						for i := range m.exportInstances {
-							if m.exportInstances[i].ID == derivedID {
-								m.exportInstances[i].Routes = append(m.exportInstances[i].Routes, routeName)
-								found = true
-							}
-						}
-						if !found {
-							ci := ExportInstance{
-								ID: derivedID, Node: nodeID, User: key, Credential: credential,
-								Service: use.runs, Routes: []string{routeName},
-								Profile: use.profile, Values: use.values,
-								Ports: use.ports, Bind: use.bind,
-							}
-							if override := exportOverride(g, n.ID, derivedID); override != nil {
-								ci.Ports, ci.Bind = override.Ports, override.Bind
-								ci.Values = overlay(override.Values, use.values)
-							}
-							m.exportInstances = append(m.exportInstances, ci)
-						}
-						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
-						if err != nil {
-							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
-						}
-						m.edges = append(m.edges, Edge{
-							Route: routeName, FromInstance: derivedID, To: entryHop, Terminal: terminalHop,
-							Address: address, Network: network, Port: entry.Ports[entryHop.Port].Number,
-						})
-						continue
-					}
-					for _, export := range narrowExports(exports, use.export) {
-						derivedID := nodeID + "-" + inventory.FlatID(routeName) + "-" + terminal.Service + "-" + export
-						if use.profile != "" {
-							derivedID += "-" + use.profile
-						}
-						ci := ExportInstance{
-							ID: derivedID, Node: nodeID, User: key, Credential: credential,
-							Service: terminal.Service, Export: export, Routes: []string{routeName},
-							Profile: use.profile, Values: use.values,
-						}
-						if override := exportOverride(g, n.ID, derivedID); override != nil {
-							ci.Ports, ci.Bind = override.Ports, override.Bind
-							ci.Values = overlay(override.Values, use.values)
-						}
-						m.exportInstances = append(m.exportInstances, ci)
-
-						address, network, err := resolveAddress(n, entryNode, inv.Networks, inv.Universal)
-						if err != nil {
-							return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, nodeID, err)
-						}
-						m.edges = append(m.edges, Edge{
-							Route:        routeName,
-							FromInstance: derivedID,
-							To:           entryHop,
-							Terminal:     terminalHop,
-							Address:      address,
-							Network:      network,
-							Port:         entry.Ports[entryHop.Port].Number,
-						})
-					}
-				}
-			}
-
-			// A credential no device names is one the person carries
-			// themselves — the laptop at hand, a machine this inventory does
-			// not model — so its file is written for the person rather than
-			// for a device. Someone with no device file at all is this case
-			// for every credential they keep, which is why it needs no rule
-			// of its own. With no node to carry an `export`, the person's
-			// own narrows in a device's place.
-			for _, credential := range user.CredentialNames() {
-				if usedByADevice[credential] {
-					continue
-				}
-				if !user.OpensRoute(credential, routeName) {
-					continue
-				}
-				for _, export := range narrowExports(exports, user.Export) {
-					id := username + "-" + credential + "-" + inventory.FlatID(routeName) + "-" + terminal.Service + "-" + export
-					m.exportInstances = append(m.exportInstances, ExportInstance{
-						ID:         id,
-						User:       key,
-						Credential: credential,
-						Service:    terminal.Service,
-						Export:     export,
-						Routes:     []string{routeName},
-					})
-					// A file not tied to a device reaches the universal
-					// network and the networks its credential names in
-					// `reaches` — resolve as if dialing from a node that
-					// reaches only those.
-					carrier := inventory.Node{Reaches: user.Credentials[credential].Reaches}
-					address, network, err := resolveAddress(carrier, entryNode, inv.Networks, inv.Universal)
-					if err != nil {
-						return nil, fmt.Errorf("derive: route %q for %s: %w", routeName, key, err)
-					}
-					m.edges = append(m.edges, Edge{
-						Route:        routeName,
-						FromInstance: id,
-						To:           entryHop,
-						Terminal:     terminalHop,
-						Address:      address,
-						Network:      network,
-						Port:         entry.Ports[entryHop.Port].Number,
-					})
-				}
+// routeTerminals records where credentials land for every entry point.
+// A route that forwards all the way through falls back to its last hop so
+// validation can still report it.
+func (m *Model) routeTerminals() map[string][]resolve.Hop {
+	out := make(map[string][]resolve.Hop)
+	for name := range m.g.Inventory().Routes {
+		hops := m.g.Hops(name)
+		terminals := make([]resolve.Hop, len(hops))
+		for i := len(hops) - 1; i >= 0; i-- {
+			terminals[i] = hops[i]
+			inst, _, ok := m.g.Program(hops[i].Instance, resolve.SkipBroken)
+			if i+1 < len(hops) && ok && !m.manifests[inst.Service].Terminates() {
+				terminals[i] = terminals[i+1]
 			}
 		}
+		out[name] = terminals
 	}
+	return out
+}
 
+func (m *Model) deriveRouteEdges(links linkEnds, terminals map[string][]resolve.Hop) error {
+	g := m.g
+	inv := g.Inventory()
 	routeNames := slices.Sorted(maps.Keys(inv.Routes))
 
 	for _, routeName := range routeNames {
 		hops := g.Hops(routeName)
 		if err := g.RouteError(routeName); err != nil {
-			return nil, err
+			return err
 		}
 		for i := 0; i+1 < len(hops); i++ {
 			if err := g.EdgeError(routeName, i); err != nil {
-				return nil, err
+				return err
 			}
 			from, fromNode, _ := g.Program(hops[i].Instance, resolve.SkipBroken)
 			to, toNode, _ := g.Program(hops[i+1].Instance, resolve.SkipBroken)
 			port := to.Ports[hops[i+1].Port]
 			link, far, err := links.riding(hops[i].Instance, toNode.ID, g)
 			if err != nil {
-				return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
+				return fmt.Errorf("derive: route %q: %w", routeName, err)
 			}
 			dialer, dialerNode := *from, fromNode
 			if link != "" {
@@ -572,11 +375,11 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 			} else {
 				address, network, container, err = resolveEndpoint(dialer, dialerNode, *to, toNode, inv.Networks, inv.Universal)
 				if err != nil {
-					return nil, fmt.Errorf("derive: route %q: %w", routeName, err)
+					return fmt.Errorf("derive: route %q: %w", routeName, err)
 				}
 			}
 
-			terminal := terminalHopFrom(hops, i+1, g, manifests)
+			terminal := terminals[routeName][i+1]
 			edge := Edge{
 				Route: routeName, From: hops[i], To: hops[i+1], Terminal: terminal,
 				Address: address, Network: network, Container: container, Port: port.Number,
@@ -586,32 +389,9 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				m.addLinkMapping(edge)
 			}
 			m.edges = append(m.edges, edge)
-			// A forwarder holds no credential: it never reads what passes
-			// through it, so there is nothing for it to authenticate with.
-			// The grant belongs to whatever dials into it, against the hop
-			// that terminates the chain.
-			if m.Forwards(hops[i].Instance) {
-				continue
-			}
-			var terminalService string
-			if inst, _, ok := g.Program(terminal.Instance, resolve.SkipBroken); ok {
-				terminalService = inst.Service
-			}
-			m.grants = append(m.grants, Grant{
-				Principal: upstreamPrincipal(g, m, *from, manifests[terminalService]),
-				Instance:  terminal.Instance,
-				Port:      terminal.Port,
-			})
 		}
 	}
-
-	dialGrants(g, manifests, m)
-	m.grants = dedupeGrants(m.grants)
-	m.bindUpstreamGrants(g, manifests)
-	slices.SortStableFunc(m.linkMappings, func(a, b LinkMapping) int {
-		return cmp.Or(cmp.Compare(a.Link, b.Link), cmp.Compare(a.Key, b.Key))
-	})
-	return m, nil
+	return nil
 }
 
 // exportOverride finds a pinned export on its owning node. Direct inventory
@@ -638,30 +418,12 @@ func upstreamPrincipal(g *resolve.Graph, m *Model, inst inventory.Program, termi
 			return credentialPrincipal(user, name, inventory.DefaultCredential, terminal)
 		}
 	}
-	return Principal{
-		Kind: PrincipalInstance, ID: inst.ID, Name: inventory.FlatID(inst.ID),
-		Group: inventory.FlatID(inst.ID), Slot: inventory.DefaultCredential,
-	}
+	return instancePrincipal(inst.ID)
 }
 
-// dedupeGrants keeps one grant per (principal, instance, port), which is
-// what docs/inventory.md#what-is-derived states a grant is: one
-// credential for one party to reach one port. Two routes entering the same
-// port produce the pair twice — the person picks one route or the other and
-// connects with the same credential either way — and a caller counting the
-// list would otherwise report one credential as two.
-func dedupeGrants(grants []Grant) []Grant {
-	seen := map[[4]string]bool{}
-	out := grants[:0]
-	for _, g := range grants {
-		key := [4]string{string(g.Principal.Kind), g.Principal.ID, g.Instance, g.Port}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, g)
-	}
-	return out
+func instancePrincipal(id string) Principal {
+	flat := inventory.FlatID(id)
+	return Principal{Kind: PrincipalInstance, ID: id, Name: flat, Group: flat, Slot: inventory.DefaultCredential}
 }
 
 // resolveAddress is docs/inventory.md's address rule: the same

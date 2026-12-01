@@ -33,9 +33,6 @@ func (m *Model) Links() iter.Seq[Link] { return slices.Values(m.links) }
 // LinkMappings is every mapping riding a link, in link then key order.
 func (m *Model) LinkMappings() iter.Seq[LinkMapping] { return slices.Values(m.linkMappings) }
 
-// Grants is every grant, one per (principal, instance, port).
-func (m *Model) Grants() iter.Seq[Grant] { return slices.Values(m.grants) }
-
 // ExportInstance is the export instance with this ID.
 func (m *Model) ExportInstance(id string) (ExportInstance, bool) {
 	i := slices.IndexFunc(m.exportInstances, func(ci ExportInstance) bool { return ci.ID == id })
@@ -186,11 +183,5 @@ func Empty(g *resolve.Graph, manifests map[string]confgen.Manifest) *Model {
 	return &Model{g: g, manifests: manifests}
 }
 
-// TerminalHop is the hop the edge's source authenticates against: Terminal
-// when To forwards, To otherwise.
-func (e Edge) TerminalHop() resolve.Hop {
-	if e.Terminal.Instance == "" {
-		return e.To
-	}
-	return e.Terminal
-}
+// TerminalHop is the hop the edge's source authenticates against.
+func (e Edge) TerminalHop() resolve.Hop { return e.Terminal }

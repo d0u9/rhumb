@@ -62,7 +62,6 @@ type Mapping struct {
 // are reached is the same question either way.
 func (m *Model) Mappings(instance string) map[string]Mapping {
 	g := m.g
-	inv := g.Inventory()
 	if proc, _, ok := g.Process(instance, resolve.SkipBroken); ok {
 		if len(proc.Ports) == 0 {
 			return nil
@@ -89,98 +88,110 @@ func (m *Model) Mappings(instance string) map[string]Mapping {
 
 	out := make(map[string]Mapping, len(inst.Ports))
 	for name, port := range inst.Ports {
-		// Which networks this port is entered over, and whether anything
-		// on its own node enters it. The two are independent: a port a
-		// local proxy dials and another machine dials is reached at
-		// loopback and at this node's address, and publishing only one of
-		// them leaves the other end dialling a number nothing published.
-		local, entered := false, false
-		networks := map[string]bool{}
-		for _, e := range m.edges {
-			if e.To.Instance != instance || e.To.Port != name {
-				continue
-			}
-			entered = true
-			// An edge inside one container network never reaches the
-			// host, so it asks nothing of the mapping.
-			if e.Container != "" {
-				continue
-			}
-			// What matters is who dials: for an edge riding a link that is
-			// the link's far end, on this node, not the route's From.
-			dialer := e.DialerOr()
-			at, derived := nodeOf[dialer]
-			if !derived {
-				_, n, _ := g.Program(dialer, resolve.SkipBroken)
-				at = n.ID
-			}
-			if at == node.ID {
-				local = true
-				continue
-			}
-			networks[e.Network] = true
-		}
-		// A link's to port is entered from the other node, over the network
-		// the link resolved on, as a route's entrance is.
-		for _, l := range m.links {
-			if l.To.Instance == instance && l.To.Port == name {
-				entered = true
-				networks[l.Network] = true
-			}
-		}
-
-		var addresses []string
-		if local {
-			addresses = append(addresses, PublishLoopback)
-		}
-		for _, network := range networkOrder(inv) {
-			if networks[network] {
-				addresses = append(addresses, bindable(node.Networks[network]))
-			}
-		}
-		// A route starting at this port is entered from outside, whatever
-		// else enters it: a web interface behind a proxy beside it, kept
-		// reachable directly as well, is dialled at loopback by the proxy
-		// and at this node's address by a browser the route leaves
-		// unmodelled.
-		scopes, entrance := entranceScopes(inv, instance, name)
-		if !entered || entrance {
-			// No edge chose a network for the way in from outside. A route
-			// written under a scope says where its clients are: a network
-			// publishes on this node's address there, the node itself on
-			// loopback, and a container network this instance joins on
-			// nothing: its clients are on that bridge, behind a router
-			// there, and never reach the host. Otherwise every network this
-			// node answers on.
-			outside := 0
-			if scopes[node.ID] {
-				addresses = append(addresses, PublishLoopback)
-				outside++
-			}
-			for scope := range scopes {
-				if _, joined := inst.Containers[scope]; joined && scope != "" {
-					outside++
-				}
-			}
-			for _, network := range networkOrder(inv) {
-				if len(scopes) > 0 && !scopes[""] && !scopes[network] {
-					continue
-				}
-				if address, ok := node.Networks[network]; ok {
-					addresses = append(addresses, bindable(address))
-					outside++
-				}
-			}
-			if outside == 0 {
-				// A node written at no address at all, reached from
-				// outside: there is no interface to name, and publishing
-				// nothing would render a container nobody can reach.
-				addresses = append(addresses, PublishEverywhere)
-			}
-		}
-		out[name] = Mapping{Addresses: collapse(addresses), Number: port.Number}
+		out[name] = Mapping{Addresses: m.mappingAddresses(*inst, node, name, nodeOf), Number: port.Number}
 	}
 	return out
+}
+
+func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, name string, nodeOf map[string]string) []string {
+	inv := m.g.Inventory()
+	instance := inst.ID
+	// Which networks this port is entered over, and whether anything
+	// on its own node enters it. The two are independent: a port a
+	// local proxy dials and another machine dials is reached at
+	// loopback and at this node's address, and publishing only one of
+	// them leaves the other end dialling a number nothing published.
+	local, entered := false, false
+	networks := map[string]bool{}
+	for _, e := range m.edges {
+		if e.To.Instance != instance || e.To.Port != name {
+			continue
+		}
+		entered = true
+		// An edge inside one container network never reaches the
+		// host, so it asks nothing of the mapping.
+		if e.Container != "" {
+			continue
+		}
+		// What matters is who dials: for an edge riding a link that is
+		// the link's far end, on this node, not the route's From.
+		dialer := e.DialerOr()
+		at, derived := nodeOf[dialer]
+		if !derived {
+			_, n, _ := m.g.Program(dialer, resolve.SkipBroken)
+			at = n.ID
+		}
+		if at == node.ID {
+			local = true
+			continue
+		}
+		networks[e.Network] = true
+	}
+	// A link's to port is entered from the other node, over the network
+	// the link resolved on, as a route's entrance is.
+	for _, l := range m.links {
+		if l.To.Instance == instance && l.To.Port == name {
+			entered = true
+			networks[l.Network] = true
+		}
+	}
+
+	var addresses []string
+	if local {
+		addresses = append(addresses, PublishLoopback)
+	}
+	for _, network := range networkOrder(inv) {
+		if networks[network] {
+			addresses = append(addresses, bindable(node.Networks[network]))
+		}
+	}
+	// A route starting at this port is entered from outside, whatever
+	// else enters it: a web interface behind a proxy beside it, kept
+	// reachable directly as well, is dialled at loopback by the proxy
+	// and at this node's address by a browser the route leaves
+	// unmodelled.
+	scopes, entrance := entranceScopes(inv, instance, name)
+	if !entered || entrance {
+		addresses = append(addresses, outsideAddresses(inv, inst, node, scopes)...)
+	}
+	return collapse(addresses)
+}
+
+func outsideAddresses(inv *inventory.Root, inst inventory.Program, node inventory.Node, scopes map[string]bool) []string {
+	var addresses []string
+	// No edge chose a network for the way in from outside. A route
+	// written under a scope says where its clients are: a network
+	// publishes on this node's address there, the node itself on
+	// loopback, and a container network this instance joins on
+	// nothing: its clients are on that bridge, behind a router
+	// there, and never reach the host. Otherwise every network this
+	// node answers on.
+	outside := 0
+	if scopes[node.ID] {
+		addresses = append(addresses, PublishLoopback)
+		outside++
+	}
+	for scope := range scopes {
+		if _, joined := inst.Containers[scope]; joined && scope != "" {
+			outside++
+		}
+	}
+	for _, network := range networkOrder(inv) {
+		if len(scopes) > 0 && !scopes[""] && !scopes[network] {
+			continue
+		}
+		if address, ok := node.Networks[network]; ok {
+			addresses = append(addresses, bindable(address))
+			outside++
+		}
+	}
+	if outside == 0 {
+		// A node written at no address at all, reached from
+		// outside: there is no interface to name, and publishing
+		// nothing would render a container nobody can reach.
+		addresses = append(addresses, PublishEverywhere)
+	}
+	return addresses
 }
 
 // collapse is the addresses a port actually binds: PublishEverywhere alone

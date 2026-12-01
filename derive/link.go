@@ -49,11 +49,6 @@ func deriveLinks(g *resolve.Graph, m *Model) (linkEnds, error) {
 			return ends, fmt.Errorf("derive: link %q: %w", name, err)
 		}
 		m.links = append(m.links, Link{Name: name, From: fromID, To: hop, Address: address, Network: network, Port: port.Number})
-		flat := inventory.FlatID(fromID)
-		m.grants = append(m.grants, Grant{
-			Principal: Principal{Kind: PrincipalInstance, ID: fromID, Name: flat, Group: flat, Slot: inventory.DefaultCredential},
-			Instance:  hop.Instance, Port: hop.Port,
-		})
 		ends.byInstance[fromID] = append(ends.byInstance[fromID], linkEnd{link: name, other: hop.Instance})
 		ends.byInstance[hop.Instance] = append(ends.byInstance[hop.Instance], linkEnd{link: name, other: fromID})
 	}
@@ -121,4 +116,12 @@ func (m *Model) IsLinkPort(instance, port string) bool {
 		}
 	}
 	return false
+}
+
+// accessFromLinks gives each link client its own credential at the far end.
+func (m *Model) accessFromLinks() {
+	for _, link := range m.links {
+		m.grant(instancePrincipal(link.From), link.To.Instance, link.To.Port,
+			Source{Kind: SourceLink, Name: link.Name, From: link.From})
+	}
 }

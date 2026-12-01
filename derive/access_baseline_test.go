@@ -8,6 +8,22 @@ import (
 )
 
 func TestAccessDeduplication(t *testing.T) {
+	model := accessFixture(t)
+	counts := map[string]int{}
+	for access := range model.Accesses() {
+		if access.Instance == "host-a/example-server" && access.Port == "web" {
+			counts[access.Principal.ID]++
+		}
+	}
+	for _, id := range []string{"alice/default", "host-a/example-client"} {
+		if counts[id] != 1 {
+			t.Errorf("%s: got %d records, want one", id, counts[id])
+		}
+	}
+}
+
+func accessFixture(t *testing.T) *Model {
+	t.Helper()
 	inv := &inventory.Root{
 		Nodes: []inventory.Node{{ID: "host-a", Networks: inventory.Networks{"example-net": "192.0.2.10"}, Instances: []inventory.Instance{
 			{ID: "host-a/example-client", Service: "example-client", Ports: inventory.PortsOf(map[string]int{"web": 8080}), Dials: map[string]string{"example-dial": "host-a/example-server:web"}},
@@ -24,15 +40,5 @@ func TestAccessDeduplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counts := map[string]int{}
-	for grant := range model.Grants() {
-		if grant.Instance == "host-a/example-server" && grant.Port == "web" {
-			counts[grant.Principal.ID]++
-		}
-	}
-	for _, id := range []string{"alice/default", "host-a/example-client"} {
-		if counts[id] != 1 {
-			t.Errorf("%s: got %d records, want one", id, counts[id])
-		}
-	}
+	return model
 }

@@ -384,7 +384,7 @@ func TestDerive_TwoRoutesIntoOnePortAreOneGrant(t *testing.T) {
 	}
 
 	grants := 0
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.ID == "dana/default" {
 			grants++
 		}
@@ -509,7 +509,7 @@ func TestDerive_CredentialNoDeviceNamesIsTheirsToCarry(t *testing.T) {
 
 	// Both credentials are accounts on the port the route enters.
 	var slots []string
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.Group == "dana" {
 			slots = append(slots, g.Principal.Slot)
 		}
@@ -561,7 +561,7 @@ func TestDerive_CredentialTwoDevicesShareIsNotAlsoThePersons(t *testing.T) {
 	}
 
 	var grants int
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Instance == "ss-sea01" && g.Port == "main" && g.Principal.Group == "dana" {
 			grants++
 		}
@@ -607,7 +607,7 @@ func TestDerive_CredentialNarrowedToFewerRoutes(t *testing.T) {
 	// The narrowed credential is an account on the port sea enters and not
 	// on the one jp enters, while the unnarrowed one is on both.
 	got := map[string][]string{}
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Principal.Group == "dana" {
 			got[g.Instance] = append(got[g.Instance], g.Principal.Slot)
 		}
@@ -783,7 +783,7 @@ func TestDerive_AForwarderRelayingOnwardHoldsNoCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Principal.ID == "fwd-home" {
 			t.Fatalf("grant %+v: a relay holds no credential", g)
 		}
@@ -814,9 +814,9 @@ func TestDerive_PrincipalMakesInstanceDialAsUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	var got *Grant
-	for i := range m.grants {
-		g := &m.grants[i]
+	var got *Access
+	for i := range m.accesses {
+		g := &m.accesses[i]
 		if g.Instance == "ss-sea01" && g.Port == "alt" && g.Principal.Group == "repeater" {
 			got = g
 			break

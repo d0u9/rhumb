@@ -70,14 +70,14 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 	}
 
 	var linkGrant bool
-	for _, g := range m.grants {
+	for _, g := range m.accesses {
 		if g.Instance == "nce/relay-nce" && g.Port == "agents" {
 			linkGrant = g.Principal == Principal{Kind: PrincipalInstance, ID: "home/agent-home",
 				Name: "home-agent-home", Group: "home-agent-home", Slot: inventory.DefaultCredential}
 		}
 	}
 	if !linkGrant {
-		t.Fatalf("Grants = %+v, want agent-home's own on relay-nce:agents", m.grants)
+		t.Fatalf("Grants = %+v, want agent-home's own on relay-nce:agents", m.accesses)
 	}
 
 	if len(m.linkMappings) != 1 {

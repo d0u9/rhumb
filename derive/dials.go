@@ -118,13 +118,14 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) (map[s
 	return out, problems
 }
 
-// dialGrants gives every instance dialling a port that authenticates per
+// accessFromDials gives every instance dialling a port that authenticates per
 // principal its own account there: the instance itself, as a link's from
 // and an upstream instance with no principal already are. A dial into a
 // port that authenticates nobody grants nothing. A dial is still no edge:
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
-func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Model) {
+func (m *Model) accessFromDials() {
+	g := m.g
 	var programs []*inventory.Program
 	for _, n := range g.Inventory().Nodes {
 		if n.Broken == "" {
@@ -137,14 +138,11 @@ func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Mode
 		for _, name := range slices.Sorted(maps.Keys(dials)) {
 			hop := dials[name]
 			to, _, _ := g.Program(hop.Instance, resolve.SkipBroken)
-			if !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
+			if !PortAuthenticates(m.manifests[to.Service], m, hop.Instance, hop.Port) {
 				continue
 			}
-			flat := inventory.FlatID(from.ID)
-			m.grants = append(m.grants, Grant{
-				Principal: Principal{Kind: PrincipalInstance, ID: from.ID, Name: flat, Group: flat, Slot: inventory.DefaultCredential},
-				Instance:  hop.Instance, Port: hop.Port,
-			})
+			m.grant(instancePrincipal(from.ID), hop.Instance, hop.Port,
+				Source{Kind: SourceDial, Name: name, From: from.ID})
 		}
 	}
 }

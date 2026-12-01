@@ -47,12 +47,14 @@ The inventory states each of these once. The renderer derives the rest.
 | **user** | A logical identity: a person, not a Linux account and not a password. |
 | **credential** | One of a person's identities. A device names which one it uses; two naming the same one share a secret. |
 | **group** | The directory a node's file sits in: whose machines these are — a person, or whoever hosts them. |
-| **grant** | A credential for one party to reach one port. Derived, never written. |
+| **Access** | A credential for one party to reach one port, with the sources that grant it. Derived, never written. |
 | **secret** | One credential value, one file. |
 
-Two terms describe things the reader never writes. A **grant** is derived from a
-user's access list, from a route's hops, from a link or from a dial into a port
-that authenticates; a **principal** is whatever holds one
+Two terms describe things the reader never writes. An **Access** is derived
+from four sources: a user's access list (`route-user`), a route's hops
+(`route-hop`), a link (`link`) or a dial into a port that authenticates
+(`dial`); one Access keeps every source that gives it. A **principal** is
+whatever holds one
 — one of a person's credentials, or an upstream instance. They are named here
 because the secrets layout and the rendered account tables are organised by
 them.
@@ -1859,10 +1861,10 @@ to exit; what changed is that two chains may share their first hop.
 
 Nothing below is written by hand.
 
-**Grants.** Every credential a person declares is a grant on the entry port of
-every route it opens — declaring one is what makes it an account. That is every
-route the person is granted, unless the credential's own `access` narrows it. A
-device names which one it carries; it does not bring one into being.
+**Access.** Each record gives one principal access to one port and keeps
+every source that grants it: a user opening a route, an upstream route hop,
+a link, or a dial. A person’s credential opens their routes unless its own
+`access` narrows them. A device names the credential it carries.
 
 **Export instances.** A device and each route its credential opens produce a
 file named `<node>-<route>-<service>-<export>`; a credential no device of
@@ -3102,7 +3104,7 @@ listed with its error rather than dropped, as a broken service already is.
 
 ### 3. `derive` — derivation
 
-Client instances, edges, resolved addresses, grants and per-port principal
+Client instances, edges, resolved addresses, Access records and per-port principal
 tables, as a pure function from the inventory model. It touches no filesystem.
 
 Its tests use the worked example on this page as a fixed input, and pin the

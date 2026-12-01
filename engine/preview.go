@@ -444,7 +444,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	// docs/inventory.md#a-service-that-forwards.
 	relaying := m.Data.Derived.Forwards(instance)
 
-	g, granted := m.Data.Derived.UpstreamGrant(edge)
+	g, granted := m.Data.Derived.UpstreamAccess(*edge)
 	group, slot, account := g.Principal.Group, g.Principal.Slot, g.Principal.Name
 
 	// Where the credential comes from. It is the hop this instance dials for
@@ -858,7 +858,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error
 		// own account, derived from the dial itself. A missing secret fails
 		// the render as any other grant's does.
 		// Without a secrets root, as for any upstream, the secret is empty.
-		if g, ok := m.Data.Derived.DialGrant(instance, hop); ok {
+		if g, ok := m.Data.Derived.DialAccess(instance, hop); ok {
 			var v string
 			if m.SecretsDir != "" {
 				v, err = secretstore.ReadValue(m.SecretsDir, m.storedAt(secretstore.Path{

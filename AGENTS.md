@@ -66,7 +66,10 @@ named where one exists; a missing guard is not permission.
   references through it; `resolve/classified_test.go` fails on an
   inventory field that is neither a reference kind nor plain data.
 - `derive` computes graph facts from a resolved inventory and its
-  manifests: edges, addresses, grants, principals, names, dials. Its
+  manifests: edges, addresses, access, principals, names, dials. Each
+  Access records its route-user, route-hop, link or dial sources.
+  Only the core grant function creates Access, guarded by
+  `derive/access_test.go`. Its
   `Model` answers through methods over unexported fields, so no caller
   scans it; it keeps the graph and manifests it was built from. It
   writes nothing into the inventory; `engine/authored_test.go` checks
@@ -265,7 +268,6 @@ in the change that fixes it.
 - Reference kinds whose target `migrate` does not rename have no `Each`;
   `validate` checks their targets itself instead of through
   `resolve.ReferenceKinds`.
-- `derive.Derive` is one 336-line function covering every access source.
 - An instance's render context is assembled twice: `render.Input` in
   `RenderTarget` and `render.Member` in `memberFor`, the latter a subset.
 - `secretstore.Generate` writes secrets with `os.Stat` then
@@ -276,6 +278,6 @@ in the change that fixes it.
 - `docs/inventory.md` and `docs/export.md` keep the original build plan
   under "Milestones", and "Boundaries" denies the `published` list the
   same page documents.
-- 27 functions exceed 80 lines; the longest are `validate.Validate`,
-  `derive.Derive` and `engine.containerFor`.
+- 25 functions exceed 80 lines; the longest are `validate.Validate`
+  and `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

@@ -1,7 +1,6 @@
 package derive
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -9,7 +8,7 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-func TestUpstreamGrantPrincipal(t *testing.T) {
+func TestUpstreamAccessPrincipal(t *testing.T) {
 	for _, tc := range []struct {
 		name, binding, derived, accounts string
 		forwards                         bool
@@ -69,30 +68,30 @@ func TestUpstreamGrantPrincipal(t *testing.T) {
 			if edge == nil {
 				t.Fatal("no matching edge")
 			}
-			got, ok := model.UpstreamGrant(edge)
+			got, ok := model.UpstreamAccess(*edge)
 			if tc.forwards {
 				if ok {
 					t.Fatalf("forwarder holds an upstream grant: %+v", got)
 				}
 				return
 			}
-			want := Grant{Principal: tc.want, Instance: "node-1/server", Port: "users"}
-			if !ok || !reflect.DeepEqual(got, want) {
-				t.Fatalf("UpstreamGrant = %+v,%v; want %+v,true", got, ok, want)
+			want := Access{Principal: tc.want, Instance: "node-1/server", Port: "users"}
+			if !ok || !sameAccess(got, want) {
+				t.Fatalf("UpstreamAccess = %+v,%v; want %+v,true", got, ok, want)
 			}
 			// Querying a copied edge must retain the same generated grant.
 			copy := *edge
-			if again, ok := model.UpstreamGrant(&copy); !ok || !reflect.DeepEqual(again, want) {
+			if again, ok := model.UpstreamAccess(copy); !ok || !sameAccess(again, want) {
 				t.Fatalf("copied edge = %+v,%v", again, ok)
 			}
-			if _, ok := model.UpstreamGrant(nil); ok {
+			if _, ok := model.UpstreamAccess(Edge{}); ok {
 				t.Fatal("nil edge has a grant")
 			}
 		})
 	}
 }
 
-func TestDialGrant(t *testing.T) {
+func TestDialAccess(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1", Instances: []inventory.Instance{
 		{ID: "node-1/client", Service: "example-client", Dials: map[string]string{"example": "node-1/server:users"}},
 		{ID: "node-1/server", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"users": 8443})},
@@ -104,23 +103,27 @@ func TestDialGrant(t *testing.T) {
 				t.Fatal(err)
 			}
 			hop := resolve.Hop{Instance: "node-1/server", Port: "users"}
-			got, ok := model.DialGrant("node-1/client", hop)
+			got, ok := model.DialAccess("node-1/client", hop)
 			if auth == confgen.AuthNone {
 				if ok {
 					t.Fatalf("unauthenticated port has grant: %+v", got)
 				}
 				return
 			}
-			want := Grant{Instance: hop.Instance, Port: hop.Port, Principal: Principal{Kind: PrincipalInstance, ID: "node-1/client", Name: "node-1-client", Group: "node-1-client", Slot: "default"}}
-			if !ok || !reflect.DeepEqual(got, want) {
-				t.Fatalf("DialGrant = %+v,%v; want %+v", got, ok, want)
+			want := Access{Instance: hop.Instance, Port: hop.Port, Principal: Principal{Kind: PrincipalInstance, ID: "node-1/client", Name: "node-1-client", Group: "node-1-client", Slot: "default"}}
+			if !ok || !sameAccess(got, want) {
+				t.Fatalf("DialAccess = %+v,%v; want %+v", got, ok, want)
 			}
-			if _, ok := model.DialGrant("node-1/other", hop); ok {
+			if _, ok := model.DialAccess("node-1/other", hop); ok {
 				t.Fatal("another instance holds the grant")
 			}
-			if _, ok := model.DialGrant("node-1/client", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
+			if _, ok := model.DialAccess("node-1/client", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
 				t.Fatal("another port has the grant")
 			}
 		})
 	}
+}
+
+func sameAccess(a, b Access) bool {
+	return a.Principal == b.Principal && a.Instance == b.Instance && a.Port == b.Port
 }

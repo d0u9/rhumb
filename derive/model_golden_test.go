@@ -34,7 +34,7 @@ func dumpModel(t *testing.T, root string, l engine.Loaded) string {
 	m := l.Derived
 	var out strings.Builder
 	writeSection(t, &out, root, "edges", slices.Collect(m.Edges()))
-	writeSection(t, &out, root, "grants", slices.Collect(m.Grants()))
+	writeSection(t, &out, root, "accesses", slices.Collect(m.Accesses()))
 	writeSection(t, &out, root, "export instances", slices.Collect(m.ExportInstances()))
 	writeSection(t, &out, root, "links", slices.Collect(m.Links()))
 	writeSection(t, &out, root, "link mappings", slices.Collect(m.LinkMappings()))
