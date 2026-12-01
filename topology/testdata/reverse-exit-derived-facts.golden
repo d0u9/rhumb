@@ -1,0 +1,79 @@
+{
+  "Containers": [
+    {
+      "ID": "home",
+      "Owner": "",
+      "Group": "home"
+    },
+    {
+      "ID": "nce",
+      "Owner": "",
+      "Group": "cloud"
+    },
+    {
+      "ID": "phone",
+      "Owner": "alice",
+      "Group": "alice"
+    }
+  ],
+  "Shapes": [
+    {
+      "Instance": "home/agent-home",
+      "Service": "reverse-agent",
+      "Container": "home",
+      "Owner": ""
+    },
+    {
+      "Instance": "home/client-home",
+      "Service": "example-client",
+      "Container": "home",
+      "Owner": ""
+    },
+    {
+      "Instance": "home/xs-home",
+      "Service": "example-server",
+      "Container": "home",
+      "Owner": ""
+    },
+    {
+      "Instance": "nce/relay-nce",
+      "Service": "reverse-relay",
+      "Container": "nce",
+      "Owner": ""
+    }
+  ],
+  "Edges": [
+    {
+      "Route": "home-client",
+      "From": "home/client-home",
+      "To": "home/xs-home",
+      "ToPort": "users",
+      "Address": "127.0.0.1",
+      "Port": 8388,
+      "Network": "",
+      "Container": "",
+      "Link": "",
+      "Dialer": ""
+    },
+    {
+      "Route": "home-exit",
+      "From": "nce/relay-nce",
+      "To": "home/xs-home",
+      "ToPort": "users",
+      "Address": "127.0.0.1",
+      "Port": 8388,
+      "Network": "",
+      "Container": "",
+      "Link": "home-nce",
+      "Dialer": "home/agent-home"
+    }
+  ],
+  "Links": [
+    {
+      "Name": "home-nce",
+      "From": "home/agent-home",
+      "To": "nce/relay-nce",
+      "ToPort": "agents"
+    }
+  ]
+}

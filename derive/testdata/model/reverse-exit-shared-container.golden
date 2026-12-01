@@ -8,3 +8,5 @@
 {"Name":"home-nce","From":"home/agent-home","To":{"Instance":"nce/relay-nce","Port":"agents"},"Address":"nce.example.net","Network":"internet","Port":40000}
 [link mappings]
 {"Link":"home-nce","Key":"relay-nce.home--xs-home.users","Entrance":{"Instance":"nce/relay-nce","Port":"home"},"Target":{"Instance":"home/xs-home","Port":"users"},"Address":"xs-home","Container":"apps","Port":8388,"Routes":["home-exit"]}
+[principals]
+[dials]

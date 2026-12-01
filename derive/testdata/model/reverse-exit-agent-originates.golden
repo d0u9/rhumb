@@ -11,3 +11,5 @@
 [link mappings]
 {"Link":"home-nce","Key":"agent-home.socks--xs-nce.users","Entrance":{"Instance":"home/agent-home","Port":"socks"},"Target":{"Instance":"nce/xs-nce","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["home-out-nce"]}
 {"Link":"home-nce","Key":"relay-nce.home--xs-home.users","Entrance":{"Instance":"nce/relay-nce","Port":"home"},"Target":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["home-exit"]}
+[principals]
+[dials]

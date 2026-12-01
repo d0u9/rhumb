@@ -36,3 +36,6 @@
 {"ID":"phone-sea-01-xs-example-server-link","Node":"phone","User":"alice","Service":"example-server","Export":"link","Routes":["sea-01-xs"],"Credential":"default","Profile":"","Ports":null,"Bind":"","Values":null}
 [links]
 [link mappings]
+[principals]
+{"Instance":"hel1/example-local-hel01","User":"repeater"}
+[dials]

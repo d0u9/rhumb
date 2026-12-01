@@ -1,0 +1,1 @@
+error: invalid inventory: instance "home/client-home" needs the shared secrets of home/xs-home:users, which hands out none

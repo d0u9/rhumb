@@ -23,3 +23,18 @@ func TestLoadLeavesTheInventoryAuthored(t *testing.T) {
 		}
 	}
 }
+
+// TestDerivedFactsVariantDerivesBoth keeps the guard above meaningful: one
+// golden root writes neither a principal nor a dial its model derives.
+func TestDerivedFactsVariantDerivesBoth(t *testing.T) {
+	loaded, err := Load(golden.Roots(t)["reverse-exit-derived-facts"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user, ok := loaded.Derived.Principal("home/client-home"); !ok || user != "alice" {
+		t.Errorf("principal = %q, %v; want alice derived", user, ok)
+	}
+	if hop := loaded.Derived.Dials("home/client-home")["exit"]; hop.Instance != "home/ss-home" || hop.Port != "users" {
+		t.Errorf("exit dial = %+v; want home/ss-home:users derived", hop)
+	}
+}

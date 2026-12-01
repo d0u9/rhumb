@@ -13,3 +13,5 @@
 [link mappings]
 {"Link":"home-nce","Key":"relay-nce.home--xs-home.users","Entrance":{"Instance":"nce/relay-nce","Port":"home"},"Target":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["home-exit"]}
 {"Link":"nce-sea","Key":"tunnel-nce.sea--xs-sea.users","Entrance":{"Instance":"nce/tunnel-nce","Port":"sea"},"Target":{"Instance":"sea/xs-sea","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["sea-exit"]}
+[principals]
+[dials]

@@ -1,0 +1,10 @@
+# A client that carries a person's credential upstream and dials the exit
+# by service. Neither its principal nor its dial is written: both are
+# derived.
+auth: none
+upstream:
+  shared: {}
+dials:
+  exit:
+    service: ssserver
+    port: users
