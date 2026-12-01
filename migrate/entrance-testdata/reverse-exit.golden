@@ -1,0 +1,25 @@
+{
+  "home": null,
+  "nce": [
+    {
+      "Name": "nce.example.net",
+      "OldName": "nce.example.net",
+      "Service": "reverse-relay/relay-nce",
+      "Port": "home",
+      "HostBefore": "nce",
+      "HostAfter": "nce",
+      "IngressBefore": "route `home-exit` via `nce`",
+      "IngressAfter": "route `home-exit` via `nce`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "nce",
+          "Before": "`internet nce.example.net`",
+          "After": "`internet nce.example.net`"
+        }
+      ]
+    }
+  ],
+  "phone": null
+}

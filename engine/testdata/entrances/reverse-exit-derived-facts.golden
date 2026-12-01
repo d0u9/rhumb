@@ -1,0 +1,36 @@
+{
+  "Names": {},
+  "Problems": null,
+  "ContainerNames": {
+    "home": {},
+    "nce": {},
+    "phone": {}
+  },
+  "ContainerProblems": {
+    "home": null,
+    "nce": null,
+    "phone": null
+  },
+  "Published": {
+    "home/agent-home": null,
+    "home/client-home": null,
+    "home/xs-home": null,
+    "nce/relay-nce": {
+      "home": "nce.example.net"
+    }
+  },
+  "Downstreams": {
+    "nce/relay-nce": [
+      {
+        "Route": "home-exit",
+        "Instance": "xs-home",
+        "Port": "users",
+        "Published": ""
+      }
+    ]
+  },
+  "Exits": {
+    "home-client:home/client-home": null,
+    "home-exit:nce/relay-nce": null
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "Names": {
+    "home": [
+      {
+        "name": "files.home.test",
+        "type": "CNAME",
+        "value": "nas.home.test",
+        "source": "names.yaml: names.files.home.test"
+      },
+      {
+        "name": "nas-wifi.home.test",
+        "type": "A",
+        "value": "10.0.0.11",
+        "source": "hosts.yaml: hosts.nas.interfaces.wifi.addresses.home-v4.names"
+      },
+      {
+        "name": "nas-wired.home.test",
+        "type": "A",
+        "value": "10.0.0.10",
+        "source": "hosts.yaml: hosts.nas.interfaces.wired.addresses.home-v4.names"
+      },
+      {
+        "name": "nas.home.test",
+        "type": "CNAME",
+        "value": "nas-wired.home.test",
+        "source": "hosts.yaml: hosts.nas.names.nas.home.test"
+      },
+      {
+        "name": "printer.home.test",
+        "type": "A",
+        "value": "10.0.0.20",
+        "source": "hosts.yaml: hosts.printer.interfaces.lan.addresses.home-v4.names"
+      }
+    ],
+    "internet": [
+      {
+        "name": "eq.example.net",
+        "type": "CNAME",
+        "value": "sea1.example.net",
+        "source": "sea1/eq-sea01:users"
+      },
+      {
+        "name": "host-a.dev.example.net",
+        "type": "CNAME",
+        "value": "host-a.example.net",
+        "source": "hosts.yaml: hosts.host-a.names.host-a.dev.example.net"
+      },
+      {
+        "name": "paste.example.com",
+        "type": "CNAME",
+        "value": "sea1.example.net",
+        "source": "sea1/example-paste-sea01:web"
+      },
+      {
+        "name": "relay.example.net",
+        "type": "CNAME",
+        "value": "hel1.example.net",
+        "source": "hel1/fwd-hel01:eq"
+      },
+      {
+        "name": "xs.example.net",
+        "type": "CNAME",
+        "value": "sea1.example.net",
+        "source": "sea1/xs-sea01:users"
+      }
+    ]
+  },
+  "Problems": null,
+  "ContainerNames": {
+    "hel1": {},
+    "laptop": {},
+    "nas": {},
+    "phone": {},
+    "sea1": {}
+  },
+  "ContainerProblems": {
+    "hel1": null,
+    "laptop": null,
+    "nas": null,
+    "phone": null,
+    "sea1": null
+  },
+  "Published": {
+    "hel1/example-local-hel01": null,
+    "hel1/fwd-hel01": {
+      "eq": "relay.example.net",
+      "xs": "relay.example.net"
+    },
+    "nas/example-share-nas": null,
+    "sea1/eq-sea01": {
+      "users": "eq.example.net"
+    },
+    "sea1/example-paste-sea01": {
+      "web": "paste.example.com"
+    },
+    "sea1/example-proxy-sea01": null,
+    "sea1/xs-sea01": {
+      "users": "xs.example.net"
+    }
+  },
+  "Downstreams": {
+    "hel1/fwd-hel01": [
+      {
+        "Route": "hel-sea-01-eq",
+        "Instance": "eq-sea01",
+        "Port": "users",
+        "Published": "eq.example.net"
+      },
+      {
+        "Route": "hel-sea-01-xs",
+        "Instance": "xs-sea01",
+        "Port": "users",
+        "Published": "xs.example.net"
+      }
+    ],
+    "sea1/example-proxy-sea01": [
+      {
+        "Route": "paste",
+        "Instance": "example-paste-sea01",
+        "Port": "web",
+        "Published": "paste.example.com"
+      }
+    ]
+  },
+  "Exits": {
+    "hel-local-sea-01-xs:hel1/example-local-hel01": null,
+    "hel-sea-01-eq:bob-default-hel-sea-01-eq-example-quic-link": {
+      "Instance": "sea1/eq-sea01",
+      "Port": "users",
+      "Published": "eq.example.net",
+      "Number": 443
+    },
+    "hel-sea-01-eq:hel1/fwd-hel01": null,
+    "hel-sea-01-xs:bob-default-hel-sea-01-xs-example-server-link": {
+      "Instance": "sea1/xs-sea01",
+      "Port": "users",
+      "Published": "xs.example.net",
+      "Number": 38250
+    },
+    "hel-sea-01-xs:hel1/fwd-hel01": null,
+    "paste:sea1/example-proxy-sea01": null,
+    "sea-01-eq:bob-default-sea-01-eq-example-quic-link": null,
+    "sea-01-eq:phone-sea-01-eq-example-quic-link": null,
+    "sea-01-xs:bob-default-sea-01-xs-example-server-link": null,
+    "sea-01-xs:guest-default-sea-01-xs-example-server-link": null,
+    "sea-01-xs:laptop-browser": null,
+    "sea-01-xs:laptop-sea-01-xs-example-server-json-example-app": null,
+    "sea-01-xs:phone-sea-01-xs-example-server-link": null
+  }
+}

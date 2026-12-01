@@ -1,0 +1,166 @@
+{
+  "hel1": [
+    {
+      "Name": "relay.example.net",
+      "OldName": "relay.example.net",
+      "Service": "example-relay/fwd-hel01",
+      "Port": "eq",
+      "HostBefore": "hel1",
+      "HostAfter": "hel1",
+      "IngressBefore": "route `hel-sea-01-eq` via `hel1`",
+      "IngressAfter": "route `hel-sea-01-eq` via `hel1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        }
+      ]
+    },
+    {
+      "Name": "relay.example.net",
+      "OldName": "relay.example.net",
+      "Service": "example-relay/fwd-hel01",
+      "Port": "xs",
+      "HostBefore": "hel1",
+      "HostAfter": "hel1",
+      "IngressBefore": "route `hel-sea-01-xs` via `hel1`",
+      "IngressAfter": "route `hel-sea-01-xs` via `hel1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        }
+      ]
+    },
+    {
+      "Name": "eq.example.net",
+      "OldName": "eq.example.net",
+      "Service": "example-quic/eq-sea01",
+      "Port": "users",
+      "HostBefore": "sea1",
+      "HostAfter": "sea1",
+      "IngressBefore": "route `hel-sea-01-eq` via `hel1`; route `sea-01-eq` via `sea1`",
+      "IngressAfter": "route `hel-sea-01-eq` via `hel1`; route `sea-01-eq` via `sea1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        },
+        {
+          "Role": "Ingress",
+          "Node": "sea1",
+          "Before": "`internet sea1.example.net`",
+          "After": "`internet sea1.example.net`"
+        }
+      ]
+    },
+    {
+      "Name": "xs.example.net",
+      "OldName": "xs.example.net",
+      "Service": "example-server/xs-sea01",
+      "Port": "users",
+      "HostBefore": "sea1",
+      "HostAfter": "sea1",
+      "IngressBefore": "route `hel-sea-01-xs` via `hel1`; route `sea-01-xs` via `sea1`",
+      "IngressAfter": "route `hel-sea-01-xs` via `hel1`; route `sea-01-xs` via `sea1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        },
+        {
+          "Role": "Ingress",
+          "Node": "sea1",
+          "Before": "`internet sea1.example.net`",
+          "After": "`internet sea1.example.net`"
+        }
+      ]
+    }
+  ],
+  "laptop": null,
+  "nas": null,
+  "phone": null,
+  "sea1": [
+    {
+      "Name": "eq.example.net",
+      "OldName": "eq.example.net",
+      "Service": "example-quic/eq-sea01",
+      "Port": "users",
+      "HostBefore": "sea1",
+      "HostAfter": "sea1",
+      "IngressBefore": "route `hel-sea-01-eq` via `hel1`; route `sea-01-eq` via `sea1`",
+      "IngressAfter": "route `hel-sea-01-eq` via `hel1`; route `sea-01-eq` via `sea1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        },
+        {
+          "Role": "Ingress",
+          "Node": "sea1",
+          "Before": "`internet sea1.example.net`",
+          "After": "`internet sea1.example.net`"
+        }
+      ]
+    },
+    {
+      "Name": "paste.example.com",
+      "OldName": "paste.example.com",
+      "Service": "example-paste/example-paste-sea01",
+      "Port": "web",
+      "HostBefore": "sea1",
+      "HostAfter": "sea1",
+      "IngressBefore": "route `paste` via `sea1`",
+      "IngressAfter": "route `paste` via `sea1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "sea1",
+          "Before": "`internet sea1.example.net`",
+          "After": "`internet sea1.example.net`"
+        }
+      ]
+    },
+    {
+      "Name": "xs.example.net",
+      "OldName": "xs.example.net",
+      "Service": "example-server/xs-sea01",
+      "Port": "users",
+      "HostBefore": "sea1",
+      "HostAfter": "sea1",
+      "IngressBefore": "route `hel-sea-01-xs` via `hel1`; route `sea-01-xs` via `sea1`",
+      "IngressAfter": "route `hel-sea-01-xs` via `hel1`; route `sea-01-xs` via `sea1`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "hel1",
+          "Before": "`internet hel1.example.net`",
+          "After": "`internet hel1.example.net`"
+        },
+        {
+          "Role": "Ingress",
+          "Node": "sea1",
+          "Before": "`internet sea1.example.net`",
+          "After": "`internet sea1.example.net`"
+        }
+      ]
+    }
+  ]
+}

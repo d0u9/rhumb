@@ -1,0 +1,60 @@
+{
+  "Names": {
+    "internet": [
+      {
+        "name": "push.example.com",
+        "type": "A",
+        "value": "192.0.2.20",
+        "source": "host-b/gate-01:web"
+      },
+      {
+        "name": "web.example.com",
+        "type": "A",
+        "value": "192.0.2.20",
+        "source": "host-b/web-01:web"
+      }
+    ]
+  },
+  "Problems": null,
+  "ContainerNames": {
+    "host-b": {}
+  },
+  "ContainerProblems": {
+    "host-b": null
+  },
+  "Published": {
+    "host-b/gate-01": {
+      "web": "push.example.com"
+    },
+    "host-b/proxy-01": null,
+    "host-b/web-01": {
+      "web": "web.example.com"
+    }
+  },
+  "Downstreams": {
+    "host-b/proxy-01": [
+      {
+        "Route": "push",
+        "Instance": "gate-01",
+        "Port": "web",
+        "Published": "push.example.com"
+      },
+      {
+        "Route": "web",
+        "Instance": "web-01",
+        "Port": "web",
+        "Published": "web.example.com"
+      }
+    ]
+  },
+  "Exits": {
+    "push:alice-default-push-example-gate-client": {
+      "Instance": "host-b/gate-01",
+      "Port": "web",
+      "Published": "push.example.com",
+      "Number": 8090
+    },
+    "push:host-b/proxy-01": null,
+    "web:host-b/proxy-01": null
+  }
+}

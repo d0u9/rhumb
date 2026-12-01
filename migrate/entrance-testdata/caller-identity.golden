@@ -1,0 +1,42 @@
+{
+  "host-b": [
+    {
+      "Name": "push.example.com",
+      "OldName": "push.example.com",
+      "Service": "example-gate/gate-01",
+      "Port": "web",
+      "HostBefore": "host-b",
+      "HostAfter": "host-b",
+      "IngressBefore": "route `push` via `host-b`",
+      "IngressAfter": "route `push` via `host-b`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "host-b",
+          "Before": "`internet 192.0.2.20`",
+          "After": "`internet 192.0.2.20`"
+        }
+      ]
+    },
+    {
+      "Name": "web.example.com",
+      "OldName": "web.example.com",
+      "Service": "example-web/web-01",
+      "Port": "web",
+      "HostBefore": "host-b",
+      "HostAfter": "host-b",
+      "IngressBefore": "route `web` via `host-b`",
+      "IngressAfter": "route `web` via `host-b`",
+      "NoIngress": false,
+      "Addresses": [
+        {
+          "Role": "Ingress",
+          "Node": "host-b",
+          "Before": "`internet 192.0.2.20`",
+          "After": "`internet 192.0.2.20`"
+        }
+      ]
+    }
+  ]
+}
