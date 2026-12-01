@@ -54,7 +54,8 @@ named where one exists; a missing guard is not permission.
 - `inventory` reads and normalises the generator root's inventory files.
   Authored instances, overrides and processes have separate types; an
   instance and a process share `Program`. Guarded by
-  `internal/shape/kinds_test.go`.
+  `internal/shape/kinds_test.go`. `Root.Clone` is the one deep copy of an
+  inventory; `inventory/clone_test.go` checks it shares nothing.
 - `confgen` reads service manifests.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
@@ -281,6 +282,4 @@ in the change that fixes it.
   same page documents.
 - 31 functions exceed 80 lines; the longest are `validate.Validate`,
   `derive.Derive` and `engine.containerFor`.
-- `migrate` copies parts of the inventory by hand, and finds nodes in
-  those copies by position. Replace the copies with one `Root.Clone`.
 - `examples/` and `docs/fixtures/` name real programs.

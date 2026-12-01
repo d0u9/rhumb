@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"fmt"
-	"maps"
 
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
@@ -20,7 +19,6 @@ func renameMigrationPublished(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 		return oldNames, nil
 	}
 	node := &inv.Nodes[nodeIndex]
-	node.Instances = append([]inventory.Instance(nil), node.Instances...)
 	for _, change := range changes {
 		i, ok := migrationAuthoredPosition(g, sourceNode, change.Instance)
 		if !ok {
@@ -35,13 +33,10 @@ func renameMigrationPublished(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 			return nil, fmt.Errorf("instance %q has no published name on port %q", change.Instance, change.Port)
 		}
 		oldNames[change.key()] = port.Published
-		ports := maps.Clone(inst.Ports)
 		// Published is Names[0]; a change renames that first name only.
 		port.Published = change.To
-		port.Names = append([]string(nil), port.Names...)
 		port.Names[0] = change.To
-		ports[change.Port] = port
-		inst.Ports = ports
+		inst.Ports[change.Port] = port
 	}
 	return oldNames, nil
 }

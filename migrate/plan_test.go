@@ -65,9 +65,8 @@ func TestRouteRenameUpdatesTypedReferencesWithoutMutatingSource(t *testing.T) {
 		Users:  map[string]inventory.User{"dana": {Access: []string{"network-4-rss"}, Credentials: map[string]inventory.Credential{"default": {Access: []string{"network-4-rss"}}}}},
 		Nodes:  []inventory.Node{{ID: "laptop", Path: "nodes/laptop.yaml", Profiles: map[string]inventory.Profile{"browser": {Access: []string{"network-4-rss"}}}}},
 	}
-	copyOf := *old
-	copyOf.Nodes = append([]inventory.Node(nil), old.Nodes...)
-	refs, err := renameMigrationRoutes(&copyOf, []Rename{{From: "network-4-rss", To: "network-8-rss"}})
+	copyOf := old.Clone()
+	refs, err := renameMigrationRoutes(copyOf, []Rename{{From: "network-4-rss", To: "network-8-rss"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +88,8 @@ func TestRenameInventoryNetworkUpdatesAllTypedReferencesWithoutMutatingSource(t 
 			"first": {Reaches: []string{"network-4"}}, "second": {Reaches: []string{"network-4"}},
 		}}},
 	}
-	copyOf := *old
-	copyOf.Nodes = append([]inventory.Node(nil), old.Nodes...)
-	refs, err := renameInventoryNetwork(&copyOf, "network-4", "network-8")
+	copyOf := old.Clone()
+	refs, err := renameInventoryNetwork(copyOf, "network-4", "network-8")
 	if err != nil {
 		t.Fatal(err)
 	}

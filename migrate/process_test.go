@@ -14,6 +14,7 @@ func TestMigrationNodeRenameRequalifiesProcessMembers(t *testing.T) {
 		{ID: "node-1/app-a", Name: "app-a", Process: "program-a"},
 		{ID: "node-1/app-b", Name: "app-b", Process: "program-a"},
 	}, Processes: []inventory.Process{{Program: inventory.Program{ID: "node-1/program-a", Name: "program-a"}, Members: members}}}}}
+	inv = inv.Clone()
 	g := resolve.Resolve(inv)
 	if err := renameMigrationNode(inv, g, 0, "node-1", "node-2"); err != nil {
 		t.Fatal(err)
@@ -43,6 +44,7 @@ func TestMigrationInstanceRenameUpdatesProcessMembers(t *testing.T) {
 				}, Processes: []inventory.Process{{Program: inventory.Program{ID: "node-1/program-a", Name: "program-a", Service: "example"}, Members: members}}},
 				{ID: "node-3", Instances: []inventory.Instance{{ID: "node-3/client", Dials: dials}}},
 			}, Routes: map[string]inventory.Route{"entry": {Hops: hops}}}
+			inv = inv.Clone()
 			g := resolve.Resolve(inv)
 			if err := renameMigrationNode(inv, g, 0, "node-1", targetNode); err != nil {
 				t.Fatal(err)

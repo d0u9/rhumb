@@ -3,8 +3,6 @@ package migrate
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -19,39 +17,6 @@ type HostChange struct {
 	Network   string `json:"network,omitempty"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-}
-
-func cloneHosts(hosts map[string]inventory.Host) map[string]inventory.Host {
-	out := maps.Clone(hosts)
-	if out == nil {
-		return nil
-	}
-	for id, h := range out {
-		h.Names = maps.Clone(h.Names)
-		for name, refs := range h.Names {
-			h.Names[name] = slices.Clone(refs)
-		}
-		h.Reaches = slices.Clone(h.Reaches)
-		h.Endpoints = maps.Clone(h.Endpoints)
-		for network, e := range h.Endpoints {
-			if e.From != nil {
-				ref := *e.From
-				e.From = &ref
-				h.Endpoints[network] = e
-			}
-		}
-		h.Interfaces = maps.Clone(h.Interfaces)
-		for name, iface := range h.Interfaces {
-			iface.Addresses = maps.Clone(iface.Addresses)
-			for key, a := range iface.Addresses {
-				a.Names = slices.Clone(a.Names)
-				iface.Addresses[key] = a
-			}
-			h.Interfaces[name] = iface
-		}
-		out[id] = h
-	}
-	return out
 }
 
 // HostValue is shared by planning, retry checks and callers.

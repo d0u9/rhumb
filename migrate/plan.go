@@ -47,11 +47,9 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
 	}
 
-	// Copy the containers that can change. No change to this preview can
-	// reach the loaded snapshot, which is the source for the before/after diff.
-	inv := *l.Inv
-	inv.Nodes = append([]inventory.Node(nil), l.Inv.Nodes...)
-	inv.Hosts = cloneHosts(l.Inv.Hosts)
+	// The preview edits one deep copy; the loaded snapshot stays the source
+	// for the before/after diff.
+	inv := l.Inv.Clone()
 	index := -1
 	for i := range inv.Nodes {
 		if inv.Nodes[i].ID == oldID {
@@ -64,11 +62,11 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if index < 0 {
 		return fmt.Errorf("node %q not found", oldID)
 	}
-	before := inv.Nodes[index]
+	before := l.Inv.Nodes[index]
 	// Validate the whole set against the original names before any rename.
 	// This rejects ambiguous chains and swaps such as A -> B, B -> C.
 	for _, change := range networkChanges {
-		if !migrationNodeNetworks(&inv, before)[change.From] {
+		if !migrationNodeNetworks(inv, before)[change.From] {
 			return fmt.Errorf("node %q has no address on network %q", oldID, change.From)
 		}
 		if change.From != change.To {
@@ -79,13 +77,13 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 			}
 		}
 	}
-	if err := applyHostChanges(&inv, index, hostChanges); err != nil {
+	if err := applyHostChanges(inv, index, hostChanges); err != nil {
 		return err
 	}
 	renamedRefs := map[string][]string{}
 	for _, change := range networkChanges {
 		if change.From != change.To {
-			renamedRefs[change.From], err = renameInventoryNetwork(&inv, change.From, change.To)
+			renamedRefs[change.From], err = renameInventoryNetwork(inv, change.From, change.To)
 			if err != nil {
 				return err
 			}
@@ -95,47 +93,42 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	// A node's file is named after it, so a renamed node moves to a new file.
 	if oldPath := inv.Nodes[index].Path; oldID != newID && oldPath != "" {
 		newPath := filepath.Join(filepath.Dir(oldPath), newID+".yaml")
-		inv.Nodes[index].Path = newPath
-		instances := append([]inventory.Instance(nil), inv.Nodes[index].Instances...)
-		for i := range instances {
-			if instances[i].Path == oldPath {
-				instances[i].Path = newPath
+		node := &inv.Nodes[index]
+		node.Path = newPath
+		for i := range node.Instances {
+			if node.Instances[i].Path == oldPath {
+				node.Instances[i].Path = newPath
 			}
 		}
-		inv.Nodes[index].Instances = instances
-		overrides := append([]inventory.Override(nil), inv.Nodes[index].Overrides...)
-		for i := range overrides {
-			if overrides[i].Path == oldPath {
-				overrides[i].Path = newPath
+		for i := range node.Overrides {
+			if node.Overrides[i].Path == oldPath {
+				node.Overrides[i].Path = newPath
 			}
 		}
-		inv.Nodes[index].Overrides = overrides
-		processes := append([]inventory.Process(nil), inv.Nodes[index].Processes...)
-		for i := range processes {
-			if processes[i].Path == oldPath {
-				processes[i].Path = newPath
+		for i := range node.Processes {
+			if node.Processes[i].Path == oldPath {
+				node.Processes[i].Path = newPath
 			}
 		}
-		inv.Nodes[index].Processes = processes
 	}
-	if err := renameMigrationNode(&inv, l.Resolved, index, oldID, newID); err != nil {
+	if err := renameMigrationNode(inv, l.Resolved, index, oldID, newID); err != nil {
 		return err
 	}
-	publishedRefs, err := renameMigrationPublished(&inv, l.Resolved, index, oldID, publishedChanges)
+	publishedRefs, err := renameMigrationPublished(inv, l.Resolved, index, oldID, publishedChanges)
 	if err != nil {
 		return err
 	}
-	instanceRefs, err := renameMigrationInstances(&inv, l.Resolved, index, oldID, instanceChanges)
+	instanceRefs, err := renameMigrationInstances(inv, l.Resolved, index, oldID, instanceChanges)
 	if err != nil {
 		return err
 	}
-	routeRefs, err := renameMigrationRoutes(&inv, routeChanges)
+	routeRefs, err := renameMigrationRoutes(inv, routeChanges)
 	if err != nil {
 		return err
 	}
 
 	inv.ResolveHosts()
-	graph := resolve.Resolve(&inv)
+	graph := resolve.Resolve(inv)
 	after, err := derive.Derive(graph, l.Manifests)
 	if err != nil {
 		return fmt.Errorf("target inventory cannot derive routes: %w", err)
@@ -144,7 +137,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		return fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	newLoaded := l
-	newLoaded.Inv, newLoaded.Derived = &inv, after
+	newLoaded.Inv, newLoaded.Derived = inv, after
 	newLoaded.Resolved = graph
 	if snapshot != nil && snapshot(l, newLoaded) {
 		return nil
@@ -261,7 +254,6 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 	if !found {
 		return nil, fmt.Errorf("network %q is not in networks.yaml", oldName)
 	}
-	inv.Networks = append([]string(nil), inv.Networks...)
 	refs := []string{"networks.yaml: networks"}
 	for i, name := range inv.Networks {
 		if name == oldName {
@@ -269,18 +261,15 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 		}
 	}
 	if info, ok := inv.NetworkInfo[oldName]; ok {
-		infos := maps.Clone(inv.NetworkInfo)
-		delete(infos, oldName)
+		delete(inv.NetworkInfo, oldName)
 		info.Name = newName
-		infos[newName] = info
-		inv.NetworkInfo = infos
+		inv.NetworkInfo[newName] = info
 	}
 	if inv.Universal == oldName {
 		inv.Universal = newName
 		refs = append(refs, "networks.yaml: universal")
 	}
 	if len(inv.Hosts) > 0 {
-		inv.Hosts = cloneHosts(inv.Hosts)
 		for key, h := range inv.Hosts {
 			if e, ok := h.Endpoints[oldName]; ok {
 				delete(h.Endpoints, oldName)
@@ -317,24 +306,12 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 	}
 
 	inv.ResolveHosts()
-	if len(inv.Users) > 0 {
-		inv.Users = maps.Clone(inv.Users)
-		for key, user := range inv.Users {
-			credentials := make(map[string]inventory.Credential, len(user.Credentials))
-			maps.Copy(credentials, user.Credentials)
-			for credentialName, credential := range user.Credentials {
-				for i, name := range credential.Reaches {
-					if name == oldName {
-						credential.Reaches = append([]string(nil), credential.Reaches...)
-						credential.Reaches[i] = newName
-						credentials[credentialName] = credential
-						refs = append(refs, "users.yaml: users."+key+".credentials."+credentialName+".reaches")
-						break
-					}
-				}
+	for key, user := range inv.Users {
+		for credentialName, credential := range user.Credentials {
+			if i := slices.Index(credential.Reaches, oldName); i >= 0 {
+				credential.Reaches[i] = newName
+				refs = append(refs, "users.yaml: users."+key+".credentials."+credentialName+".reaches")
 			}
-			user.Credentials = credentials
-			inv.Users[key] = user
 		}
 	}
 	slices.Sort(refs)
