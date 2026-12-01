@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/d0u9/rhumb/engine"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -48,34 +48,10 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	}
 	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secretsDir)}
 
-	selector := strings.Join(args, " ")
-	matched, err := target.Match(selector, target.List(l.Resolved, l.Derived))
+	instances, err := selectExportTargets(&r, strings.Join(args, " "))
 	if err != nil {
 		return err
 	}
-	// A profile's program over some of its routes is rendered with only
-	// those, this time.
-	if r.Routes, err = target.Routes(selector, matched); err != nil {
-		return err
-	}
-
-	var instances []string
-	var broken []string
-	for _, t := range matched {
-		if t.Broken != "" {
-			broken = append(broken, fmt.Sprintf("%s: %s", t.Instance, t.Broken))
-			continue
-		}
-		instances = append(instances, t.Instance)
-	}
-	if len(broken) > 0 {
-		// A broken target cannot be rendered, and exporting the rest
-		// silently would hand over a bundle missing something nobody asked
-		// to leave out.
-		return fmt.Errorf("selector matched %s that cannot be rendered:\n  %s",
-			plural(len(broken), "target"), strings.Join(broken, "\n  "))
-	}
-	slices.Sort(instances)
 
 	destDir, zipPath, format := flags["to"], flags["zip"], flags["format"]
 	if destDir == stdoutDest {
@@ -101,6 +77,87 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		return err
 	}
 
+	existing := printExportPlan(out, files, destDir, zipPath)
+
+	overwrite := flags["overwrite"] == "true"
+	if len(existing) > 0 && !overwrite {
+		// --yes answers a question; it does not decide that replacing a file
+		// already on disk is what was meant. A script says --overwrite.
+		if flags["yes"] == "true" {
+			return fmt.Errorf("%s already %s; pass --overwrite to replace %s",
+				plural(len(existing), "file"), exists(len(existing)), them(len(existing)))
+		}
+		ok, err := Confirm(in, out, fmt.Sprintf("%s already %s. Overwrite %s and write the rest? [y/N] ",
+			plural(len(existing), "file"), exists(len(existing)), them(len(existing))))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Fprintln(out, "nothing written")
+			return nil
+		}
+		overwrite = true
+	} else if flags["yes"] != "true" {
+		ok, err := Confirm(in, out, "Write them? [y/N] ")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Fprintln(out, "nothing written")
+			return nil
+		}
+	}
+
+	return publishExport(r, out, instances, destDir, zipPath, overwrite)
+}
+
+func publishExport(r engine.Renderer, out io.Writer, instances []string, destDir, zipPath string, overwrite bool) error {
+	if zipPath != "" {
+		if err := ExportZip(r, instances, zipPath, overwrite); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote %s\n", zipPath)
+		return nil
+	}
+	if err := ExportFolder(r, instances, destDir, overwrite); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "wrote %s\n", filepath.Clean(destDir))
+	return nil
+}
+
+func selectExportTargets(r *engine.Renderer, selector string) ([]string, error) {
+	matched, err := target.Match(selector, target.List(r.Data.Resolved, r.Data.Derived))
+	if err != nil {
+		return nil, err
+	}
+	// A profile's program over some of its routes is rendered with only
+	// those, this time.
+	if r.Routes, err = target.Routes(selector, matched); err != nil {
+		return nil, err
+	}
+
+	var instances []string
+	var broken []string
+	for _, t := range matched {
+		if t.Broken != "" {
+			broken = append(broken, fmt.Sprintf("%s: %s", t.Instance, t.Broken))
+			continue
+		}
+		instances = append(instances, t.Instance)
+	}
+	if len(broken) > 0 {
+		// A broken target cannot be rendered, and exporting the rest
+		// silently would hand over a bundle missing something nobody asked
+		// to leave out.
+		return nil, fmt.Errorf("selector matched %s that cannot be rendered:\n  %s",
+			plural(len(broken), "target"), strings.Join(broken, "\n  "))
+	}
+	slices.Sort(instances)
+	return instances, nil
+}
+
+func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string) []string {
 	where := destDir
 	if zipPath != "" {
 		where = zipPath
@@ -134,48 +191,7 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		fmt.Fprintf(out, "\n%s is already there and would be replaced.\n", zipPath)
 	}
 	fmt.Fprintln(out, "\nThese are plaintext, with every credential in them.")
-
-	overwrite := flags["overwrite"] == "true"
-	if len(existing) > 0 && !overwrite {
-		// --yes answers a question; it does not decide that replacing a file
-		// already on disk is what was meant. A script says --overwrite.
-		if flags["yes"] == "true" {
-			return fmt.Errorf("%s already %s; pass --overwrite to replace %s",
-				plural(len(existing), "file"), exists(len(existing)), them(len(existing)))
-		}
-		ok, err := Confirm(in, out, fmt.Sprintf("%s already %s. Overwrite %s and write the rest? [y/N] ",
-			plural(len(existing), "file"), exists(len(existing)), them(len(existing))))
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Fprintln(out, "nothing written")
-			return nil
-		}
-		overwrite = true
-	} else if flags["yes"] != "true" {
-		ok, err := Confirm(in, out, "Write them? [y/N] ")
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Fprintln(out, "nothing written")
-			return nil
-		}
-	}
-
-	if zipPath != "" {
-		if err := ExportZip(r, instances, zipPath, overwrite); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "wrote %s\n", zipPath)
-		return nil
-	}
-	if err := ExportFolder(r, instances, destDir, overwrite); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "wrote %s\n", filepath.Clean(destDir))
-	return nil
+	return existing
 }
 
 // exportToStdout renders the selector's targets and writes them to stdout.

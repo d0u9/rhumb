@@ -17,11 +17,9 @@ const maxFunctionLines = 80
 var lengthAllowlist = map[string]int{
 	"migrate.(*migrationReport).writeProcedure": 205,
 	"migrate.plan":                         190,
-	"cli.Export":                           141,
 	"migrate.Apply":                        128,
 	"migrate.(*migrationYAML).patchRoutes": 109,
 	"migrate.applyMigrationEdits":          107,
-	"cli.Secret":                           89,
 	"migrate.migrationAlreadyApplied":      88,
 	"migrate.compareMigrationTargets":      86,
 }

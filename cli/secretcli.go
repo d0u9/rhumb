@@ -7,9 +7,9 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"github.com/d0u9/rhumb/engine"
 	"io"
 
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -49,6 +49,39 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		return err
 	}
 
+	generated := reportSecretSync(out, l, res)
+
+	if len(generated) == 0 {
+		return nil
+	}
+
+	fmt.Fprintf(out, "%s to generate under %s:\n", plural(len(generated), "path"), secretsDir)
+	for _, p := range generated {
+		fmt.Fprintf(out, "  %s\n", p)
+	}
+	fmt.Fprintln(out, "\nAdding a credential is a change on the server side: every instance it\nreaches has to be rendered again and deployed before anything connects with it.")
+
+	if flags["yes"] != "true" {
+		ok, err := Confirm(in, out, "Generate them? [y/N] ")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Fprintln(out, "nothing generated")
+			return nil
+		}
+	}
+
+	if err := engine.GenerateSecrets(secretsDir, generated, l.Resolved, l.Manifests); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "generated %s\n", plural(len(generated), "path"))
+	return nil
+}
+
+// reportSecretSync lists the paths that need attention and returns the paths
+// that the command can generate.
+func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []secretstore.Path {
 	// An orphan is reported whether or not anything is generated, since it
 	// is the half a person has to act on: sync will not act on it ever.
 	if len(res.Orphaned) > 0 {
@@ -79,31 +112,5 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		}
 		fmt.Fprintln(out)
 	}
-
-	if len(generated) == 0 {
-		return nil
-	}
-
-	fmt.Fprintf(out, "%s to generate under %s:\n", plural(len(generated), "path"), secretsDir)
-	for _, p := range generated {
-		fmt.Fprintf(out, "  %s\n", p)
-	}
-	fmt.Fprintln(out, "\nAdding a credential is a change on the server side: every instance it\nreaches has to be rendered again and deployed before anything connects with it.")
-
-	if flags["yes"] != "true" {
-		ok, err := Confirm(in, out, "Generate them? [y/N] ")
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Fprintln(out, "nothing generated")
-			return nil
-		}
-	}
-
-	if err := engine.GenerateSecrets(secretsDir, generated, l.Resolved, l.Manifests); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "generated %s\n", plural(len(generated), "path"))
-	return nil
+	return generated
 }
