@@ -69,8 +69,8 @@ output: share.txt
 
 	byName := map[string]Service{}
 	for _, svc := range got.Services {
-		if svc.Broken != "" {
-			t.Fatalf("%s Broken = %q, want empty", svc.Name, svc.Broken)
+		if svc.Invalid {
+			t.Fatalf("%s Broken = %q, want empty", svc.Name, problemMessage(got, svc.Dir, ManifestFilename))
 		}
 		byName[svc.Name] = svc
 	}
@@ -93,8 +93,8 @@ output: share.txt
 		t.Fatalf("Exports = %+v, want one per service offering a link", got.Exports)
 	}
 	for _, def := range got.Exports {
-		if def.Broken != "" {
-			t.Fatalf("%s/%s Broken = %q, want empty", def.Service, def.Name, def.Broken)
+		if def.Invalid {
+			t.Fatalf("%s/%s Broken = %q, want empty", def.Service, def.Name, problemMessage(got, def.Dir, ManifestFilename))
 		}
 		if def.Name != "link" {
 			t.Fatalf("Exports names = %+v, want both called link", got.Exports)
@@ -147,7 +147,7 @@ auth: per-principal
 	if microbin.Name != "microbin" {
 		t.Fatalf("Services[0].Name = %q, want microbin", microbin.Name)
 	}
-	if microbin.Broken == "" {
+	if !microbin.Invalid {
 		t.Fatal("Broken = empty, want unknown-field error")
 	}
 	if microbin.Manifest.Template != "" {
@@ -155,8 +155,8 @@ auth: per-principal
 	}
 
 	ss := got.Services[1]
-	if ss.Broken != "" {
-		t.Fatalf("shadowsocks-rust Broken = %q, want empty", ss.Broken)
+	if ss.Invalid {
+		t.Fatalf("shadowsocks-rust Broken = %q, want empty", problemMessage(got, ss.Dir, ManifestFilename))
 	}
 	if ss.Manifest.Template == "" {
 		t.Fatalf("shadowsocks-rust Manifest = %+v, want a parsed one beside the broken service", ss.Manifest)
@@ -184,8 +184,8 @@ output: server.env
 	if len(got.Services) != 1 {
 		t.Fatalf("Services = %d, want 1", len(got.Services))
 	}
-	if !strings.Contains(got.Services[0].Broken, `auth "shared"`) {
-		t.Fatalf("Broken = %q, want it to name the unknown auth", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), `auth "shared"`) {
+		t.Fatalf("Broken = %q, want it to name the unknown auth", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -211,8 +211,8 @@ output: config.json
 	if len(got.Services) != 1 {
 		t.Fatalf("Services = %d, want 1", len(got.Services))
 	}
-	if !strings.Contains(got.Services[0].Broken, `upstream "fingerprint"`) {
-		t.Fatalf("Broken = %q, want it to name the unknown upstream", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), `upstream "fingerprint"`) {
+		t.Fatalf("Broken = %q, want it to name the unknown upstream", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -289,8 +289,8 @@ func TestLoad_Downstreams(t *testing.T) {
 		if svc.Name != "typo" {
 			continue
 		}
-		if !strings.Contains(svc.Broken, `downstreams "many-ish"`) {
-			t.Fatalf("Broken = %q, want it to name the bad value", svc.Broken)
+		if !strings.Contains(problemMessage(got, svc.Dir, ManifestFilename), `downstreams "many-ish"`) {
+			t.Fatalf("Broken = %q, want it to name the bad value", problemMessage(got, svc.Dir, ManifestFilename))
 		}
 	}
 }
@@ -315,8 +315,8 @@ output: config.toml
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "downstreams: many") {
-		t.Fatalf("Broken = %q, want it to name the missing fan-out", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "downstreams: many") {
+		t.Fatalf("Broken = %q, want it to name the missing fan-out", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -337,8 +337,8 @@ output: config.toml
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "authenticates nobody") {
-		t.Fatalf("Broken = %q, want the contradiction named", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "authenticates nobody") {
+		t.Fatalf("Broken = %q, want the contradiction named", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -370,8 +370,8 @@ files:
 		t.Fatalf("Load = %d services, want 1", len(got.Services))
 	}
 	svc := got.Services[0]
-	if svc.DeployBroken != "" {
-		t.Fatalf("deploy: %s", svc.DeployBroken)
+	if problemMessage(got, svc.Dir, DeployDir, ManifestFilename) != "" {
+		t.Fatalf("deploy: %s", problemMessage(got, svc.Dir, DeployDir, ManifestFilename))
 	}
 	if svc.Deploy == nil {
 		t.Fatal("Load read no deploy manifest")
@@ -426,11 +426,11 @@ func TestLoad_BrokenDeployManifestIsReportedNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Services[0].DeployBroken == "" {
-		t.Fatal("DeployBroken is empty, want the unknown-key error")
+	if problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename) == "" {
+		t.Fatal("deployment manifest problem is empty, want the unknown-key error")
 	}
-	if !strings.Contains(got.Services[0].DeployBroken, "auth") {
-		t.Fatalf("DeployBroken = %q, want it to name the key", got.Services[0].DeployBroken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "auth") {
+		t.Fatalf("deployment manifest problem = %q, want it to name the key", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
 	}
 }
 
@@ -450,8 +450,8 @@ files:
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].DeployBroken, "compose.yaml") {
-		t.Fatalf("DeployBroken = %q, want it to name the output written twice", got.Services[0].DeployBroken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "compose.yaml") {
+		t.Fatalf("deployment manifest problem = %q, want it to name the output written twice", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
 	}
 }
 
@@ -467,8 +467,8 @@ func TestLoad_DeployManifestWritingNoFileIsBroken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].DeployBroken, "files") {
-		t.Fatalf("DeployBroken = %q, want it to say no file is written", got.Services[0].DeployBroken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "files") {
+		t.Fatalf("deployment manifest problem = %q, want it to say no file is written", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
 	}
 }
 
@@ -490,8 +490,8 @@ files:
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Services[0].Broken != "" {
-		t.Fatalf("Broken = %q, want a service writing two files to load", got.Services[0].Broken)
+	if got.Services[0].Invalid {
+		t.Fatalf("Broken = %q, want a service writing two files to load", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 	renders := got.Services[0].Manifest.Renders()
 	if len(renders) != 2 {
@@ -535,8 +535,8 @@ files:
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "files") {
-		t.Fatalf("Broken = %q, want it to name the two forms", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "files") {
+		t.Fatalf("Broken = %q, want it to name the two forms", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -555,8 +555,8 @@ files:
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "smb.conf") {
-		t.Fatalf("Broken = %q, want it to name the output written twice", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "smb.conf") {
+		t.Fatalf("Broken = %q, want it to name the output written twice", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -571,8 +571,8 @@ func TestLoad_AccountsByPersonIsRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Services[0].Broken != "" {
-		t.Fatalf("Broken = %q", got.Services[0].Broken)
+	if got.Services[0].Invalid {
+		t.Fatalf("Broken = %q", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 	if !got.Services[0].Manifest.NamesAccountsByPerson() {
 		t.Fatal("NamesAccountsByPerson() = false, want true")
@@ -590,8 +590,8 @@ func TestLoad_UnknownAccountsIsBroken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "people") {
-		t.Fatalf("Broken = %q, want it to name the value", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "people") {
+		t.Fatalf("Broken = %q, want it to name the value", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -606,8 +606,8 @@ func TestLoad_AccountsWithoutAnAccountTableIsBroken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !strings.Contains(got.Services[0].Broken, "accounts") {
-		t.Fatalf("Broken = %q, want it to say there is no account to name", got.Services[0].Broken)
+	if !strings.Contains(problemMessage(got, got.Services[0].Dir, ManifestFilename), "accounts") {
+		t.Fatalf("Broken = %q, want it to say there is no account to name", problemMessage(got, got.Services[0].Dir, ManifestFilename))
 	}
 }
 
@@ -627,8 +627,8 @@ link:
 		t.Fatalf("Load: %v", err)
 	}
 	s := got.Services[0]
-	if s.Broken != "" {
-		t.Fatalf("Broken = %q", s.Broken)
+	if s.Invalid {
+		t.Fatalf("Broken = %q", problemMessage(got, s.Dir, ManifestFilename))
 	}
 	m := s.Manifest
 	if !m.LinkFrom() || !m.LinkTo() || !m.Link.From.Wants(UpstreamValues) || m.Link.To.Auth != AuthPerPrincipal {
@@ -662,9 +662,20 @@ func TestLoad_BrokenLink(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if got.Services[0].Broken == "" {
+			if !got.Services[0].Invalid {
 				t.Fatal("Broken = empty, want an error")
 			}
 		})
 	}
+}
+
+// problemMessage returns the diagnostic for the named manifest file.
+func problemMessage(root *Root, path ...string) string {
+	file := filepath.Join(path...)
+	for _, p := range root.Problems {
+		if p.File == file {
+			return p.Message
+		}
+	}
+	return ""
 }

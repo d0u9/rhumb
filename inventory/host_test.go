@@ -22,7 +22,7 @@ func TestLoadHostStrictShapes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if inv.HostsBroken == "" {
+			if inv.ParseProblem(HostsFilename) == "" {
 				t.Fatal("invalid host accepted")
 			}
 		})
@@ -54,7 +54,7 @@ func TestHostRejectsNullRecordsAndInvalidEndpointLiterals(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, HostsFilename), hosts+"\n")
 		inv, err := Load(root)
-		if err != nil || inv.HostsBroken == "" {
+		if err != nil || inv.ParseProblem(HostsFilename) == "" {
 			t.Fatalf("null record accepted: %s (%v)", hosts, err)
 		}
 	}
@@ -76,7 +76,7 @@ func TestHostAliasesAndOldShapesRejected(t *testing.T) {
     endpoints: *targets
 `)
 	inv, err := Load(root)
-	if err != nil || inv.HostsBroken != "" {
+	if err != nil || inv.ParseProblem(HostsFilename) != "" {
 		t.Fatalf("aliases: %v", err)
 	}
 	if !reflect.DeepEqual(inv.Hosts["host-a"].Endpoints, inv.Hosts["host-b"].Endpoints) {
@@ -85,7 +85,7 @@ func TestHostAliasesAndOldShapesRejected(t *testing.T) {
 	for _, body := range []string{"network: home\n    address: 10.0.0.10", "names: []", "mac: '02:00:00:00:00:11'"} {
 		writeFile(t, filepath.Join(root, HostsFilename), "hosts:\n  host-a:\n    "+body+"\n")
 		inv, err = Load(root)
-		if err != nil || inv.HostsBroken == "" {
+		if err != nil || inv.ParseProblem(HostsFilename) == "" {
 			t.Fatal("removed host fields accepted")
 		}
 	}
@@ -118,8 +118,8 @@ func TestLoadHostInterfacesAndResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inv.HostsBroken != "" || len(inv.HostProblems) != 0 {
-		t.Fatalf("host errors: %s %v", inv.HostsBroken, inv.HostProblems)
+	if inv.ParseProblem(HostsFilename) != "" || len(inv.Problems) != 0 {
+		t.Fatalf("host errors: %s %v", inv.ParseProblem(HostsFilename), inv.Problems)
 	}
 	if got := inv.Hosts["host-a"].Interfaces["wired"].MAC; got != "02:00:00:00:00:11" {
 		t.Fatalf("normalized MAC = %q", got)
@@ -135,8 +135,8 @@ func TestLoadHostInterfacesAndResolution(t *testing.T) {
 	}
 	inv.Nodes = append(inv.Nodes, Node{ID: "node-2", Host: "host-a"})
 	inv.ResolveHosts()
-	if len(inv.HostProblems) != 1 {
-		t.Fatalf("duplicate bindings: %v", inv.HostProblems)
+	if len(inv.Problems) != 1 {
+		t.Fatalf("duplicate bindings: %v", inv.Problems)
 	}
 	h := inv.Hosts["host-a"]
 	h.Endpoints["home"] = Endpoint{From: &AddressRef{Interface: "wired", Address: "missing"}}

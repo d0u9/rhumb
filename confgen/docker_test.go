@@ -97,7 +97,7 @@ func TestLoad_RefusesDockerBesideDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := r.Services[0]
-	if s.Docker != nil || !strings.Contains(s.DockerBroken, "also holds deploy/") {
-		t.Fatalf("Docker = %v, DockerBroken = %q", s.Docker, s.DockerBroken)
+	if s.Docker != nil || !strings.Contains(problemMessage(r, s.Dir, DockerFilename), "also holds deploy/") {
+		t.Fatalf("Docker = %v, docker manifest problem = %q", s.Docker, problemMessage(r, s.Dir, DockerFilename))
 	}
 }

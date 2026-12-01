@@ -45,11 +45,11 @@ var authoredOnly = map[string]bool{
 // tag for the test above to read; each is listed here instead. A field
 // holding a derived fact does not belong in Root.
 var rootFields = map[string]bool{
-	"Nodes": true, "Users": true, "UsersBroken": true, "Sets": true,
-	"Routes": true, "RoutesBroken": true, "Links": true, "LinksBroken": true,
-	"Networks": true, "Universal": true, "NetworksBroken": true,
-	"NetworkInfo": true, "Hosts": true, "HostsBroken": true,
-	"HostProblems": true, "Names": true, "NamesBroken": true,
+	"Nodes": true, "Users": true, "Sets": true,
+	"Routes": true, "Links": true,
+	"Networks": true, "Universal": true,
+	"NetworkInfo": true, "Hosts": true,
+	"Names": true, "Problems": true,
 }
 
 func TestInventoryHoldsOnlyAuthoredData(t *testing.T) {

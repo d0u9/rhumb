@@ -719,42 +719,36 @@ type Root struct {
 	// it parses cleanly.
 	Nodes []Node
 
-	// Users is users.yaml's `users` map, keyed by user identifier. Empty and
-	// UsersBroken set if the file exists but will not parse; empty and
-	// UsersBroken empty if the file does not exist.
-	Users       map[string]User
-	UsersBroken string
+	// Users is users.yaml's users map, keyed by user identifier.
+	Users map[string]User
 	// Sets is users.yaml's `sets`: named lists of routes an access list
 	// names as @<set>. Load expands them; see
 	// docs/inventory.md#named-sets.
 	Sets map[string][]string
 
 	// Routes is routes.yaml's `routes` map, keyed by route name.
-	Routes       map[string]Route
-	RoutesBroken string
+	Routes map[string]Route
 
 	// Links is links.yaml's `links` map, keyed by link name. Nil when the
 	// file does not exist, which is an inventory with no links.
-	Links       map[string]Link
-	LinksBroken string
+	Links map[string]Link
 
 	// Networks is networks.yaml's preference-ordered list.
 	Networks []string
 	// Universal is networks.yaml's `universal` key: the one network every
 	// node can reach without saying so. Empty means nothing is implicit.
-	Universal      string
-	NetworksBroken string
+	Universal string
 	// NetworkInfo is each network's subnet and gateway, by name.
 	NetworkInfo map[string]Network
 
 	// Hosts is hosts.yaml's `hosts` map, keyed by host identifier.
-	Hosts        map[string]Host
-	HostsBroken  string
-	HostProblems []string
+	Hosts map[string]Host
 
 	// Names is names.yaml's optional alias-to-target map.
-	Names       map[string]string
-	NamesBroken string
+	Names map[string]string
+
+	// Problems holds file and host resolution diagnostics in report order.
+	Problems []Problem
 }
 
 // Load parses a generator root's inventory. A missing nodes/ directory or a
@@ -778,7 +772,7 @@ func Load(root string) (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt.Users, rt.Sets, rt.UsersBroken = users, sets, brokenUsers
+	rt.Users, rt.Sets = users, sets
 	expandSets(rt)
 
 	// A group naming a user is that user's devices, so the owner is the
@@ -797,19 +791,19 @@ func Load(root string) (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt.Routes, rt.RoutesBroken = routes, brokenRoutes
+	rt.Routes = routes
 
 	links, brokenLinks, err := loadLinks(root)
 	if err != nil {
 		return nil, err
 	}
-	rt.Links, rt.LinksBroken = links, brokenLinks
+	rt.Links = links
 
 	networks, universal, brokenNetworks, err := loadNetworks(root)
 	if err != nil {
 		return nil, err
 	}
-	rt.Universal, rt.NetworksBroken = universal, brokenNetworks
+	rt.Universal = universal
 	rt.NetworkInfo = map[string]Network{}
 	for _, n := range networks {
 		rt.Networks = append(rt.Networks, n.Name)
@@ -820,11 +814,23 @@ func Load(root string) (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt.Hosts, rt.HostsBroken = hosts, brokenHosts
-	rt.Names, rt.NamesBroken, err = loadNames(root)
+	rt.Hosts = hosts
+	names, brokenNames, err := loadNames(root)
 	if err != nil {
 		return nil, err
 	}
+	rt.Names = names
+
+	// Preserve the report's ordering, independent of load dependencies.
+	rt.addFileProblem(NamesFilename, brokenNames)
+	rt.addFileProblem(HostsFilename, brokenHosts)
+	for _, node := range rt.Nodes {
+		rt.addFileProblem(node.Path, node.Broken)
+	}
+	rt.addFileProblem(UsersFilename, brokenUsers)
+	rt.addFileProblem(RoutesFilename, brokenRoutes)
+	rt.addFileProblem(LinksFilename, brokenLinks)
+	rt.addFileProblem(NetworksFilename, brokenNetworks)
 	rt.ResolveHosts()
 
 	return rt, nil

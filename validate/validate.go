@@ -1,28 +1,18 @@
 // Package validate checks an inventory and its derivation against the rules
 // in docs/inventory.md#validation. Each rule is one function,
-// contributing zero or more Issues; Validate runs all of them and returns
+// contributing zero or more Issues; Check runs all of them and returns
 // everything found, rather than stopping at the first problem.
 //
 // It is a pure function of already-loaded, already-derived values — the
 // same inventory.Root, confgen.Manifest set and derive.Model the rest of
 // rhumb works with — and touches no filesystem itself.
-//
-// Rule 15 (the secrets tree matching what the inventory implies, both
-// directions) needs secretstore.Sync and is not here; doc's own words are
-// "neither is fixed here". Rule 16 needs only a `.previous` file's
-// modification time, which Validate takes as a plain value — the one
-// concession to touching a filesystem, still made by the caller, not here.
 package validate
 
 import (
 	"maps"
 	"slices"
-	"time"
 
-	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/resolve"
 )
 
 // Issue is one validation failure, naming what it read and where.
@@ -90,19 +80,4 @@ func deployKeys(deploy map[string]any) []string {
 		return []string{}
 	}
 	return slices.Sorted(maps.Keys(deploy))
-}
-
-// Validate runs every rule in docs/inventory.md#validation but
-// rule 15, against an inventory already loaded by inventory.Load, the
-// service manifests it names, the derive.Model derive.Derive computed from
-// both, and every .previous file's modification time — keyed by the path
-// of the secret it is the previous value of, exactly what
-// secretstore.PreviousModTimes returns — for rule 16. previous may be nil.
-
-func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
-	c := newCheckContext(g, manifests, exports, model, previous)
-	for _, rule := range rules {
-		rule.Check(c)
-	}
-	return c.issues
 }

@@ -22,6 +22,8 @@ type checkContext struct {
 	exports                                                   map[string]confgen.Export
 	model                                                     *derive.Model
 	previous                                                  map[string]time.Time
+	dockers                                                   map[string]confgen.Docker
+	secrets                                                   *SecretsView
 	issues                                                    []Issue
 	nodeByID                                                  map[string]inventory.Node
 	nodeIDsInOrder, userKeys, realIDs, routeNames, derivedIDs []string

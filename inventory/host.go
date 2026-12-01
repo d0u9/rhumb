@@ -121,14 +121,17 @@ func AddressSource(host, iface, address string) string {
 // ResolveHosts refreshes computed node values after loading or a planned edit.
 // Problems stay inspectable; a host with any invalid endpoint exposes none.
 func (r *Root) ResolveHosts() {
-	r.HostProblems = nil
+	var problems []Problem
+	add := func(file, message string) {
+		problems = append(problems, Problem{File: file, Message: message, Kind: HostProblem})
+	}
 	bound := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(r.Hosts)) {
 		h := r.Hosts[id]
 
 		for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
 			if _, err := h.EndpointAddress(network); err != nil {
-				r.HostProblems = append(r.HostProblems, HostSource(id)+": "+err.Error())
+				add(HostsFilename, HostSource(id)+": "+err.Error())
 			}
 		}
 	}
@@ -140,11 +143,11 @@ func (r *Root) ResolveHosts() {
 		n.Networks, n.Reaches = nil, nil
 		h, ok := r.Hosts[n.Host]
 		if !ok {
-			r.HostProblems = append(r.HostProblems, fmt.Sprintf("%s: host %q does not exist", n.Path, n.Host))
+			add(n.Path, fmt.Sprintf("%s: host %q does not exist", n.Path, n.Host))
 			continue
 		}
 		if prior, ok := bound[n.Host]; ok {
-			r.HostProblems = append(r.HostProblems, fmt.Sprintf("host %q is bound by nodes %q and %q", n.Host, prior, n.ID))
+			add("", fmt.Sprintf("host %q is bound by nodes %q and %q", n.Host, prior, n.ID))
 		}
 		bound[n.Host] = n.ID
 		networks := Networks{}
@@ -162,7 +165,8 @@ func (r *Root) ResolveHosts() {
 			n.Reaches = slices.Concat(h.Reaches)
 		}
 	}
-	slices.Sort(r.HostProblems)
+	slices.SortFunc(problems, func(a, b Problem) int { return strings.Compare(a.Message, b.Message) })
+	r.Problems = slices.Concat(problems, slices.DeleteFunc(r.Problems, func(p Problem) bool { return p.Kind == HostProblem }))
 }
 
 // NetworkMember is an authored address owner, never an endpoint reference.

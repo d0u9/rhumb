@@ -525,23 +525,17 @@ type Service struct {
 	Name string
 	// Dir is the subdirectory's path, relative to the generator root.
 	Dir string
-	// Manifest is the parsed confgen.yaml, valid only when Broken is empty.
+	// Manifest is the parsed confgen.yaml. Invalid is its parse status;
+	// the diagnostic is in Root.Problems.
 	Manifest Manifest
-	// Broken is the manifest's parse error if confgen.yaml is not valid YAML,
-	// not a mapping, or holds an unknown key, and empty otherwise.
-	Broken string
-	// Deploy is the parsed DeployDir/confgen.yaml, or nil for a service
-	// that holds no such directory — which is most of them. DeployDir is
-	// its path relative to the generator root, and DeployBroken its parse
-	// error, valid the same way Broken is.
-	Deploy       *Deploy
-	DeployDir    string
-	DeployBroken string
-	// Docker is the parsed DockerFilename, or nil for a service holding
-	// none, and DockerBroken its parse error. A service holds either it or
-	// a DeployDir, never both.
-	Docker       *Docker
-	DockerBroken string
+	Invalid  bool
+	// Deploy is the parsed deployment manifest, if present and valid.
+	// DeployDir is relative to the generator root.
+	Deploy    *Deploy
+	DeployDir string
+	// Docker is the parsed DockerFilename, if present and valid. A service
+	// holds either it or a DeployDir.
+	Docker *Docker
 }
 
 // ExportDef is one subdirectory of a service's ExportsDir that holds a
@@ -555,10 +549,10 @@ type ExportDef struct {
 	Name string
 	// Dir is the subdirectory's path, relative to the generator root.
 	Dir string
-	// Export is the parsed confgen.yaml, valid only when Broken is empty.
-	Export Export
-	// Broken is the manifest's parse error, and empty otherwise.
-	Broken string
+	// Export is the parsed confgen.yaml. Invalid is its parse status;
+	// the diagnostic is in Root.Problems.
+	Export  Export
+	Invalid bool
 }
 
 // ExportKey is how an export is keyed where service and name must travel
@@ -566,6 +560,12 @@ type ExportDef struct {
 // the name alone would collide.
 func ExportKey(service, name string) string {
 	return service + "/" + name
+}
+
+// Problem is a load diagnostic with its path relative to the root.
+type Problem struct {
+	File    string
+	Message string
 }
 
 // Root is a discovered generator root.
@@ -576,6 +576,8 @@ type Root struct {
 	// Exports is every subdirectory of every service's ExportsDir holding
 	// one, sorted by service and then by name.
 	Exports []ExportDef
+	// Problems holds configuration and deployment diagnostics in discovery order.
+	Problems []Problem
 }
 
 // Load discovers a generator root's services/, and inside each service its
@@ -598,7 +600,8 @@ func Load(root string) (*Root, error) {
 			err = expand(filepath.Join(root, dir), path, manifest)
 		}
 		if err != nil {
-			svc.Broken = err.Error()
+			svc.Invalid = true
+			out.Problems = append(out.Problems, Problem{File: filepath.Join(dir, ManifestFilename), Message: err.Error()})
 		} else {
 			svc.Manifest = *manifest
 		}
@@ -612,7 +615,8 @@ func Load(root string) (*Root, error) {
 			def := ExportDef{Service: name, Name: exportName, Dir: exportDir}
 			export, err := loadExport(exportPath)
 			if err != nil {
-				def.Broken = err.Error()
+				def.Invalid = true
+				out.Problems = append(out.Problems, Problem{File: filepath.Join(exportDir, ManifestFilename), Message: err.Error()})
 			} else {
 				def.Export = *export
 			}
@@ -624,36 +628,7 @@ func Load(root string) (*Root, error) {
 		}
 		slices.Sort(svc.Manifest.Exports)
 
-		// The deployment half, when the service declares one. It is read
-		// beside the exports rather than among them: an export's name is
-		// something a person's device may ask for, and `deploy` is a fixed
-		// name nobody selects.
-		deployDir := filepath.Join(ServicesDir, name, DeployDir)
-		deployPath := filepath.Join(root, deployDir, ManifestFilename)
-		if _, err := os.Stat(deployPath); err == nil {
-			svc.DeployDir = deployDir
-			svc.Manifest.Deploys = true
-			deploy, err := loadDeploy(deployPath)
-			if err != nil {
-				svc.DeployBroken = err.Error()
-			} else {
-				svc.Deploy = deploy
-			}
-		}
-
-		dockerPath := filepath.Join(root, ServicesDir, name, DockerFilename)
-		if _, err := os.Stat(dockerPath); err == nil {
-			svc.Manifest.Deploys = true
-			docker, err := loadDocker(dockerPath)
-			switch {
-			case err != nil:
-				svc.DockerBroken = err.Error()
-			case svc.DeployDir != "":
-				svc.DockerBroken = fmt.Sprintf("%s: the service also holds %s/; a container is started from one of the two", dockerPath, DeployDir)
-			default:
-				svc.Docker = docker
-			}
-		}
+		out.loadDeployment(root, &svc)
 
 		out.Services = append(out.Services, svc)
 		return nil
@@ -666,6 +641,44 @@ func Load(root string) (*Root, error) {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Name, b.Name))
 	})
 	return out, nil
+}
+
+// loadDeployment reads the files that start the service, separately
+// from exports that a person or device can select.
+func (r *Root) loadDeployment(root string, svc *Service) {
+	deployDir := filepath.Join(svc.Dir, DeployDir)
+	deployFile := filepath.Join(deployDir, ManifestFilename)
+	deployPath := filepath.Join(root, deployFile)
+	if _, err := os.Stat(deployPath); err == nil {
+		svc.DeployDir = deployDir
+		svc.Manifest.Deploys = true
+		deploy, err := loadDeploy(deployPath)
+		if err != nil {
+			r.addDeploymentProblem(svc.Name, deployFile, err)
+		} else {
+			svc.Deploy = deploy
+		}
+	}
+
+	dockerFile := filepath.Join(svc.Dir, DockerFilename)
+	dockerPath := filepath.Join(root, dockerFile)
+	if _, err := os.Stat(dockerPath); err == nil {
+		svc.Manifest.Deploys = true
+		docker, err := loadDocker(dockerPath)
+		switch {
+		case err != nil:
+			r.addDeploymentProblem(svc.Name, dockerFile, err)
+		case svc.DeployDir != "":
+			err := fmt.Errorf("%s: the service also holds %s/; a container is started from one of the two", dockerPath, DeployDir)
+			r.addDeploymentProblem(svc.Name, dockerFile, err)
+		default:
+			svc.Docker = docker
+		}
+	}
+}
+
+func (r *Root) addDeploymentProblem(service, file string, err error) {
+	r.Problems = append(r.Problems, Problem{File: file, Message: fmt.Sprintf("service %s: %s", service, err)})
 }
 
 // eachManifest calls fn for every subdirectory of root/which that holds a

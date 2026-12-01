@@ -60,8 +60,8 @@ state: {cache: {target: /cache, named: true}}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(l.ServiceProblems) != 0 {
-				t.Fatalf("invalid test service: %v", l.ServiceProblems)
+			if len(l.Problems) != 0 {
+				t.Fatalf("invalid test service: %v", l.Problems)
 			}
 			m.Data = l
 			files, err := m.RenderAll([]string{"srv/app-01"})

@@ -29,19 +29,8 @@ func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inventory.Load: %v", err)
 	}
-	for _, n := range inv.Nodes {
-		if n.Broken != "" {
-			t.Errorf("node %s: %s", n.Path, n.Broken)
-		}
-	}
-	if inv.UsersBroken != "" {
-		t.Errorf("users.yaml: %s", inv.UsersBroken)
-	}
-	if inv.RoutesBroken != "" {
-		t.Errorf("routes.yaml: %s", inv.RoutesBroken)
-	}
-	if inv.NetworksBroken != "" {
-		t.Errorf("networks.yaml: %s", inv.NetworksBroken)
+	for _, problem := range inv.Problems {
+		t.Error(problem.Message)
 	}
 	if len(inv.Nodes) == 0 {
 		t.Fatal("no nodes found")
@@ -51,20 +40,15 @@ func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("confgen.Load: %v", err)
 	}
+	for _, problem := range confRoot.Problems {
+		t.Error(problem.Message)
+	}
 	exportDefs := map[string]confgen.Export{}
 	for _, def := range confRoot.Exports {
-		if def.Broken != "" {
-			t.Errorf("export %s: %s", def.Name, def.Broken)
-			continue
-		}
 		exportDefs[def.Name] = def.Export
 	}
 	manifests := map[string]confgen.Manifest{}
 	for _, svc := range confRoot.Services {
-		if svc.Broken != "" {
-			t.Errorf("service %s: %s", svc.Name, svc.Broken)
-			continue
-		}
 		manifests[svc.Name] = svc.Manifest
 	}
 	if len(manifests) == 0 {

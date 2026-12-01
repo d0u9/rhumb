@@ -63,5 +63,5 @@ func originIssues(t *testing.T, configure func(*inventory.Root)) []validate.Issu
 	if err != nil {
 		t.Fatal(err)
 	}
-	return validate.Validate(g, l.Manifests, l.Exports, model, nil)
+	return validate.CheckModelRulesForTest(validate.Input{Graph: g, Manifests: l.Manifests, Exports: l.Exports, Model: model})
 }

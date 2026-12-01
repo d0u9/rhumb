@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// The filesystem check for missing and orphaned secrets runs in cli/check.go.
-var outsideValidate = []int{15}
-
 // derive.Derive reports these while building a route, export or link.
 var derivedRules = []int{10, 11, 38, 41}
 
@@ -36,7 +33,7 @@ func TestRulesMatchValidationDocumentation(t *testing.T) {
 	}
 
 	seen := map[int]bool{}
-	registered := slices.Concat(outsideValidate, derivedRules)
+	registered := slices.Clone(derivedRules)
 	for _, id := range registered {
 		seen[id] = true
 	}
@@ -59,10 +56,10 @@ func TestRulesMatchValidationDocumentation(t *testing.T) {
 	}
 }
 
-// DocumentedRuleIDsForTest exposes the registry and the checks owned by derive and the CLI
+// DocumentedRuleIDsForTest exposes the registry and the checks owned by derive
 // to the external golden coverage test.
 func DocumentedRuleIDsForTest() []int {
-	ids := slices.Concat(outsideValidate, derivedRules)
+	ids := slices.Clone(derivedRules)
 	for _, rule := range rules {
 		ids = append(ids, rule.IDs...)
 	}

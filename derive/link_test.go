@@ -27,8 +27,8 @@ func fixture(t *testing.T, variant string) (*inventory.Root, map[string]confgen.
 	}
 	manifests := map[string]confgen.Manifest{}
 	for _, s := range cg.Services {
-		if s.Broken != "" {
-			t.Fatalf("%s: %s", s.Name, s.Broken)
+		if s.Invalid {
+			t.Fatalf("%s: %v", s.Name, cg.Problems)
 		}
 		manifests[s.Name] = s.Manifest
 	}

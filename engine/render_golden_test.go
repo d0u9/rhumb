@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
@@ -25,25 +24,7 @@ func TestRenderGolden(t *testing.T) {
 			continue
 		}
 		if name != "examples" {
-			// Graph-only fixtures intentionally declare no templates. Give
-			// only those services a synthetic context template.
-			for service, manifest := range l.Manifests {
-				if len(manifest.Renders()) != 0 {
-					continue
-				}
-				manifest.Expanded = nil
-				manifest.Defaults = confgen.DefaultsDocument
-				manifest.Template = "test-context.tmpl"
-				manifest.Output = "context.txt"
-				l.Manifests[service] = manifest
-				text := `{{toJSON (dict "instance" instance "node" node "upstream" upstream "upstreams" upstreams "links" links "downstreams" downstreams "members" members)}}
-{{range $port, $number := (instance).ports}}{{toJSON (dict "port" $port "principals" (principals $port))}}
-{{end}}`
-				file := filepath.Join(root, l.ServiceDirs[service], manifest.Template)
-				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
 		}
 		if name == "reverse-exit-one-process" {
 			readProcessMembers(t, root, l)

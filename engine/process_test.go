@@ -1,20 +1,27 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/target"
 	"github.com/d0u9/rhumb/validate"
 )
 
 func TestProcess_OneFileForTwoInstances(t *testing.T) {
-	root := filepath.Join("..", "docs", "fixtures", "reverse-exit", "variants", "one-process", "conf")
+	source := filepath.Join("..", "docs", "fixtures", "reverse-exit", "variants", "one-process", "conf")
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(source)); err != nil {
+		t.Fatal(err)
+	}
 	l, err := Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+	if issues := validate.Check(CheckInput(l, nil)); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
 

@@ -15,7 +15,7 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 44
+const rulesToCover = 46
 
 // Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
@@ -66,6 +66,8 @@ var ruleMessage = [rulesToCover + 1]string{
 	42: `^process .*: service .* renders nothing`,
 	43: `^process .*: no instance names it`,
 	44: `^node .*: platform .* is not os/arch`,
+	45: `^instance .*: unknown .*; a container's deploy takes`,
+	46: `^service .*: no role declared$`,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {
@@ -122,6 +124,9 @@ func checkRuleCoverage(t *testing.T, dir string, reports []string) {
 	for _, issue := range ruleLinkExamples(t) {
 		check("link rule example", issue, false)
 	}
+	for _, name := range []string{"wrong-deploy-key.golden", "no-role.golden"} {
+		read(filepath.Join("..", "cli", "testdata", "check", name), false)
+	}
 	for id := 1; id <= rulesToCover; id++ {
 		if counts[id] == 0 {
 			t.Errorf("validation rule %d appears in no test data", id)
@@ -153,7 +158,7 @@ func ruleLinkExamples(t *testing.T) []string {
 	manifests := map[string]confgen.Manifest{"example-client": {}, "example-server": {}}
 	g := resolve.Resolve(inv)
 	model := derive.Empty(g, manifests)
-	issues := validate.Validate(g, manifests, nil, model, nil)
+	issues := validate.CheckModelRulesForTest(validate.Input{Graph: g, Manifests: manifests, Model: model})
 	out := make([]string, 0, len(issues)+1)
 	for _, issue := range issues {
 		out = append(out, issue.Message)

@@ -23,6 +23,9 @@ func TestDNSGolden(t *testing.T) {
 			expected[filepath.Join(name, "load-error.golden")] = golden.NormalizeRoot(root, []byte(err.Error()+"\n"))
 			continue
 		}
+		if name != "examples" {
+			golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+		}
 		for network := range l.Inv.NetworkInfo {
 			var out bytes.Buffer
 			if err := cli.DNS(nil, &out, []string{network}, nil, cli.Settings{Root: root}); err != nil {

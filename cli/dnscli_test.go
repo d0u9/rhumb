@@ -22,7 +22,8 @@ instances:
     ports:
       main: {port: 443, published: [web.example.test, files.example.test]}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: example.tmpl\noutput: example.txt\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "example.tmpl"), "example configuration\n")
 	var out bytes.Buffer
 	if err := DNS(nil, &out, []string{"internet"}, nil, Settings{Root: root}); err != nil {
 		t.Fatal(err)

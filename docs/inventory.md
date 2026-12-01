@@ -2857,7 +2857,9 @@ Templates can use `with (upstream).Exit` to read it when present.
 
 ## Validation
 
-`rhumb conf validate` checks:
+`rhumb check` reports load problems followed by these rules.
+`rhumb dns`, `rhumb reservations`, and `rhumb migrate` use the same
+inventory checks. Secret directory checks run only with `rhumb check`.
 
 1. Node identifiers are unique. Instance identifiers are unique, including
    derived ones, and a local instance name contains neither `/` nor `:`.
@@ -2946,9 +2948,7 @@ Templates can use `with (upstream).Exit` to read it when present.
 24. A `host` instance's `deploy` holds only `dir`, an absolute path: where its
     bundle installs it. A host process renders no deployment file, so any
     other key starts nothing. Any other instance writing `deploy` names a
-    service holding a `docker.yaml` or a `deploy/` directory. For a `docker.yaml` service, `deploy` holds only the keys the
-    deployment tool reads: `image`, `restart`, `dir`, `container_name`,
-    `hostname`, `account`, `dns`, `volumes`. `rhumb check` names any other.
+    service holding a `docker.yaml` or a `deploy/` directory.
 25. No `deploy` mapping writes a port mapping or a secret. Both are derived or
     live in the rendered configuration, and a second spelling of either is the
     thing the second file exists to remove. The error names the key.
@@ -3025,6 +3025,11 @@ Templates can use `with (upstream).Exit` to read it when present.
     protocol are distinct.
 44. A node's `platform` is a GOOS/GOARCH pair and its `download` is
     `build` or `install` when specified.
+
+45. A service with `docker.yaml` accepts these instance `deploy` keys:
+    `image`, `restart`, `dir`, `container_name`, `hostname`, `account`,
+    `dns`, and `volumes`.
+46. A service declares at least one file to render.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

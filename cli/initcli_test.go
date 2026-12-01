@@ -7,11 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/validate"
 )
@@ -30,37 +27,17 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 		t.Fatalf("Init: %v", err)
 	}
 
-	inv, err := inventory.Load(root)
+	l, err := engine.Load(root)
 	if err != nil {
-		t.Fatalf("inventory.Load: %v", err)
+		t.Fatalf("engine.Load: %v", err)
 	}
-	if inv.NetworksBroken != "" || inv.UsersBroken != "" || inv.RoutesBroken != "" {
-		t.Fatalf("broken: networks %q users %q routes %q", inv.NetworksBroken, inv.UsersBroken, inv.RoutesBroken)
-	}
-	confRoot, err := confgen.Load(root)
-	if err != nil {
-		t.Fatalf("confgen.Load: %v", err)
-	}
-	manifests := map[string]confgen.Manifest{}
-	for _, svc := range confRoot.Services {
-		manifests[svc.Name] = svc.Manifest
-	}
-	exportDefs := map[string]confgen.Export{}
-	for _, def := range confRoot.Exports {
-		exportDefs[def.Name] = def.Export
-	}
-	graph := resolve.Resolve(inv)
-	model, err := derive.Derive(graph, manifests)
-	if err != nil {
-		t.Fatalf("derive.Derive: %v", err)
-	}
-	for _, issue := range validate.Validate(graph, manifests, exportDefs, model, nil) {
+	for _, issue := range validate.Check(engine.CheckInput(l, nil)) {
 		t.Errorf("validate: %s", issue.Message)
 	}
 
 	// The two files written into the secrets root are not credentials, so
 	// the store is in step rather than holding two orphans.
-	res, err := secretstore.Sync(secrets, engine.ImpliedSecrets(inv, manifests, model))
+	res, err := secretstore.Sync(secrets, engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived))
 	if err != nil {
 		t.Fatalf("Sync: %v", err)
 	}

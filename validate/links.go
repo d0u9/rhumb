@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -13,8 +14,8 @@ func ruleLinkEnds(c *checkContext) {
 	manifests := c.manifests
 	g := c.g
 	inv := c.inv
-	if inv.LinksBroken != "" {
-		add("links.yaml will not parse: %s", inv.LinksBroken)
+	if problem := inv.ParseProblem(inventory.LinksFilename); problem != "" {
+		add("links.yaml will not parse: %s", problem)
 	}
 
 	names := slices.Sorted(maps.Keys(inv.Links))

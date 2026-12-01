@@ -532,12 +532,15 @@ func (m Renderer) setNames(in *render.Input, node string) {
 	tables, problems := m.Data.Derived.Names()
 	containers, containerProblems := m.Data.Derived.ContainerNames(node)
 	problems = append(problems, containerProblems...)
-	problems = append(problems, m.Data.Inv.HostProblems...)
-	if m.Data.Inv.HostsBroken != "" {
-		problems = append(problems, m.Data.Inv.HostsBroken)
+	for _, problem := range m.Data.Inv.Problems {
+		if problem.Kind == inventory.HostProblem {
+			problems = append(problems, problem.Message)
+		}
 	}
-	if m.Data.Inv.NamesBroken != "" {
-		problems = append(problems, m.Data.Inv.NamesBroken)
+	for _, file := range []string{inventory.HostsFilename, inventory.NamesFilename} {
+		if problem := m.Data.Inv.ParseProblem(file); problem != "" {
+			problems = append(problems, problem)
+		}
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)

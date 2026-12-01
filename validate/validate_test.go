@@ -1303,7 +1303,7 @@ func TestValidate_ProcessRules(t *testing.T) {
 
 func validateInventory(inv *inventory.Root, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
 	g := resolve.Resolve(inv)
-	return Validate(g, manifests, exports, model, previous)
+	return CheckModelRulesForTest(Input{Graph: g, Manifests: manifests, Exports: exports, Model: model, Previous: previous})
 }
 
 func testGraph(inv *inventory.Root) *resolve.Graph {

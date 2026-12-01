@@ -45,8 +45,8 @@ files:
 		"bundle/docs/a.txt":            "doc",
 	})
 	s := r.Services[0]
-	if s.Broken != "" {
-		t.Fatal(s.Broken)
+	if s.Invalid {
+		t.Fatal(problemMessage(r, s.Dir, ManifestFilename))
 	}
 	var got []string
 	for _, f := range s.Manifest.Renders() {
@@ -111,7 +111,7 @@ func TestLoad_RefusesOutputsThatCollideOrEscape(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := treeRoot(t, "auth: none\ndefaults: document\n"+tc.manifest+"\n", tc.files)
-			if got := r.Services[0].Broken; !strings.Contains(got, tc.want) {
+			if got := problemMessage(r, r.Services[0].Dir, ManifestFilename); !strings.Contains(got, tc.want) {
 				t.Fatalf("Broken = %q, want %q", got, tc.want)
 			}
 		})
@@ -130,7 +130,7 @@ func TestLoad_RefusesASymlinkInATree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Services[0].Broken; !strings.Contains(got, "not a regular file") {
+	if got := problemMessage(r, r.Services[0].Dir, ManifestFilename); !strings.Contains(got, "not a regular file") {
 		t.Fatalf("Broken = %q", got)
 	}
 }
@@ -147,7 +147,7 @@ func TestLoad_RefusesATreeThatIsASymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Services[0].Broken; !strings.Contains(got, "symbolic link") {
+	if got := problemMessage(r, r.Services[0].Dir, ManifestFilename); !strings.Contains(got, "symbolic link") {
 		t.Fatalf("Broken = %q", got)
 	}
 }
@@ -161,8 +161,8 @@ func TestLoad_DeployDirectoryTakesNoTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Services[0].DeployBroken; !strings.Contains(got, "only for a service's own files") {
-		t.Fatalf("DeployBroken = %q", got)
+	if got := problemMessage(r, r.Services[0].Dir, DeployDir, ManifestFilename); !strings.Contains(got, "only for a service's own files") {
+		t.Fatalf("deployment manifest problem = %q", got)
 	}
 }
 

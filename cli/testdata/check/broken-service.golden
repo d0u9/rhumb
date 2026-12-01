@@ -1,2 +1,3 @@
+parsing <root>/services/example-app/confgen.yaml: yaml: line 1: did not find expected node content
 instance "host-a/app": service "example-app" is not defined
-error: 1 problem found
+error: 2 problems found

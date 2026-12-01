@@ -45,10 +45,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if err != nil {
 		return err
 	}
-	if broken := inventory.BrokenFiles(l.Inv); len(broken) != 0 {
-		return fmt.Errorf("current inventory is broken:\n  %s", strings.Join(broken, "\n  "))
-	}
-	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) != 0 {
 		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
 	}
 
@@ -146,12 +143,14 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if err != nil {
 		return fmt.Errorf("target inventory cannot derive routes: %w", err)
 	}
-	if issues := validate.Validate(graph, l.Manifests, l.Exports, after, nil); len(issues) != 0 {
+	newLoaded := l
+	newLoaded.Inv, newLoaded.Derived, newLoaded.Resolved = inv, after, graph
+	// The original load passed Check. Only the edited inventory can add
+	// problems; the service files have not changed.
+	newLoaded.Problems = inv.Problems
+	if issues := validate.Check(engine.CheckInput(newLoaded, nil)); len(issues) != 0 {
 		return fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
-	newLoaded := l
-	newLoaded.Inv, newLoaded.Derived = inv, after
-	newLoaded.Resolved = graph
 	if snapshot != nil && snapshot(l, newLoaded, changes) {
 		return nil
 	}

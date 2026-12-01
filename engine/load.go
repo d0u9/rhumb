@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"fmt"
-
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
@@ -24,13 +22,10 @@ type Loaded struct {
 	DeployDirs map[string]string
 	// Dockers holds the docker.yaml of the services that declare one: how
 	// the deployment tool starts their containers.
-	Dockers map[string]confgen.Docker
-	// ServiceProblems names every service deployment file that would not
-	// parse, which check reports; the service renders its configuration
-	// regardless.
-	ServiceProblems []string
-	Derived         *derive.Model
-	Resolved        *resolve.Graph
+	Dockers  map[string]confgen.Docker
+	Problems []inventory.Problem
+	Derived  *derive.Model
+	Resolved *resolve.Graph
 }
 
 // Load reads rootPath's inventory and services/, and derives from both.
@@ -52,21 +47,19 @@ func Load(rootPath string) (Loaded, error) {
 	deploys := map[string]confgen.Deploy{}
 	deployDirs := map[string]string{}
 	dockers := map[string]confgen.Docker{}
+	l.Problems = append(l.Problems, inv.Problems...)
+	for _, p := range confRoot.Problems {
+		l.Problems = append(l.Problems, inventory.Problem{File: p.File, Message: p.Message})
+	}
 	for _, svc := range confRoot.Services {
-		if svc.DeployBroken != "" {
-			l.ServiceProblems = append(l.ServiceProblems, fmt.Sprintf("service %s: %s", svc.Name, svc.DeployBroken))
-		}
-		if svc.DockerBroken != "" {
-			l.ServiceProblems = append(l.ServiceProblems, fmt.Sprintf("service %s: %s", svc.Name, svc.DockerBroken))
-		}
 		if svc.Docker != nil {
 			dockers[svc.Name] = *svc.Docker
 		}
-		if svc.Broken == "" {
+		if !svc.Invalid {
 			manifests[svc.Name] = svc.Manifest
 			serviceDirs[svc.Name] = svc.Dir
 		}
-		if svc.Deploy != nil && svc.DeployBroken == "" {
+		if svc.Deploy != nil {
 			deploys[svc.Name] = *svc.Deploy
 			deployDirs[svc.Name] = svc.DeployDir
 		}
@@ -83,7 +76,7 @@ func Load(rootPath string) (Loaded, error) {
 	exports := map[string]confgen.Export{}
 	exportDirs := map[string]string{}
 	for _, def := range confRoot.Exports {
-		if def.Broken == "" {
+		if !def.Invalid {
 			exports[confgen.ExportKey(def.Service, def.Name)] = def.Export
 			exportDirs[confgen.ExportKey(def.Service, def.Name)] = def.Dir
 		}

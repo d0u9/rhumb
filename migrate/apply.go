@@ -314,10 +314,7 @@ func applyMigrationEdits(root string, edits []migrationEdit, expected engine.Loa
 	if err != nil {
 		return rollback(fmt.Errorf("loading applied inventory: %w", err))
 	}
-	if broken := inventory.BrokenFiles(actual.Inv); len(broken) != 0 {
-		return rollback(fmt.Errorf("applied inventory is broken: %s", strings.Join(broken, "; ")))
-	}
-	if issues := validate.Validate(actual.Resolved, actual.Manifests, actual.Exports, actual.Derived, nil); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(actual, nil)); len(issues) != 0 {
 		return rollback(fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message))
 	}
 	if !migrationInventoryEqual(actual.Inv, expected.Inv) {
@@ -401,10 +398,7 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if broken := inventory.BrokenFiles(l.Inv); len(broken) != 0 {
-		return false, fmt.Errorf("current inventory is broken: %s", strings.Join(broken, "; "))
-	}
-	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) != 0 {
 		return false, fmt.Errorf("current inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	_, oldPresent := l.Resolved.Node(oldID, resolve.IncludeBroken)

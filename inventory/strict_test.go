@@ -28,8 +28,8 @@ func TestHostMappingChecksResolveRootMerges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (inv.HostsBroken != "") != tc.broken {
-				t.Fatalf("HostsBroken=%q, want broken=%t", inv.HostsBroken, tc.broken)
+			if (inv.ParseProblem(HostsFilename) != "") != tc.broken {
+				t.Fatalf("hosts.yaml problem=%q, want broken=%t", inv.ParseProblem(HostsFilename), tc.broken)
 			}
 			if !tc.broken {
 				if _, ok := inv.Hosts["host-a"]; !ok {
@@ -56,7 +56,7 @@ func TestStrictInventoryRequiresOneMappingDocument(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if inv.NamesBroken == "" {
+			if inv.ParseProblem(NamesFilename) == "" {
 				t.Fatal("invalid names document accepted")
 			}
 		})
@@ -64,7 +64,7 @@ func TestStrictInventoryRequiresOneMappingDocument(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, HostsFilename), "hosts: {}\n---\nhosts: {host-a: null}\n")
 	inv, err := Load(root)
-	if err != nil || inv.HostsBroken == "" {
+	if err != nil || inv.ParseProblem(HostsFilename) == "" {
 		t.Fatalf("multiple host documents accepted: %v %#v", err, inv)
 	}
 	var doc map[string]any

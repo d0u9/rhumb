@@ -107,8 +107,8 @@ universal: internet
 		t.Fatalf("inst.Ports = %+v", inst.Ports)
 	}
 
-	if got.UsersBroken != "" {
-		t.Fatalf("UsersBroken = %q, want empty", got.UsersBroken)
+	if got.ParseProblem(UsersFilename) != "" {
+		t.Fatalf("users.yaml problem = %q, want empty", got.ParseProblem(UsersFilename))
 	}
 	if len(got.Users) != 2 {
 		t.Fatalf("Users = %d, want 2: %+v", len(got.Users), got.Users)
@@ -129,8 +129,8 @@ universal: internet
 		t.Fatalf("friend-a.Export = %q, want %q", got.Users["friend-a"].Export, "link")
 	}
 
-	if got.RoutesBroken != "" {
-		t.Fatalf("RoutesBroken = %q, want empty", got.RoutesBroken)
+	if got.ParseProblem(RoutesFilename) != "" {
+		t.Fatalf("routes.yaml problem = %q, want empty", got.ParseProblem(RoutesFilename))
 	}
 	if len(got.Routes) != 1 || len(got.Routes["sea"].Hops) != 1 {
 		t.Fatalf("Routes = %+v", got.Routes)
@@ -139,8 +139,8 @@ universal: internet
 		t.Fatalf("Hops[0] = %q", got.Routes["sea"].Hops[0])
 	}
 
-	if got.NetworksBroken != "" {
-		t.Fatalf("NetworksBroken = %q, want empty", got.NetworksBroken)
+	if got.ParseProblem(NetworksFilename) != "" {
+		t.Fatalf("networks.yaml problem = %q, want empty", got.ParseProblem(NetworksFilename))
 	}
 	if len(got.Networks) != 2 || got.Networks[0] != "home" || got.Networks[1] != "internet" {
 		t.Fatalf("Networks = %+v", got.Networks)
@@ -262,7 +262,7 @@ func TestLoad_MissingInventoryFilesAreEmptyNotErrors(t *testing.T) {
 	if len(got.Nodes) != 0 || got.Users != nil || got.Routes != nil || got.Networks != nil {
 		t.Fatalf("got = %+v, want an empty inventory", got)
 	}
-	if got.UsersBroken != "" || got.RoutesBroken != "" || got.NetworksBroken != "" {
+	if got.ParseProblem(UsersFilename) != "" || got.ParseProblem(RoutesFilename) != "" || got.ParseProblem(NetworksFilename) != "" {
 		t.Fatalf("got = %+v, want no Broken set for files that simply don't exist", got)
 	}
 }
@@ -322,14 +322,14 @@ func TestLoad_BrokenTopLevelFileIsReported(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got.UsersBroken == "" {
-		t.Fatal("UsersBroken = empty, want an error")
+	if got.ParseProblem(UsersFilename) == "" {
+		t.Fatal("users.yaml problem = empty, want an error")
 	}
-	if got.RoutesBroken == "" {
-		t.Fatal("RoutesBroken = empty, want an error")
+	if got.ParseProblem(RoutesFilename) == "" {
+		t.Fatal("routes.yaml problem = empty, want an error")
 	}
-	if got.NetworksBroken == "" {
-		t.Fatal("NetworksBroken = empty, want an error")
+	if got.ParseProblem(NetworksFilename) == "" {
+		t.Fatal("networks.yaml problem = empty, want an error")
 	}
 }
 
@@ -513,8 +513,8 @@ func TestLoad_Links(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.LinksBroken != "" {
-		t.Fatalf("LinksBroken = %q, want empty", got.LinksBroken)
+	if got.ParseProblem(LinksFilename) != "" {
+		t.Fatalf("links.yaml problem = %q, want empty", got.ParseProblem(LinksFilename))
 	}
 	want := Link{From: "home/agent-home", To: "nce/relay-nce:agents"}
 	if len(got.Links) != 1 || got.Links["home-nce"] != want {
@@ -529,8 +529,8 @@ func TestLoad_MissingLinksIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Links != nil || got.LinksBroken != "" {
-		t.Fatalf("Links = %+v, LinksBroken = %q, want neither", got.Links, got.LinksBroken)
+	if got.Links != nil || got.ParseProblem(LinksFilename) != "" {
+		t.Fatalf("Links = %+v, links.yaml problem = %q, want neither", got.Links, got.ParseProblem(LinksFilename))
 	}
 }
 
@@ -547,8 +547,8 @@ func TestLoad_BrokenLinksIsReported(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if got.LinksBroken == "" || got.Links != nil {
-				t.Fatalf("Links = %+v, LinksBroken = %q, want only an error", got.Links, got.LinksBroken)
+			if got.ParseProblem(LinksFilename) == "" || got.Links != nil {
+				t.Fatalf("Links = %+v, links.yaml problem = %q, want only an error", got.Links, got.ParseProblem(LinksFilename))
 			}
 		})
 	}
@@ -561,8 +561,8 @@ func TestLoad_ReverseExitFixtureLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.LinksBroken != "" {
-		t.Fatalf("LinksBroken = %q", got.LinksBroken)
+	if got.ParseProblem(LinksFilename) != "" {
+		t.Fatalf("links.yaml problem = %q", got.ParseProblem(LinksFilename))
 	}
 	if l := got.Links["home-nce"]; l.From != "home/agent-home" || l.To != "nce/relay-nce:agents" {
 		t.Fatalf("Links = %+v", got.Links)

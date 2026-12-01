@@ -29,8 +29,8 @@ func TestLoadNamesOptionalAndStrict(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (got.NamesBroken != "") != tc.broken {
-				t.Fatalf("NamesBroken = %q, want broken %v", got.NamesBroken, tc.broken)
+			if (got.ParseProblem(NamesFilename) != "") != tc.broken {
+				t.Fatalf("names.yaml problem = %q, want broken %v", got.ParseProblem(NamesFilename), tc.broken)
 			}
 			if tc.name == "valid" && got.Names["service.example.com"] != "host-a.dev.example.com" {
 				t.Fatalf("Names = %#v", got.Names)
@@ -51,8 +51,8 @@ func TestLoadHostNamesRejectMalformedReferences(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.HostsBroken == "" {
-				t.Fatal("expected malformed host references to set HostsBroken")
+			if got.ParseProblem(HostsFilename) == "" {
+				t.Fatal("expected malformed host references to report a hosts.yaml problem")
 			}
 		})
 	}
@@ -78,8 +78,8 @@ func TestLoadHostNamesTwoNetworksRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.HostsBroken != "" {
-		t.Fatal(got.HostsBroken)
+	if got.ParseProblem(HostsFilename) != "" {
+		t.Fatal(got.ParseProblem(HostsFilename))
 	}
 	want := []NameRef{{Interface: "en", Address: "home-v4"}, {Interface: "en2", Address: "lab-v4"}}
 	if !reflect.DeepEqual(got.Hosts["host-a"].Names["host-a.dev.example.com"], want) {
@@ -102,8 +102,8 @@ func TestLoadEndpointNameReference(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, HostsFilename), "hosts:\n  host-a:\n    names:\n      host-a.example.test: [{endpoint: internet}]\n    endpoints:\n      internet: {address: origin.example.net}\n")
 	inv, err := Load(root)
-	if err != nil || inv.HostsBroken != "" {
-		t.Fatal(err, inv.HostsBroken)
+	if err != nil || inv.ParseProblem(HostsFilename) != "" {
+		t.Fatal(err, inv.ParseProblem(HostsFilename))
 	}
 	ref := inv.Hosts["host-a"].Names["host-a.example.test"][0]
 	if ref.Endpoint != "internet" || ref.Interface != "" || ref.Address != "" {

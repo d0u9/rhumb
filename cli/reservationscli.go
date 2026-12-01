@@ -5,10 +5,10 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"github.com/d0u9/rhumb/engine"
 	"io"
 	"text/tabwriter"
 
+	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -24,11 +24,11 @@ func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]s
 	if err != nil {
 		return err
 	}
+	if problems := validate.Check(engine.CheckInput(l, nil)); len(problems) != 0 {
+		return fmt.Errorf("invalid inventory: %s", problems[0].Message)
+	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])
-	}
-	if problems := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(problems) != 0 {
-		return fmt.Errorf("invalid inventory: %s", problems[0].Message)
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, r := range l.Derived.Reservations(args[0]) {

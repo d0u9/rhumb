@@ -8,7 +8,6 @@ import (
 
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
-	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/validate"
 )
 
@@ -24,19 +23,13 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	if err != nil {
 		return err
 	}
+	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) > 0 {
+		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
+	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])
 	}
-	if broken := inventory.BrokenFiles(l.Inv); len(broken) > 0 {
-		return fmt.Errorf("invalid inventory: %s", broken[0])
-	}
-	if issues := validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, nil); len(issues) > 0 {
-		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
-	}
-	tables, issues := l.Derived.Names()
-	if len(issues) > 0 {
-		return fmt.Errorf("invalid DNS: %s", issues[0])
-	}
+	tables, _ := l.Derived.Names()
 	records := tables[args[0]]
 	if records == nil {
 		records = []derive.Name{}

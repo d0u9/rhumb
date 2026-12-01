@@ -53,9 +53,10 @@ named where one exists; a missing guard is not permission.
 
 - `inventory` reads and normalises the generator root's inventory files.
   Authored instances, overrides and processes have separate types; an
-  instance and a process share `Program`. Guarded by
-  `internal/shape/kinds_test.go`. `Root.Clone` is the one deep copy of an
-  inventory; `inventory/clone_test.go` checks it shares nothing.
+  instance and a process share `Program`. Load diagnostics are in
+  `Root.Problems`. Guarded by `internal/shape/kinds_test.go`.
+  `Root.Clone` is the one deep copy of an inventory;
+  `inventory/clone_test.go` checks it shares nothing.
 - `confgen` reads service manifests, including a hop’s `identity` policy.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
@@ -81,12 +82,12 @@ named where one exists; a missing guard is not permission.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
   imports only `confgen`, for value shapes, and `publish`, to create files.
   Guarded.
-- `validate` reports problems in an inventory and its derivation. Checks
+- `validate.Check` is the one check for input problems. Checks
   that share a traversal use one registry entry in `validate/rules.go`. The
   registry retains report order and `validate/rules_doc_test.go` guards the
   documented rule IDs.
-  Derivation reports address failures before validation. The CLI checks
-  the secret directory for rule 15.
+  Derivation reports address failures before validation. Rule 15 reads an
+  optional view of the secret directory.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
@@ -291,11 +292,11 @@ in the change that fixes it.
 - Reference kinds whose target `migrate` does not rename have no `Each`;
   `validate` checks their targets itself instead of through
   `resolve.ReferenceKinds`.
+- `inventory.ResolveHosts` computes node networks and host problems into
+  `Root`, and `Root.Problems` mixes file and host problems told apart by
+  `Kind`.
 - `secretstore.Mv` checks the target with `os.Stat` before `os.Rename`;
   a target appearing in between is overwritten. A no-replace rename needs
   per-platform syscalls.
-- Load problems live in eight `*Broken`/`*Problems` fields and per-service
-  fields; only `cli/check.go` gathers them and adds two checks of its own,
-  so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- 16 functions exceed 80 lines; the longest include `cli.Export`.
+- 14 functions exceed 80 lines; the longest include `cli.Export`.
 - `examples/` and `docs/fixtures/` name real programs.

@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -75,20 +74,5 @@ func checkGolden(t *testing.T, root, store string) []byte {
 	if err := Check(nil, &out, nil, nil, checkConfig(root, store)); err != nil {
 		fmt.Fprintf(&out, "error: %v\n", err)
 	}
-	output := golden.NormalizeRoot(root, bytes.ReplaceAll(out.Bytes(), []byte(store), []byte("<secrets>")))
-	// Check iterates a map when reporting services without a role. Keep
-	// the diagnostic block in place and compare its entries in name order.
-	lines := strings.Split(string(output), "\n")
-	isNoRole := func(line string) bool {
-		return strings.HasPrefix(line, "service ") && strings.HasSuffix(line, ": no role declared")
-	}
-	start := slices.IndexFunc(lines, isNoRole)
-	if start >= 0 {
-		end := start
-		for end < len(lines) && isNoRole(lines[end]) {
-			end++
-		}
-		slices.Sort(lines[start:end])
-	}
-	return []byte(strings.Join(lines, "\n"))
+	return golden.NormalizeRoot(root, bytes.ReplaceAll(out.Bytes(), []byte(store), []byte("<secrets>")))
 }

@@ -1,1 +1,2 @@
-1 node, 1 user, 1 service: no problem found
+parsing <root>/services/example-app/exports/share/confgen.yaml: yaml: line 1: did not find expected node content
+error: 1 problem found

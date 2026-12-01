@@ -6,12 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/engine"
-	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/secretstore"
 	"github.com/d0u9/rhumb/target"
 	"github.com/d0u9/rhumb/validate"
 )
@@ -43,52 +39,7 @@ func Check(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global S
 		return err
 	}
 
-	var problems []string
-
-	// A file that would not parse. These come first: everything below them
-	// is computed from what did parse, so a rule failing underneath may be
-	// a consequence rather than a fault of its own.
-	problems = append(problems, inventory.BrokenFiles(l.Inv)...)
-	problems = append(problems, l.ServiceProblems...)
-	for _, n := range l.Inv.Nodes {
-		for inst := range n.Programs() {
-			if _, ok := l.Dockers[inst.Service]; ok && inst.Deploy != nil {
-				if err := confgen.CheckDeployKeys(fmt.Sprintf("instance %q", inst.ID), inst.Deploy); err != nil {
-					problems = append(problems, err.Error())
-				}
-			}
-		}
-	}
-	for name, manifest := range l.Manifests {
-		// A service that renders nothing is a directory nothing deploys.
-		// Renders is what the two forms of the declaration meet in, so a
-		// service writing several files is not reported for lacking the
-		// one-file form's `template`.
-		if len(manifest.Renders()) == 0 {
-			problems = append(problems, fmt.Sprintf("service %s: no role declared", name))
-		}
-	}
-
-	previous, previousErr := previousModTimes(secretsDir)
-	for _, issue := range validate.Validate(l.Resolved, l.Manifests, l.Exports, l.Derived, previous) {
-		problems = append(problems, issue.Message)
-	}
-
-	// The secrets store, which validate's rule 15 covers only when it is
-	// given the store; the report reads it directly so the two directions
-	// are named individually rather than as one rule.
-	switch {
-	case secretsDir == "":
-		problems = append(problems, "no secrets root given: no credential can be read or checked")
-	case previousErr != nil:
-		problems = append(problems, fmt.Sprintf("secrets store: %v", previousErr))
-	default:
-		store, err := checkSecrets(l, secretsDir)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("secrets store: %v", err))
-		}
-		problems = append(problems, store...)
-	}
+	problems := validate.Check(engine.CheckInput(l, &secretsDir))
 
 	if len(problems) == 0 {
 		fmt.Fprintf(out, "%s, %s, %s: no problem found\n",
@@ -99,58 +50,11 @@ func Check(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global S
 	}
 
 	for _, p := range problems {
-		fmt.Fprintln(out, p)
+		fmt.Fprintln(out, p.Message)
 	}
 	// The count is the error's own message: printing it here as well would
 	// put the same line on stdout and on stderr.
 	return ErrProblems{Count: len(problems)}
-}
-
-// previousModTimes reads the store's rotation leftovers, or nothing at all
-// when there is no store to read — validate takes a nil map for that.
-func previousModTimes(secretsDir string) (map[string]time.Time, error) {
-	if secretsDir == "" {
-		return nil, nil
-	}
-	return secretstore.PreviousModTimes(secretsDir)
-}
-
-// checkSecrets compares the paths the inventory implies against the files on
-// disk, in both directions, and names each one. Neither is fixed here: a
-// missing path is `secret sync`'s to generate, and an orphaned one is a
-// person's to remove or to rename.
-func checkSecrets(l engine.Loaded, secretsDir string) ([]string, error) {
-	implied := engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
-	res, err := secretstore.Sync(secretsDir, implied)
-	if err != nil {
-		return nil, err
-	}
-
-	// A path whose shape is opaque is one nothing here invents — a private
-	// key, a certificate chain, a bcrypt hash. Sending someone to `secret
-	// sync` for it is sending them to a command that will list it and write
-	// nothing, so the two are reported apart, as `secret sync` itself
-	// already reports them.
-	generated, opaque := engine.GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
-
-	var out []string
-	for _, p := range generated {
-		out = append(out, fmt.Sprintf("secret missing: %s — run secret sync to generate it", p.String()))
-	}
-	for _, p := range opaque {
-		out = append(out, fmt.Sprintf("secret missing: %s — an opaque value, which nothing generates: write the file yourself", p.String()))
-	}
-	for _, p := range res.Orphaned {
-		out = append(out, fmt.Sprintf("secret orphaned: %s — nothing implies it; sync never deletes", p.String()))
-	}
-	if res.RenameHint {
-		out = append(out, fmt.Sprintf("%s missing and %s orphaned: this may be a rename, which is secret mv rather than a generate",
-			plural(len(res.Missing), "path"), plural(len(res.Orphaned), "path")))
-	}
-
-	// A stale .previous is validate's rule 16 and is already in the list
-	// above; reporting it again here would say the same thing twice.
-	return out, nil
 }
 
 // Targets lists every target the generator root holds, grouped by
