@@ -117,8 +117,8 @@ rather than adding a special case.
   say, plus parse bookkeeping and normalised forms that `inventory.Load`
   itself produces. Nothing writes into an `inventory.Root` after `Load`
   returns; derived facts live in `derive.Model`. Guarded by
-  `inventory/authored_test.go`, which lists every field no file writes;
-  adding to that list is a design change.
+  `inventory/authored_test.go`, which lists every field no file writes and
+  every field of `Root`; adding to either list is a design change.
 - **Every reference is declared once.** A field that names another
   inventory object (a hop, a link's `from` or `to`, a dial, a process
   member, a `principal`, a user's `access`) is a reference kind. Resolving,
@@ -137,7 +137,8 @@ rather than adding a special case.
 ### Patterns
 
 Each pattern is used for the reason given, and only once a second kind or a
-second caller exists; with one, a plain function is enough.
+second caller exists; with one, a plain function is enough. Where the code
+does not follow one yet, "Known violations" says so.
 
 - *Pipeline of immutable stages.* `inventory.Load`, then resolution
   (references checked once), then `derive.Model`, then engine assembly,
@@ -205,6 +206,19 @@ The worked example of a strategy with a registry.
   spell out a real program name.
 - Keep changes scoped; add focused synthetic tests for changed behaviour.
   Update examples and their load and validation tests when formats change.
+- **Look before writing — mandatory.** Before writing a helper or a
+  loop, search the Go standard library first, then this repository, and
+  use what exists. A hand-written version of something either one already
+  has is not written, even once. In particular: `slices` and `maps` for
+  sorting, searching, contains, keys, clones and comparison (never the
+  `sort` package or a loop doing the same); `strings.Cut`, `CutPrefix` and
+  `CutSuffix`; `cmp.Or` for the first non-empty value; `errors.New` for a
+  fixed message; `os.CopyFS` for copying a tree. A helper two packages
+  need lives once, in the lowest package that owns its concern, never as a
+  copy per package.
+- A function stays within 80 lines, unless it is one flat table such as a
+  template function map. Longer work is split into named steps that each
+  do one thing.
 - Run `go test ./...`, `go vet ./...` and `gofmt -l .`. No real networks,
   credentials or deployments in tests or fixtures.
 
@@ -218,8 +232,9 @@ in the change that fixes it.
 - Link ends are not renamed when their instance or node is; renaming either
   fails the migration.
 - The dispatch-by-name predicate is rebuilt in `validate`, `cli/dnscli.go`
-  and `engine`; `validate` redefines `forwards` and `fansOut`; instances are
-  looked up by ID in ad-hoc loops across packages.
+  and `engine`; `validate` redefines `forwards`, `fansOut` and
+  `dispatchesBy`; instances are looked up by ID in ad-hoc loops across
+  packages.
 - Hop, link and dial references are resolved in both `derive` and
   `validate`.
 - `engine`, `migrate`, `target`, `topology` and `validate` scan
@@ -230,4 +245,41 @@ in the change that fixes it.
   connection always becomes the next hop's principal.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
   runtime interface.
+- `inventory.Instance` holds three kinds told apart by field values: an
+  authored instance, an override (`Service == ""`) and a process instance
+  `Load` appends (`Members`). Consumers test `Service` against `""` in
+  eleven files.
+- `validate.Validate` is one 1,333-line function holding every numbered
+  rule.
+- `render`'s `flatnames` calls `derive.FlattenNames` while a template
+  runs, and `render` imports `derive`.
+- `engine.Renderer` reads secrets through `SecretsDir` plus a
+  `SecretInstance` remapping that each of nine call sites must remember to
+  apply.
+- `engine.RenderTarget` switches on service versus export, and
+  `cmd/rhumb` switches on command names over two `cli` signatures.
+- `migrate` names the inventory's YAML keys as strings in its edit code,
+  repeating `inventory`'s yaml tags.
+- `derive.Derive` is one 336-line function covering every access source.
+- An instance's render context is assembled twice: `render.Input` in
+  `RenderTarget` and `render.Member` in `memberFor`, the latter a subset.
+- `secretstore.Generate` writes secrets with `os.Stat` then
+  `os.WriteFile`, not `publish.Create`.
+- Load problems live in eight `*Broken`/`*Problems` fields and per-service
+  fields; only `cli/check.go` gathers them and adds two checks of its own,
+  so `dns`, `reservations` and `migrate` accept roots `check` rejects.
+- `derive` exposes facts as free functions that take the inventory again
+  (`Names`, `ContainerNames`, `Reservations`, `ResolveAddress`,
+  `ServiceDial`, `Mappings`), and `ServiceDialIssues` reports problems
+  from `derive`.
+- `docs/inventory.md` and `docs/export.md` keep the original build plan
+  under "Milestones", and "Boundaries" denies the `published` list the
+  same page documents.
+- 31 functions exceed 80 lines; the longest are `validate.Validate`,
+  `derive.Derive` and `engine.containerFor`.
+- 102 `sort` package calls, 49 key-collecting loops, 9 contains loops,
+  12 map-copy loops, 27 `append([]T(nil), ...)` copies (most of them
+  `migrate` cloning the inventory by hand), and `sortedKeys` defined four
+  times and `containsString` twice, where `slices`, `maps` or one
+  `Root.Clone` would do.
 - `examples/` and `docs/fixtures/` name real programs.
