@@ -11,12 +11,12 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 
 	yaml "gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 type migrationEdit struct {
@@ -160,7 +160,7 @@ func migrationInstanceNode(doc *yaml.Node, id string) *yaml.Node {
 }
 
 func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
-	if inventory.LocalName(source.ID) == inventory.LocalName(target.ID) && migrationPublishedEqual(source.Ports, target.Ports) && reflect.DeepEqual(source.Dials, target.Dials) {
+	if inventory.LocalName(source.ID) == inventory.LocalName(target.ID) && migrationPublishedEqual(source.Ports, target.Ports) {
 		return nil
 	}
 	file, err := m.file(source.Path)
@@ -176,24 +176,6 @@ func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
 		return err
 	}
 	file.changed = file.changed || changed
-	_, dials := migrationMap(instance, "dials")
-	for name, sourceDial := range source.Dials {
-		if source.DialsDerived[name] {
-			continue
-		}
-		// A dial to its own node is usually written without the node;
-		// keep whichever form the file has.
-		from := migrationDialText(sourceDial, source.ID)
-		to := migrationDialText(target.Dials[name], target.ID)
-		if _, value := migrationMap(dials, name); value != nil && value.Value == sourceDial {
-			from, to = sourceDial, target.Dials[name]
-		}
-		changed, err = migrationSetField(dials, name, from, to, source.Path+": "+inventory.LocalName(source.ID)+".dials."+name)
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
-	}
 	_, ports := migrationMap(instance, "ports")
 	for portName, sourcePort := range source.Ports {
 		targetPort := target.Ports[portName]
@@ -225,7 +207,7 @@ func migrationPublishedEqual(old, next inventory.Ports) bool {
 	return true
 }
 
-func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename) error {
+func (m *migrationYAML) patchNodes(old, next *inventory.Root) error {
 	if len(old.Nodes) != len(next.Nodes) {
 		return errors.New("migration changed node count")
 	}
@@ -241,16 +223,6 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root, networks []Rename)
 			return err
 		}
 		file.changed = file.changed || changed
-		_, profiles := migrationMap(mapping, "profiles")
-		for name, profile := range source.Profiles {
-			_, profileNode := migrationMap(profiles, name)
-			_, access := migrationMap(profileNode, "access")
-			changed, err = migrationSetSequence(access, profile.AccessWritten, target.Profiles[name].AccessWritten, source.Path+": profiles."+name+".access")
-			if err != nil {
-				return err
-			}
-			file.changed = file.changed || changed
-		}
 		if len(source.Instances) != len(target.Instances) ||
 			len(source.Overrides) != len(target.Overrides) ||
 			len(source.Processes) != len(target.Processes) {
@@ -279,7 +251,7 @@ func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 	if len(old.Networks) != len(next.Networks) {
 		return errors.New("migration changed network count")
 	}
-	if reflect.DeepEqual(old.Networks, next.Networks) && old.Universal == next.Universal {
+	if reflect.DeepEqual(old.Networks, next.Networks) {
 		return nil
 	}
 	file, err := m.file(inventory.NetworksFilename)
@@ -303,11 +275,6 @@ func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 		}
 		file.changed = file.changed || changed
 	}
-	changed, err := migrationSetField(mapping, "universal", old.Universal, next.Universal, "networks.yaml: universal")
-	if err != nil {
-		return err
-	}
-	file.changed = file.changed || changed
 	return nil
 }
 
@@ -573,10 +540,9 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 			file.changed = file.changed || changed
 		}
 	}
-	for oldName, source := range old.Routes {
+	for oldName := range old.Routes {
 		newName := newNameOf(oldName)
-		target, ok := next.Routes[newName]
-		if !ok {
+		if _, ok := next.Routes[newName]; !ok {
 			return fmt.Errorf("route %q missing from target", newName)
 		}
 		oldScope, oldLocal := inventory.RouteScope(oldName)
@@ -595,12 +561,6 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 			return fmt.Errorf("routes.yaml: route %q was not found", oldName)
 		}
 		changed, err := migrationScalar(key, oldLocal, newLocal, "routes.yaml: route key")
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
-		_, hops := migrationMap(route, "hops")
-		changed, err = migrationSetSequence(hops, source.Hops, target.Hops, "routes.yaml: "+oldName+".hops")
 		if err != nil {
 			return err
 		}
@@ -675,55 +635,27 @@ func migrationNodeRename(old, next *inventory.Root) map[string]string {
 	return nil
 }
 
-func (m *migrationYAML) patchUsers(old, next *inventory.Root) error {
-	if len(old.Users) == 0 {
-		return nil
-	}
-	file, err := m.file(inventory.UsersFilename)
-	if err != nil {
-		return err
-	}
-	_, sets := migrationMap(migrationRoot(&file.doc), "sets")
-	for name, members := range old.Sets {
-		_, list := migrationMap(sets, name)
-		changed, err := migrationSetSequence(list, members, next.Sets[name], "users.yaml: sets."+name)
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
-	}
-	_, users := migrationMap(migrationRoot(&file.doc), "users")
-	for name, source := range old.Users {
-		_, user := migrationMap(users, name)
-		_, access := migrationMap(user, "access")
-		changed, err := migrationSetSequence(access, source.AccessWritten, next.Users[name].AccessWritten, "users.yaml: "+name+".access")
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
-		_, credentials := migrationMap(user, "credentials")
-		for credentialName, credential := range source.Credentials {
-			_, one := migrationMap(credentials, credentialName)
-			_, access = migrationMap(one, "access")
-			changed, err = migrationSetSequence(access, credential.AccessWritten, next.Users[name].Credentials[credentialName].AccessWritten, "users.yaml: "+name+"."+credentialName+".access")
-			if err != nil {
-				return err
-			}
-			file.changed = file.changed || changed
-			_, reaches := migrationMap(one, "reaches")
-			changed, err = migrationSetSequence(reaches, credential.Reaches, next.Users[name].Credentials[credentialName].Reaches, "users.yaml: "+name+"."+credentialName+".reaches")
-			if err != nil {
-				return err
-			}
-			file.changed = file.changed || changed
-		}
-	}
-	return nil
-}
-
-func buildMigrationEdits(root string, before, after engine.Loaded, networks []Rename, routes []Rename) ([]migrationEdit, error) {
+func buildMigrationEdits(root string, before, after engine.Loaded, changes []resolve.Change, routes []Rename) ([]migrationEdit, error) {
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
-	if err := m.patchNodes(before.Inv, after.Inv, networks); err != nil {
+	// A node whose file is named after it moves with a rename.
+	afterPath := map[string]string{}
+	for i, n := range before.Inv.Nodes {
+		if i < len(after.Inv.Nodes) && after.Inv.Nodes[i].Path != n.Path {
+			afterPath[n.Path] = after.Inv.Nodes[i].Path
+		}
+	}
+	// References first, while every key on their paths is as written. The
+	// host writer flattens merged hosts, so references in hosts.yaml follow
+	// it, finding the values it already wrote.
+	for _, c := range changes {
+		if c.File == inventory.HostsFilename {
+			continue
+		}
+		if err := m.applyChange(c, afterPath); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.patchNodes(before.Inv, after.Inv); err != nil {
 		return nil, err
 	}
 	if err := m.patchNetworks(before.Inv, after.Inv); err != nil {
@@ -735,8 +667,13 @@ func buildMigrationEdits(root string, before, after engine.Loaded, networks []Re
 	if err := m.patchRoutes(before.Inv, after.Inv, routes); err != nil {
 		return nil, err
 	}
-	if err := m.patchUsers(before.Inv, after.Inv); err != nil {
-		return nil, err
+	for _, c := range changes {
+		if c.File != inventory.HostsFilename {
+			continue
+		}
+		if err := m.applyChange(c, afterPath); err != nil {
+			return nil, err
+		}
 	}
 	var edits []migrationEdit
 	for path, file := range m.files {
@@ -751,13 +688,6 @@ func buildMigrationEdits(root string, before, after engine.Loaded, networks []Re
 			continue
 		}
 		edits = append(edits, migrationEdit{path: path, original: file.original, replaced: data, mode: file.mode})
-	}
-	// A node whose file is named after it moves with a rename.
-	afterPath := map[string]string{}
-	for i, n := range before.Inv.Nodes {
-		if i < len(after.Inv.Nodes) && after.Inv.Nodes[i].Path != n.Path {
-			afterPath[n.Path] = after.Inv.Nodes[i].Path
-		}
 	}
 	for from, to := range afterPath {
 		found := false
@@ -776,11 +706,4 @@ func buildMigrationEdits(root string, before, after engine.Loaded, networks []Re
 	}
 	slices.SortFunc(edits, func(a, b migrationEdit) int { return cmp.Compare(a.path, b.path) })
 	return edits, nil
-}
-
-// migrationDialText is a dial as its instance file writes it: without the
-// node when the target is on the instance's own node.
-func migrationDialText(dial, instanceID string) string {
-	node, _, _ := strings.Cut(instanceID, inventory.QualifiedSep)
-	return strings.TrimPrefix(dial, node+inventory.QualifiedSep)
 }

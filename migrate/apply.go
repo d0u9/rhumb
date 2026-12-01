@@ -43,9 +43,10 @@ func Apply(out io.Writer, o Options) error {
 		return errors.New("migration plan is stale: inventory or service files changed after preview")
 	}
 	var before, after engine.Loaded
+	var changes []resolve.Change
 	var report bytes.Buffer
-	err = plan(&report, o, true, func(old, next engine.Loaded) bool {
-		before, after = old, next
+	err = plan(&report, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
+		before, after, changes = old, next, renamed
 		return false
 	})
 	if err != nil {
@@ -54,9 +55,9 @@ func Apply(out io.Writer, o Options) error {
 	if err := checkMigrationInputDigests(root, inputs); err != nil {
 		return err
 	}
-	networks, routes := o.Networks, o.Routes
+	routes := o.Routes
 
-	edits, err := buildMigrationEdits(root, before, after, networks, routes)
+	edits, err := buildMigrationEdits(root, before, after, changes, routes)
 	if err != nil {
 		return err
 	}
@@ -99,9 +100,10 @@ func Apply(out io.Writer, o Options) error {
 	// Rebuild after approval, before the first write. The preview and each
 	// replacement must still describe the same inventory and service files.
 	var rebuiltBefore, rebuiltAfter engine.Loaded
+	var rebuiltChanges []resolve.Change
 	var rebuilt bytes.Buffer
-	err = plan(&rebuilt, o, true, func(old, next engine.Loaded) bool {
-		rebuiltBefore, rebuiltAfter = old, next
+	err = plan(&rebuilt, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
+		rebuiltBefore, rebuiltAfter, rebuiltChanges = old, next, renamed
 		return false
 	})
 	if err != nil {
@@ -110,7 +112,7 @@ func Apply(out io.Writer, o Options) error {
 	if !bytes.Equal(report.Bytes(), rebuilt.Bytes()) {
 		return errors.New("migration plan is stale: preview changed before apply")
 	}
-	rebuiltEdits, err := buildMigrationEdits(root, rebuiltBefore, rebuiltAfter, networks, routes)
+	rebuiltEdits, err := buildMigrationEdits(root, rebuiltBefore, rebuiltAfter, rebuiltChanges, routes)
 	if err != nil {
 		return err
 	}

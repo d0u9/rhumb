@@ -61,7 +61,10 @@ named where one exists; a missing guard is not permission.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
 - `resolve` indexes nodes and instances and checks inventory references
-  once, before derivation. It imports only `inventory`. Guarded.
+  once, before derivation. It imports only `inventory`. Guarded. It
+  declares every reference kind once, in `resolve/refs.go`, and renames
+  references through it; `resolve/classified_test.go` fails on an
+  inventory field that is neither a reference kind nor plain data.
 - `derive` computes graph facts from a resolved inventory and its
   manifests: edges, addresses, grants, principals, names, dials.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
@@ -236,8 +239,6 @@ in the change that fixes it.
 
 - `derive.FillPrincipals` and `derive.FillServiceDials` write into
   `inventory` (`Instance.PrincipalDerived`, `Instance.DialsDerived`).
-- Link ends are not renamed when their instance or node is; renaming either
-  fails the migration.
 - The dispatch-by-name predicate is rebuilt in `validate`, `cli/dnscli.go`
   and `engine`; `validate` redefines `forwards`, `fansOut` and
   `dispatchesBy`.
@@ -263,8 +264,13 @@ in the change that fixes it.
   apply.
 - `engine.RenderTarget` switches on service versus export, and
   `cmd/rhumb` switches on command names over two `cli` signatures.
-- `migrate` names the inventory's YAML keys as strings in its edit code,
-  repeating `inventory`'s yaml tags.
+- `migrate` names YAML keys as strings where it rewrites definitions:
+  instance and node ids, route keys and scopes, network names and
+  published names. References already take their paths from
+  `inventory`'s yaml tags.
+- Reference kinds whose target `migrate` does not rename have no `Each`;
+  `validate` checks their targets itself instead of through
+  `resolve.ReferenceKinds`.
 - `derive.Derive` is one 336-line function covering every access source.
 - An instance's render context is assembled twice: `render.Input` in
   `RenderTarget` and `render.Member` in `memberFor`, the latter a subset.
@@ -280,6 +286,6 @@ in the change that fixes it.
 - `docs/inventory.md` and `docs/export.md` keep the original build plan
   under "Milestones", and "Boundaries" denies the `published` list the
   same page documents.
-- 31 functions exceed 80 lines; the longest are `validate.Validate`,
+- 27 functions exceed 80 lines; the longest are `validate.Validate`,
   `derive.Derive` and `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

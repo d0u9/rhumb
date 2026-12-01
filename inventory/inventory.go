@@ -1035,10 +1035,7 @@ func loadUsers(root string) (map[string]User, map[string][]string, string, error
 		return nil, nil, "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
 
-	var doc struct {
-		Sets  map[string][]string `yaml:"sets"`
-		Users map[string]User     `yaml:"users"`
-	}
+	var doc usersFile
 	if err := decodeStrict(data, &doc); err != nil {
 		return nil, nil, fmt.Sprintf("%s: %s", path, err), nil
 	}
@@ -1055,9 +1052,7 @@ func loadRoutes(root string) (map[string]Route, string, error) {
 		return nil, "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
 
-	var doc struct {
-		Routes map[string]yaml.Node `yaml:"routes"`
-	}
+	var doc routesFile
 	if err := decodeStrict(data, &doc); err != nil {
 		return nil, fmt.Sprintf("%s: %s", path, err), nil
 	}
@@ -1104,9 +1099,7 @@ func loadLinks(root string) (map[string]Link, string, error) {
 		}
 		return nil, "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
-	var doc struct {
-		Links map[string]Link `yaml:"links"`
-	}
+	var doc linksFile
 	if err := decodeStrict(data, &doc); err != nil {
 		return nil, fmt.Sprintf("%s: %s", path, err), nil
 	}
@@ -1125,9 +1118,7 @@ func loadHosts(root string) (map[string]Host, string, error) {
 	if err := checkHostMappings(data); err != nil {
 		return nil, fmt.Sprintf("%s: %s", path, err), nil
 	}
-	var doc struct {
-		Hosts map[string]Host `yaml:"hosts"`
-	}
+	var doc hostsFile
 	if err := decodeStrict(data, &doc); err != nil {
 		return nil, fmt.Sprintf("%s: %s", path, err), nil
 	}
@@ -1151,10 +1142,7 @@ func loadNetworks(root string) (networks []Network, universal string, broken str
 		return nil, "", "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
 
-	var doc struct {
-		Networks  []Network `yaml:"networks"`
-		Universal string    `yaml:"universal"`
-	}
+	var doc networksFile
 	if err := decodeStrict(data, &doc); err != nil {
 		return nil, "", fmt.Sprintf("%s: %s", path, err), nil
 	}

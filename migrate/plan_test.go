@@ -53,7 +53,7 @@ func TestMigrateInstanceRenameRejectsCollision(t *testing.T) {
 		{ID: "old", Service: "samba"}, {ID: "taken", Service: "samba"},
 	}}}}
 	g := resolve.Resolve(inv)
-	_, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "old", To: "taken"}})
+	_, _, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "old", To: "taken"}})
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("error = %v", err)
 	}
@@ -66,7 +66,7 @@ func TestRouteRenameUpdatesTypedReferencesWithoutMutatingSource(t *testing.T) {
 		Nodes:  []inventory.Node{{ID: "laptop", Path: "nodes/laptop.yaml", Profiles: map[string]inventory.Profile{"browser": {Access: []string{"network-4-rss"}}}}},
 	}
 	copyOf := old.Clone()
-	refs, err := renameMigrationRoutes(copyOf, []Rename{{From: "network-4-rss", To: "network-8-rss"}})
+	refs, _, err := renameMigrationRoutes(copyOf, []Rename{{From: "network-4-rss", To: "network-8-rss"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestRenameInventoryNetworkUpdatesAllTypedReferencesWithoutMutatingSource(t 
 		}}},
 	}
 	copyOf := old.Clone()
-	refs, err := renameInventoryNetwork(copyOf, "network-4", "network-8")
+	refs, _, err := renameInventoryNetwork(copyOf, "network-4", "network-8")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +112,9 @@ func TestMigrateInstanceRenameRewritesDialsOnEveryNode(t *testing.T) {
 		}},
 	}}
 	original := inv.Nodes[1].Instances[0].Dials
+	inv = inv.Clone()
 	g := resolve.Resolve(inv)
-	refs, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "rss-old", To: "rss-new"}})
+	refs, _, err := renameMigrationInstances(inv, g, 0, inv.Nodes[0].ID, []Rename{{From: "rss-old", To: "rss-new"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,9 +142,11 @@ instances:
       rss: rss-old:http # the reader
 `)
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
-	source := inventory.Program{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-old:http"}}
-	target := inventory.Program{ID: "srv/digest", Path: "nodes/srv.yaml", Dials: map[string]string{"rss": "srv/rss-new:http"}}
-	if err := m.patchInstance(source, target); err != nil {
+	change := resolve.Change{
+		Ref: resolve.Ref{File: "nodes/srv.yaml", Path: append(inventory.InstancePath("nodes/srv.yaml", "nodes/srv.yaml", "digest"), "dials", "rss")},
+		Old: "srv/rss-old:http", New: "srv/rss-new:http",
+	}
+	if err := m.applyChange(change, nil); err != nil {
 		t.Fatal(err)
 	}
 	file := m.files["nodes/srv.yaml"]

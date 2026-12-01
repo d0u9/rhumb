@@ -1,0 +1,108 @@
+package migrate
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
+)
+
+// renameRoot writes every reference kind migrate renames at least once.
+func renameRoot(t *testing.T) string {
+	root := t.TempDir()
+	files := map[string]string{
+		"networks.yaml": "networks:\n  - {name: net-1, subnet: 10.0.0.0/24}\nuniversal: net-1\n",
+		"hosts.yaml": `hosts:
+  host-a:
+    reaches: [net-1]
+    endpoints:
+      net-1: {address: 192.0.2.1}
+    names:
+      a.example.test: [{endpoint: net-1}]
+    interfaces:
+      eth0:
+        addresses:
+          main: {network: net-1, ip: 10.0.0.2}
+`,
+		"users.yaml": `sets:
+  s1: [r1]
+users:
+  alice:
+    access: [r1]
+    credentials:
+      default: {access: [r1], reaches: [net-1]}
+`,
+		"routes.yaml": "routes:\n  r1:\n    hops: [node-a/app:main]\n",
+		"links.yaml":  "links:\n  l1: {from: node-a/app, to: node-a/app:main}\n",
+		"nodes/node-a.yaml": `id: node-a
+host: host-a
+profiles:
+  p1: {access: [r1]}
+instances:
+  - id: app
+    service: svc
+    ports: {main: 1}
+    dials: {loop: app:main}
+  - id: pin
+    dials: {up: node-a/app:main}
+`,
+	}
+	for name, data := range files {
+		testfixture.WriteFile(t, filepath.Join(root, name), data)
+	}
+	return root
+}
+
+// Every reference kind migrate renames is written back to its file: the
+// renamed snapshot and the root read again after the edits agree.
+func TestRenameWritesEveryReferenceKind(t *testing.T) {
+	root := renameRoot(t)
+	loaded, err := inventory.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := loaded.Clone()
+	var changes []resolve.Change
+	changes = append(changes, resolve.Rename(inv, resolve.TargetInstance, map[string]string{"node-a/app": "node-a/app2"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetNetwork, map[string]string{"net-1": "net-2"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteOrSet, map[string]string{"r1": "r2"})...)
+	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
+	for _, c := range changes {
+		if err := m.applyChange(c, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, file := range m.files {
+		data, err := encodeMigrationYAML(file.original, &file.doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reread, err := inventory.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range resolve.ReferenceKinds() {
+		if !k.Renamed() {
+			continue
+		}
+		var was, want, got []string
+		k.Each(loaded, func(r resolve.Ref) { was = append(was, r.Value) })
+		k.Each(inv, func(r resolve.Ref) { want = append(want, r.Value) })
+		k.Each(reread, func(r resolve.Ref) { got = append(got, r.Value) })
+		// Process members are derived, so no file holds them.
+		if k.Field != "Process.Members" && slices.Equal(was, want) {
+			t.Errorf("%s: the fixture renames none", k.Field)
+		}
+		if !slices.Equal(want, got) {
+			t.Errorf("%s: renamed %v, file reads back %v", k.Field, want, got)
+		}
+	}
+}

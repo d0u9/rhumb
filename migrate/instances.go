@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,13 +10,13 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// renameMigrationInstances changes authored IDs, process members and typed
-// route-hop and dial references in the preview snapshot. Opaque values,
-// paths and secrets remain manual work.
-func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex int, sourceNode string, changes []Rename) (map[string][]string, error) {
+// renameMigrationInstances changes authored IDs and every reference to them
+// in the preview snapshot. Opaque values, paths and secrets remain manual
+// work.
+func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex int, sourceNode string, changes []Rename) (map[string][]string, []resolve.Change, error) {
 	refs := map[string][]string{}
 	if len(changes) == 0 {
-		return refs, nil
+		return refs, nil, nil
 	}
 	node := &inv.Nodes[nodeIndex]
 	changesByID := map[string]string{}
@@ -27,99 +26,41 @@ func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 		if ok {
 			path = node.Instances[i].Path
 		} else if p, _, found := g.Process(sourceNode+inventory.QualifiedSep+change.From, resolve.IncludeBroken); !found || !p.HasService() {
-			return nil, fmt.Errorf("node %q has no authored instance %q", node.ID, change.From)
+			return nil, nil, fmt.Errorf("node %q has no authored instance %q", node.ID, change.From)
 		}
 		refs[change.From] = append(refs[change.From], path+": id")
 		if strings.Contains(filepath.Base(path), change.From) {
 			refs[change.From] = append(refs[change.From], "manual review: filename "+path+" retains old instance ID")
 		}
 		if migrationHasInstance(g, sourceNode, change.To) {
-			return nil, fmt.Errorf("instance %q already exists", change.To)
+			return nil, nil, fmt.Errorf("instance %q already exists", change.To)
 		}
 		changesByID[node.ID+inventory.QualifiedSep+change.From] = node.ID + inventory.QualifiedSep + change.To
 	}
+	// References first: each one's location still names the instance as
+	// its file does.
+	renamed := resolve.Rename(inv, resolve.TargetInstance, changesByID)
+	for _, c := range renamed {
+		if c.Where != "" {
+			from, _, _ := strings.Cut(c.Old, ":")
+			local := inventory.LocalName(from)
+			refs[local] = append(refs[local], c.Where)
+		}
+	}
 	for i := range node.Instances {
 		if to := changesByID[node.Instances[i].ID]; to != "" {
-			node.Instances[i].ID = to
-			node.Instances[i].Name = inventory.LocalName(to)
+			node.Instances[i].ID, node.Instances[i].Name = to, inventory.LocalName(to)
 		}
 	}
 	for i := range node.Processes {
-		proc := &node.Processes[i]
-		if to := changesByID[proc.ID]; to != "" {
-			proc.ID, proc.Name = to, inventory.LocalName(to)
-		}
-		for j, member := range proc.Members {
-			if to := changesByID[member]; to != "" {
-				proc.Members[j] = to
-			}
+		if to := changesByID[node.Processes[i].ID]; to != "" {
+			node.Processes[i].ID, node.Processes[i].Name = to, inventory.LocalName(to)
 		}
 	}
-	// A dial names its target the way a hop does, and may live on any node.
-	for n := range inv.Nodes {
-		other := &inv.Nodes[n]
-		for inst := range other.Programs() {
-			dials, err := renameDials(g, *inst, changesByID, refs)
-			if err != nil {
-				return nil, err
-			}
-			if dials != nil {
-				inst.Dials = dials
-			}
-		}
-		for i := range other.Overrides {
-			o := &other.Overrides[i]
-			dials, err := renameDials(g, o.Pinned(), changesByID, refs)
-			if err != nil {
-				return nil, err
-			}
-			if dials != nil {
-				o.Unpinnable.Dials = dials
-			}
-		}
+	for from := range refs {
+		slices.Sort(refs[from])
 	}
-	for name, route := range inv.Routes {
-		for i, raw := range route.Hops {
-			hop, err := g.Hop(raw)
-			if err != nil {
-				return nil, err
-			}
-			if to := changesByID[hop.Instance]; to != "" {
-				route.Hops[i] = to + ":" + hop.Port
-				refs[hop.Instance] = append(refs[hop.Instance], "routes.yaml: "+name+".hops")
-			}
-		}
-	}
-	// refs are reported by the name the operator gave.
-	named := make(map[string][]string, len(refs))
-	for from, list := range refs {
-		local := inventory.LocalName(from)
-		named[local] = append(named[local], list...)
-	}
-	for from := range named {
-		slices.Sort(named[from])
-	}
-	return named, nil
-}
-
-func renameDials(g *resolve.Graph, program inventory.Program, changes map[string]string, refs map[string][]string) (map[string]string, error) {
-	var dials map[string]string
-	for name, raw := range program.Dials {
-		hop, err := g.Hop(raw)
-		if err != nil {
-			return nil, err
-		}
-		to := changes[hop.Instance]
-		if to == "" {
-			continue
-		}
-		if dials == nil {
-			dials = maps.Clone(program.Dials)
-		}
-		dials[name] = to + ":" + hop.Port
-		refs[hop.Instance] = append(refs[hop.Instance], program.Path+": "+inventory.LocalName(program.ID)+".dials."+name)
-	}
-	return dials, nil
+	return refs, renamed, nil
 }
 
 func migrationAuthoredPosition(g *resolve.Graph, node, name string) (int, bool) {
@@ -146,88 +87,50 @@ func migrationHasInstance(g *resolve.Graph, node, name string) bool {
 	return false
 }
 
-// renameMigrationNode moves every instance of a renamed node to the new
-// node's name, and every hop and dial that reached it with them.
-func renameMigrationNode(inv *inventory.Root, g *resolve.Graph, nodeIndex int, oldID, newID string) error {
+// renameMigrationNode renames a node and moves every instance, override
+// and process on it, and every reference to them, to the new node's name.
+// Routes scoped to the node are renamed by the caller with the others.
+func renameMigrationNode(inv *inventory.Root, nodeIndex int, newID string) []resolve.Change {
+	node := &inv.Nodes[nodeIndex]
+	if node.ID == newID {
+		return nil
+	}
+	requalify := func(id string) string { return newID + inventory.QualifiedSep + inventory.LocalName(id) }
+	ids := map[string]string{}
+	for _, inst := range node.Instances {
+		ids[inst.ID] = requalify(inst.ID)
+	}
+	for _, o := range node.Overrides {
+		ids[o.ID] = requalify(o.ID)
+	}
+	for _, p := range node.Processes {
+		ids[p.ID] = requalify(p.ID)
+	}
+	renamed := resolve.Rename(inv, resolve.TargetInstance, ids)
+	node.ID = newID
+	for i := range node.Instances {
+		node.Instances[i].ID = ids[node.Instances[i].ID]
+	}
+	for i := range node.Overrides {
+		node.Overrides[i].ID = ids[node.Overrides[i].ID]
+	}
+	for i := range node.Processes {
+		node.Processes[i].ID = ids[node.Processes[i].ID]
+	}
+	return renamed
+}
+
+// scopedRouteRenames is the rename of every route scoped to a renamed node.
+func scopedRouteRenames(inv *inventory.Root, oldID, newID string) []Rename {
+	var scoped []Rename
 	if oldID == newID {
 		return nil
 	}
-	requalify := func(raw string) (string, error) {
-		hop, err := g.Hop(raw)
-		if err != nil {
-			return "", err
-		}
-		node, name, _ := strings.Cut(hop.Instance, inventory.QualifiedSep)
-		if node != oldID {
-			return raw, nil
-		}
-		return newID + inventory.QualifiedSep + name + ":" + hop.Port, nil
-	}
-	node := &inv.Nodes[nodeIndex]
-	for i := range node.Instances {
-		node.Instances[i].ID = newID + inventory.QualifiedSep + inventory.LocalName(node.Instances[i].ID)
-	}
-	for i := range node.Overrides {
-		o := &node.Overrides[i]
-		o.ID = newID + inventory.QualifiedSep + inventory.LocalName(o.ID)
-	}
-	for i := range node.Processes {
-		proc := &node.Processes[i]
-		proc.ID = newID + inventory.QualifiedSep + inventory.LocalName(proc.ID)
-		for j, member := range proc.Members {
-			proc.Members[j] = newID + inventory.QualifiedSep + inventory.LocalName(member)
-		}
-	}
-	for n := range inv.Nodes {
-		other := &inv.Nodes[n]
-		for inst := range other.Programs() {
-			dials, err := requalifyDials(inst.Dials, requalify)
-			if err != nil {
-				return err
-			}
-			inst.Dials = dials
-		}
-		for i := range other.Overrides {
-			o := &other.Overrides[i]
-			dials, err := requalifyDials(o.Unpinnable.Dials, requalify)
-			if err != nil {
-				return err
-			}
-			o.Unpinnable.Dials = dials
-		}
-	}
-	for _, route := range inv.Routes {
-		for i, raw := range route.Hops {
-			next, err := requalify(raw)
-			if err != nil {
-				return err
-			}
-			route.Hops[i] = next
-		}
-	}
-	// Routes scoped to the node move with it.
-	var scoped []Rename
 	for name, route := range inv.Routes {
 		if route.Scope == oldID {
 			_, local := inventory.RouteScope(name)
 			scoped = append(scoped, Rename{From: name, To: newID + inventory.QualifiedSep + local})
 		}
 	}
-	_, err := renameMigrationRoutes(inv, scoped)
-	return err
-}
-
-func requalifyDials(source map[string]string, requalify func(string) (string, error)) (map[string]string, error) {
-	if len(source) == 0 {
-		return source, nil
-	}
-	dials := make(map[string]string, len(source))
-	for name, raw := range source {
-		next, err := requalify(raw)
-		if err != nil {
-			return nil, err
-		}
-		dials[name] = next
-	}
-	return dials, nil
+	return scoped
 }

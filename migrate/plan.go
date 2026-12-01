@@ -20,11 +20,16 @@ import (
 // Snapshot lets a caller inspect the same validated before/after
 // inventory used by the report. Returning true stops before report rendering.
 func Snapshot(out io.Writer, o Options, snapshot func(before, after engine.Loaded) bool) error {
-	return plan(out, o, false, snapshot)
+	var inspect func(before, after engine.Loaded, _ []resolve.Change) bool
+	if snapshot != nil {
+		inspect = func(before, after engine.Loaded, _ []resolve.Change) bool { return snapshot(before, after) }
+	}
+	return plan(out, o, false, inspect)
 }
 
-// plan builds the preview; applying words the report for an Apply.
-func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded) bool) error {
+// plan builds the preview; applying words the report for an Apply. snapshot
+// also receives every reference the preview rewrote, for the file writer.
+func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded, changes []resolve.Change) bool) error {
 	root := o.Root
 	if root == "" {
 		return errors.New("no generator root given")
@@ -81,15 +86,19 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		return err
 	}
 	renamedRefs := map[string][]string{}
+	var changes []resolve.Change
 	for _, change := range networkChanges {
 		if change.From != change.To {
-			renamedRefs[change.From], err = renameInventoryNetwork(inv, change.From, change.To)
+			var renamed []resolve.Change
+			renamedRefs[change.From], renamed, err = renameInventoryNetwork(inv, change.From, change.To)
 			if err != nil {
 				return err
 			}
+			changes = append(changes, renamed...)
 		}
 	}
-	inv.Nodes[index].ID = newID
+	scoped := scopedRouteRenames(inv, oldID, newID)
+	changes = append(changes, renameMigrationNode(inv, index, newID)...)
 	// A node's file is named after it, so a renamed node moves to a new file.
 	if oldPath := inv.Nodes[index].Path; oldID != newID && oldPath != "" {
 		newPath := filepath.Join(filepath.Dir(oldPath), newID+".yaml")
@@ -111,21 +120,25 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 			}
 		}
 	}
-	if err := renameMigrationNode(inv, l.Resolved, index, oldID, newID); err != nil {
-		return err
-	}
 	publishedRefs, err := renameMigrationPublished(inv, l.Resolved, index, oldID, publishedChanges)
 	if err != nil {
 		return err
 	}
-	instanceRefs, err := renameMigrationInstances(inv, l.Resolved, index, oldID, instanceChanges)
+	instanceRefs, renamed, err := renameMigrationInstances(inv, l.Resolved, index, oldID, instanceChanges)
 	if err != nil {
 		return err
 	}
-	routeRefs, err := renameMigrationRoutes(inv, routeChanges)
+	changes = append(changes, renamed...)
+	_, renamed, err = renameMigrationRoutes(inv, scoped)
 	if err != nil {
 		return err
 	}
+	changes = append(changes, renamed...)
+	routeRefs, renamed, err := renameMigrationRoutes(inv, routeChanges)
+	if err != nil {
+		return err
+	}
+	changes = append(changes, renamed...)
 
 	inv.ResolveHosts()
 	graph := resolve.Resolve(inv)
@@ -139,7 +152,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	newLoaded := l
 	newLoaded.Inv, newLoaded.Derived = inv, after
 	newLoaded.Resolved = graph
-	if snapshot != nil && snapshot(l, newLoaded) {
+	if snapshot != nil && snapshot(l, newLoaded, changes) {
 		return nil
 	}
 
@@ -239,81 +252,29 @@ func edgeAddress(edge derive.Edge, exists bool) string {
 	return fmt.Sprintf("%s:%d [%s]", edge.Address, edge.Port, edge.Network)
 }
 
-// renameInventoryNetwork changes every schema-defined reference in the
-// in-memory snapshot. It does not infer meaning from opaque values or text.
-func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]string, error) {
-	found := false
-	for _, name := range inv.Networks {
-		if name == newName {
-			return nil, fmt.Errorf("network %q already exists", newName)
-		}
-		if name == oldName {
-			found = true
-		}
+// renameInventoryNetwork renames a network in networks.yaml and every
+// reference to it in the snapshot. It does not infer meaning from opaque
+// values or text.
+func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]string, []resolve.Change, error) {
+	if slices.Contains(inv.Networks, newName) {
+		return nil, nil, fmt.Errorf("network %q already exists", newName)
 	}
-	if !found {
-		return nil, fmt.Errorf("network %q is not in networks.yaml", oldName)
+	i := slices.Index(inv.Networks, oldName)
+	if i < 0 {
+		return nil, nil, fmt.Errorf("network %q is not in networks.yaml", oldName)
 	}
+	renamed := resolve.Rename(inv, resolve.TargetNetwork, map[string]string{oldName: newName})
 	refs := []string{"networks.yaml: networks"}
-	for i, name := range inv.Networks {
-		if name == oldName {
-			inv.Networks[i] = newName
-		}
+	for _, c := range renamed {
+		refs = append(refs, c.Where)
 	}
+	inv.Networks[i] = newName
 	if info, ok := inv.NetworkInfo[oldName]; ok {
 		delete(inv.NetworkInfo, oldName)
 		info.Name = newName
 		inv.NetworkInfo[newName] = info
 	}
-	if inv.Universal == oldName {
-		inv.Universal = newName
-		refs = append(refs, "networks.yaml: universal")
-	}
-	if len(inv.Hosts) > 0 {
-		for key, h := range inv.Hosts {
-			if e, ok := h.Endpoints[oldName]; ok {
-				delete(h.Endpoints, oldName)
-				h.Endpoints[newName] = e
-				refs = append(refs, inventory.HostSource(key)+".endpoints."+oldName)
-			}
-			for name, targets := range h.Names {
-				for i, ref := range targets {
-					if ref.Endpoint == oldName {
-						targets[i].Endpoint = newName
-						refs = append(refs, inventory.HostSource(key)+".names."+name)
-					}
-				}
-				h.Names[name] = targets
-			}
-			for name, iface := range h.Interfaces {
-				for aid, a := range iface.Addresses {
-					if a.Network == oldName {
-						a.Network = newName
-						iface.Addresses[aid] = a
-						refs = append(refs, inventory.AddressSource(key, name, aid))
-					}
-				}
-				h.Interfaces[name] = iface
-			}
-			for i, network := range h.Reaches {
-				if network == oldName {
-					h.Reaches[i] = newName
-					refs = append(refs, inventory.HostSource(key)+".reaches")
-				}
-			}
-			inv.Hosts[key] = h
-		}
-	}
-
 	inv.ResolveHosts()
-	for key, user := range inv.Users {
-		for credentialName, credential := range user.Credentials {
-			if i := slices.Index(credential.Reaches, oldName); i >= 0 {
-				credential.Reaches[i] = newName
-				refs = append(refs, "users.yaml: users."+key+".credentials."+credentialName+".reaches")
-			}
-		}
-	}
 	slices.Sort(refs)
-	return refs, nil
+	return refs, renamed, nil
 }

@@ -72,6 +72,22 @@ parses hop, link and dial references once. Derivation and validation read
 that shared graph. Resolve records broken references, and derivation
 computes addresses and the connections that can be made.
 
+These fields name another object. Renaming a node, an instance, a network
+or a route with `rhumb migrate` rewrites every field naming it:
+
+| Names | Fields |
+| --- | --- |
+| an instance | route `hops`, link `from` and `to`, an instance's `dials` |
+| a network | `universal`; a host's `reaches`, `endpoints` keys, a name's `endpoint` and an address's `network`; a credential's `reaches` |
+| a route or `@set` | `sets` members; the `access` of a user, a credential and a profile |
+
+The rest are checked but not renamed: an instance's `process`
+(a process on its node), `principal` and a node's `owner` (a user), a node's
+`credential` (its owner's credential), `host`, `containers` keys (a container
+network), `service` and a profile's `runs` (a service), `export`, a port's
+`self`, a host name's `interface` and `address`, and a `names.yaml` alias's
+target.
+
 ## Fixed names and example names
 
 Everything on this page is written in terms of one worked inventory, and most of
