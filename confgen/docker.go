@@ -218,35 +218,8 @@ func (d Docker) check() error {
 			return fmt.Errorf("ports.%s: %q is not tcp, udp or both", name, t)
 		}
 	}
-	for name, f := range d.Files {
-		n := 0
-		for _, set := range []bool{f.Target != "", f.EnvFile, f.Host != ""} {
-			if set {
-				n++
-			}
-		}
-		if n > 1 {
-			return fmt.Errorf("files.%s: target, env_file and host exclude each other", name)
-		}
-		if m := d.MountOf(name); n == 1 && m != "" {
-			return fmt.Errorf("files.%s: in mount %s, and placed elsewhere too", name, m)
-		}
-	}
-	for name, m := range d.Mounts {
-		if err := CheckOutput(name); err != nil {
-			return fmt.Errorf("mounts.%s: %w", name, err)
-		}
-		if m.Target == "" {
-			return fmt.Errorf("mounts.%s: target is required", name)
-		}
-		if m.Owner != "" && !ownerForm.MatchString(m.Owner) {
-			return fmt.Errorf("mounts.%s: owner %q is not a numeric uid or uid:gid", name, m.Owner)
-		}
-		for other := range d.Mounts {
-			if strings.HasPrefix(name, other+"/") {
-				return fmt.Errorf("mounts.%s: inside mounts.%s; one directory is one mount", name, other)
-			}
-		}
+	if err := d.checkFilesAndMounts(); err != nil {
+		return err
 	}
 	for _, script := range []struct{ key, name string }{{"setup", d.Setup}, {"teardown", d.Teardown}, {"compose", d.Compose}} {
 		if script.name == "" {
@@ -287,6 +260,40 @@ func (d Docker) check() error {
 		}
 	}
 	return CheckDeployKeys("defaults", d.Defaults)
+}
+
+func (d Docker) checkFilesAndMounts() error {
+	for name, f := range d.Files {
+		n := 0
+		for _, set := range []bool{f.Target != "", f.EnvFile, f.Host != ""} {
+			if set {
+				n++
+			}
+		}
+		if n > 1 {
+			return fmt.Errorf("files.%s: target, env_file and host exclude each other", name)
+		}
+		if m := d.MountOf(name); n == 1 && m != "" {
+			return fmt.Errorf("files.%s: in mount %s, and placed elsewhere too", name, m)
+		}
+	}
+	for name, m := range d.Mounts {
+		if err := CheckOutput(name); err != nil {
+			return fmt.Errorf("mounts.%s: %w", name, err)
+		}
+		if m.Target == "" {
+			return fmt.Errorf("mounts.%s: target is required", name)
+		}
+		if m.Owner != "" && !ownerForm.MatchString(m.Owner) {
+			return fmt.Errorf("mounts.%s: owner %q is not a numeric uid or uid:gid", name, m.Owner)
+		}
+		for other := range d.Mounts {
+			if strings.HasPrefix(name, other+"/") {
+				return fmt.Errorf("mounts.%s: inside mounts.%s; one directory is one mount", name, other)
+			}
+		}
+	}
+	return nil
 }
 
 // checkCompose refuses, beside Compose, whatever would have been written into

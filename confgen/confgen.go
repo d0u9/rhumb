@@ -851,63 +851,11 @@ func loadManifest(path string) (*Manifest, error) {
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	// An unrecognised auth would otherwise read as "not per-principal" and
-	// silently generate nothing, which is what a service meaning none says
-	// deliberately.
-	switch m.Auth {
-	case AuthPerPrincipal, AuthNone, "":
-	default:
-		return nil, fmt.Errorf("parsing %s: auth %q is not %q or %q", path, m.Auth, AuthPerPrincipal, AuthNone)
-	}
-	// An unrecognised accounts would read as the default and quietly give a
-	// service written to name accounts by person a suffix nobody expected.
-	switch m.Accounts {
-	case AccountsCredential, AccountsPerson, "":
-	default:
-		return nil, fmt.Errorf("parsing %s: accounts %q is not %q or %q", path, m.Accounts, AccountsCredential, AccountsPerson)
-	}
-	// An account name exists only where there is an account table: a
-	// service that authenticates nobody names nothing, and the key there is
-	// a setting someone meant for a service that does.
-	if m.Accounts != "" && m.Auth != AuthPerPrincipal {
-		return nil, fmt.Errorf("parsing %s: accounts %q without auth %q: this service holds no account to name",
-			path, m.Accounts, AuthPerPrincipal)
-	}
-	// An unrecognised downstreams would read as "not many" and quietly
-	// reinstate the single-upstream rule on a service written to fan out,
-	// so the error names the two values rather than letting a typo decide.
-	switch m.Downstreams {
-	case DownstreamsOne, DownstreamsMany, "":
-	default:
-		return nil, fmt.Errorf("parsing %s: downstreams %q is not %q or %q", path, m.Downstreams, DownstreamsOne, DownstreamsMany)
-	}
-	// A service that terminates nothing authenticates nobody: there is no
-	// connection to it to authenticate, only bytes passing through. Written
-	// together, the two say a thing that cannot happen, and the account
-	// table it implies would be rendered into a file no program reads.
-	if m.Forwards && m.Auth == AuthPerPrincipal {
-		return nil, fmt.Errorf("parsing %s: forwards and auth %q: a service that terminates nothing authenticates nobody",
-			path, AuthPerPrincipal)
-	}
-	if m.Forwards && len(m.Self) > 0 {
-		return nil, fmt.Errorf("parsing %s: forwards and self: a service that terminates nothing holds no credential", path)
-	}
-	if err := checkIdentity(path, m); err != nil {
+	if err := checkManifestAccounts(path, m); err != nil {
 		return nil, err
 	}
-	// An unrecognised dispatch would read as "by name" and quietly put a
-	// relay's downstreams behind a published name none of them has.
-	switch m.Dispatch {
-	case DispatchName, DispatchPort, "":
-	default:
-		return nil, fmt.Errorf("parsing %s: dispatch %q is not %q or %q", path, m.Dispatch, DispatchName, DispatchPort)
-	}
-	// Dispatch answers "which of this instance's several routes is this",
-	// so it says nothing about a service that has one successor. Written
-	// there, it is a fan-out someone meant to declare and did not.
-	if m.Dispatch != "" && !m.FansOut() {
-		return nil, fmt.Errorf("parsing %s: dispatch %q without downstreams: %s, so there is nothing to tell apart",
-			path, m.Dispatch, DownstreamsMany)
+	if err := checkManifestRouting(path, m); err != nil {
+		return nil, err
 	}
 	// The two forms of the declaration say the same thing, so a manifest
 	// writing both leaves which one renders up to the reader of the code.
@@ -925,6 +873,72 @@ func loadManifest(path string) (*Manifest, error) {
 		return nil, err
 	}
 	return &m, nil
+}
+
+func checkManifestAccounts(path string, m Manifest) error {
+	// An unrecognised auth would otherwise read as "not per-principal" and
+	// silently generate nothing, which is what a service meaning none says
+	// deliberately.
+	switch m.Auth {
+	case AuthPerPrincipal, AuthNone, "":
+	default:
+		return fmt.Errorf("parsing %s: auth %q is not %q or %q", path, m.Auth, AuthPerPrincipal, AuthNone)
+	}
+	// An unrecognised accounts would read as the default and quietly give a
+	// service written to name accounts by person a suffix nobody expected.
+	switch m.Accounts {
+	case AccountsCredential, AccountsPerson, "":
+	default:
+		return fmt.Errorf("parsing %s: accounts %q is not %q or %q", path, m.Accounts, AccountsCredential, AccountsPerson)
+	}
+	// An account name exists only where there is an account table: a
+	// service that authenticates nobody names nothing, and the key there is
+	// a setting someone meant for a service that does.
+	if m.Accounts != "" && m.Auth != AuthPerPrincipal {
+		return fmt.Errorf("parsing %s: accounts %q without auth %q: this service holds no account to name",
+			path, m.Accounts, AuthPerPrincipal)
+	}
+	return nil
+}
+
+func checkManifestRouting(path string, m Manifest) error {
+	// An unrecognised downstreams would read as "not many" and quietly
+	// reinstate the single-upstream rule on a service written to fan out,
+	// so the error names the two values rather than letting a typo decide.
+	switch m.Downstreams {
+	case DownstreamsOne, DownstreamsMany, "":
+	default:
+		return fmt.Errorf("parsing %s: downstreams %q is not %q or %q", path, m.Downstreams, DownstreamsOne, DownstreamsMany)
+	}
+	// A service that terminates nothing authenticates nobody: there is no
+	// connection to it to authenticate, only bytes passing through. Written
+	// together, the two say a thing that cannot happen, and the account
+	// table it implies would be rendered into a file no program reads.
+	if m.Forwards && m.Auth == AuthPerPrincipal {
+		return fmt.Errorf("parsing %s: forwards and auth %q: a service that terminates nothing authenticates nobody",
+			path, AuthPerPrincipal)
+	}
+	if m.Forwards && len(m.Self) > 0 {
+		return fmt.Errorf("parsing %s: forwards and self: a service that terminates nothing holds no credential", path)
+	}
+	if err := checkIdentity(path, m); err != nil {
+		return err
+	}
+	// An unrecognised dispatch would read as "by name" and quietly put a
+	// relay's downstreams behind a published name none of them has.
+	switch m.Dispatch {
+	case DispatchName, DispatchPort, "":
+	default:
+		return fmt.Errorf("parsing %s: dispatch %q is not %q or %q", path, m.Dispatch, DispatchName, DispatchPort)
+	}
+	// Dispatch answers "which of this instance's several routes is this",
+	// so it says nothing about a service that has one successor. Written
+	// there, it is a fan-out someone meant to declare and did not.
+	if m.Dispatch != "" && !m.FansOut() {
+		return fmt.Errorf("parsing %s: dispatch %q without downstreams: %s, so there is nothing to tell apart",
+			path, m.Dispatch, DownstreamsMany)
+	}
+	return nil
 }
 
 // DialDecl is one dial a service declares: which service it calls, and at

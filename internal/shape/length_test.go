@@ -23,11 +23,9 @@ var lengthAllowlist = map[string]int{
 	"migrate.(*migrationYAML).patchRoutes": 109,
 	"migrate.applyMigrationEdits":          107,
 	"engine.(Renderer).manifestFor":        104,
-	"confgen.(Docker).check":               94,
 	"engine.(Renderer).principalsFor":      90,
 	"cli.Secret":                           89,
 	"migrate.migrationAlreadyApplied":      88,
-	"confgen.loadManifest":                 87,
 	"migrate.compareMigrationTargets":      86,
 }
 
