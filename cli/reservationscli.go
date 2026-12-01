@@ -1,5 +1,5 @@
 // This file is `rhumb reservations <network>`: what a network's router
-// is to be given. See docs/inventory.md#what-the-router-is-given.
+// is to be given. See docs/inventory.md#device-network-inventory.
 package cli
 
 import (

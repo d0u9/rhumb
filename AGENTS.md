@@ -279,9 +279,6 @@ in the change that fixes it.
 - Load problems live in eight `*Broken`/`*Problems` fields and per-service
   fields; only `cli/check.go` gathers them and adds two checks of its own,
   so `dns`, `reservations` and `migrate` accept roots `check` rejects.
-- `docs/inventory.md` and `docs/export.md` keep the original build plan
-  under "Milestones", and "Boundaries" denies the `published` list the
-  same page documents.
 - 22 functions exceed 80 lines; the longest are `validate.Validate`
   and `engine.containerFor`.
 - `examples/` and `docs/fixtures/` name real programs.

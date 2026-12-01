@@ -1,6 +1,6 @@
 // This file is `rhumb export`: exporting targets chosen by a selector,
 // which makes an export repeatable. See
-// docs/export.md#exporting-from-the-command-line.
+// docs/export.md#targets-and-selectors.
 package cli
 
 import (

@@ -13,13 +13,8 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// TestExampleInventoryLoadsDerivesAndValidates is
-// docs/inventory.md milestone 11: a complete inventory under
-// examples/conf/, loaded by the test that loads every example — until this
-// exists, nothing has checked that the configuration the docs describe can
-// actually be written. It runs the whole pipeline confgen, inventory and
-// derive feed validate from, over the real example tree, and requires the
-// result to be entirely clean: no broken file, no derive error, no issue.
+// TestExampleInventoryLoadsDerivesAndValidates checks that the worked
+// inventory loads, derives and validates without diagnostics.
 func TestExampleInventoryLoadsDerivesAndValidates(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {

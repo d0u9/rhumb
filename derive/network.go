@@ -252,7 +252,7 @@ type Reservation struct {
 }
 
 // reservations collects explicit interface reservations,
-// in address order. See docs/inventory.md#what-the-router-is-given.
+// in address order. See docs/inventory.md#device-network-inventory.
 func reservations(inv *inventory.Root, network string) []Reservation {
 	var out []Reservation
 	for _, m := range inv.NetworkMembers() {

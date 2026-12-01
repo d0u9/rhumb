@@ -913,14 +913,10 @@ address, with no proxy anywhere, still has a name it answers to and still has to
 render it into its own configuration. It is a property of the port, which is why
 a port is where it is written.
 
-**One name per port.** Two ports may share a name — it is a DNS name, and two
-services on one machine answering to it on different ports, Shadowsocks on
-38250/tcp and Hysteria2 on 443/udp, is an ordinary deployment, since a client
-dialing the name dials the number too. Sharing is broken in three cases, and
-the check reports each wherever it is written: ports on two nodes, because a
-name reaches one machine; a port a proxy fronts, because the proxy tells its
-downstreams apart by name alone; and two ports on one number and transport,
-because nobody dialing the name can tell them apart.
+**Sharing a primary name.** Two ports can share a primary name on one
+node if they have different numbers or transports and neither is fronted by a
+proxy that dispatches by name. See [rule 18](#validation). A port may also
+declare several names as described under [names on a network](#names-on-a-network).
 
 ### What a proxy is told
 
@@ -1478,8 +1474,8 @@ serves, its root and its log, stays in the proxy's `values`, keyed by the
 same name, because it is that service's configuration and not a network
 fact; a name with no entry there takes the proxy's defaults.
 
-Rule 18 is unchanged in substance: every name in the list counts as that
-port's, and the proxy fronting its own port is not fronting a downstream.
+Rule 18 checks the primary name. The DNS table checks names from the
+full list for conflicts within each network.
 
 ## Users
 
@@ -3024,205 +3020,37 @@ Rules 37 to 41 are explained in [links.md](links.md#validation).
 
 ## Boundaries
 
-- **Rule-based routing** is not supported; see
-  [One upstream per instance](#one-upstream-per-instance). Static fan-out, where
-  each route through a proxy has one upstream, is a different thing and is
-  supported.
-- **A second name for one port** is not expressed. `published` is one hostname,
-  which is what a service that builds absolute URLs out of it can actually have;
-  a backend genuinely indifferent to its name cannot be offered under two. A
-  list would make which one goes into that configuration a guess, so the case
-  waits for something that names the canonical one.
-- **Fan-out by path** — `/api` to one backend and `/` to another — is not
-  expressed. A port is published at a name, not at a name and a prefix.
-- **Network preference is global.** `networks` orders every edge the same way. An
-  edge cannot be told to prefer a different network from the one the order picks.
-- **Which parties may reach a port** is not expressed, and no check reports it.
-  The inventory says an edge resolves and that a granted person can reach a
-  route's entrance; it never says who *cannot* arrive. Two things do say it, and
-  both are topology rather than a rule: a backend on a network no user's node has
-  an address on, and a backend on the proxy's own node bound to loopback. A
-  firewall is neither, and it is not modelled here — `validate` passing is not a
-  statement that a port is unreachable from anywhere else.
-- **Per-credential subsets of a person's access** are not expressed. Every
-  credential someone keeps reaches every route they are granted. Scoping one to
-  a subset would mean a credential's entry carrying an access list beside its
-  note; nothing needs it yet.
-- **Deployment** is not here. An export writes files; copying them to a machine
-  and restarting the service is a different problem, with different failure
-  modes, and putting it behind the same command would make a transfer look like
-  a render. A service's [deploy template](export.md#a-second-file-what-deploys-it)
-  does not cross this: it renders the file a deployment tool reads, the same way
-  `config.json` is the file a server reads, and rhumb runs no container runtime
-  and reads nothing back from one.
-- **A group of containers started together** — a Compose project, a Pod — is not
-  modelled. Each instance renders its own deployment file and stands alone, and
-  the three things such a group provides are things this model does not use: its
-  internal DNS, because a hop on one node resolves to `127.0.0.1` and never to a
-  container name; its shared network, because the instance that dials its
-  neighbours is on the host's namespace for that address to mean one thing at
-  both ends; and its ordering, because a proxy started before its backend
-  answers 502 and then recovers. What a group would buy is starting one
-  machine's services with one command, which belongs to whatever reads these
-  files. The grouping to add first, if one is ever needed, is the Pod's rather
-  than the project's — a set of instances sharing a network namespace, which is
-  what the address rule assumes — and the case that calls for it is a second
-  instance on one node dialling a neighbour, or two services wanting one number.
-- **A separate access-grant entity** is not needed. It would exist to hold
-  credentials for clients outside the inventory, and a credential no device
-  names answers that case without a new kind of file: it is an account and a
-  file, carried by the person.
-- **A virtual network** — WireGuard and the like — needs nothing new. The
-  tunnel's server is an instance with a port and a grant per peer, and the
-  address space it creates is a `network` like any other: peers list an address
-  on it, and address resolution picks it over the internet by preference order.
-  What is not built is drawing one in the picture, where a network cuts across
-  the node and group boxes rather than nesting inside them.
-
-## Milestones
-
-These cover the whole of `rhumb conf`, this page and [`export.md`](export.md)
-together, because the inventory changes what the renderer reads and what a
-target is. Each is one commit leaving a tree that builds and passes. Every
-package below takes plain values and returns plain values, imports no TUI and no
-configuration, and has its own tests.
-
-### What the existing packages become
-
-Three packages were built before the inventory existed. They are not preserved
-for their own sake; what survives does so because it was never about the layout
-that changed.
-
-| Package | What happens to it |
-| --- | --- |
-| `confgen` | The manifest half stays: discovery, strict unknown-key parsing, broken services listed with a reason. `loadInstances` and the `Instance` and `RoleInstances` types go, because an instance is no longer a file in a service directory, and `Role` goes because a service is one program. |
-| `render` | `funcs.go` stays almost whole — the function set is independent of where values come from. `secret` changes meaning, from walking a per-service secrets file to naming one of an instance's own secrets. `Input` becomes the render context. |
-| `target` | The path matcher goes entirely. A selector matches fields now, and a target is an instance. What survives is behavioural: a stable sort, and a selector matching nothing being an error rather than an empty result. |
-
-### 0. Convert the existing generator root
-
-Before any code: rewrite the current values files as node files, `users.yaml`
-and `routes.yaml`. It is an hour by hand at this size, and a converter would
-cost more than it saves for a thing run once.
-
-It comes first because real data is the fastest test of whether this model is
-right. A case it cannot express is worth finding before eleven milestones are
-built on it.
-
-### 1. Trim `confgen`
-
-The root becomes `services/`. The manifest gains `secret` and `auth`; the
-`secrets` key goes. Nothing in the package knows what an instance
-is any more.
-
-### 2. `inventory` — reading
-
-`nodes/<group>/*.yaml`, `users.yaml`, `routes.yaml` and `networks.yaml` parsed
-into one model. A node's group is its directory, and fills `owner` when the
-directory names a user. Parsing only: no derivation, no validation. A file that will not parse is
-listed with its error rather than dropped, as a broken service already is.
-
-### 3. `derive` — derivation
-
-Client instances, edges, resolved addresses, Access records and per-port principal
-tables, as a pure function from the inventory model. It touches no filesystem.
-
-Its tests use the worked example on this page as a fixed input, and pin the
-three address cases, both kinds of principal, two ports of one instance
-carrying separate tables, and two devices naming one credential being one
-principal with one secret between them.
-
-This is the middle of the whole design, and the place where a test is worth
-writing before the code.
-
-### 4. `validate`
-
-The [rules above](#validation), one case and one error message each, every
-message naming what it read and where it read it.
-
-### 5. `secretstore`
-
-The path layout, reading, `sync`, `mv` and `.previous`. Generated values take
-the shape supplied by the caller; `engine.SecretShape` resolves service
-declarations.
-
-Its tests run over a temporary directory, and the case that matters most is a
-rename: equal counts of new and orphaned paths must produce the `secret mv`
-hint rather than a silently generated value on one side of a pair.
-
-### 6. Rework `render`
-
-`Input` becomes the render context this page pins, and `secret` changes with it.
-The rest of the function set does not move. At the end of this milestone one
-target renders end to end.
-
-### 7. Rewrite `target`
-
-A target is an instance. A selector is `<field>:<value>` terms. `--targets`
-reports grouped by node. The old matcher is deleted rather than kept working
-beside the new one.
-
-### 8. The page
-
-The tree's top level becomes groups, then nodes, with a person who has no
-device file appearing as a group holding one entry per credential.
-Tri-state selection, folding and preview keep the behaviour they have.
-
-### 9. Export
-
-The output gains its node directory. Render-all-then-publish does not change.
-
-### 10. Rotation
-
-`.previous` in the rendered account tables, and the staleness check in
-`validate`.
-
-### 11. A worked example
-
-A complete inventory under `examples/conf/`, loaded by the test that loads every
-example. Until this exists, nothing has checked that the configuration on this
-page can actually be written.
-
-### 12. Containers: `runtime` and `deploy/`
-
-The `runtime` key, its badge on the graph's process boxes, and the second
-rendered file. In order: read and validate `runtime` (rule 23) with no
-behaviour behind it; derive each port's host mapping from `ports` and the
-resolved edges; read `services/<service>/deploy/` as a second manifest and
-render its template per containerised instance, with rules 24 and 25; badge the
-process box. The derivation is the part worth testing first — loopback for a
-port only its own node enters, this node's literal address for one entered from
-elsewhere, `0.0.0.0` when that address is a name — since the rest is the
-existing renderer pointed at a second template.
-
-The examples come with the code, not before it: `examples/conf` is loaded by a
-test that rejects a key no loader reads, so `runtime`, an instance's `deploy`
-and a service's `deploy/` arrive there in this milestone's own commits.
-
-Open before it starts: `mapping "<port>"` sits one letter from
-`published "<port>"` in a template, and a better name for one of the two would
-be worth having.
-
-### 13. Network ranges, hosts and dials
-
-In order, each standing alone: `networks.yaml` in its list-of-mappings form
-with `subnet` and `gateway`, and a node's address as a mapping with `mac`,
-with rules 27 and 28; `hosts.yaml` and rule 29; `dials`, the `dial` function
-and rule 31; `published` as a list; the `names` function and rule 30; the reservation export. The
-first three change no rendered byte. `names` is the first that lets an
-inventory delete hand-written records, and the order is chosen so the
-records it replaces can be compared against it before they go.
-
-### Two cautions
-
-**Milestone 12 stands alone.** It changes no existing rendered byte and nothing
-before it depends on it, so it can be done whenever, or dropped.
-
-**Milestones 2 to 6 are one stretch.** Stopping among them leaves two ideas of
-what an instance is in the tree at once. If the work has to be split, 7 and 8
-are the ones to defer — the old selector and the old page can sit over an empty
-target list for a while; 2 to 6 should not be interrupted.
-
-**Do 0 and 3 first, and their tests before their code.** Real data and a pinned
-derivation are the fastest way to find out whether this model is right. If they
-are wrong, the other nine milestones are wasted.
+- **Rule-based routing.** A route through a proxy declares one successor
+  for that route. Static fan-out can give each route a different successor.
+  See [one upstream per instance](#one-upstream-per-instance).
+- **Published aliases and path prefixes.** A port can declare multiple
+  hostnames in `published`. The first is the primary name that
+  `downstreams` exposes for name dispatch and that host bundles use for
+  self-signed TLS certificates. The remaining names enter the DNS table.
+  Templates can read the full list with `publishedNames "<port>"`. The
+  inventory has no route entry keyed by a hostname and path prefix, such
+  as `example.com/api`.
+- **Network preference.** For a direct connection between nodes, the
+  shared `networks` order determines the first reachable address. Per-edge
+  network preferences are outside the model. See
+  [choosing an address](#choosing-an-address).
+- **Credentials and network reachability.** Each derived Access records
+  which principal has credentials for a port and what grants them.
+  [Credential access lists](#a-credential-may-open-fewer-routes) can narrow
+  a person's access. Validation checks the modelled routes and credentials.
+  Firewall policy and reachability from callers outside the inventory are
+  outside that check.
+- **Deployment.** Export renders files, and the bundle builder prepares
+  host or Compose bundles and their control scripts. The operator runs
+  those scripts on the destination. Remote transfer and service restarts
+  are outside export and bundle build. See
+  [what deploys an instance](export.md#a-second-file-what-deploys-it).
+- **Grouping programs and containers.** A [process](#processes) can group
+  instances that render as one program. Containers can share an explicit
+  [container network](#container-networks) and dial by instance name.
+  Each generated Compose project defines one service. Multi-service
+  projects, pods and cross-service startup ordering are outside the model.
+- **Virtual networks.** A tunnel endpoint can be modelled as a service
+  instance, and its address space can be declared as a network.
+  Provisioning the tunnel and drawing the network as a separate topology
+  object are outside the model.

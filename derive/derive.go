@@ -43,7 +43,7 @@ type Principal struct {
 	// for a person's credential, or an instance ID.
 	ID string
 	// Name is the account name a server-side render sees, per
-	// docs/inventory.md#managed-and-unmanaged-devices.
+	// docs/export.md#the-account-name.
 	Name string
 	// Group is whose this principal is: the node group for a device or for
 	// an instance relaying through, the user's own key for an unmanaged

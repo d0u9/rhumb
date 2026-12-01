@@ -1025,6 +1025,29 @@ rendering nothing. Hysteria2 uses them for port hopping: its `hopping.sh`
 redirects the hop range to the port it listens on. Only Linux bundles take
 hooks.
 
+### Caller identity in bundles
+
+`deploy.Options.Tool` identifies the caller in host and Compose control
+script comments, command shim markers (`# <tool>-bundle: <bundle-dir>`)
+and macOS plist metadata (`<Tool>Bundle`, with the first letter
+uppercased, as in `ExampleBundle`). It accepts letters, digits, hyphens and
+underscores. The default is `rhumb`, which writes `written by rhumb deploy`.
+A custom tool writes `written by <tool>`. Tool identity is independent of
+`InstallRoot` and `LabelPrefix`. Both `deploy build` and `deploy gc` take
+`--tool`.
+
+`deploy.Leftovers(home, prefix, tool)` scans the specified tool's shim
+markers and plist keys. An empty tool selects `rhumb`.
+
+To change the tool name, run the old bundle's `ctl unlink` or remove its
+shims before rebuilding. Then run the new bundle's `ctl link`. On macOS,
+linking with a custom tool also renames the bundle key in existing
+agent and session plists while leaving the running service alone.
+The new `unlink` and garbage collector ignore the old markers, and
+`link` refuses to replace an old shim. For rollback, unlink with the
+current tool, rebuild with the previous name and relink. On macOS,
+`ctl enable` or the next `ctl start` regenerates the plist as needed.
+
 ### Scheduled host programs
 
 A service's deploy definition can set `schedule` to a systemd `OnCalendar`
@@ -1228,8 +1251,7 @@ holds encrypted, in the form a server reads it.
 - A plain `.zip` sent to someone is the secret in transit. The recipients and
   sealing `rhumb cred` already has answer this: an archive encrypted to a host or
   a group, published as `.zip.age`, is the same export with `seal` in front of
-  the writer. It is [deferred](#deferred) to its own milestone, not to another
-  design.
+  the writer. Encrypt the archive separately before transferring it.
 
 rhumb does not claim more than the process boundary allows here either: a
 rendered file is on disk, and what the reader then does with it — a copy, a
@@ -1291,55 +1313,6 @@ directory rename, not kept working alongside the manifest.
   SSH, with the service reload that follows. It is a different problem — reach,
   permissions, restart — and putting it behind the same key would make a
   transfer look like a render.
-
-## Milestones
-
-1. **Manifests and discovery.** Read the generator root, parse manifests, list
-   targets, report broken ones. A package of its own, with tests over a
-   constructed root.
-2. **Rendering.** One target to bytes, in a package that knows nothing of the
-   TUI: the function set above, the two kinds of defaults, the secrets lookup,
-   and render errors that name their target.
-3. **Selectors.** Matching, and the `--targets` report.
-4. **The page.** Tri-state marking on the inspect page's Nodes and Users tabs,
-   and the marked count in the status bar. Built.
-5. **Preview.** `Enter` on an instance, with errors shown as they come back.
-6. **Export.** `x` on the inspect page: the form, the confirmation dialog,
-   render-all-then-publish, folder and zip. Built.
-7. **Encrypted archives.** As deferred above.
-
-The first of these were built before the inventory existed, against a target
-that was a path and a secret that was a lookup key in a values file. The list
-above is left as the record of that, and the work that revisits it is
-[`inventory.md`](inventory.md#milestones), which covers both pages: discovery
-gains the node files, rendering takes the render context in place of the
-per-service secrets file, and selectors match fields in place of path segments.
-The page, the preview and the export keep their shape; what changes under them
-is the tree's top level, from services to nodes.
-
-### Caller identity in bundles
-
-`deploy.Options.Tool` identifies the caller in generated ctl comments, command
-shim markers (`# <tool>-bundle: <bundle-dir>`) and macOS plist metadata
-(`<Tool>Bundle`, with the first letter uppercased, for example `ExampleBundle`).
-It accepts letters, digits, `-` and `_`; omitted means `rhumb`, preserving
-the historical output. Custom comments read `written by <tool>`; the historical
-default remains `written by rhumb deploy`. Tool identity is independent of
-`InstallRoot` and `LabelPrefix`. Container bundles use it in their ctl comment
-as well. The CLI exposes `--tool` for both `deploy build` and `deploy gc`.
-
-`deploy.Leftovers(home, prefix, tool)` scans only that tool's shim markers and
-plist keys; an empty tool means `rhumb`.
-No old-marker compatibility is provided. Before changing the tool name, run
-**the old ctl** `unlink` on each machine, or manually remove its old shims.
-Rebuild/update the bundle and run the new `ctl link` once on each machine.
-It writes the new shims and, for custom tools on macOS, renames the bundle
-key in existing agent/session plists; nothing else in them changes, and the
-running service is left alone.
-New `unlink` and gc ignore the old tool's markers; new `link` refuses to
-overwrite an old shim until it is removed. To roll back, unlink with the
-current ctl, rebuild with the previous tool and relink; on macOS regenerate
-its plist via `ctl enable` or the next `ctl start` as appropriate.
 
 ## Device network inventory
 

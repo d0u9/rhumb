@@ -256,13 +256,9 @@ func TestDerive_GrantsAndPrincipalTables(t *testing.T) {
 	}
 }
 
-// TestDerive_ClientRole pins the resolution order at
-// docs/inventory.md#which-role-a-client-derives-as: a node's
-// client_role wins over a role's own reached_by, and export: none
-// derives nothing regardless of it. The grant exists either way.
-// TestDerive_ClientNarrowsToOneForm covers what a device's `client` does: the
-// service offers several forms, and the device takes one of them. `none`
-// takes none, and the grant survives either way.
+// TestDerive_ClientNarrowsToOneForm covers how a device selects the export
+// it receives. Exporting none still leaves its credential on the port.
+// See docs/inventory.md#which-export-a-person-receives.
 func TestDerive_ClientNarrowsToOneForm(t *testing.T) {
 	inv := worked()
 	for i := range inv.Nodes {
