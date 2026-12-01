@@ -36,7 +36,7 @@ func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confge
 		if hop.Instance == "" {
 			hop = e.To
 		}
-		to, _, ok := routeProgram(g, hop.Instance, resolve.SkipBroken)
+		to, _, ok := g.Program(hop.Instance, resolve.SkipBroken)
 		if !ok || !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 			continue
 		}
@@ -52,7 +52,7 @@ func (m *Model) bindUpstreamGrants(g *resolve.Graph, manifests map[string]confge
 			}
 			principal = credentialPrincipal(user, ci.User, ci.Credential, manifests[to.Service])
 		} else {
-			from, _, ok := routeProgram(g, e.From.Instance, resolve.SkipBroken)
+			from, _, ok := g.Program(e.From.Instance, resolve.SkipBroken)
 			if !ok || forwards(e.From.Instance, g, manifests) {
 				continue
 			}

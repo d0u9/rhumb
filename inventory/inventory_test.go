@@ -647,7 +647,7 @@ processes:
 		!slices.Equal(p.Members, []string{"host-a/example-member"}) {
 		t.Fatalf("process did not retain its member and port: %+v", p)
 	}
-	if n.Overrides[0].Unpinnable.Process != "example-group" {
-		t.Fatalf("override lost the process it names: %+v", n.Overrides[0])
+	if !slices.Equal(n.Overrides[0].Unpinned, []string{"process"}) {
+		t.Fatalf("override's unpinned keys = %v, want [process]", n.Overrides[0].Unpinned)
 	}
 }

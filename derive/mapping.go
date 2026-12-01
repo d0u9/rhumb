@@ -72,7 +72,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 		}
 		return out
 	}
-	inst, node, ok := routeProgram(g, instance, resolve.SkipBroken)
+	inst, node, ok := g.Program(instance, resolve.SkipBroken)
 	if !ok || len(inst.Ports) == 0 {
 		return nil
 	}
@@ -110,7 +110,7 @@ func (m *Model) Mappings(g *resolve.Graph, instance string) map[string]Mapping {
 			dialer := e.DialerOr()
 			at, derived := nodeOf[dialer]
 			if !derived {
-				_, n, _ := routeProgram(g, dialer, resolve.SkipBroken)
+				_, n, _ := g.Program(dialer, resolve.SkipBroken)
 				at = n.ID
 			}
 			if at == node.ID {

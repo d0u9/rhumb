@@ -216,7 +216,7 @@ type targetRef struct {
 // instanceAndNode builds the instance and node datasources for instance,
 // whether it is a real, authored instance or one derive.Derive produced.
 func (m Renderer) instanceAndNode(instance, nodeID string) (instanceMap, nodeMap map[string]any) {
-	if inst, node, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.SkipBroken); ok {
+	if inst, node, ok := m.Data.Resolved.Program(instance, resolve.SkipBroken); ok {
 		return instanceValues(*inst, node), nodeValues(node)
 	}
 	for _, ci := range m.Data.Derived.ExportInstances {
@@ -565,7 +565,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 // it, in the order it writes them, or nil when it hands out nothing. See
 // docs/inventory.md#a-secret-several-people-hold.
 func destinationSelf(m Renderer, instance, port string) []string {
-	if p, _, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.SkipBroken); ok {
+	if p, _, ok := m.Data.Resolved.Program(instance, resolve.SkipBroken); ok {
 		return p.Ports[port].Self
 	}
 	if o, _, ok := m.Data.Resolved.Override(instance, resolve.SkipBroken); ok {
@@ -723,7 +723,7 @@ func (m Renderer) publishedAt(instance, port string) string {
 // programByID reads runtime facts for rendering, retaining broken nodes
 // for diagnostic callers. An override can supply its pinned render values.
 func (m Renderer) programByID(id string) *inventory.Program {
-	if p, _, ok := derive.ProgramAt(m.Data.Resolved, id, resolve.IncludeBroken); ok {
+	if p, _, ok := m.Data.Resolved.Program(id, resolve.IncludeBroken); ok {
 		return p
 	}
 	if o, _, ok := m.Data.Resolved.Override(id, resolve.IncludeBroken); ok {
@@ -854,14 +854,14 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 // dialsFor is this instance's `dials`, resolved as an edge would be. See
 // docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 func (m Renderer) dialsFor(instance string) (map[string]render.Downstream, error) {
-	from, fromNode, ok := derive.ProgramAt(m.Data.Resolved, instance, resolve.IncludeBroken)
+	from, fromNode, ok := m.Data.Resolved.Program(instance, resolve.IncludeBroken)
 	dials := m.Data.Derived.Dials(instance)
 	if !ok || len(dials) == 0 {
 		return nil, nil
 	}
 	out := map[string]render.Downstream{}
 	for name, hop := range dials {
-		to, toNode, ok := derive.ProgramAt(m.Data.Resolved, hop.Instance, resolve.IncludeBroken)
+		to, toNode, ok := m.Data.Resolved.Program(hop.Instance, resolve.IncludeBroken)
 		if !ok {
 			return nil, fmt.Errorf("%s: dial %q: no instance %q", instance, name, hop.Instance)
 		}

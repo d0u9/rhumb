@@ -2857,8 +2857,8 @@ failing can be told which level it was reading.
    node file owned by that person.
 7. An instance authored on a client node overrides a derived one: its identifier
    matches an instance the user's access derives, so a misspelled route name
-   cannot leave an override that nothing reads, and it does not set
-   `service`.
+   cannot leave an override that nothing reads, and it sets only `bind`,
+   `ports` and `values`.
 8. A non-terminal hop has the same successor in every route through it, unless
    its service declares `downstreams: many`. The error names rule-based routing
    as the reason this is not allowed yet, and distinguishes it from fan-out so a

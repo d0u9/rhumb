@@ -60,7 +60,7 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 // shape is never generated: see confgen.KindOpaque.
 func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secretstore.Path) (confgen.Secret, bool) {
 	var manifest confgen.Manifest
-	inst, _, found := derive.ProgramAt(g, p.Instance, resolve.IncludeBroken)
+	inst, _, found := g.Program(p.Instance, resolve.IncludeBroken)
 	if found {
 		manifest = manifests[inst.Service]
 	}

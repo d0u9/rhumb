@@ -307,7 +307,7 @@ func overlay(over, base map[string]any) map[string]any {
 // keeps that report reachable.
 func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[string]confgen.Manifest) resolve.Hop {
 	for i+1 < len(hops) {
-		inst, _, ok := routeProgram(g, hops[i].Instance, resolve.SkipBroken)
+		inst, _, ok := g.Program(hops[i].Instance, resolve.SkipBroken)
 		if !ok || manifests[inst.Service].Terminates() {
 			return hops[i]
 		}
@@ -319,7 +319,7 @@ func terminalHopFrom(hops []resolve.Hop, i int, g *resolve.Graph, manifests map[
 // forwards reports whether an instance's service moves bytes through without
 // terminating them.
 func forwards(instance string, g *resolve.Graph, manifests map[string]confgen.Manifest) bool {
-	inst, _, ok := routeProgram(g, instance, resolve.SkipBroken)
+	inst, _, ok := g.Program(instance, resolve.SkipBroken)
 	if !ok {
 		return false
 	}
@@ -370,7 +370,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				return nil, err
 			}
 			entryHop := routeHops[0]
-			entry, entryNode, ok := routeProgram(g, entryHop.Instance, resolve.SkipBroken)
+			entry, entryNode, ok := g.Program(entryHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
@@ -380,7 +380,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 			// the file this person is given is written for the service that
 			// ends the chain, in the format that service offers.
 			terminalHop := terminalHopFrom(routeHops, 0, g, manifests)
-			terminal, _, ok := routeProgram(g, terminalHop.Instance, resolve.SkipBroken)
+			terminal, _, ok := g.Program(terminalHop.Instance, resolve.SkipBroken)
 			if !ok {
 				continue
 			}
@@ -579,8 +579,8 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 			if err := g.EdgeError(routeName, i); err != nil {
 				return nil, err
 			}
-			from, fromNode, _ := routeProgram(g, hops[i].Instance, resolve.SkipBroken)
-			to, toNode, _ := routeProgram(g, hops[i+1].Instance, resolve.SkipBroken)
+			from, fromNode, _ := g.Program(hops[i].Instance, resolve.SkipBroken)
+			to, toNode, _ := g.Program(hops[i+1].Instance, resolve.SkipBroken)
 			port := to.Ports[hops[i+1].Port]
 			link, far, err := links.riding(hops[i].Instance, toNode.ID, g)
 			if err != nil {
@@ -618,7 +618,7 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 				continue
 			}
 			var terminalService string
-			if inst, _, ok := routeProgram(g, terminal.Instance, resolve.SkipBroken); ok {
+			if inst, _, ok := g.Program(terminal.Instance, resolve.SkipBroken); ok {
 				terminalService = inst.Service
 			}
 			m.Grants = append(m.Grants, Grant{
@@ -649,31 +649,6 @@ func exportOverride(g *resolve.Graph, node, id string) *inventory.Override {
 		return override
 	}
 	return nil
-}
-
-// ProgramAt reads the runtime shared by instances and declared processes.
-func ProgramAt(g *resolve.Graph, id string, policy resolve.BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
-	if inst, node, ok := g.Instance(id, policy); ok {
-		return &inst.Program, node, true
-	}
-	if proc, node, ok := g.Process(id, policy); ok && proc.HasService() {
-		return &proc.Program, node, true
-	}
-	return nil, inventory.Node{}, false
-}
-
-func routeProgram(g *resolve.Graph, id string, policy resolve.BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
-	if p, node, ok := ProgramAt(g, id, policy); ok {
-		return p, node, true
-	}
-	if o, node, ok := g.Override(id, policy); ok {
-		p := o.Pinned()
-		return &p, node, true
-	}
-	if p, node, ok := g.Process(id, policy); ok {
-		return &p.Program, node, true
-	}
-	return nil, inventory.Node{}, false
 }
 
 // upstreamPrincipal is the account an authored instance uses at its next

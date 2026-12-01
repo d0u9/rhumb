@@ -30,7 +30,7 @@ var plainData = map[string]bool{
 	"Node.Overrides": true, "Node.Path": true, "Node.Platform": true, "Node.ProcessDecls": true,
 	"Node.Processes": true, "Node.Profiles": true, "Node.Reaches": true, "Node.Runtime": true,
 	"Override.Bind": true, "Override.ID": true, "Override.Name": true, "Override.Path": true,
-	"Override.Ports": true, "Override.Unpinnable": true, "Override.Values": true,
+	"Override.Ports": true, "Override.Unpinned": true, "Override.Values": true,
 	"Port.Description": true, "Port.Names": true, "Port.Number": true, "Port.Protocol": true,
 	"Port.Proxy": true, "Port.Published": true, "Port.Title": true,
 	"ProcessDecl.Deploy": true, "ProcessDecl.Self": true, "ProcessDecl.Values": true,
@@ -45,8 +45,7 @@ var plainData = map[string]bool{
 	"Root.UsersBroken": true,
 	"Route.Scope":      true,
 	"SelfRef.Key":      true, "SelfRef.Name": true,
-	"Unpinnable.Runtime": true,
-	"User.Credentials":   true, "User.Devices": true, "User.Username": true,
+	"User.Credentials": true, "User.Devices": true, "User.Username": true,
 }
 
 // TestEveryInventoryFieldIsClassified fails on an inventory field that is

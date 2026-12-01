@@ -161,7 +161,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		return ""
 	}
 	authored := func(id string) (instRef, bool) {
-		inst, node, ok := derive.ProgramAt(g, id, resolve.SkipBroken)
+		inst, node, ok := g.Program(id, resolve.SkipBroken)
 		if !ok {
 			return instRef{}, false
 		}
@@ -442,7 +442,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 
 	// Rule 5: no port named "self".
 	for _, id := range realIDs {
-		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
+		inst, _, _ := g.Program(id, resolve.SkipBroken)
 		if _, ok := inst.Ports["self"]; ok {
 			add("instance %q: port \"self\" is reserved", id)
 		}
@@ -453,7 +453,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	// misspelling is silent everywhere but here, and the error lists the
 	// three rather than leaving a reader to guess which word was meant.
 	for _, id := range realIDs {
-		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
+		inst, _, _ := g.Program(id, resolve.SkipBroken)
 		switch runtime := inst.Runtime; runtime {
 		case "", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman:
 		default:
@@ -836,7 +836,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	}
 
 	// Rule 7: an override's identifier matches an instance the owner's
-	// access derives for that node, and it sets neither service nor role.
+	// access derives for that node, and it sets only bind, ports and values.
 	checkOverride := func(nodeID, id string) {
 		for _, ci := range derivedByID[inventory.LocalName(id)] {
 			if ci.Node == nodeID {
@@ -848,6 +848,9 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	for _, nodeID := range nodeIDsInOrder {
 		for _, o := range overridesByNode[nodeID] {
 			checkOverride(nodeID, o.ID)
+			if len(o.Unpinned) > 0 {
+				add("node %q: override %q sets %s; an override may only set bind, ports and values", nodeID, o.ID, strings.Join(o.Unpinned, ", "))
+			}
 		}
 		for _, p := range nodeByID[nodeID].Processes {
 			if !p.HasService() {
@@ -968,7 +971,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 	publishedOf := map[string]map[string]string{}
 	for _, id := range realIDs {
 		names := map[string]string{}
-		inst, _, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
+		inst, _, _ := g.Program(id, resolve.SkipBroken)
 		for name, p := range inst.Ports {
 			names[name] = p.Published
 		}
@@ -1062,7 +1065,7 @@ func Validate(g *resolve.Graph, manifests map[string]confgen.Manifest, exports m
 		portNames := slices.Sorted(maps.Keys(publishedOf[id]))
 		for _, name := range portNames {
 			if published := publishedOf[id][name]; published != "" {
-				inst, node, _ := derive.ProgramAt(g, id, resolve.SkipBroken)
+				inst, node, _ := g.Program(id, resolve.SkipBroken)
 				p := inst.Ports[name]
 				byName[published] = append(byName[published], publishedAt{
 					node: node.ID, instance: id, port: name,
@@ -1369,9 +1372,6 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 		}
 		for _, override := range n.Overrides {
 			names[override.Name] = true
-			if name := override.Unpinnable.Process; name != "" && !n.HasProcess(name) {
-				add("instance %q: process %q is not one of node %q's processes", override.ID, name, n.ID)
-			}
 		}
 		for _, proc := range n.Processes {
 			if !proc.HasMembers() {
@@ -1388,7 +1388,7 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 		}
 		// Rule 43: the members share what runs them, and listen apart.
 		for name := range n.ProcessDecls {
-			members := processMembersForValidation(n, name)
+			members := processMembers(n, name)
 			id := n.ID + inventory.QualifiedSep + name
 			if len(members) == 0 {
 				add("process %q: no instance names it", id)
@@ -1428,36 +1428,13 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 	return out
 }
 
-// processMembersForValidation retains diagnostics for a process name
-// written on an override, without making the override an authored instance.
-func processMembersForValidation(node inventory.Node, name string) []inventory.Program {
+// processMembers is the authored instances that name process name.
+func processMembers(node inventory.Node, name string) []inventory.Program {
 	var members []inventory.Program
 	for _, inst := range node.Instances {
 		if inst.Process == name {
 			members = append(members, inst.Program)
 		}
-	}
-	authoredCount := len(members)
-	for _, override := range node.Overrides {
-		if override.Unpinnable.Process == name {
-			members = append(members, override.Pinned())
-		}
-	}
-	if len(members) == authoredCount {
-		return members
-	}
-	for _, process := range node.Processes {
-		if process.Name != name {
-			continue
-		}
-		order := make(map[string]int, len(process.Members))
-		for i, id := range process.Members {
-			order[id] = i + 1
-		}
-		slices.SortStableFunc(members, func(a, b inventory.Program) int {
-			return cmp.Compare(cmp.Or(order[a.ID], len(order)+1), cmp.Or(order[b.ID], len(order)+1))
-		})
-		break
 	}
 	return members
 }
@@ -1489,8 +1466,8 @@ func linkIssues(g *resolve.Graph, manifests map[string]confgen.Manifest) []strin
 		if !parsed {
 			continue
 		}
-		from, fromNode, okFrom := derive.ProgramAt(g, fromID, resolve.SkipBroken)
-		to, toNode, okTo := derive.ProgramAt(g, hop.Instance, resolve.SkipBroken)
+		from, fromNode, okFrom := g.Program(fromID, resolve.SkipBroken)
+		to, toNode, okTo := g.Program(hop.Instance, resolve.SkipBroken)
 		if !okFrom || !okTo {
 			continue
 		}
@@ -1640,9 +1617,6 @@ func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]in
 		for inst := range node.Programs() {
 			out = append(out, dialIssues(g, model, *inst, node)...)
 		}
-		for _, override := range node.Overrides {
-			out = append(out, dialIssues(g, model, override.Pinned(), node)...)
-		}
 	}
 	return out
 }
@@ -1662,7 +1636,7 @@ func dialIssues(g *resolve.Graph, model *derive.Model, from inventory.Program, f
 		if !ok {
 			continue
 		}
-		to, toNode, _ := derive.ProgramAt(g, hop.Instance, resolve.SkipBroken)
+		to, toNode, _ := g.Program(hop.Instance, resolve.SkipBroken)
 		if _, _, err := derive.ResolveAddress(g.Inventory(), from, fromNode, *to, toNode); err != nil {
 			out = append(out, fmt.Sprintf("instance %q dials %q: %s", from.ID, name, err))
 		}

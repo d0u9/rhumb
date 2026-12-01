@@ -1305,7 +1305,7 @@ func testGraph(inv *inventory.Root) *resolve.Graph {
 	return g
 }
 
-func TestInvalidOverrideReferencesRetainTheirDiagnostics(t *testing.T) {
+func TestOverrideWritingMoreThanItPinsIsReported(t *testing.T) {
 	root := t.TempDir()
 	nodes := filepath.Join(root, "nodes")
 	if err := os.MkdirAll(nodes, 0o700); err != nil {
@@ -1334,15 +1334,16 @@ processes:
 	}
 	manifests := map[string]confgen.Manifest{"example-service": {Template: "example.tmpl"}}
 	got := messages(validateInventory(inv, manifests, nil, derived(t, inv, manifests), nil))
+	// An override pins only bind, ports and values; anything else it
+	// writes is reported once and read by nothing, so it neither joins a
+	// process nor dials.
 	want := []string{
-		`instance "host-a/example-pin": process "example-missing" is not one of node "host-a"'s processes`,
 		`process "host-a/example-group" names no service`,
-		`process "host-a/example-group": host-a/example-member:web and host-a/example-conflict:web both listen on 8080/tcp`,
-		`process "host-a/example-group": port "web" is both host-a/example-member's and host-a/example-conflict's`,
 		`node "host-a": instance "host-a/example-pin" overrides nothing this node derives (check the route name)`,
+		`node "host-a": override "host-a/example-pin" sets dials, process; an override may only set bind, ports and values`,
 		`node "host-a": instance "host-a/example-conflict" overrides nothing this node derives (check the route name)`,
+		`node "host-a": override "host-a/example-conflict" sets process; an override may only set bind, ports and values`,
 		`node "host-a": instance "host-a/example-group" overrides nothing this node derives (check the route name)`,
-		`instance "host-a/example-pin" dials "example-target" at instance "host-b/example-missing", which does not exist`,
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)

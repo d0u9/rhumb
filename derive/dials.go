@@ -98,9 +98,6 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) map[st
 		if n.Broken != "" {
 			continue
 		}
-		for _, o := range n.Overrides {
-			written(o.ID, o.Unpinnable.Dials)
-		}
 		for inst := range n.Programs() {
 			written(inst.ID, inst.Dials)
 			for name, decl := range manifests[inst.Service].Dials {
@@ -154,10 +151,6 @@ func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Mode
 	for _, n := range g.Inventory().Nodes {
 		if n.Broken == "" {
 			programs = slices.AppendSeq(programs, n.Programs())
-			for _, override := range n.Overrides {
-				p := override.Pinned()
-				programs = append(programs, &p)
-			}
 		}
 	}
 	slices.SortFunc(programs, func(a, b *inventory.Program) int { return cmp.Compare(a.ID, b.ID) })
@@ -165,7 +158,7 @@ func dialGrants(g *resolve.Graph, manifests map[string]confgen.Manifest, m *Mode
 		dials := m.Dials(from.ID)
 		for _, name := range slices.Sorted(maps.Keys(dials)) {
 			hop := dials[name]
-			to, _, _ := routeProgram(g, hop.Instance, resolve.SkipBroken)
+			to, _, _ := g.Program(hop.Instance, resolve.SkipBroken)
 			if !PortAuthenticates(manifests[to.Service], m, hop.Instance, hop.Port) {
 				continue
 			}

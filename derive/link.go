@@ -38,8 +38,8 @@ func deriveLinks(g *resolve.Graph, m *Model) (linkEnds, error) {
 			return ends, err
 		}
 		fromID, hop, _ := g.LinkEnds(name)
-		_, fromNode, _ := routeProgram(g, fromID, resolve.SkipBroken)
-		to, toNode, _ := routeProgram(g, hop.Instance, resolve.SkipBroken)
+		_, fromNode, _ := g.Program(fromID, resolve.SkipBroken)
+		to, toNode, _ := g.Program(hop.Instance, resolve.SkipBroken)
 		port := to.Ports[hop.Port]
 		if fromNode.ID == toNode.ID {
 			return ends, fmt.Errorf("derive: link %q: both ends run on %s, which needs no link", name, fromNode.ID)
@@ -67,7 +67,7 @@ func (ends linkEnds) riding(instance, node string, g *resolve.Graph) (string, in
 	var names []string
 	var far instanceRef
 	for _, e := range ends.byInstance[instance] {
-		if inst, at, ok := routeProgram(g, e.other, resolve.SkipBroken); ok && at.ID == node {
+		if inst, at, ok := g.Program(e.other, resolve.SkipBroken); ok && at.ID == node {
 			names = append(names, e.link)
 			far = instanceRef{node: at, inst: *inst}
 		}

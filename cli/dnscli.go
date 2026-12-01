@@ -36,7 +36,7 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
 	}
 	tables, issues := derive.Names(l.Resolved, func(id string) bool {
-		inst, _, ok := derive.ProgramAt(l.Resolved, id, resolve.IncludeBroken)
+		inst, _, ok := l.Resolved.Program(id, resolve.IncludeBroken)
 		if !ok {
 			return false
 		}

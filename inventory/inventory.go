@@ -876,8 +876,8 @@ func loadNodes(root string) ([]Node, error) {
 			node = Node{Path: relPath, Group: group, Broken: fmt.Sprintf("%s: %s", path, err)}
 		}
 		node.Group = group
-		qualifyInstances(&node)
 		splitOverrides(&node)
+		qualifyInstances(&node)
 		addProcesses(&node)
 		nodes = append(nodes, node)
 	}
@@ -1185,27 +1185,15 @@ type Override struct {
 	Bind   string         `yaml:"bind"`
 	Ports  Ports          `yaml:"ports"`
 	Values map[string]any `yaml:"values"`
-	// Unpinnable holds what an override writes beyond what it may pin.
-	// Known violation: derivation still reads its dials, and validation
-	// reports its process; see AGENTS.md.
-	Unpinnable Unpinnable `yaml:"-"`
-}
-
-// Unpinnable is what an override writes that only an authored instance
-// may set.
-type Unpinnable struct {
-	Dials      map[string]string
-	Process    string
-	Principal  string
-	Runtime    string
-	Containers map[string]string
+	// Unpinned is the keys the entry writes beyond what an override may
+	// pin, sorted, for validate to report. Nothing reads their values.
+	Unpinned []string `yaml:"-"`
 }
 
 // Pinned is the override as a program: what a reader of ports, bind and
 // values sees for the derived instance it pins.
 func (o Override) Pinned() Program {
-	return Program{Name: o.Name, ID: o.ID, Path: o.Path, Bind: o.Bind, Ports: o.Ports, Values: o.Values,
-		Runtime: o.Unpinnable.Runtime, Containers: o.Unpinnable.Containers, Dials: o.Unpinnable.Dials}
+	return Program{Name: o.Name, ID: o.ID, Path: o.Path, Bind: o.Bind, Ports: o.Ports, Values: o.Values}
 }
 
 // ProcessDecl is the authored configuration for a program shared by members.
@@ -1261,17 +1249,35 @@ func splitOverrides(node *Node) {
 			authored = append(authored, inst)
 			continue
 		}
-		node.Overrides = append(node.Overrides, Override{
-			Name: inst.Name, ID: inst.ID, Path: inst.Path,
-			Bind: inst.Bind, Ports: inst.Ports, Values: inst.Values,
-			Unpinnable: Unpinnable{
-				Dials: inst.Dials, Process: inst.Process, Principal: inst.Principal,
-				Runtime: inst.Runtime, Containers: inst.Containers,
-			},
-		})
+		o := Override{
+			Name: inst.Name, Path: inst.Path,
+			Bind: inst.Bind, Ports: inst.Ports, Values: inst.Values, Unpinned: unpinned(inst),
+		}
+		if node.Broken == "" {
+			o.ID = node.ID + QualifiedSep + inst.Name
+		}
+		node.Overrides = append(node.Overrides, o)
 	}
 	clear(node.Instances[len(authored):])
 	node.Instances = authored
+}
+
+// unpinned is the keys an override entry writes that only an authored
+// instance may set.
+func unpinned(inst Instance) []string {
+	var keys []string
+	for field, set := range map[Field]bool{
+		"Instance.Role": inst.Role != "", "Instance.Principal": inst.Principal != "",
+		"Instance.Process": inst.Process != "", "Program.Dials": len(inst.Dials) > 0,
+		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,
+		"Program.Self": inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
+	} {
+		if set {
+			keys = append(keys, YAMLKey(field))
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // addProcesses builds the runtime of each declared process. Its ports are its

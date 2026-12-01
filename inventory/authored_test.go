@@ -24,6 +24,7 @@ var authoredOnly = map[string]bool{
 	"Node.Overrides":           true,
 	"Override.ID":              true,
 	"Override.Path":            true,
+	"Override.Unpinned":        true,
 	"Process.Members":          true,
 	"Process.Program":          true,
 	"Node.Networks":            true,
@@ -35,10 +36,8 @@ var authoredOnly = map[string]bool{
 	"Route.Scope":              true,
 	"User.AccessWritten":       true,
 	// Known violations: Load computes these. Node.Processes is each
-	// process's runtime gathered from its members; Override.Unpinnable is
-	// what an override writes beyond what it may pin.
-	"Node.Processes":      true,
-	"Override.Unpinnable": true,
+	// process's runtime gathered from its members.
+	"Node.Processes": true,
 }
 
 // rootFields lists every field of Root. Root is assembled by Load from

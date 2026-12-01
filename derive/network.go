@@ -77,7 +77,7 @@ func Names(g *resolve.Graph, fansOut func(instance string) bool) (map[string][]N
 			for port, p := range inst.Ports {
 				at := n
 				if proxy, ok := front[inst.ID+":"+port]; ok {
-					if _, pn, ok := ProgramAt(g, proxy, resolve.SkipBroken); ok {
+					if _, pn, ok := g.Program(proxy, resolve.SkipBroken); ok {
 						at = pn
 					}
 				}
@@ -157,7 +157,7 @@ func ContainerNames(g *resolve.Graph, nodeID string, fansOut func(instance strin
 		for port, p := range inst.Ports {
 			answering := *inst
 			if proxy, ok := front[inst.ID+":"+port]; ok {
-				pi, proxyNode, ok := ProgramAt(g, proxy, resolve.SkipBroken)
+				pi, proxyNode, ok := g.Program(proxy, resolve.SkipBroken)
 				if !ok || proxyNode.ID != nodeID {
 					continue
 				}

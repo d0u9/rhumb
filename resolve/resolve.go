@@ -128,9 +128,6 @@ func Resolve(inv *inventory.Root) *Graph {
 		for _, inst := range node.Instances {
 			problems = g.resolveDials(inst.ID, inst.Dials, problems)
 		}
-		for _, override := range node.Overrides {
-			problems = g.resolveDials(override.ID, override.Unpinnable.Dials, problems)
-		}
 	}
 	g.problems = problems
 	return g
@@ -246,27 +243,21 @@ func (g *Graph) InstancePosition(id string, policy BrokenPolicy) (string, int, b
 	return ref.node.ID, ref.pos, true
 }
 
-// programPorts accepts the two inventory kinds that provide a service.
-func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
-	if i, _, ok := g.Instance(id, SkipBroken); ok {
-		return i.Ports, true
+// Program is the running service id names: an authored instance, or a
+// process that names a service. These are the two kinds a hop, a link end
+// or a dial may name.
+func (g *Graph) Program(id string, policy BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
+	if inst, node, ok := g.Instance(id, policy); ok {
+		return &inst.Program, node, true
 	}
-	if p, _, ok := g.Process(id, SkipBroken); ok && p.HasService() {
-		return p.Ports, true
+	if proc, node, ok := g.Process(id, policy); ok && proc.HasService() {
+		return &proc.Program, node, true
 	}
-	return nil, false
+	return nil, inventory.Node{}, false
 }
 
-// referencePorts preserves the derive-time check for referenced IDs,
-// including entries validation will later reject as service endpoints.
-func (g *Graph) referencePorts(id string) (inventory.Ports, bool) {
-	if i, _, ok := g.Instance(id, SkipBroken); ok {
-		return i.Ports, true
-	}
-	if o, _, ok := g.Override(id, SkipBroken); ok {
-		return o.Ports, true
-	}
-	if p, _, ok := g.Process(id, SkipBroken); ok {
+func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
+	if p, _, ok := g.Program(id, SkipBroken); ok {
 		return p.Ports, true
 	}
 	return nil, false
@@ -366,10 +357,10 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 }
 
 func (g *Graph) edgeError(name string, from, to Hop) error {
-	if _, ok := g.referencePorts(from.Instance); !ok {
+	if _, ok := g.programPorts(from.Instance); !ok {
 		return fmt.Errorf("derive: route %q: hop %q: no such instance", name, from.Instance)
 	}
-	ports, ok := g.referencePorts(to.Instance)
+	ports, ok := g.programPorts(to.Instance)
 	if !ok {
 		return fmt.Errorf("derive: route %q: hop %q: no such instance", name, to.Instance)
 	}
@@ -383,8 +374,8 @@ func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Probl
 	var problems []Problem
 	hop, err := g.parse(authored.To)
 	l := link{from: authored.From, to: hop, syntax: err}
-	_, fromExists := g.referencePorts(l.from)
-	to, toExists := g.referencePorts(hop.Instance)
+	_, fromExists := g.programPorts(l.from)
+	to, toExists := g.programPorts(hop.Instance)
 	switch {
 	case !fromExists:
 		l.loadError = fmt.Errorf("derive: link %q: from %q: no such instance", name, l.from)
@@ -398,15 +389,14 @@ func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Probl
 		}
 	}
 
-	if _, ok := g.programPorts(l.from); !ok {
+	if !fromExists {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: from %q is not an authored instance", name, l.from)})
 	}
 	if err != nil {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: %s", name, err)})
 		return l, problems
 	}
-	to, ok := g.programPorts(hop.Instance)
-	if !ok {
+	if !toExists {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: to %q is not an authored instance", name, hop.Instance)})
 	} else if _, ok := to[hop.Port]; !ok {
 		problems = append(problems, Problem{fmt.Sprintf("link %q: %s has no port %q", name, hop.Instance, hop.Port)})
@@ -433,10 +423,8 @@ func (g *Graph) resolveDial(instance, name, raw string) (dial, Problem) {
 	}
 	d := dial{hop: hop}
 	var problem Problem
-	if to, ok := g.referencePorts(hop.Instance); ok {
-		_, d.exists = to[hop.Port]
-	}
 	to, ok := g.programPorts(hop.Instance)
+	_, d.exists = to[hop.Port]
 	switch {
 	case !ok:
 		problem.Message = fmt.Sprintf("instance %q dials %q at instance %q, which does not exist", instance, name, hop.Instance)

@@ -19,7 +19,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	4:  `^route .*: hop .*: instance .* has no port`,
 	5:  `^instance .*: port "self" is reserved`,
 	6:  `^node .*: owner .* is not a user`,
-	7:  `^node .*: instance .* overrides nothing this node derives`,
+	7:  `^node .*: (instance .* overrides nothing this node derives|override .* sets .*; an override may only set)`,
 	8:  `^instance .* has different successors in routes .*rule-based routing is not supported`,
 	9:  `^route .* names instance .* twice`,
 	10: `^derive: route "[^"]+": .* share no reachable network`,

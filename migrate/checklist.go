@@ -12,7 +12,6 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
@@ -565,12 +564,12 @@ func migrationInline(values []string) string {
 }
 
 func migrationListenerless(l engine.Loaded, nodeID, instanceID string) bool {
-	inst, node, ok := derive.ProgramAt(l.Resolved, instanceID, resolve.IncludeBroken)
+	inst, node, ok := l.Resolved.Program(instanceID, resolve.IncludeBroken)
 	return ok && node.ID == nodeID && len(inst.Ports) == 0
 }
 
 func migrationHasInstanceDeployScript(l engine.Loaded, item target.Target, name string) bool {
-	inst, node, ok := derive.ProgramAt(l.Resolved, item.Instance, resolve.IncludeBroken)
+	inst, node, ok := l.Resolved.Program(item.Instance, resolve.IncludeBroken)
 	if !ok || node.ID != item.Node || !inst.Containerised() {
 		return false
 	}

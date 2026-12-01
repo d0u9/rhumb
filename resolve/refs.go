@@ -81,7 +81,6 @@ var referenceKinds = []ReferenceKind{
 	{"Link.From", TargetInstance, eachLinkEnd("From")},
 	{"Link.To", TargetInstance, eachLinkEnd("To")},
 	{"Program.Dials", TargetInstance, eachDial},
-	{"Unpinnable.Dials", TargetInstance, eachOverrideDial},
 	{"Process.Members", TargetInstance, eachMember},
 	{"Root.Universal", TargetNetwork, eachUniversal},
 	{"Credential.Reaches", TargetNetwork, eachCredentialReach},
@@ -97,11 +96,8 @@ var referenceKinds = []ReferenceKind{
 	{"Profile.Access", TargetRouteOrSet, eachProfileAccess},
 	{"Profile.AccessWritten", TargetRouteOrSet, eachProfileAccessWritten},
 	{"Instance.Process", TargetProcess, nil},
-	{"Unpinnable.Process", TargetProcess, nil},
 	{"Instance.Principal", TargetUser, nil},
-	{"Unpinnable.Principal", TargetUser, nil},
 	{"Program.Containers", TargetContainerNetwork, nil},
-	{"Unpinnable.Containers", TargetContainerNetwork, nil},
 	{"Program.Service", TargetService, nil},
 	{"ProcessDecl.Service", TargetService, nil},
 	{"Profile.Runs", TargetService, nil},
@@ -235,18 +231,6 @@ func eachDial(inv *inventory.Root, visit func(*Ref)) {
 		for j := range n.Processes {
 			p := &n.Processes[j].Program
 			eachDialMap(p.Dials, "", nil, p.Path+": "+inventory.LocalName(p.ID)+".dials.", visit)
-		}
-	}
-}
-
-func eachOverrideDial(inv *inventory.Root, visit func(*Ref)) {
-	for i := range inv.Nodes {
-		n := &inv.Nodes[i]
-		for j := range n.Overrides {
-			o := &n.Overrides[j]
-			name := inventory.LocalName(o.ID)
-			eachDialMap(o.Unpinnable.Dials, o.Path, inventory.InstancePath(n.Path, o.Path, name),
-				o.Path+": "+name+".dials.", visit)
 		}
 	}
 }

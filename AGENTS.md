@@ -248,9 +248,6 @@ in the change that fixes it.
   `Peer` render one concept, reaching a port as oneself, in three shapes.
 - Route credentials follow `Terminates()`, so a hop that terminates the
   connection always becomes the next hop's principal.
-- An override still carries what it may not pin (`Override.Unpinnable`):
-  derivation reads its dials and runtime, and validation reports its
-  process. Overrides should accept only `bind`, `ports` and `values`.
 - `inventory.Load` writes each process's runtime and members into
   `Node.Processes`, computed from its member instances.
 - `deploy.Build` and `Describe` branch on `m.Container` instead of a bundle
