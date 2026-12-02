@@ -1087,16 +1087,38 @@ reads every account on the port with `principals "mqtt"`, beside the people a
 route grants there: a device reaching the same broker is granted by
 `users.yaml` and a route, as before, and lands in the same table.
 
-The server opts in by authenticating; nothing is written on the client
-beyond the dial it already declares. A dial into a port that authenticates
-nobody grants nothing, and `.Secret` there is a render error rather than an
-empty string. A missing secret fails `--check` and the render, naming the
+The server opts in by authenticating; a client that uses its account writes
+nothing beyond the dial it already declares. A dial into a port that
+authenticates nobody grants nothing, and `.Secret` there is a render error
+rather than an empty string. A missing secret fails `--check` and the render, naming the
 dial. The account is rendered into each file at export, so a client's bundle
 never reads the server's install directory, and installing either first
 makes no difference.
 
 Renaming the caller renames its account and so rotates it, as renaming a
 link's `from` does.
+
+A caller that needs only the address, such as a program reading a service
+on each person's behalf with credentials it gets elsewhere, says so on the
+dial its service declares:
+
+```yaml
+# services/digest/confgen.yaml
+dials:
+  reader: {service: reader, port: web, credential: none}
+```
+
+`credential` is `own`, the default, or `none`. With `none` the dial grants
+nothing: the port's `principals` leave the caller out, no secret is implied
+for it, and the dial renders `.Address`, `.Number` and `.Published` with an
+empty `.Account` and a `.Secret` that is a render error, as at a port that
+authenticates nobody. Using the credential is the templates' business, so
+the declaration is the service's: a dial an instance writes takes the
+`credential` of the service's dial of the same name, and one the service
+does not declare is `own`. At a port that authenticates nobody, `none`
+changes nothing. Turning `own` to `none` leaves the secret in place for
+`--check` to report as orphaned; turning it back implies the secret again,
+and `secret sync` generates it only if it was removed.
 
 Three other forms were considered and rejected:
 
@@ -1105,9 +1127,10 @@ Three other forms were considered and rejected:
   any edge from a link's end to the other node rides the link, so a client
   later becoming a route hop would send traffic to a broker that forwards
   nothing.
-- **A key on the dial**, such as `account: true`. Dialling a port that
-  authenticates already says the caller needs an account; a key would only
-  repeat it.
+- **A key on the dial asking for an account**, such as `account: true`.
+  Dialling a port that authenticates already says the caller needs an
+  account; a key would only repeat it. `credential: none` is not that key:
+  it says the caller does not use one, which the port cannot tell.
 - **A user per program**, carried by `principal` over a route. It keeps every
   grant in `users.yaml`, at the cost of a user, a route and a container
   network scope a credential can reach, for each client. It stays open as an

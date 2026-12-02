@@ -200,7 +200,8 @@ type Manifest struct {
 	// docs/inventory.md#a-services-own-secrets.
 	Self SelfDecls `yaml:"self"`
 	// Dials is what an instance of this service calls off any route, by the
-	// name its templates use: a service and a port of it. An instance that
+	// name its templates use: a service, a port of it and whether the
+	// caller presents its own credential there. An instance that
 	// writes no dial of that name gets the one instance of that service in
 	// the innermost scope it shares with it. See
 	// docs/inventory.md#dialling-a-service-by-type.
@@ -853,6 +854,9 @@ func loadManifest(path string) (*Manifest, error) {
 	if err := checkManifestRouting(path, m); err != nil {
 		return nil, err
 	}
+	if err := checkDials(path, m); err != nil {
+		return nil, err
+	}
 	// The two forms of the declaration say the same thing, so a manifest
 	// writing both leaves which one renders up to the reader of the code.
 	// One file is template and output; more than one is files.
@@ -937,11 +941,38 @@ func checkManifestRouting(path string, m Manifest) error {
 	return nil
 }
 
-// DialDecl is one dial a service declares: which service it calls, and at
-// which of that service's ports.
+// DialDecl is one dial a service declares: which service it calls, at
+// which of that service's ports, and whether the caller presents its own
+// credential there.
 type DialDecl struct {
 	Service string `yaml:"service"`
 	Port    string `yaml:"port"`
+	// Credential is CredentialOwn, the default, or CredentialNone for a
+	// caller whose templates use only the address. See
+	// docs/inventory.md#dialling-a-port-that-authenticates.
+	Credential string `yaml:"credential"`
+}
+
+// Credential values say whether a dial carries the caller's own account.
+const (
+	CredentialOwn  = "own"
+	CredentialNone = "none"
+)
+
+// CarriesCredential reports whether the dial is the caller's own account at
+// a port that authenticates.
+func (d DialDecl) CarriesCredential() bool { return d.Credential != CredentialNone }
+
+// checkDials refuses a dial credential that is neither own nor none.
+func checkDials(path string, m Manifest) error {
+	for _, name := range slices.Sorted(maps.Keys(m.Dials)) {
+		switch c := m.Dials[name].Credential; c {
+		case "", CredentialOwn, CredentialNone:
+		default:
+			return fmt.Errorf("parsing %s: dial %q: credential %q is not %q or %q", path, name, c, CredentialOwn, CredentialNone)
+		}
+	}
+	return nil
 }
 
 // checkIdentity checks the identity policy after the transport restrictions.

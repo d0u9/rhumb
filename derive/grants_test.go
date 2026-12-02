@@ -120,6 +120,16 @@ func TestDialAccess(t *testing.T) {
 			if _, ok := model.DialAccess("node-1/client", "example", resolve.Hop{Instance: hop.Instance, Port: "other"}); ok {
 				t.Fatal("another port has the grant")
 			}
+			// The written dial takes credential none from the service's
+			// dial of the same name, and grants nothing.
+			none := confgen.Manifest{Dials: map[string]confgen.DialDecl{"example": {Credential: confgen.CredentialNone}}}
+			model, err = deriveInventory(inv, map[string]confgen.Manifest{"example-server": {Auth: auth}, "example-client": none})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := model.DialAccess("node-1/client", "example", hop); ok {
+				t.Fatalf("address-only dial has grant: %+v", got)
+			}
 		})
 	}
 }

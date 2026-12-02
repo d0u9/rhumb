@@ -133,7 +133,7 @@ func (r Reach) WithCredential(account, secret string) Reach {
 // renders a file that looks complete and authenticates nothing.
 func (r Reach) Secret() (string, error) {
 	if r.Account == "" {
-		return "", fmt.Errorf("%s:%s holds no account for this instance: the port does not authenticate per principal", r.Instance, r.Port)
+		return "", fmt.Errorf("%s:%s holds no account for this instance: the port does not authenticate per principal, or the caller uses no credential there", r.Instance, r.Port)
 	}
 	return r.secret, nil
 }

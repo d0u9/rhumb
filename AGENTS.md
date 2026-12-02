@@ -61,7 +61,8 @@ named where one exists; a missing guard is not permission.
   `Root.Problems`. Guarded by `internal/shape/kinds_test.go`.
   `Root.Clone` is the one deep copy of an inventory;
   `inventory/clone_test.go` checks it shares nothing.
-- `confgen` reads service manifests, including a hop’s `identity` policy.
+- `confgen` reads service manifests, including a hop’s `identity` policy and a
+  dial’s `credential`.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.

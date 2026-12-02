@@ -11,8 +11,9 @@ import (
 
 // dialAccountRoot is a broker and two clients dialling it by type on one
 // node, on a shared container network or as host processes, and a person
-// granted the broker's port by a route. auth is the broker's.
-func dialAccountRoot(t *testing.T, auth string, containers bool) (Loaded, Renderer, string) {
+// granted the broker's port by a route. auth is the broker's; credential,
+// unless empty, is the clients' declared dial credential.
+func dialAccountRoot(t *testing.T, auth string, containers bool, credential string) (Loaded, Renderer, string) {
 	t.Helper()
 	root := t.TempDir()
 	write := func(path, body string) {
@@ -37,13 +38,17 @@ secret:
 	write("services/broker/defaults.yaml", "{}\n")
 	write("services/broker/templates/broker.tmpl",
 		"{{ range principals \"mqtt\" }}{{ .Name }}={{ .Secret }}\n{{ end }}")
+	dial := "{service: broker, port: mqtt}"
+	if credential != "" {
+		dial = "{service: broker, port: mqtt, credential: " + credential + "}"
+	}
 	write("services/mqtt-client/confgen.yaml", `
 auth: none
 template: templates/client.tmpl
 defaults: document
 output: client.txt
 dials:
-  mqtt: {service: broker, port: mqtt}
+  mqtt: `+dial+`
 `)
 	write("services/mqtt-client/defaults.yaml", "{}\n")
 	write("services/mqtt-client/templates/client.tmpl",
@@ -108,7 +113,7 @@ func renderOne(t *testing.T, m Renderer, id string) string {
 // account there, keyed by its flat id. Each client reads only its own; the
 // broker lists every client's beside the person a route grants.
 func TestDial_AccountOnAuthenticatingPort(t *testing.T) {
-	l, m, secrets := dialAccountRoot(t, "per-principal", true)
+	l, m, secrets := dialAccountRoot(t, "per-principal", true, "")
 
 	if got, want := renderOne(t, m, "srv/broker-01"), "srv-app-01=app-secret\nsrv-hub-01=hub-secret\nyak-default=yak-secret\n"; got != want {
 		t.Fatalf("broker = %q, want %q", got, want)
@@ -142,7 +147,7 @@ func TestDial_AccountOnAuthenticatingPort(t *testing.T) {
 
 // Host processes on one node dial loopback, with the same accounts.
 func TestDial_AccountOverLoopback(t *testing.T) {
-	_, m, _ := dialAccountRoot(t, "per-principal", false)
+	_, m, _ := dialAccountRoot(t, "per-principal", false, "")
 	if got, want := renderOne(t, m, "srv/app-01"), "127.0.0.1:1883 srv-app-01 app-secret\n"; got != want {
 		t.Fatalf("app = %q, want %q", got, want)
 	}
@@ -151,7 +156,7 @@ func TestDial_AccountOverLoopback(t *testing.T) {
 // A dial into a port that authenticates nobody grants nothing, and a
 // template reading its secret fails rather than rendering an empty one.
 func TestDial_NoAccountOnUnauthenticatedPort(t *testing.T) {
-	l, m, _ := dialAccountRoot(t, "none", true)
+	l, m, _ := dialAccountRoot(t, "none", true, "")
 	for g := range l.Derived.Accesses() {
 		if g.Principal.ID == "srv/app-01" || g.Principal.ID == "srv/hub-01" {
 			t.Fatalf("grant from a dial into an unauthenticated port: %+v", g)
@@ -162,8 +167,41 @@ func TestDial_NoAccountOnUnauthenticatedPort(t *testing.T) {
 	}
 }
 
+// A dial its service declares with credential none is only an address: the
+// broker lists only the person, the clients' secrets are no longer implied,
+// and a client reading .Secret fails as at a port authenticating nobody.
+func TestDial_CredentialNoneIsAddressOnly(t *testing.T) {
+	l, m, _ := dialAccountRoot(t, "per-principal", true, "none")
+	if got, want := renderOne(t, m, "srv/broker-01"), "yak-default=yak-secret\n"; got != want {
+		t.Fatalf("broker = %q, want %q", got, want)
+	}
+	for _, p := range ImpliedSecrets(l.Derived) {
+		if p.Group != "yak" {
+			t.Fatalf("implied secret from an address-only dial: %s", p)
+		}
+	}
+	if _, err := m.RenderTarget("srv/app-01"); err == nil || !strings.Contains(err.Error(), "uses no credential") {
+		t.Fatalf("err = %v, want no account", err)
+	}
+	for _, id := range []string{"srv/app-01", "srv/hub-01"} {
+		hop, ok := l.Derived.Dials(id)["mqtt"]
+		if !ok || hop.Instance != "srv/broker-01" || hop.Port != "mqtt" {
+			t.Fatalf("%s dial = %+v,%v; want the broker's port", id, hop, ok)
+		}
+	}
+}
+
+// credential none at a port that authenticates nobody changes nothing and
+// is no error: the root still passes validate.Check in dialAccountRoot.
+func TestDial_CredentialNoneOnUnauthenticatedPort(t *testing.T) {
+	l, _, _ := dialAccountRoot(t, "none", true, "none")
+	if got := len(ImpliedSecrets(l.Derived)); got != 0 {
+		t.Fatalf("implied secrets = %d, want 0", got)
+	}
+}
+
 func TestRenderRejectsMissingDialEvenWhenTemplateDoesNotReadIt(t *testing.T) {
-	_, r, _ := dialAccountRoot(t, "none", false)
+	_, r, _ := dialAccountRoot(t, "none", false, "")
 	nodePath := filepath.Join(r.RootPath, "nodes", "srv.yaml")
 	source, err := os.ReadFile(nodePath)
 	if err != nil {

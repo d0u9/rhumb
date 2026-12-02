@@ -122,7 +122,9 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) (map[s
 // dialAccess gives every instance dialling a port that authenticates per
 // principal its own account there: the instance itself, as a link's from
 // and an upstream instance with no principal already are. A dial into a
-// port that authenticates nobody grants nothing. A dial is still no edge:
+// port that authenticates nobody grants nothing, nor does one its service
+// declares with credential none, whichever form names its target. A dial
+// is still no edge:
 // this is the whole of what it adds. See
 // docs/inventory.md#dialling-a-port-that-authenticates.
 type dialAccess struct{}
@@ -138,9 +140,10 @@ func (dialAccess) grantAccess(m *Model, _ accessInput) {
 	slices.SortFunc(programs, func(a, b *inventory.Program) int { return cmp.Compare(a.ID, b.ID) })
 	for _, from := range programs {
 		dials := m.Dials(from.ID)
+		manifest, _ := m.ManifestOf(from.ID)
 		for _, name := range slices.Sorted(maps.Keys(dials)) {
 			hop := dials[name]
-			if !m.PortAuthenticates(hop.Instance, hop.Port) {
+			if !m.PortAuthenticates(hop.Instance, hop.Port) || !manifest.Dials[name].CarriesCredential() {
 				continue
 			}
 			m.grant(instancePrincipal(from.ID), hop.Instance, hop.Port,
