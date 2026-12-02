@@ -1281,21 +1281,6 @@ package passes the same three directories in a `cli.Settings`.
   reader asks whether `dana` is managed or not, which is not the question the
   line answers. Whether to reword it, to say what the group is instead of what
   the person is, or to leave the grouping and the wording alone, is open.
-- **How a command-line export fits the command model.** The TUI comes first and
-  the command line follows it — see [Deferred](#deferred) — but a leaf command
-  opens a TUI today, and reports are read-only, so an invocation that writes
-  files is outside the current command model. That is the part still open, and
-  it needs a decision in `tui.md` rather than a flag added here.
-
-  It is open only for the command line now.
-  [`rhumb secret show`/`edit`](inventory.md#viewing-and-editing-several-at-once)
-  no longer waits on it: `inspect.md` settles that
-  half by keeping the write inside a leaf command's page, behind the same
-  confirmation dialog every other write in rhumb uses, rather than adding a
-  side-effecting Cobra subcommand. An export writing from its own page is the
-  same shape; what stays undecided is an invocation that writes without opening
-  one.
-
 The per-instance `.sh` files are not among these: they are deleted with the
 directory rename, not kept working alongside the manifest.
 
