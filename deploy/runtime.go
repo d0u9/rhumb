@@ -7,18 +7,21 @@ import (
 )
 
 type bundleRuntime interface {
+	supports(bundle.Manifest) bool
 	describe(m bundle.Manifest, opt Options) Description
-	build(m bundle.Manifest, src, dst string, opt Options) error
+	// build reads prefix and tool, which Build checked, never the unchecked
+	// ones in opt.
+	build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error
 }
 
-// runtimeFor selects how a manifest's bundle runs.
+// Container bundles take precedence when a manifest has container data.
+var bundleRuntimes = []bundleRuntime{containerRuntime{}, hostRuntime{}}
+
 func runtimeFor(m bundle.Manifest) (bundleRuntime, error) {
-	switch {
-	case m.Container != nil:
-		return containerRuntime{}, nil
-	case m.Runtime == "host":
-		return hostRuntime{}, nil
-	default:
-		return nil, errors.New("its service holds no docker.yaml")
+	for _, runtime := range bundleRuntimes {
+		if runtime.supports(m) {
+			return runtime, nil
+		}
 	}
+	return nil, errors.New("its service holds no docker.yaml")
 }

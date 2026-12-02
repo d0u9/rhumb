@@ -100,8 +100,10 @@ func (m *Model) addLinkMapping(e Edge) {
 // PortAuthenticates reports whether instance's port holds an account per
 // principal granted on it. A link's to port answers from the service's
 // link.to, every other port from the service's own auth: a port is a
-// route's or a link's, never both.
-func PortAuthenticates(manifest confgen.Manifest, m *Model, instance, port string) bool {
+// route's or a link's, never both. A port of nothing that runs a known
+// service holds none.
+func (m *Model) PortAuthenticates(instance, port string) bool {
+	manifest, _ := m.ManifestOf(instance)
 	if m.IsLinkPort(instance, port) {
 		return manifest.LinkAuthenticates()
 	}

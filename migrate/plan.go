@@ -20,16 +20,20 @@ import (
 // Snapshot lets a caller inspect the same validated before/after
 // inventory used by the report. Returning true stops before report rendering.
 func Snapshot(out io.Writer, o Options, snapshot func(before, after engine.Loaded) bool) error {
-	var inspect func(before, after engine.Loaded, _ []resolve.Change) bool
+	var inspect func(before, after engine.Loaded, _ plannedEdit) bool
 	if snapshot != nil {
-		inspect = func(before, after engine.Loaded, _ []resolve.Change) bool { return snapshot(before, after) }
+		inspect = func(before, after engine.Loaded, _ plannedEdit) bool { return snapshot(before, after) }
 	}
-	return plan(out, o, false, inspect)
+	normalized, err := normalizeOptions(o)
+	if err != nil {
+		return err
+	}
+	return plan(out, normalized, false, inspect)
 }
 
 // plan builds the preview; applying words the report for an Apply. snapshot
 // also receives every reference the preview rewrote, for the file writer.
-func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded, changes []resolve.Change) bool) error {
+func plan(out io.Writer, o Options, applying bool, snapshot func(before, after engine.Loaded, edit plannedEdit) bool) error {
 	if err := checkPlanRequest(o); err != nil {
 		return err
 	}
@@ -39,7 +43,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if err != nil {
 		return err
 	}
-	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(l)); len(issues) != 0 {
 		return fmt.Errorf("current inventory has %d validation problems; run rhumb check first: %s", len(issues), issues[0].Message)
 	}
 	edit, err := editMigrationInventory(l, o)
@@ -50,7 +54,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	if err != nil {
 		return err
 	}
-	if snapshot != nil && snapshot(l, newLoaded, edit.changes) {
+	if snapshot != nil && snapshot(l, newLoaded, edit) {
 		return nil
 	}
 
@@ -60,10 +64,10 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	before := l.Inv.Nodes[edit.index]
 	rep := newMigrationReport(o, applying, before, edit)
 	rep.Edges = migrationEdgeChanges(l.Derived, newLoaded.Derived, oldID, newID)
-	rep.Work = compareMigrationTargets(rep, l, newLoaded, root, o.Secrets, oldID, newID)
+	rep.Work = compareMigrationTargets(rep, l, newLoaded, o)
 	compareMigrationSecrets(rep, l, newLoaded)
 	migrationDNSReview(rep, l, newLoaded, oldID, newID, oldID != newID || len(o.Networks) != 0 || len(o.Hosts) != 0, o.Instances)
-	if err := reportServiceReferences(rep, root, oldID, before, o.Networks, o.Instances, o.Routes, o.Hosts); err != nil {
+	if err := reportServiceReferences(rep, root, oldID, before, l.Resolved.Processes(oldID), o.Networks, o.Instances, o.Routes, o.Hosts); err != nil {
 		return err
 	}
 	renames := map[string]string{}
@@ -80,10 +84,15 @@ func checkPlanRequest(o Options) error {
 	if o.Root == "" {
 		return errors.New("no generator root given")
 	}
-	if o.Node.From == o.Node.To && len(o.Networks) == 0 && len(o.Instances) == 0 && len(o.Routes) == 0 && len(o.Published) == 0 && len(o.Hosts) == 0 {
+	if o.changesNothing() {
 		return errors.New("give a new node ID, network name, or address")
 	}
 	return nil
+}
+
+// changesNothing reports a request that renames and edits nothing.
+func (o Options) changesNothing() bool {
+	return o.Node.From == o.Node.To && len(o.Networks)+len(o.Instances)+len(o.Routes)+len(o.Published)+len(o.Hosts) == 0
 }
 
 // plannedEdit is the edited copy of the inventory and the references each
@@ -96,6 +105,9 @@ type plannedEdit struct {
 	publishedRefs map[string]string
 	instanceRefs  map[string][]string
 	routeRefs     map[string][]string
+	// routes is every route's final name, scoped routes of a renamed node
+	// included: the one place it is decided.
+	routes []Rename
 }
 
 // editMigrationInventory applies every requested change to one deep copy;
@@ -125,7 +137,7 @@ func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
 			edit.changes = append(edit.changes, renamed...)
 		}
 	}
-	scoped := scopedRouteRenames(inv, oldID, newID)
+	edit.routes = combinedRouteRenames(inv, o)
 	edit.changes = append(edit.changes, renameMigrationNode(inv, index, newID)...)
 	moveMigrationNodeFile(inv, index, oldID, newID)
 	if edit.publishedRefs, err = renameMigrationPublished(inv, l.Resolved, index, oldID, o.Published); err != nil {
@@ -136,11 +148,7 @@ func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
 		return edit, err
 	}
 	edit.changes = append(edit.changes, renamed...)
-	if _, renamed, err = renameMigrationRoutes(inv, scoped); err != nil {
-		return edit, err
-	}
-	edit.changes = append(edit.changes, renamed...)
-	if edit.routeRefs, renamed, err = renameMigrationRoutes(inv, o.Routes); err != nil {
+	if edit.routeRefs, renamed, err = renameMigrationRoutes(inv, edit.routes); err != nil {
 		return edit, err
 	}
 	edit.changes = append(edit.changes, renamed...)
@@ -197,11 +205,6 @@ func moveMigrationNodeFile(inv *inventory.Root, index int, oldID, newID string) 
 				node.Overrides[i].Path = newPath
 			}
 		}
-		for i := range node.Processes {
-			if node.Processes[i].Path == oldPath {
-				node.Processes[i].Path = newPath
-			}
-		}
 	}
 }
 
@@ -209,7 +212,7 @@ func moveMigrationNodeFile(inv *inventory.Root, index int, oldID, newID string) 
 // checks it. The original load passed Check and the service files have
 // not changed, so only the edited inventory can add problems.
 func deriveMigrationTarget(l engine.Loaded, inv *inventory.Root) (engine.Loaded, error) {
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	graph := resolve.Resolve(inv)
 	after, err := derive.Derive(graph, l.Manifests)
 	if err != nil {
@@ -218,7 +221,7 @@ func deriveMigrationTarget(l engine.Loaded, inv *inventory.Root) (engine.Loaded,
 	newLoaded := l
 	newLoaded.Inv, newLoaded.Derived, newLoaded.Resolved = inv, after, graph
 	newLoaded.Problems = inv.Problems
-	if issues := validate.Check(engine.CheckInput(newLoaded, nil)); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(newLoaded)); len(issues) != 0 {
 		return engine.Loaded{}, fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	return newLoaded, nil
@@ -243,9 +246,13 @@ func newMigrationReport(o Options, applying bool, before inventory.Node, edit pl
 	for _, change := range o.Instances {
 		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Instance ID", Before: change.From, After: change.To, Refs: edit.instanceRefs[change.From]})
 	}
+	finalRoute := map[string]string{}
+	for _, change := range edit.routes {
+		finalRoute[change.From] = change.To
+	}
 	for _, change := range o.Routes {
-		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Route name", Before: change.From, After: change.To, Refs: edit.routeRefs[change.From]})
-		rep.NodeMatches = append(rep.NodeMatches, migrationTextMatch{Path: "routes.yaml", Kind: "route key", Term: change.From,
+		rep.Edits = append(rep.Edits, migrationChangeRow{Kind: "Route name", Before: change.From, After: finalRoute[change.From], Refs: edit.routeRefs[change.From]})
+		rep.NodeMatches = append(rep.NodeMatches, migrationTextMatch{Path: inventory.RoutesFilename, Kind: "route key", Term: change.From,
 			Text: "opaque instance values, deploy settings and service templates may use this route name as a key"})
 	}
 	for _, change := range o.Published {
@@ -327,7 +334,7 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 		return nil, nil, fmt.Errorf("network %q is not in networks.yaml", oldName)
 	}
 	renamed := resolve.Rename(inv, resolve.TargetNetwork, map[string]string{oldName: newName})
-	refs := []string{"networks.yaml: networks"}
+	refs := []string{inventory.NetworksFilename + ": " + inventory.YAMLKey("networksFile.Networks")}
 	for _, c := range renamed {
 		refs = append(refs, c.Where)
 	}
@@ -337,7 +344,6 @@ func renameInventoryNetwork(inv *inventory.Root, oldName, newName string) ([]str
 		info.Name = newName
 		inv.NetworkInfo[newName] = info
 	}
-	inv.ResolveHosts()
 	slices.Sort(refs)
 	return refs, renamed, nil
 }

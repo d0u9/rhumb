@@ -11,31 +11,30 @@ import (
 
 // checkHosts checks authored host facts without refreshing node values.
 func checkHosts(c *checkContext) {
-	inv := c.inv
 	start := len(c.issues)
+	for _, p := range c.g.HostProblems() {
+		c.add("%s", p.Message)
+	}
 	add := func(source, message string, args ...any) {
 		c.add("%s: %s", source, fmt.Sprintf(message, args...))
 	}
 	networks := map[string]bool{}
-	for _, n := range inv.Networks {
+	for _, n := range c.inv.Networks {
 		networks[n] = true
 	}
 	bound := map[string]string{}
-	for _, n := range inv.Nodes {
+	for _, n := range c.inv.Nodes {
 		if n.Broken != "" || n.Host == "" {
 			continue
 		}
-		_, ok := inv.Hosts[n.Host]
-		if !ok {
-			add(n.Path, "host %q does not exist", n.Host)
-		}
+
 		if prior, ok := bound[n.Host]; ok {
 			add(inventory.HostSource(n.Host), "bound by nodes %q and %q", prior, n.ID)
 		}
 		bound[n.Host] = n.ID
 	}
 	reserved := map[string]map[string]bool{}
-	for id, h := range inv.Hosts {
+	for id, h := range c.inv.Hosts {
 		checkHost(add, id, h, networks, reserved)
 	}
 	for key, ips := range reserved {

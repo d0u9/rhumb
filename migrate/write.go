@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,8 +44,33 @@ func (m *migrationYAML) applyChange(c resolve.Change, moved map[string]string) e
 			target, _ = migrationMap(node, c.New)
 		}
 	}
+	if target != nil && target.Anchor != "" && target.Kind == yaml.ScalarNode && target.Value == c.Old {
+		file.anchored = append(file.anchored, target)
+	}
 	changed, err := migrationReference(target, c.Old, c.New, where)
 	file.changed = file.changed || changed
+	return err
+}
+
+// checkAnchoredRewrites refuses a file in which a rewritten reference was an
+// anchored value that an alias still uses. Every alias that is itself a
+// reference was expanded when it was rewritten, so one left is some other
+// field, which would silently take the new name too.
+func checkAnchoredRewrites(path string, file *migrationYAMLFile) error {
+	if len(file.anchored) == 0 {
+		return nil
+	}
+	var err error
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n.Kind == yaml.AliasNode && slices.Contains(file.anchored, n.Alias) && err == nil {
+			err = fmt.Errorf("%s: line %d: alias *%s names a value the migration renames; replace the anchor and its aliases by hand first", path, n.Line, n.Alias.Anchor)
+		}
+		for _, child := range n.Content {
+			walk(child)
+		}
+	}
+	walk(&file.doc)
 	return err
 }
 
@@ -84,6 +110,14 @@ func migrationStep(node *yaml.Node, segment string) *yaml.Node {
 // relative to its own node keeps that form. A value already new was written
 // by the host writer.
 func migrationReference(node *yaml.Node, old, next, where string) (bool, error) {
+	aliased := node != nil && node.Kind == yaml.AliasNode && node.Alias != nil && node.Alias.Kind == yaml.ScalarNode
+	if aliased {
+		value := *node.Alias
+		value.Anchor = ""
+		value.Line, value.Column = node.Line, node.Column
+		value.HeadComment, value.LineComment, value.FootComment = node.HeadComment, node.LineComment, node.FootComment
+		*node = value
+	}
 	if node == nil || node.Kind != yaml.ScalarNode {
 		return false, fmt.Errorf("stale migration field %s: expected %q", where, old)
 	}
@@ -93,7 +127,7 @@ func migrationReference(node *yaml.Node, old, next, where string) (bool, error) 
 	case old:
 		node.Value = next
 	case next:
-		return false, nil
+		return aliased, nil
 	default:
 		if strings.Contains(node.Value, inventory.QualifiedSep) || node.Value != local {
 			return false, fmt.Errorf("stale migration field %s: expected %q", where, old)

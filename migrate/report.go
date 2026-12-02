@@ -211,7 +211,7 @@ func (r *migrationReport) attention() []migrationAttentionItem {
 	}
 	if len(unknown) != 0 {
 		items = append(items, migrationAttentionItem{"render", "Render comparison unavailable",
-			"These targets could not be rendered, so the plan cannot say whether they change. Treat each as changed: export, inspect and redeploy it.\n\nWhen an instance is renamed, its secrets reach the new ID only when the plan is applied, so before that `no own secret named` or a missing file under the new ID is expected. Export the target again after applying; only an error that remains then needs fixing.\n\n" + strings.Join(unknown, "\n") + "\n"})
+			"These targets could not be rendered, so the plan cannot say whether they change. Treat each as changed: export, inspect and redeploy it.\n\n" + strings.Join(unknown, "\n") + "\n"})
 	}
 	if r.OldID != r.NewID && strings.Contains(r.Inventory, r.OldID) {
 		items = append(items, migrationAttentionItem{"filename", "Inventory filename keeps the old node ID",

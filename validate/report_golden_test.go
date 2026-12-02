@@ -61,7 +61,7 @@ func reportGolden(t *testing.T, name, source string) (string, []byte) {
 	if name == "example-secret-store" {
 		rows = secretStoreReport(t, root)
 	} else {
-		for _, issue := range validate.CheckModelRulesForTest(engine.CheckInput(l, nil)) {
+		for _, issue := range validate.CheckModelRulesForTest(engine.CheckInput(l)) {
 			rows = append(rows, issue.Message)
 		}
 	}

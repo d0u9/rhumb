@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,38 +20,115 @@ type HostChange struct {
 	To        string `json:"to"`
 }
 
+// hostField is one kind of host edit: which of Interface, Address and
+// Network locate it, how its authored value reads and is written, and the
+// value a written To reads back as.
+type hostField struct {
+	iface, address, network bool
+	read                    func(h inventory.Host, c HostChange) (string, bool)
+	write                   func(h *inventory.Host, c HostChange) error
+	stored                  func(to string) string
+}
+
+// hostFields is every kind of host edit: the only list.
+var hostFields = map[string]hostField{
+	"ip": {iface: true, address: true,
+		read: func(h inventory.Host, c HostChange) (string, bool) {
+			a, ok := h.Interfaces[c.Interface].Addresses[c.Address]
+			return a.IP, ok
+		},
+		write: func(h *inventory.Host, c HostChange) error {
+			i := h.Interfaces[c.Interface]
+			a := i.Addresses[c.Address]
+			a.IP = c.To
+			i.Addresses[c.Address] = a
+			h.Interfaces[c.Interface] = i
+			return nil
+		}},
+	"mac": {iface: true,
+		read: func(h inventory.Host, c HostChange) (string, bool) {
+			i, ok := h.Interfaces[c.Interface]
+			return cmp.Or(i.MAC, noMAC), ok
+		},
+		write: func(h *inventory.Host, c HostChange) error {
+			i := h.Interfaces[c.Interface]
+			if i.MAC = storedMAC(c.To); i.MAC == noMAC {
+				i.MAC = ""
+			}
+			h.Interfaces[c.Interface] = i
+			return nil
+		},
+		stored: storedMAC},
+	"endpoint": {network: true,
+		read: func(h inventory.Host, c HostChange) (string, bool) {
+			e, ok := h.Endpoints[c.Network]
+			return e.Address, ok && e.From == nil
+		},
+		write: func(h *inventory.Host, c HostChange) error {
+			e := h.Endpoints[c.Network]
+			e.Address = c.To
+			h.Endpoints[c.Network] = e
+			return nil
+		}},
+	"target": {network: true,
+		read: func(h inventory.Host, c HostChange) (string, bool) {
+			e, ok := h.Endpoints[c.Network]
+			if !ok || e.From == nil {
+				return "", false
+			}
+			return e.From.Interface + "/" + e.From.Address, true
+		},
+		write: func(h *inventory.Host, c HostChange) error {
+			i, a, ok := strings.Cut(c.To, "/")
+			if !ok || i == "" || a == "" || strings.Contains(a, "/") {
+				return errors.New("endpoint target must be interface/address")
+			}
+			e := h.Endpoints[c.Network]
+			e.From = &inventory.AddressRef{Interface: i, Address: a}
+			h.Endpoints[c.Network] = e
+			return nil
+		}},
+}
+
+// noMAC is how a host edit names an interface with no MAC.
+const noMAC = "(none)"
+
+func storedMAC(to string) string {
+	if to == noMAC {
+		return to
+	}
+	return inventory.NormalizeMAC(to)
+}
+
+// check reports a host edit that does not name its field the way its kind
+// requires.
+func (c HostChange) check() error {
+	f, ok := hostFields[c.Kind]
+	if !ok {
+		return fmt.Errorf("unknown host edit kind %q", c.Kind)
+	}
+	if (c.Interface != "") != f.iface || (c.Address != "") != f.address || (c.Network != "") != f.network {
+		return fmt.Errorf("host edit %s %q: names the wrong fields for its kind", c.Kind, hostChangeTarget(c))
+	}
+	if c.From == "" || c.To == "" {
+		return fmt.Errorf("host edit %s %q: needs from and to", c.Kind, hostChangeTarget(c))
+	}
+	return nil
+}
+
+// storedTo is the value c.To reads back as once written.
+func (c HostChange) storedTo() string {
+	if f := hostFields[c.Kind]; f.stored != nil {
+		return f.stored(c.To)
+	}
+	return c.To
+}
+
 // HostValue is shared by planning, retry checks and callers.
 func HostValue(h inventory.Host, c HostChange) (string, error) {
-	switch c.Kind {
-	case "ip":
-		i, ok := h.Interfaces[c.Interface]
-		if !ok {
-			break
-		}
-		a, ok := i.Addresses[c.Address]
-		if !ok {
-			break
-		}
-		return a.IP, nil
-	case "mac":
-		i, ok := h.Interfaces[c.Interface]
-		if !ok {
-			break
-		}
-		if i.MAC == "" {
-			return "(none)", nil
-		}
-		return i.MAC, nil
-	case "endpoint", "target":
-		e, ok := h.Endpoints[c.Network]
-		if !ok {
-			break
-		}
-		if c.Kind == "endpoint" && e.From == nil {
-			return e.Address, nil
-		}
-		if c.Kind == "target" && e.From != nil {
-			return e.From.Interface + "/" + e.From.Address, nil
+	if f, ok := hostFields[c.Kind]; ok {
+		if value, ok := f.read(h, c); ok {
+			return value, nil
 		}
 	}
 	return "", fmt.Errorf("host edit %s has no matching authored field", c.Kind)
@@ -73,33 +151,8 @@ func applyHostChanges(inv *inventory.Root, index int, changes []HostChange) erro
 		if value != c.From {
 			return fmt.Errorf("stale host edit %s: expected %q, got %q", c.Kind, c.From, value)
 		}
-		switch c.Kind {
-		case "ip":
-			i := h.Interfaces[c.Interface]
-			a := i.Addresses[c.Address]
-			a.IP = c.To
-			i.Addresses[c.Address] = a
-			h.Interfaces[c.Interface] = i
-		case "mac":
-			i := h.Interfaces[c.Interface]
-			if c.To == "(none)" {
-				i.MAC = ""
-			} else {
-				i.MAC = inventory.NormalizeMAC(c.To)
-			}
-			h.Interfaces[c.Interface] = i
-		case "endpoint":
-			e := h.Endpoints[c.Network]
-			e.Address = c.To
-			h.Endpoints[c.Network] = e
-		case "target":
-			i, a, ok := strings.Cut(c.To, "/")
-			if !ok || i == "" || a == "" || strings.Contains(a, "/") {
-				return errors.New("endpoint target must be interface/address")
-			}
-			e := h.Endpoints[c.Network]
-			e.From = &inventory.AddressRef{Interface: i, Address: a}
-			h.Endpoints[c.Network] = e
+		if err := hostFields[c.Kind].write(&h, c); err != nil {
+			return err
 		}
 	}
 	inv.Hosts[n.Host] = h

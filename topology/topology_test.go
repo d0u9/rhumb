@@ -54,7 +54,7 @@ func fixture(t *testing.T) (*inventory.Root, *derive.Model) {
 func TestBuild_ContainersAreNonBrokenNodes(t *testing.T) {
 	inv, model := fixture(t)
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "broken.yaml", Broken: "bad yaml"})
-	g := Build(inv, model)
+	g := Build(resolve.Resolve(inv), model)
 
 	var ids []string
 	for _, c := range g.Containers {
@@ -74,7 +74,7 @@ func TestBuild_ContainersAreNonBrokenNodes(t *testing.T) {
 
 func TestBuild_ShapesCoverRealAndDerivedInstances(t *testing.T) {
 	inv, model := fixture(t)
-	g := Build(inv, model)
+	g := Build(resolve.Resolve(inv), model)
 
 	byID := map[string]Shape{}
 	for _, s := range g.Shapes {
@@ -111,7 +111,7 @@ func TestBuild_ShapesCoverRealAndDerivedInstances(t *testing.T) {
 
 func TestBuild_EdgesFollowDeriveModel(t *testing.T) {
 	inv, model := fixture(t)
-	g := Build(inv, model)
+	g := Build(resolve.Resolve(inv), model)
 
 	var toSrv []Edge
 	for _, e := range g.Edges {
@@ -139,7 +139,7 @@ func TestBuild_BrokenNodeContributesNoShapes(t *testing.T) {
 	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "broken.yaml", Broken: "bad yaml", Instances: []inventory.Instance{
 		{ID: "ghost", Service: "ssserver"},
 	}})
-	g := Build(inv, model)
+	g := Build(resolve.Resolve(inv), model)
 	for _, s := range g.Shapes {
 		if s.Instance == "ghost" {
 			t.Fatal("a broken node's instance produced a shape")
@@ -152,7 +152,7 @@ func TestBuild_EdgeRidingALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := Build(l.Inv, l.Derived)
+	g := Build(resolve.Resolve(l.Inv), l.Derived)
 	if len(g.Links) != 1 || g.Links[0] != (Link{Name: "home-nce", From: "home/agent-home", To: "nce/relay-nce", ToPort: "agents"}) {
 		t.Fatalf("Links = %+v", g.Links)
 	}

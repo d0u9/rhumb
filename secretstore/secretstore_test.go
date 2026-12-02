@@ -60,7 +60,7 @@ func mustDerive(t *testing.T, inv *inventory.Root, manifests map[string]confgen.
 func TestSync_MissingAndGenerate(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	res, err := secretstore.Sync(root, implied)
@@ -120,7 +120,7 @@ func TestSync_MissingAndGenerate(t *testing.T) {
 func TestSync_RenameProducesTheHint(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -139,7 +139,7 @@ func TestSync_RenameProducesTheHint(t *testing.T) {
 	inv.Users["dana"] = user
 	inv.Nodes[1].Credential = "work"
 	model2 := mustDerive(t, inv, manifests)
-	implied2 := engine.ImpliedSecrets(inv, manifests, model2)
+	implied2 := engine.ImpliedSecrets(model2)
 
 	res, err := secretstore.Sync(root, implied2)
 	if err != nil {
@@ -184,7 +184,7 @@ func TestSync_OwnGeneratedAndNotOrphaned(t *testing.T) {
 	role.Self = confgen.SelfDecls{"psk": {}}
 	manifests["ssserver"] = role
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	res, err := secretstore.Sync(root, implied)
@@ -226,7 +226,7 @@ func TestSync_OwnDroppedFromListIsOrphaned(t *testing.T) {
 	role.Self = confgen.SelfDecls{"psk": {}}
 	manifests["ssserver"] = role
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -237,7 +237,7 @@ func TestSync_OwnDroppedFromListIsOrphaned(t *testing.T) {
 	role.Self = nil
 	manifests["ssserver"] = role
 	model2 := mustDerive(t, inv, manifests)
-	implied2 := engine.ImpliedSecrets(inv, manifests, model2)
+	implied2 := engine.ImpliedSecrets(model2)
 
 	res, err := secretstore.Sync(root, implied2)
 	if err != nil {
@@ -258,7 +258,7 @@ func TestSync_OwnDroppedFromListIsOrphaned(t *testing.T) {
 func TestSync_UnlistedOwnPathIsOrphaned(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -285,7 +285,7 @@ func TestSync_UnlistedOwnPathIsOrphaned(t *testing.T) {
 func TestSync_PreviousFilesAreNeverOrphaned(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -309,7 +309,7 @@ func TestSync_PreviousFilesAreNeverOrphaned(t *testing.T) {
 func TestReadPrevious(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 	p := implied[0]
 
 	root := t.TempDir()
@@ -337,7 +337,7 @@ func TestReadPrevious(t *testing.T) {
 func TestPreviousModTimes(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 	p := implied[0]
 
 	root := t.TempDir()
@@ -375,7 +375,7 @@ func TestPreviousModTimes(t *testing.T) {
 func TestSync_NonCredentialFilesAreNotOrphans(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -424,6 +424,8 @@ func TestReadSelf_MirrorsTheTree(t *testing.T) {
 	writeSecretFile(t, root, "srv/ss-srv/self/psk/users", "a")
 	writeSecretFile(t, root, "srv/ss-srv/self/account/main/uuid", "u")
 
+	writeSecretFile(t, root, "srv/ss-srv/self/psk/.users.123.rhumb-part", "pending")
+
 	self, err := secretstore.ReadSelf(root, "srv/ss-srv")
 	if err != nil {
 		t.Fatalf("ReadSelf: %v", err)
@@ -432,7 +434,7 @@ func TestReadSelf_MirrorsTheTree(t *testing.T) {
 		t.Fatalf("tls_key = %v, want the string", self["tls_key"])
 	}
 	psk, ok := self["psk"].(map[string]any)
-	if !ok || psk["users"] != "a" {
+	if !ok || len(psk) != 1 || psk["users"] != "a" {
 		t.Fatalf("psk = %#v, want a map holding users", self["psk"])
 	}
 	account, ok := self["account"].(map[string]any)
@@ -504,5 +506,93 @@ func TestSyncIgnoresPublishTemporaryFiles(t *testing.T) {
 	}
 	if len(result.Orphaned) != 0 {
 		t.Fatalf("temporary files reported as orphaned: %v", result.Orphaned)
+	}
+}
+
+// Mv never replaces a file at the destination: it stops, removes the links
+// it made and leaves both trees as they were.
+func TestMv_RefusesAnExistingDestinationAndRollsBack(t *testing.T) {
+	root := t.TempDir()
+	for path, value := range map[string]string{
+		"host-a/example/main/alice/default": "synthetic-alice",
+		"host-a/example/main/bob/default":   "synthetic-bob",
+		"host-b/example/main/bob/default":   "synthetic-existing",
+	} {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := secretstore.Mv(root, "host-a/example", "host-b/example"); err == nil {
+		t.Fatal("Mv replaced an existing destination")
+	}
+	for path, want := range map[string]string{
+		"host-a/example/main/alice/default": "synthetic-alice",
+		"host-a/example/main/bob/default":   "synthetic-bob",
+		"host-b/example/main/bob/default":   "synthetic-existing",
+	} {
+		if got, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "host-b/example/main/alice/default")); !os.IsNotExist(err) {
+		t.Errorf("a link made before the failure was left behind: %v", err)
+	}
+	for _, bad := range [][2]string{{"../outside", "host-b"}, {"host-a", "host-a/example/inside"}} {
+		if err := secretstore.Mv(root, bad[0], bad[1]); err == nil {
+			t.Errorf("Mv(%q, %q) succeeded", bad[0], bad[1])
+		}
+	}
+}
+
+func TestMvResumesAfterSourceRemovalFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires unprivileged directory permissions")
+	}
+	root := t.TempDir()
+	for _, rel := range []string{"node-1/example-a/key", "node-1/example-b/key"} {
+		writeSecretFile(t, root, rel, "synthetic")
+	}
+	blocked := filepath.Join(root, "node-1/example-b")
+	if err := os.Chmod(blocked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := secretstore.Mv(root, "node-1", "node-2")
+	if restore := os.Chmod(blocked, 0o700); restore != nil {
+		t.Fatal(restore)
+	}
+	if err == nil {
+		t.Fatal("expected failure removing the second source file")
+	}
+	if err := secretstore.Mv(root, "node-1", "node-2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"node-2/example-a/key", "node-2/example-b/key"} {
+		if data, err := os.ReadFile(filepath.Join(root, rel)); err != nil || string(data) != "synthetic" {
+			t.Fatalf("%s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "node-1")); !os.IsNotExist(err) {
+		t.Fatalf("source remained: %v", err)
+	}
+}
+
+func TestMvRefusesDestinationOutsideRootThroughSymlink(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	writeSecretFile(t, root, "node-1/example", "synthetic")
+	if err := os.Symlink(outside, filepath.Join(root, "node-2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := secretstore.Mv(root, "node-1/example", "node-2/example"); err == nil {
+		t.Fatal("move escaped secrets root")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "example")); !os.IsNotExist(err) {
+		t.Fatalf("outside destination: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node-1/example")); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -134,14 +134,14 @@ func TestLoadHostInterfacesAndResolution(t *testing.T) {
 		t.Fatalf("address owners = %+v", inv.NetworkMembers())
 	}
 	inv.Nodes = append(inv.Nodes, Node{ID: "node-2", Host: "host-a"})
-	inv.ResolveHosts()
+	inv.resolveHosts()
 	if len(inv.Problems) != 1 {
 		t.Fatalf("duplicate bindings: %v", inv.Problems)
 	}
 	h := inv.Hosts["host-a"]
 	h.Endpoints["home"] = Endpoint{From: &AddressRef{Interface: "wired", Address: "missing"}}
 	inv.Hosts["host-a"] = h
-	inv.ResolveHosts()
+	inv.resolveHosts()
 	for _, n := range inv.Nodes {
 		if len(n.Networks) != 0 || len(n.Reaches) != 0 {
 			t.Fatalf("broken host exposes stale values: %+v", n)

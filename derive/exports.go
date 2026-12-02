@@ -105,11 +105,9 @@ func (m *Model) exportsOn(route userRoute, credential string) []string {
 func (m *Model) deriveUserExports(r userRoute, nodes map[string]inventory.Node) error {
 	key, routeName, user := r.key, r.name, r.user
 	var ownedNodeIDs []string
-	usedByADevice := map[string]bool{}
 	for id, n := range nodes {
 		if n.Owner == key {
 			ownedNodeIDs = append(ownedNodeIDs, id)
-			usedByADevice[n.CredentialOr()] = true
 		}
 	}
 	slices.Sort(ownedNodeIDs)
@@ -131,7 +129,7 @@ func (m *Model) deriveUserExports(r userRoute, nodes map[string]inventory.Node) 
 			}
 		}
 	}
-	return m.deriveCarriedExports(r, usedByADevice)
+	return m.deriveCarriedExports(r)
 }
 
 func (m *Model) deriveDeviceExport(r userRoute, n inventory.Node, use use) error {
@@ -189,7 +187,7 @@ func (m *Model) deriveDeviceExport(r userRoute, n inventory.Node, use use) error
 	return nil
 }
 
-func (m *Model) deriveCarriedExports(r userRoute, usedByADevice map[string]bool) error {
+func (m *Model) deriveCarriedExports(r userRoute) error {
 	user, key, routeName := r.user, r.key, r.name
 	username := user.UsernameOr(key)
 	// A credential no device names is one the person carries
@@ -199,10 +197,7 @@ func (m *Model) deriveCarriedExports(r userRoute, usedByADevice map[string]bool)
 	// for every credential they keep, which is why it needs no rule
 	// of its own. With no node to carry an `export`, the person's
 	// own narrows in a device's place.
-	for _, credential := range user.CredentialNames() {
-		if usedByADevice[credential] {
-			continue
-		}
+	for _, credential := range m.CarriedCredentials(key) {
 		if !user.OpensRoute(credential, routeName) {
 			continue
 		}

@@ -15,7 +15,7 @@ import (
 // (principal, port) grant for a role whose auth is per-principal, plus one
 // <instance>/self/<name> file for every name in its role's own list. A role's
 // shared names one of those, so it implies nothing on its own.
-func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, model *derive.Model) []secretstore.Path {
+func ImpliedSecrets(model *derive.Model) []secretstore.Path {
 	seen := map[secretstore.Path]bool{}
 	var out []secretstore.Path
 	add := func(p secretstore.Path) {
@@ -25,28 +25,27 @@ func ImpliedSecrets(inv *inventory.Root, manifests map[string]confgen.Manifest, 
 		}
 	}
 
-	roleOf := map[string]confgen.Manifest{} // instance ID -> its service's manifest
-	for _, n := range inv.Nodes {
+	g := model.Resolved()
+	for _, n := range g.Inventory().Nodes {
 		if n.Broken != "" {
 			continue
 		}
-		for inst := range n.Programs() {
-			manifest, ok := manifests[inst.Service]
+		for inst := range g.Programs(n) {
+			manifest, ok := model.ManifestOf(inst.ID)
 			if !ok {
 				continue
 			}
-			roleOf[inst.ID] = manifest
 			for _, p := range SelfSecrets(manifest, inst.ID, *inst) {
 				add(p)
 			}
 		}
 	}
 
-	for g := range model.Accesses() {
-		if !derive.PortAuthenticates(roleOf[g.Instance], model, g.Instance, g.Port) {
+	for a := range model.Accesses() {
+		if !model.PortAuthenticates(a.Instance, a.Port) {
 			continue
 		}
-		add(AccessPath(g))
+		add(AccessPath(a))
 	}
 
 	slices.SortFunc(out, func(a, b secretstore.Path) int { return cmp.Compare(a.String(), b.String()) })

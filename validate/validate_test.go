@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1288,7 +1289,12 @@ func TestValidate_ProcessRules(t *testing.T) {
 		"undeclared": {func(n *inventory.Node) { n.Instances[0].Process = "other" }, `process "other" is not one of`},
 		"runtime":    {func(n *inventory.Node) { n.Instances[0].Runtime = inventory.RuntimeDocker }, "differ in runtime"},
 		"number":     {func(n *inventory.Node) { n.Instances[1].Ports = inventory.PortsOf(map[string]int{"sea": 40000}) }, "both listen on 40000/tcp"},
-		"no service": {func(n *inventory.Node) { n.Processes[0].Service = "" }, "names no service"},
+		"no service": {func(n *inventory.Node) {
+			for name, decl := range n.ProcessDecls {
+				decl.Service = ""
+				n.ProcessDecls[name] = decl
+			}
+		}, "names no service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inv := load()
@@ -1303,7 +1309,17 @@ func TestValidate_ProcessRules(t *testing.T) {
 
 func validateInventory(inv *inventory.Root, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) []Issue {
 	g := resolve.Resolve(inv)
-	return CheckModelRulesForTest(Input{Graph: g, Manifests: manifests, Exports: exports, Model: model, Previous: previous})
+	in := Input{Graph: g, Manifests: manifests, Exports: exports, Model: model, Previous: previous}
+	issues := CheckModelRulesForTest(in)
+	// Every case also shows that rules read only what they compute: the
+	// rules run in reverse find the same problems.
+	forward, reversed := issueMessages(issues), issueMessages(CheckModelRulesReversedForTest(in))
+	slices.Sort(forward)
+	slices.Sort(reversed)
+	if !slices.Equal(forward, reversed) {
+		panic(fmt.Sprintf("rules in reverse found %q, want %q", reversed, forward))
+	}
+	return issues
 }
 
 func testGraph(inv *inventory.Root) *resolve.Graph {

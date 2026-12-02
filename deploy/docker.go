@@ -19,8 +19,10 @@ import (
 
 type containerRuntime struct{}
 
-func (containerRuntime) build(m bundle.Manifest, src, dst string, opt Options) error {
-	return buildDocker(m, src, dst, opt.LabelPrefix, opt.Tool, opt.Relabel)
+func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
+
+func (containerRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error {
+	return buildDocker(m, src, dst, prefix, tool, opt.Relabel)
 }
 
 func (containerRuntime) describe(bundle.Manifest, Options) Description {

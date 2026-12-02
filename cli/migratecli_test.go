@@ -18,9 +18,12 @@ func TestMigrateNodePreviewRequiresNamedDirection(t *testing.T) {
 	}
 }
 
-func TestParseNetworkChangesRejectsDuplicateDestination(t *testing.T) {
-	_, err := parseNetworkChanges(`["from=network-4,to=network-8","from=tailnet,to=network-8"]`)
-	if err == nil || !strings.Contains(err.Error(), "more than once") {
+func TestMigrateRejectsDuplicateNetworkDestination(t *testing.T) {
+	err := Migrate(nil, &bytes.Buffer{}, []string{"node"}, map[string]string{
+		"node":    "from=node-1,to=node-2",
+		"network": `["from=network-4,to=network-8","from=tailnet,to=network-8"]`,
+	}, Settings{Root: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), `network: destination "network-8" given more than once`) {
 		t.Fatalf("error = %v", err)
 	}
 }

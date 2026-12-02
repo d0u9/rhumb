@@ -65,3 +65,30 @@ func originIssues(t *testing.T, configure func(*inventory.Root)) []validate.Issu
 	}
 	return validate.CheckModelRulesForTest(validate.Input{Graph: g, Manifests: l.Manifests, Exports: l.Exports, Model: model})
 }
+
+func TestOriginPrincipalMustHaveDefaultCredential(t *testing.T) {
+	issues := originIssues(t, func(inv *inventory.Root) {
+		for i := range inv.Nodes {
+			if inv.Nodes[i].ID == "host-a" {
+				inv.Nodes[i].Instances[0].Principal = "alice"
+			}
+		}
+		user := inv.Users["alice"]
+		user.Credentials = map[string]inventory.Credential{"phone": {}}
+		inv.Users["alice"] = user
+	})
+	if !slices.ContainsFunc(issues, func(issue validate.Issue) bool {
+		return strings.Contains(issue.Message, `has no "default" credential for origin route`)
+	}) {
+		t.Fatalf("missing diagnostic: %+v", issues)
+	}
+}
+
+func TestAccessSetsRejectNestedSet(t *testing.T) {
+	issues := originIssues(t, func(inv *inventory.Root) {
+		inv.Sets = map[string][]string{"inner": {}, "outer": {"@inner"}}
+	})
+	if !slices.ContainsFunc(issues, func(i validate.Issue) bool { return strings.Contains(i.Message, `set "outer" names route "@inner"`) }) {
+		t.Fatalf("missing nested set diagnostic: %v", issues)
+	}
+}

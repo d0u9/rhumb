@@ -7,15 +7,11 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func ruleExportsAndProfiles(c *checkContext) {
-	userKeys := c.userKeys
-	nodeIDsInOrder := c.nodeIDsInOrder
-	nodeByID := c.nodeByID
-	manifests := c.manifests
-	inv := c.inv
-	servicesReached := c.servicesReached()
+	servicesReached := c.model.ExportServices()
 	// An `export` narrows to one of the ways the services this device
 	// reaches offer. It names a directory under one of those services'
 	// exports/, and the same name under two services is the point: a device
@@ -28,7 +24,7 @@ func ruleExportsAndProfiles(c *checkContext) {
 		}
 		names := slices.Sorted(maps.Keys(services))
 		for _, service := range names {
-			if slices.Contains(manifests[service].Exports, export) {
+			if slices.Contains(c.manifests[service].Exports, export) {
 				return
 			}
 		}
@@ -36,74 +32,21 @@ func ruleExportsAndProfiles(c *checkContext) {
 			c.add("%s: export %q is not one of the ways %s is written out", subject, export, strings.Join(names, ", "))
 		}
 	}
-	for _, nodeID := range nodeIDsInOrder {
-		n := nodeByID[nodeID]
+	for _, nodeID := range c.nodeIDsInOrder {
+		n := c.nodeByID[nodeID]
 		checkExport(fmt.Sprintf("node %q", nodeID), n.Export, servicesReached[nodeID])
 		c.checkProfiles(n, servicesReached[nodeID], checkExport)
 	}
-	for _, key := range userKeys {
+	for _, key := range c.userKeys {
 		// A person's own `export` narrows the files they carry themselves,
 		// which anyone may have: it is the credentials no device of theirs
 		// names, not a property of having no devices at all.
-		checkExport(fmt.Sprintf("user %q", key), inv.Users[key].Export, servicesReached[key])
+		checkExport(fmt.Sprintf("user %q", key), c.inv.Users[key].Export, servicesReached[key])
 	}
-
-}
-
-func (c *checkContext) servicesReached() map[string]map[string]bool {
-	authored := c.authored
-	userKeys := c.userKeys
-	nodeIDsInOrder := c.nodeIDsInOrder
-	nodeByID := c.nodeByID
-	g := c.g
-	inv := c.inv
-	servicesReached := map[string]map[string]bool{}
-	reach := func(who, service string) {
-		if servicesReached[who] == nil {
-			servicesReached[who] = map[string]bool{}
-		}
-		servicesReached[who][service] = true
-	}
-	for _, key := range userKeys {
-		for _, routeName := range inv.Users[key].Access {
-			route, ok := inv.Routes[routeName]
-			if !ok || len(route.Hops) == 0 {
-				continue
-			}
-			if _, origin := g.Origin(routeName); origin {
-				continue // Reported by resolution.
-			}
-			hop, _ := g.Entry(routeName)
-			if hop.Instance == "" {
-				continue
-			}
-			entry, ok := authored(hop.Instance)
-			if !ok {
-				continue
-			}
-			// A credential narrowed to fewer routes does not reach what
-			// those other routes enter, and neither does the device
-			// carrying it.
-			for _, credential := range inv.Users[key].CredentialNames() {
-				if inv.Users[key].OpensRoute(credential, routeName) {
-					reach(key, entry.inst.Service)
-					break
-				}
-			}
-			for _, nodeID := range nodeIDsInOrder {
-				n := nodeByID[nodeID]
-				if n.Owner == key && inv.Users[key].OpensRoute(n.CredentialOr(), routeName) {
-					reach(nodeID, entry.inst.Service)
-				}
-			}
-		}
-	}
-	return servicesReached
+	c.reportUnresolved(resolve.TargetService, ownerSays("%s: runs names service %q, which is not defined"), "Profile.Runs")
 }
 
 func (c *checkContext) checkProfiles(n inventory.Node, services map[string]bool, checkExport func(string, string, map[string]bool)) {
-	manifests := c.manifests
-	inv := c.inv
 	nodeID := n.ID
 	if len(n.Profiles) == 0 {
 		return
@@ -120,7 +63,7 @@ func (c *checkContext) checkProfiles(n inventory.Node, services map[string]bool,
 		c.add("node %q: profiles belong to a device, and this node has no owner", nodeID)
 		return
 	}
-	owner, ownerKnown := inv.Users[n.Owner]
+	owner, ownerKnown := c.inv.Users[n.Owner]
 	for _, name := range n.ProfileNames() {
 		p := n.Profiles[name]
 		subject := fmt.Sprintf("node %q: profile %q", nodeID, name)
@@ -141,9 +84,7 @@ func (c *checkContext) checkProfiles(n inventory.Node, services map[string]bool,
 		case p.Runs == "":
 			checkExport(subject, p.Export, services)
 		}
-		if _, ok := manifests[p.Runs]; p.Runs != "" && !ok {
-			c.add("%s: runs names service %q, which is not defined", subject, p.Runs)
-		}
+
 		// A profile chooses among the routes the device's credential
 		// opens, as a credential chooses among its owner's.
 		if !ownerKnown {

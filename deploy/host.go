@@ -16,7 +16,9 @@ import (
 
 type hostRuntime struct{}
 
-func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options) error {
+func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == "host" }
+
+func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error {
 	platform := platformFor(m, opt)
 	mgr, err := managerFor(platform)
 	if err != nil {
@@ -37,7 +39,7 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options) error 
 			return err
 		}
 	}
-	label := Label(m, opt.LabelPrefix)
+	label := Label(m, prefix)
 	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
 		return err
 	}
@@ -58,7 +60,7 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options) error 
 	if err != nil {
 		return err
 	}
-	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, opt.Tool, mgr))
+	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr))
 	if err != nil {
 		return err
 	}
@@ -172,13 +174,16 @@ type manager interface {
 	ctl(h hostCtl) ([]byte, error)
 }
 
+var hostManagers = map[string]manager{
+	"linux":  systemdManager{},
+	"darwin": launchdManager{},
+}
+
 // managerFor is the manager of platform's GOOS.
 func managerFor(platform string) (manager, error) {
-	switch strings.SplitN(platform, "/", 2)[0] {
-	case "linux":
-		return systemdManager{}, nil
-	case "darwin":
-		return launchdManager{}, nil
+	goos, _, _ := strings.Cut(platform, "/")
+	if mgr, ok := hostManagers[goos]; ok {
+		return mgr, nil
 	}
 	return nil, fmt.Errorf("platform %s has no service manager rhumb registers with", platform)
 }

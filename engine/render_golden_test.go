@@ -30,7 +30,7 @@ func TestRenderGolden(t *testing.T) {
 			readProcessMembers(t, root, l)
 		}
 		secrets := t.TempDir()
-		paths := ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
+		paths := ImpliedSecrets(l.Derived)
 		for i, p := range paths {
 			file := filepath.Join(secrets, p.String())
 			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -69,7 +69,7 @@ func TestRenderGolden(t *testing.T) {
 func readProcessMembers(t *testing.T, root string, l Loaded) {
 	t.Helper()
 	for _, node := range l.Inv.Nodes {
-		for _, proc := range node.Processes {
+		for _, proc := range l.Resolved.Processes(node.ID) {
 			for _, file := range l.Manifests[proc.Service].Renders() {
 				path := filepath.Join(root, l.ServiceDirs[proc.Service], file.Template)
 				text, err := os.ReadFile(path)

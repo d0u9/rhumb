@@ -19,15 +19,18 @@ import (
 // cannot tell a rename from a removal, and guessing wrong fails silently —
 // a new random value on one side and the old one still on the other.
 func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
-	if len(args) != 1 {
-		return errors.New("give a secret command: sync")
+	if len(args) == 0 {
+		return errors.New("give a secret command: sync or mv")
 	}
 	switch args[0] {
 	case "sync":
+		if len(args) != 1 {
+			return errors.New("secret sync takes no arguments")
+		}
 	case "mv":
-		return errors.New("secret mv is not implemented yet: move the files yourself, then run `rhumb secret sync` to confirm the tree is in step")
+		return secretMv(out, args[1:], global)
 	default:
-		return fmt.Errorf("unknown secret command %q; the one that exists is `sync`", args[0])
+		return fmt.Errorf("unknown secret command %q; the ones that exist are `sync` and `mv`", args[0])
 	}
 
 	root, secretsDir := global.Root, global.Secrets
@@ -42,8 +45,13 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	if err != nil {
 		return err
 	}
+	// Secrets outlive the inventory that implied them; generating them
+	// for one check rejects would file them under paths that may not last.
+	if err := engine.RefuseInvalid(l); err != nil {
+		return err
+	}
 
-	implied := engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
+	implied := engine.ImpliedSecrets(l.Derived)
 	res, err := secretstore.Sync(secretsDir, implied)
 	if err != nil {
 		return err
@@ -113,4 +121,20 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []
 		fmt.Fprintln(out)
 	}
 	return generated
+}
+
+// secretMv moves one secret path to another, the explicit answer to a
+// rename that sync reports as missing and orphaned paths.
+func secretMv(out io.Writer, args []string, global Settings) error {
+	if len(args) != 2 {
+		return errors.New("secret mv takes the old path and the new one, both relative to the secrets root")
+	}
+	if global.Secrets == "" {
+		return errors.New("no secrets root given")
+	}
+	if err := secretstore.Mv(global.Secrets, args[0], args[1]); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "moved %s to %s; run rhumb secret sync to confirm the tree is in step\n", args[0], args[1])
+	return nil
 }

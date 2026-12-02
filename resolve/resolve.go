@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -19,8 +20,9 @@ const (
 	IncludeBroken
 )
 
-// Problem is an inventory diagnostic.
-type Problem struct{ Message string }
+func referenceProblem(format string, args ...any) diag.Problem {
+	return diag.Problem{Message: fmt.Sprintf(format, args...), Kind: diag.Reference}
+}
 
 // Hop names a port or, at the start of a route, its portless origin.
 type Hop struct {
@@ -53,11 +55,6 @@ type recordRef[T any] struct {
 
 type recordEntry[T any] struct {
 	first, healthy recordRef[T]
-}
-
-type parsedHop struct {
-	hop Hop
-	err error
 }
 
 type route struct {
@@ -93,16 +90,17 @@ type Graph struct {
 	inv           *inventory.Root
 	instances     map[string]recordEntry[inventory.Instance]
 	overrides     map[string]recordEntry[inventory.Override]
-	processes     map[string]recordEntry[inventory.Process]
+	processes     map[string]recordEntry[Process]
+	nodeProcesses map[string][]Process
 	nodes         map[string]nodeEntry
-	hops          map[string]parsedHop
 	routes        map[string]route
 	origins       map[string][]string
 	links         map[string]link
 	dials         map[dialKey]dial
 	indexError    error
-	problems      []Problem
+	problems      []diag.Problem
 	routeProblems int
+	hostProblems  []diag.Problem
 }
 
 type nodeEntry struct{ first, healthy *inventory.Node }
@@ -114,34 +112,40 @@ func Resolve(inv *inventory.Root) *Graph {
 		inv: inv, nodes: map[string]nodeEntry{},
 		instances: map[string]recordEntry[inventory.Instance]{},
 		overrides: map[string]recordEntry[inventory.Override]{},
-		processes: map[string]recordEntry[inventory.Process]{},
-		hops:      map[string]parsedHop{}, routes: map[string]route{}, links: map[string]link{},
+		processes: map[string]recordEntry[Process]{}, nodeProcesses: map[string][]Process{},
+		routes: map[string]route{}, links: map[string]link{},
 		dials: map[dialKey]dial{},
 	}
 	g.indexInstances()
 	g.origins = make(map[string][]string)
-	var problems []Problem
+	var problems []diag.Problem
+	hops := map[string][]string{}
+	References(inv, "Route.Hops", func(r Ref) { hops[r.ownerID] = append(hops[r.ownerID], r.Value) })
 	for _, name := range slices.Sorted(maps.Keys(inv.Routes)) {
-		problems = g.resolveRoute(name, inv.Routes[name].Hops, problems)
+		problems = g.resolveRoute(name, hops[name], problems)
 	}
 	problems = append(problems, g.originAccessProblems()...)
 	g.routeProblems = len(problems)
+	from, to := map[string]string{}, map[string]string{}
+	References(inv, "Link.From", func(r Ref) { from[r.ownerID] = r.Value })
+	References(inv, "Link.To", func(r Ref) { to[r.ownerID] = r.Value })
 	for _, name := range slices.Sorted(maps.Keys(inv.Links)) {
-		l, issues := g.resolveLink(name, inv.Links[name])
+		l, issues := g.resolveLink(name, from[name], to[name])
 		l.firstProblem = len(problems)
 		problems = append(problems, issues...)
 		l.endProblem = len(problems)
 		g.links[name] = l
 	}
-	for _, node := range inv.Nodes {
-		if node.Broken != "" {
-			continue
+	References(inv, "Program.Dials", func(r Ref) {
+		result, issue := g.resolveDial(r.ownerID, r.key, r.Value)
+		if issue.Message != "" {
+			problems = append(problems, issue)
+			result.problem = len(problems)
 		}
-		for _, inst := range node.Instances {
-			problems = g.resolveDials(inst.ID, inst.Dials, problems)
-		}
-	}
+		g.dials[dialKey{r.ownerID, r.key}] = result
+	})
 	g.problems = problems
+	g.hostProblems = hostProblems(inv)
 	return g
 }
 
@@ -176,10 +180,14 @@ func (g *Graph) indexInstances() {
 			note(item.ID, node)
 			indexRecord(g.overrides, item.ID, recordRef[inventory.Override]{item, node, i})
 		}
-		for i := range node.Processes {
-			item := &node.Processes[i]
+		procs := processesOf(*node)
+		if _, done := g.nodeProcesses[node.ID]; !done && node.Broken == "" {
+			g.nodeProcesses[node.ID] = procs
+		}
+		for i := range procs {
+			item := &procs[i]
 			note(item.ID, node)
-			indexRecord(g.processes, item.ID, recordRef[inventory.Process]{item, node, i})
+			indexRecord(g.processes, item.ID, recordRef[Process]{item, node, i})
 		}
 	}
 }
@@ -194,9 +202,6 @@ func indexRecord[T any](index map[string]recordEntry[T], id string, ref recordRe
 	}
 	index[id] = entry
 }
-
-// Problems is every reference diagnostic validate reports, in a stable order.
-func (g *Graph) Problems() []Problem { return g.problems }
 
 // Node returns the node with id.
 func (g *Graph) Node(id string, policy BrokenPolicy) (inventory.Node, bool) {
@@ -242,7 +247,7 @@ func (g *Graph) Override(id string, policy BrokenPolicy) (*inventory.Override, i
 }
 
 // Process looks up a declared process.
-func (g *Graph) Process(id string, policy BrokenPolicy) (*inventory.Process, inventory.Node, bool) {
+func (g *Graph) Process(id string, policy BrokenPolicy) (*Process, inventory.Node, bool) {
 	return recordResult(g.processes[id].ref(policy))
 }
 
@@ -253,6 +258,19 @@ func (g *Graph) InstancePosition(id string, policy BrokenPolicy) (string, int, b
 		return "", 0, false
 	}
 	return ref.node.ID, ref.pos, true
+}
+
+// PortSelf is the own secrets an instance's, process's or override's port
+// hands to everything granted on it, in the order it writes them; nil when
+// it hands out none or names nothing that runs.
+func (g *Graph) PortSelf(id, port string) []string {
+	if p, _, ok := g.Program(id, SkipBroken); ok {
+		return p.Ports[port].Self
+	}
+	if o, _, ok := g.Override(id, SkipBroken); ok {
+		return o.Ports[port].Self
+	}
+	return nil
 }
 
 // Program is the running service id names: an authored instance, or a
@@ -273,24 +291,6 @@ func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
 		return p.Ports, true
 	}
 	return nil, false
-}
-
-func (g *Graph) parse(raw string) (Hop, error) {
-	if p, ok := g.hops[raw]; ok {
-		return p.hop, p.err
-	}
-	hop, err := ParseHop(raw)
-	g.hops[raw] = parsedHop{hop, err}
-	return hop, err
-}
-
-// Hop retrieves a parsed reference. Migration can also pass rewritten text
-// that does not yet occur in this snapshot.
-func (g *Graph) Hop(raw string) (Hop, error) {
-	if p, ok := g.hops[raw]; ok {
-		return p.hop, p.err
-	}
-	return ParseHop(raw)
 }
 
 // Hops returns the route's checked references in authored order. A malformed
@@ -331,7 +331,10 @@ func (g *Graph) RouteError(name string) error { return g.routes[name].syntax }
 func (g *Graph) EdgeError(name string, index int) error { return g.routes[name].edges[index] }
 
 // RouteProblems is the route diagnostics, every route's.
-func (g *Graph) RouteProblems() []Problem { return g.problems[:g.routeProblems] }
+func (g *Graph) RouteProblems() []diag.Problem { return g.problems[:g.routeProblems] }
+
+// HostProblems is every node whose host names no declared host.
+func (g *Graph) HostProblems() []diag.Problem { return g.hostProblems }
 
 // LinkEnds returns the parsed link endpoints when the link syntax is valid.
 func (g *Graph) LinkEnds(name string) (string, Hop, bool) {
@@ -339,11 +342,57 @@ func (g *Graph) LinkEnds(name string) (string, Hop, bool) {
 	return l.from, l.to, ok && l.syntax == nil
 }
 
+// LinkPorts is every port some link's to names, whatever the rest of the
+// inventory makes of the link.
+func (g *Graph) LinkPorts() map[Hop]bool {
+	out := map[Hop]bool{}
+	for _, name := range slices.Sorted(maps.Keys(g.links)) {
+		if _, to, ok := g.runningLink(name); ok {
+			out[to] = true
+		}
+	}
+	return out
+}
+
+// LinkPeers is, for each instance ending a link, the links it ends by the
+// node their other end runs on, in link-name order.
+func (g *Graph) LinkPeers() map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	add := func(instance, node, link string) {
+		if out[instance] == nil {
+			out[instance] = map[string][]string{}
+		}
+		out[instance][node] = append(out[instance][node], link)
+	}
+	for _, name := range slices.Sorted(maps.Keys(g.links)) {
+		from, to, ok := g.runningLink(name)
+		if !ok {
+			continue
+		}
+		_, fromNode, _ := g.Program(from, SkipBroken)
+		_, toNode, _ := g.Program(to.Instance, SkipBroken)
+		add(from, toNode.ID, name)
+		add(to.Instance, fromNode.ID, name)
+	}
+	return out
+}
+
+// runningLink is a link's ends when both parse and name programs that run.
+func (g *Graph) runningLink(name string) (string, Hop, bool) {
+	from, to, ok := g.LinkEnds(name)
+	if !ok {
+		return "", Hop{}, false
+	}
+	_, _, okFrom := g.Program(from, SkipBroken)
+	_, _, okTo := g.Program(to.Instance, SkipBroken)
+	return from, to, okFrom && okTo
+}
+
 // LinkError reports a bad link reference that prevents derivation.
 func (g *Graph) LinkError(name string) error { return g.links[name].loadError }
 
 // LinkProblems are the authored endpoint diagnostics for one link.
-func (g *Graph) LinkProblems(name string) []Problem {
+func (g *Graph) LinkProblems(name string) []diag.Problem {
 	l := g.links[name]
 	return g.problems[l.firstProblem:l.endProblem]
 }
@@ -355,14 +404,28 @@ func (g *Graph) Dial(instance, name string) (Hop, bool) {
 }
 
 // DialProblem reports a dial reference validation failure before addressing.
-func (g *Graph) DialProblem(instance, name string) Problem {
+func (g *Graph) DialProblem(instance, name string) diag.Problem {
 	if index := g.dials[dialKey{instance, name}].problem; index != 0 {
 		return g.problems[index-1]
 	}
-	return Problem{}
+	return diag.Problem{}
 }
 
-func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) []Problem {
+// FirstDialProblem returns the first invalid authored dial in name order.
+func (g *Graph) FirstDialProblem(instance string) diag.Problem {
+	program, _, ok := g.Program(instance, IncludeBroken)
+	if !ok {
+		return diag.Problem{}
+	}
+	for _, name := range slices.Sorted(maps.Keys(program.Dials)) {
+		if problem := g.DialProblem(instance, name); problem.Message != "" {
+			return problem
+		}
+	}
+	return diag.Problem{}
+}
+
+func (g *Graph) resolveRoute(name string, rawHops []string, problems []diag.Problem) []diag.Problem {
 	r := route{hops: make([]Hop, len(rawHops))}
 	seen := map[string]bool{}
 	for i, raw := range rawHops {
@@ -375,29 +438,29 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 				g.origins[r.origin] = append(g.origins[r.origin], name)
 			}
 		} else {
-			hop, err = g.parse(raw)
+			hop, err = ParseHop(raw)
 		}
 		r.hops[i] = hop
 		if err != nil {
 			if r.syntax == nil {
 				r.syntax = fmt.Errorf("derive: route %q: %w", name, err)
 			}
-			problems = append(problems, Problem{fmt.Sprintf("route %q: %s", name, err)})
+			problems = append(problems, referenceProblem("route %q: %s", name, err))
 			continue
 		}
 		if seen[hop.Instance] {
-			problems = append(problems, Problem{fmt.Sprintf("route %q names instance %q twice", name, hop.Instance)})
+			problems = append(problems, referenceProblem("route %q names instance %q twice", name, hop.Instance))
 		}
 		seen[hop.Instance] = true
 		ports, ok := g.programPorts(hop.Instance)
 		if !ok {
-			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q names an instance that does not exist", name, raw)})
+			problems = append(problems, referenceProblem("route %q: hop %q names an instance that does not exist", name, raw))
 		} else if _, ok := ports[hop.Port]; !ok && !(i == 0 && r.origin != "") {
-			problems = append(problems, Problem{fmt.Sprintf("route %q: hop %q: instance %q has no port %q", name, raw, hop.Instance, hop.Port)})
+			problems = append(problems, referenceProblem("route %q: hop %q: instance %q has no port %q", name, raw, hop.Instance, hop.Port))
 		}
 	}
 	if r.origin != "" && len(r.hops) == 1 {
-		problems = append(problems, Problem{fmt.Sprintf("route %q: origin %q needs a listening hop after it", name, r.origin)})
+		problems = append(problems, referenceProblem("route %q: origin %q needs a listening hop after it", name, r.origin))
 	}
 	if r.syntax == nil {
 		for i := 0; i+1 < len(r.hops); i++ {
@@ -408,12 +471,12 @@ func (g *Graph) resolveRoute(name string, rawHops []string, problems []Problem) 
 	return problems
 }
 
-func (g *Graph) originAccessProblems() []Problem {
-	var problems []Problem
+func (g *Graph) originAccessProblems() []diag.Problem {
+	var problems []diag.Problem
 	for _, user := range slices.Sorted(maps.Keys(g.inv.Users)) {
 		for _, route := range g.inv.Users[user].Access {
 			if origin, ok := g.Origin(route); ok {
-				problems = append(problems, Problem{fmt.Sprintf("user %q: route %q belongs to origin %q and cannot be granted to users", user, route, origin)})
+				problems = append(problems, referenceProblem("user %q: route %q belongs to origin %q and cannot be granted to users", user, route, origin))
 			}
 		}
 	}
@@ -434,10 +497,10 @@ func (g *Graph) edgeError(name string, from, to Hop) error {
 	return nil
 }
 
-func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Problem) {
-	var problems []Problem
-	hop, err := g.parse(authored.To)
-	l := link{from: authored.From, to: hop, syntax: err}
+func (g *Graph) resolveLink(name, from, toRaw string) (link, []diag.Problem) {
+	var problems []diag.Problem
+	hop, err := ParseHop(toRaw)
+	l := link{from: from, to: hop, syntax: err}
 	_, fromExists := g.programPorts(l.from)
 	to, toExists := g.programPorts(hop.Instance)
 	switch {
@@ -454,39 +517,27 @@ func (g *Graph) resolveLink(name string, authored inventory.Link) (link, []Probl
 	}
 
 	if !fromExists {
-		problems = append(problems, Problem{fmt.Sprintf("link %q: from %q is not an authored instance", name, l.from)})
+		problems = append(problems, referenceProblem("link %q: from %q is not an authored instance", name, l.from))
 	}
 	if err != nil {
-		problems = append(problems, Problem{fmt.Sprintf("link %q: %s", name, err)})
+		problems = append(problems, referenceProblem("link %q: %s", name, err))
 		return l, problems
 	}
 	if !toExists {
-		problems = append(problems, Problem{fmt.Sprintf("link %q: to %q is not an authored instance", name, hop.Instance)})
+		problems = append(problems, referenceProblem("link %q: to %q is not an authored instance", name, hop.Instance))
 	} else if _, ok := to[hop.Port]; !ok {
-		problems = append(problems, Problem{fmt.Sprintf("link %q: %s has no port %q", name, hop.Instance, hop.Port)})
+		problems = append(problems, referenceProblem("link %q: %s has no port %q", name, hop.Instance, hop.Port))
 	}
 	return l, problems
 }
 
-func (g *Graph) resolveDials(instance string, dials map[string]string, problems []Problem) []Problem {
-	for _, name := range slices.Sorted(maps.Keys(dials)) {
-		result, issue := g.resolveDial(instance, name, dials[name])
-		if issue.Message != "" {
-			problems = append(problems, issue)
-			result.problem = len(problems)
-		}
-		g.dials[dialKey{instance, name}] = result
-	}
-	return problems
-}
-
-func (g *Graph) resolveDial(instance, name, raw string) (dial, Problem) {
-	hop, err := g.parse(raw)
+func (g *Graph) resolveDial(instance, name, raw string) (dial, diag.Problem) {
+	hop, err := ParseHop(raw)
 	if err != nil {
-		return dial{}, Problem{fmt.Sprintf("instance %q dials %q as %q, which is not [<node>/]<instance>:<port>", instance, name, raw)}
+		return dial{}, referenceProblem("instance %q dials %q as %q, which is not [<node>/]<instance>:<port>", instance, name, raw)
 	}
 	d := dial{hop: hop}
-	var problem Problem
+	var problem diag.Problem
 	to, ok := g.programPorts(hop.Instance)
 	_, d.exists = to[hop.Port]
 	switch {

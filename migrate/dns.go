@@ -30,15 +30,15 @@ func migrationDNSReview(rep *migrationReport, before, after engine.Loaded, oldID
 			if from := renamed[local]; from != "" {
 				local = from
 			}
-			reverse[inst.ID] = oldID + inventory.QualifiedSep + local
+			reverse[inst.ID] = inventory.QualifiedID(oldID, local)
 		}
 		for _, o := range node.Overrides {
 			local := inventory.LocalName(o.ID)
-			reverse[o.ID] = oldID + inventory.QualifiedSep + cmp.Or(renamed[local], local)
+			reverse[o.ID] = inventory.QualifiedID(oldID, cmp.Or(renamed[local], local))
 		}
-		for _, p := range node.Processes {
+		for _, p := range after.Resolved.Processes(node.ID) {
 			local := inventory.LocalName(p.ID)
-			reverse[p.ID] = oldID + inventory.QualifiedSep + cmp.Or(renamed[local], local)
+			reverse[p.ID] = inventory.QualifiedID(oldID, cmp.Or(renamed[local], local))
 		}
 	}
 	oldFacts := migrationDNSFacts(before, nil)
@@ -116,7 +116,7 @@ func migrationDNSFacts(l engine.Loaded, reverse map[string]string) map[string]mi
 		for _, override := range node.Overrides {
 			add(node.ID, override.ID, "", override.Ports)
 		}
-		for _, proc := range node.Processes {
+		for _, proc := range l.Resolved.Processes(node.ID) {
 			add(node.ID, proc.ID, proc.Service, proc.Ports)
 		}
 	}

@@ -12,12 +12,13 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // reportServiceReferences finds literal old facts in authored service and
 // node files. These are review candidates: the same string may be a comment,
 // a historical example, or a hostname which intentionally stays unchanged.
-func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, changes []Rename, instances []Rename, routes []Rename, hostChanges []HostChange) error {
+func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, processes []resolve.Process, changes []Rename, instances []Rename, routes []Rename, hostChanges []HostChange) error {
 	terms := map[string]bool{oldID: true}
 	for _, change := range changes {
 		if change.From != change.To {
@@ -76,7 +77,7 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 	for _, override := range oldNode.Overrides {
 		note(override.ID, override.Path)
 	}
-	for _, proc := range oldNode.Processes {
+	for _, proc := range processes {
 		note(proc.ID, proc.Path)
 	}
 	slices.Sort(rep.InstanceIDs)

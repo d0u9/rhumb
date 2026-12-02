@@ -1,12 +1,10 @@
 # Configuration: Links
 
-**Status: implemented, with open questions.** Steps 1 to 9 of [the
-implementation](#implementation) are in place; step 10, a link in
-`examples/conf`, waits for a program to be chosen, since an example renders a
-real one. [inventory.md](inventory.md) names the link in its model, its
-address table and rules 37 to 41, and points here for the rest. This page goes
-when the [open questions](#open-questions) are settled and its prose is folded
-in.
+**Status: implemented, with open questions.** `examples/conf` has no link
+yet: an example renders a real program, and none is chosen.
+[inventory.md](inventory.md) names the link in its model, its address table
+and rules 37 to 41, and points here for the rest. This page goes when the
+[open questions](#open-questions) are settled and its prose is folded in.
 
 ## Why it exists
 
@@ -251,12 +249,12 @@ server, however many link ports it listens on, so it belongs to the instance as
 its `self` and reaches the dialling end through `shared`. A forwarding service
 may not declare `self` today, which [is open](#open-questions).
 
-Today, whether a port authenticates is read from the service alone:
-`engine.ImpliedSecrets` and the renderer's `principalsFor` both check the
-service's top-level `auth`. On the xray manifest above that is `none`, so a
-derived grant alone would make no account secret and no account table for the
-link port. Both have to read the port's own declaration, which is a step of
-[the implementation](#implementation), not a consequence of deriving the grant.
+Whether a port authenticates is one fact, `derive.Model.PortAuthenticates`: a
+link's `to` port answers from the service's `link.to`, every other port from
+the service's top-level `auth`. `engine.ImpliedSecrets` and the renderer's
+`principalsFor` both ask it, so a link port that authenticates per principal
+gets account secrets and an account table even on a service whose own `auth`
+is `none`.
 
 **A port is a route's or a link's, never both.** The service's own `auth`,
 `forwards` and `self` describe the ports routes enter; `link.to` describes the
@@ -408,63 +406,6 @@ values or its template.
   third kind.
 - There are three layers, each using only the one beneath it.
 - An instance has one route role.
-
-## Implementation
-
-Each step is one commit that leaves a tree that builds and passes. Where a step
-derives anything, its tests come before its code. Whether two complete
-fixtures come before step 1 is [open](#open-questions).
-
-1. **`inventory`**: read `links.yaml` with the existing strict decoding and
-   broken-file reporting (`Load`, `decodeStrict`). An inventory without the file
-   stays valid. Parsing only.
-2. **`confgen`**: the `link` key, parsed strictly. `link.from` is checked as
-   `upstream` is, and `link.to.auth` as `auth` is. The forwarding restrictions
-   on the top-level `auth` stay as they are.
-3. **`derive`**: the model gains `Links`, each resolved like an edge, and one
-   grant per link under the existing grant identity and `dedupeGrants`. A
-   route edge riding a link keeps its logical `From` and records the link and
-   the far end as the instance that dials; `Address`, `Network` and
-   `Container` become what that instance uses, which until now was always
-   `From`, so every consumer of the three is audited. The model also derives
-   each link's mappings, deduplicated, with stable keys. Tests pin both routes
-   above, a far end that is `To` itself, the three same-node cases, two routes
-   sharing one mapping, and two candidate links being an error.
-4. **Host mappings**: `derive.Mappings` reads the instance that dials rather
-   than `From`. A link's `to` port publishes as an entrance does; an edge
-   riding a link asks for loopback or nothing, and publication stays the union
-   of every caller's need.
-5. **Secrets and accounts**: `engine.ImpliedSecrets` and `engine.SecretShape`, and the
-   renderer's `principalsFor`, read a link port's own `auth` instead of only
-   the service's. Tests: a per-principal link port on a forwarding service
-   gets account secrets and an account table, and renaming a link changes no
-   secret path.
-6. **Route selection**: `target.List` associates a route with the ends of the
-   links carrying its edges, not only with its hops, which is all
-   `routesContaining` reads today. Selecting one route still renders a shared
-   instance's whole configuration, with its other mappings. Test: an frpc
-   instance that is no route's hop is selected by `route:<name>`.
-7. **`validate`**: rules 37 to 41, reusing rules 13, 14 and 22 with the facts
-   links add rather than duplicating them. Rule 14's code comment still says
-   protocol is not modelled although the check uses `ProtocolOr()`; correct it
-   in passing.
-8. **Render context**: `links`, and `link` on `upstream` and `downstreams`
-   entries. A test pins that an inventory without links renders the same bytes
-   as before.
-9. **Topology and preview**: a link drawn between two nodes, with an edge
-   riding it drawn along it, so the picture does not show a home server being
-   dialled from outside. For each riding edge, preview shows the logical edge,
-   the link selected, which end opened it, and the instance and address that
-   actually dial. Adding a link changes existing edges without changing any
-   route, and this is where that becomes visible.
-10. **`examples/conf`** gains a link in the same commits, since its test
-    rejects a key no loader reads.
-11. **Docs**: inventory.md gains **link** in [the model](inventory.md#the-model),
-    the row in [choosing an address](inventory.md#choosing-an-address), the
-    rules and the boundaries. This page is deleted.
-
-Steps 1, 2 and 7 change no rendered byte. Step 3 is the middle, as derivation
-was for the inventory as a whole.
 
 ## Open questions
 

@@ -11,17 +11,15 @@ import (
 )
 
 func ruleServiceDials(c *checkContext) {
-	add := c.add
-	model := c.model
-	for _, issue := range model.ServiceDialProblems() {
-		add("%s", issue)
+	for _, issue := range c.model.ServiceDialProblems() {
+		c.add("%s", issue)
 	}
 }
 
 func ruleDialTargets(c *checkContext) {
 	for _, id := range c.nodeIDsInOrder {
 		node := c.nodeByID[id]
-		for inst := range node.Programs() {
+		for inst := range c.g.Programs(node) {
 			for _, issue := range dialIssues(c.g, c.model, *inst, node) {
 				c.add("%s", issue)
 			}

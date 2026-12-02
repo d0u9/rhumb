@@ -1,7 +1,8 @@
 # Fixture: reverse exit
 
-**Status: proposal**, part of [links.md](../../links.md). Nothing loads this
-directory; `links.yaml` and the `link` manifest key are not implemented.
+Part of [links.md](../../links.md). The golden tests load this directory and
+its variants: `conf/` is the root, and each `variants/<name>/conf/` is one
+change to it.
 
 ## The arrangement
 

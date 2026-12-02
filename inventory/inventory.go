@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -22,6 +21,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/diag"
 )
 
 // NodesDir is the generator root's subdirectory holding one file per node.
@@ -524,10 +525,9 @@ type Node struct {
 	Instances []Instance `yaml:"-"`
 	// Overrides pin an instance derived for this node.
 	Overrides []Override `yaml:"-"`
-	// ProcessDecls is the authored programs and Processes holds their
-	// normalized runtime details and member IDs.
+	// ProcessDecls is the authored programs. Their runtime and members are
+	// resolved by resolve.Graph.Processes.
 	ProcessDecls map[string]ProcessDecl `yaml:"processes"`
-	Processes    []Process              `yaml:"-"`
 	// Credential names which of its owner's credentials this device uses.
 	// Empty means DefaultCredential. Two devices naming the same one hold
 	// the same secret — one password across a laptop and a phone is a thing
@@ -748,7 +748,7 @@ type Root struct {
 	Names map[string]string
 
 	// Problems holds file and host resolution diagnostics in report order.
-	Problems []Problem
+	Problems []diag.Problem
 }
 
 // Load parses a generator root's inventory. A missing nodes/ directory or a
@@ -831,7 +831,7 @@ func Load(root string) (*Root, error) {
 	rt.addFileProblem(RoutesFilename, brokenRoutes)
 	rt.addFileProblem(LinksFilename, brokenLinks)
 	rt.addFileProblem(NetworksFilename, brokenNetworks)
-	rt.ResolveHosts()
+	rt.normalize()
 
 	return rt, nil
 }
@@ -884,7 +884,6 @@ func loadNodes(root string) ([]Node, error) {
 		node.Group = group
 		splitOverrides(&node)
 		qualifyInstances(&node)
-		addProcesses(&node)
 		nodes = append(nodes, node)
 	}
 	for _, entry := range entries {
@@ -1084,7 +1083,7 @@ func loadRoutes(root string) (map[string]Route, string, error) {
 		}
 		for name, r := range group {
 			r.Scope = key
-			routes[key+QualifiedSep+name] = r
+			routes[QualifiedID(key, name)] = r
 		}
 	}
 	return routes, "", nil
@@ -1182,6 +1181,10 @@ func decodeStrictKind(data []byte, v any, kind yaml.Kind) error {
 // QualifiedSep separates a node from an instance name in an instance's ID.
 const QualifiedSep = "/"
 
+// QualifiedID is local's ID within scope: an instance, override or process
+// on a node, or a route in its scope. It is the one way such an ID is made.
+func QualifiedID(scope, local string) string { return scope + QualifiedSep + local }
+
 // Override pins the bind, ports and values of an instance derived for
 // a client node. It is written under `instances:` without a `service`.
 type Override struct {
@@ -1202,6 +1205,9 @@ func (o Override) Pinned() Program {
 	return Program{Name: o.Name, ID: o.ID, Path: o.Path, Bind: o.Bind, Ports: o.Ports, Values: o.Values}
 }
 
+// HasService reports whether the declaration names a service.
+func (d ProcessDecl) HasService() bool { return d.Service != "" }
+
 // ProcessDecl is the authored configuration for a program shared by members.
 type ProcessDecl struct {
 	Service string              `yaml:"service"`
@@ -1210,37 +1216,8 @@ type ProcessDecl struct {
 	Self    map[string][]string `yaml:"self"`
 }
 
-// Process is a shared runtime and its member instance IDs.
-type Process struct {
-	Program `yaml:"-"`
-	Members []string `yaml:"-"`
-}
-
-// HasMembers reports whether the process has any authored members.
-func (p Process) HasMembers() bool { return len(p.Members) > 0 }
-
 // ProcessName reports the declared membership, when present.
 func (i Instance) ProcessName() (string, bool) { return i.Process, i.Process != "" }
-
-// HasService reports whether the process declaration names a service.
-func (p Process) HasService() bool { return p.Service != "" }
-
-// Programs yields the runtime data of authored instances, followed by
-// processes with a service, in inventory order.
-func (n Node) Programs() iter.Seq[*Program] {
-	return func(yield func(*Program) bool) {
-		for i := range n.Instances {
-			if !yield(&n.Instances[i].Program) {
-				return
-			}
-		}
-		for i := range n.Processes {
-			if p := &n.Processes[i]; p.HasService() && !yield(&p.Program) {
-				return
-			}
-		}
-	}
-}
 
 // HasProcess reports whether name names a declared process on this node.
 func (n Node) HasProcess(name string) bool {
@@ -1260,7 +1237,7 @@ func splitOverrides(node *Node) {
 			Bind: inst.Bind, Ports: inst.Ports, Values: inst.Values, Unpinned: unpinned(inst),
 		}
 		if node.Broken == "" {
-			o.ID = node.ID + QualifiedSep + inst.Name
+			o.ID = QualifiedID(node.ID, inst.Name)
 		}
 		node.Overrides = append(node.Overrides, o)
 	}
@@ -1286,44 +1263,19 @@ func unpinned(inst Instance) []string {
 	return keys
 }
 
-// addProcesses builds the runtime of each declared process. Its ports are its
-// members', which a process keeps distinct; what runs it, the container
-// networks it joins and its bind are its first member's, which validate
-// requires every member to share. It retains declarations without members
-// so validation can report them.
-func addProcesses(node *Node) {
-	if node.Broken != "" || len(node.ProcessDecls) == 0 {
-		return
-	}
-	names := slices.Sorted(maps.Keys(node.ProcessDecls))
-	for _, name := range names {
-		decl := node.ProcessDecls[name]
-		proc := Process{Program: Program{
-			Name: name, ID: node.ID + QualifiedSep + name, Service: decl.Service,
-			Values: decl.Values, Deploy: decl.Deploy, Self: decl.Self, Path: node.Path, Ports: Ports{},
-		}}
-		for _, inst := range node.Instances {
-			if inst.Process != name {
-				continue
-			}
-			if len(proc.Members) == 0 {
-				proc.Runtime, proc.Containers, proc.Bind = inst.Runtime, inst.Containers, inst.Bind
-			}
-			proc.Members = append(proc.Members, inst.ID)
-			for port, p := range inst.Ports {
-				// The name a port is published at stays its member's: the
-				// process holds the number, not a second claim on the name.
-				p.Published, p.Self = "", nil
-				if _, taken := proc.Ports[port]; !taken {
-					proc.Ports[port] = p
-				}
-			}
-		}
-		if proc.Runtime == "" {
-			proc.Runtime = node.Runtime
-		}
-		node.Processes = append(node.Processes, proc)
-	}
+// normalize computes, from what the files say, the forms Load adds to them:
+// each node's networks and reaches from hosts.yaml with their problems. It
+// replaces what it computed before, so the result depends only on the
+// authored fields.
+func (r *Root) normalize() { r.resolveHosts() }
+
+// Normalized is a deep copy of r with the forms Load computes computed
+// again. A caller that edited the authored fields of its own copy asks for
+// this rather than writing computed fields itself.
+func (r *Root) Normalized() *Root {
+	c := r.Clone()
+	c.normalize()
+	return c
 }
 
 // LocalName is the part of an instance ID after its node: what the instance
@@ -1357,7 +1309,7 @@ func qualifyInstances(node *Node) {
 	}
 	for i := range node.Instances {
 		inst := &node.Instances[i]
-		inst.ID = node.ID + QualifiedSep + inst.Name
+		inst.ID = QualifiedID(node.ID, inst.Name)
 		// What runs the process, which container network it joins and
 		// what it binds follow from the node unless the instance says
 		// otherwise. Inside a container the only bind that is reachable at
@@ -1379,7 +1331,7 @@ func qualifyInstances(node *Node) {
 		dials := make(map[string]string, len(inst.Dials))
 		for name, raw := range inst.Dials {
 			if !strings.Contains(raw, QualifiedSep) {
-				raw = node.ID + QualifiedSep + raw
+				raw = QualifiedID(node.ID, raw)
 			}
 			dials[name] = raw
 		}

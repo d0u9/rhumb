@@ -2,6 +2,7 @@ package validate
 
 import (
 	"cmp"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -17,77 +18,71 @@ func ruleContainerNetworks(c *checkContext) {
 }
 
 func checkContainerDeclarations(c *checkContext) {
-	add := c.add
-	nodeIDsInOrder := c.nodeIDsInOrder
-	nodeByID := c.nodeByID
-	for _, nodeID := range nodeIDsInOrder {
-		n := nodeByID[nodeID]
+	for _, nodeID := range c.nodeIDsInOrder {
+		n := c.nodeByID[nodeID]
 		seen := map[string]bool{}
 		var prefixes []netip.Prefix
 		var names []string
-		for _, c := range n.Containers {
-			if c.Name == "" {
-				add("node %q: a container network has no name", n.ID)
+		for _, network := range n.Containers {
+			if network.Name == "" {
+				c.add("node %q: a container network has no name", n.ID)
 				continue
 			}
-			if seen[c.Name] {
-				add("node %q: container network %q is listed twice", n.ID, c.Name)
+			if seen[network.Name] {
+				c.add("node %q: container network %q is listed twice", n.ID, network.Name)
 			}
-			seen[c.Name] = true
-			prefix, err := netip.ParsePrefix(c.Subnet)
+			seen[network.Name] = true
+			prefix, err := netip.ParsePrefix(network.Subnet)
 			if err != nil {
-				add("node %q: container network %q: subnet %q is not a CIDR prefix", n.ID, c.Name, c.Subnet)
+				c.add("node %q: container network %q: subnet %q is not a CIDR prefix", n.ID, network.Name, network.Subnet)
 				continue
 			}
-			if c.Gateway != "" {
-				if gw, err := netip.ParseAddr(c.Gateway); err != nil || !prefix.Contains(gw) {
-					add("node %q: container network %q: gateway %q is not an address inside %s", n.ID, c.Name, c.Gateway, c.Subnet)
+			if network.Gateway != "" {
+				if gw, err := netip.ParseAddr(network.Gateway); err != nil || !prefix.Contains(gw) {
+					c.add("node %q: container network %q: gateway %q is not an address inside %s", n.ID, network.Name, network.Gateway, network.Subnet)
 				}
 			}
 			for i, other := range prefixes {
 				if other.Overlaps(prefix) {
-					add("node %q: container networks %q and %q overlap: %s and %s", n.ID, names[i], c.Name, other, prefix)
+					c.add("node %q: container networks %q and %q overlap: %s and %s", n.ID, names[i], network.Name, other, prefix)
 				}
 			}
 			prefixes = append(prefixes, prefix)
-			names = append(names, c.Name)
+			names = append(names, network.Name)
 		}
 	}
 }
 
 func checkContainerMembership(c *checkContext) {
-	add := c.add
-	realIDs := c.realIDs
-	nodeByID := c.nodeByID
-	g := c.g
+	c.reportUnresolved(resolve.TargetContainerNetwork, func(r resolve.Ref) string {
+		return fmt.Sprintf("%s joins container network %q, which node %q does not list in `containers`", r.Owner, r.Value, r.Scope)
+	}, "Program.Containers")
 	held := map[[3]string][]string{}
-	for _, id := range realIDs {
-		inst, instanceNode, ok := g.Instance(id, resolve.SkipBroken)
+	for _, id := range c.realIDs {
+		inst, instanceNode, ok := c.g.Instance(id, resolve.SkipBroken)
 		if !ok {
 			continue // A process copies its members' container facts.
 		}
 		if !inst.Containerised() {
 			if len(inst.Containers) > 0 {
-				add("instance %q runs as a %s process and names container networks %s: only a container joins one",
+				c.add("instance %q runs as a %s process and names container networks %s: only a container joins one",
 					id, inventory.RuntimeHost, strings.Join(inst.ContainerNames(), ", "))
 			}
 			continue
 		}
 		if inst.Bind != "" && inst.Bind != inventory.ContainerBind {
-			add("instance %q runs in a container and binds %q: inside a container only %q is reachable, and what the host publishes is derived from the edges into it",
+			c.add("instance %q runs in a container and binds %q: inside a container only %q is reachable, and what the host publishes is derived from the edges into it",
 				id, inst.Bind, inventory.ContainerBind)
 		}
-		node := nodeByID[instanceNode.ID]
+		node := c.nodeByID[instanceNode.ID]
 		byName := map[string]inventory.ContainerNetwork{}
-		for _, c := range node.Containers {
-			byName[c.Name] = c
+		for _, network := range node.Containers {
+			byName[network.Name] = network
 		}
 		for _, name := range inst.ContainerNames() {
-			c, ok := byName[name]
+			network, ok := byName[name]
 			if !ok {
-				add("instance %q joins container network %q, which node %q does not list in `containers`",
-					id, name, instanceNode.ID)
-				continue
+				continue // reported by reportUnresolved.
 			}
 			address := inst.Containers[name]
 			if address == "" {
@@ -95,18 +90,18 @@ func checkContainerMembership(c *checkContext) {
 			}
 			a, err := netip.ParseAddr(address)
 			if err != nil {
-				add("instance %q: address %q on container network %q is not an IP address", id, address, name)
+				c.add("instance %q: address %q on container network %q is not an IP address", id, address, name)
 				continue
 			}
-			if prefix, err := netip.ParsePrefix(c.Subnet); err == nil && !prefix.Contains(a) {
-				add("instance %q: address %s on container network %q is outside its subnet %s", id, address, name, c.Subnet)
+			if prefix, err := netip.ParsePrefix(network.Subnet); err == nil && !prefix.Contains(a) {
+				c.add("instance %q: address %s on container network %q is outside its subnet %s", id, address, name, network.Subnet)
 			}
-			if c.Gateway != "" && canonicalAddress(c.Gateway) == canonicalAddress(address) {
-				add("instance %q: address %s on container network %q is the network's gateway", id, address, name)
+			if network.Gateway != "" && canonicalAddress(network.Gateway) == canonicalAddress(address) {
+				c.add("instance %q: address %s on container network %q is the network's gateway", id, address, name)
 			}
 			owner := id
 			if node.HasProcess(inst.Process) {
-				owner = instanceNode.ID + inventory.QualifiedSep + inst.Process
+				owner = inventory.QualifiedID(instanceNode.ID, inst.Process)
 			}
 			key := [3]string{instanceNode.ID, name, canonicalAddress(address)}
 			owners := held[key]
@@ -114,7 +109,7 @@ func checkContainerMembership(c *checkContext) {
 				continue
 			}
 			if len(owners) > 0 {
-				add("instances %q and %q both hold %s on container network %q", owners[0], owner, address, name)
+				c.add("instances %q and %q both hold %s on container network %q", owners[0], owner, address, name)
 			}
 			held[key] = append(owners, owner)
 		}
@@ -122,10 +117,9 @@ func checkContainerMembership(c *checkContext) {
 }
 
 func (c *checkContext) checkNetworkPrefixes() map[string]netip.Prefix {
-	inv := c.inv
 	prefixes := map[string]netip.Prefix{}
-	for _, name := range inv.Networks {
-		n := inv.NetworkInfo[name]
+	for _, name := range c.inv.Networks {
+		n := c.inv.NetworkInfo[name]
 		if n.Subnet == "" {
 			if n.Gateway != "" {
 				c.add("network %q has a gateway but no subnet", name)
@@ -151,12 +145,11 @@ func (c *checkContext) checkNetworkPrefixes() map[string]netip.Prefix {
 type member struct{ id, owner, network, address, mac string }
 
 func (c *checkContext) checkNetworkMembers(prefixes map[string]netip.Prefix) {
-	inv := c.inv
 	var members []member
-	for _, m := range inv.NetworkMembers() {
+	for _, m := range c.inv.NetworkMembers() {
 		id := "host " + strconv.Quote(m.Host) + " interface " + strconv.Quote(m.Interface) + " address " + strconv.Quote(m.AddressID)
 		owner := m.Host + "/" + m.Interface
-		if !slices.Contains(inv.Networks, m.Network) && m.Network != inv.Universal {
+		if !slices.Contains(c.inv.Networks, m.Network) && m.Network != c.inv.Universal {
 			c.add("%s names network %q, which networks.yaml does not declare", id, m.Network)
 		}
 		addr := m.Address

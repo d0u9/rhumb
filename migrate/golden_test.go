@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/d0u9/rhumb/cli"
 	"github.com/d0u9/rhumb/engine"
@@ -127,7 +129,7 @@ func migrationGoldenRoot(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived) {
+	for _, p := range engine.ImpliedSecrets(l.Derived) {
 		file := filepath.Join(secrets, p.String())
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
@@ -189,5 +191,125 @@ func TestApplyConfirmsThePreparedPreview(t *testing.T) {
 	}
 	if !confirmed || before != after || !strings.Contains(out.String(), "Migration cancelled; no files changed.") {
 		t.Fatal("declining the typed plan changed inventory or skipped confirmation")
+	}
+}
+
+func TestMigrationNodeRenameCanChangeOrder(t *testing.T) {
+	root, secrets := migrationGoldenRoot(t)
+	o := migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{From: "node-2", To: "node-0"}, Confirm: func(string) (bool, error) { return true, nil }}
+	if err := migrate.Apply(io.Discard, o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "nodes", "node-0.yaml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationRejectsRepeatedRouteTargetInPreviewAndApply(t *testing.T) {
+	o := migrate.Options{Routes: []migrate.Rename{{From: "example-a", To: "example-c"}, {From: "example-b", To: "example-c"}}}
+	for _, run := range []func() error{
+		func() error { return migrate.Snapshot(io.Discard, o, nil) },
+		func() error { return migrate.Apply(io.Discard, o) },
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), `route: destination "example-c" given more than once`) {
+			t.Fatalf("want duplicate route refusal, got %v", err)
+		}
+	}
+}
+
+func TestMigrationRefusesMalformedPublishedAndHostEdits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		o    migrate.Options
+		want string
+	}{
+		"published twice": {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "a.example.com"}, {"node-1/app", "web", "b.example.com"}}}, `published: port "node-1/app:web" given more than once`},
+		"published path":  {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "a.example.com/x"}}}, "published:"},
+		"host fields":     {migrate.Options{Hosts: []migrate.HostChange{{Kind: "mac", Interface: "lan", Address: "primary", From: "a", To: "b"}}}, "names the wrong fields"},
+		"host kind":       {migrate.Options{Hosts: []migrate.HostChange{{Kind: "gateway", Network: "lan", From: "a", To: "b"}}}, `unknown host edit kind "gateway"`},
+		"host twice": {migrate.Options{Hosts: []migrate.HostChange{
+			{Kind: "ip", Interface: "lan", Address: "primary", From: "192.0.2.1", To: "192.0.2.2"},
+			{Kind: "ip", Interface: "lan", Address: "primary", From: "192.0.2.1", To: "192.0.2.3"},
+		}}, "given more than once"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, run := range []func() error{
+				func() error { return migrate.Snapshot(io.Discard, tc.o, nil) },
+				func() error { return migrate.Apply(io.Discard, tc.o) },
+			} {
+				if err := run(); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("want %q, got %v", tc.want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestMigrationCopiesPreviousCredentialWithRotationTime(t *testing.T) {
+	root, secrets := migrationGoldenRoot(t)
+	old := filepath.Join(secrets, "node-1/example-server/main/alice/default.previous")
+	next := filepath.Join(secrets, "node-0/example-server/main/alice/default.previous")
+	if err := os.WriteFile(old, []byte("synthetic previous"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(old, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	o := migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{From: "node-1", To: "node-0"}, Confirm: func(string) (bool, error) { return true, nil }}
+	if err := migrate.Apply(io.Discard, o); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(next)
+	if err != nil || string(data) != "synthetic previous" {
+		t.Fatalf("previous credential copy: %v", err)
+	}
+	info, err := os.Stat(next)
+	if err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("rotation time was not kept: %v", err)
+	}
+}
+
+func TestTypedMigrationRejectsQualifiedInstanceDestination(t *testing.T) {
+	o := migrate.Options{Instances: []migrate.Rename{{From: "example-app", To: "extra/example-app"}}}
+	if err := migrate.Apply(io.Discard, o); err == nil || !strings.Contains(err.Error(), `instance: destination "extra/example-app": want a plain instance ID`) {
+		t.Fatalf("want plain instance ID refusal, got %v", err)
+	}
+}
+
+func TestMigrationCombinesNodeAndScopedRouteRename(t *testing.T) {
+	root, secrets := migrationGoldenRoot(t)
+	if err := os.Remove(filepath.Join(root, "users.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "routes.yaml"), []byte("routes:\n  node-1:\n    example-route:\n      hops: [node-1/example-server:main]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{From: "node-1", To: "node-0"}, Routes: []migrate.Rename{{From: "node-1/example-route", To: "example-next"}}, Confirm: func(string) (bool, error) { return true, nil }}
+	for range 2 {
+		if err := migrate.Apply(io.Discard, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := engine.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l.Inv.Routes["node-0/example-next"]; !ok {
+		t.Fatalf("route destinations: %v", l.Inv.Routes)
+	}
+}
+
+func TestMigrationRefusesDestinationOnlyPrevious(t *testing.T) {
+	root, secrets := migrationGoldenRoot(t)
+	next := filepath.Join(secrets, "node-0/example-server/main/alice/default.previous")
+	if err := os.MkdirAll(filepath.Dir(next), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(next, []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := migrate.Options{Root: root, Secrets: secrets, Node: migrate.Rename{From: "node-1", To: "node-0"}}
+	if err := migrate.Apply(io.Discard, o); err == nil || !strings.Contains(err.Error(), "has no source") {
+		t.Fatalf("expected unmatched rotation file refusal, got %v", err)
 	}
 }

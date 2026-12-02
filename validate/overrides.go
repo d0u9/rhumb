@@ -7,27 +7,22 @@ import (
 )
 
 func ruleOverrides(c *checkContext) {
-	add := c.add
-	derivedByID := c.derivedByID
-	overridesByNode := c.overridesByNode
-	nodeIDsInOrder := c.nodeIDsInOrder
-	nodeByID := c.nodeByID
 	checkOverride := func(nodeID, id string) {
-		for _, ci := range derivedByID[inventory.LocalName(id)] {
+		for _, ci := range c.derivedByID[inventory.LocalName(id)] {
 			if ci.Node == nodeID {
 				return
 			}
 		}
-		add("node %q: instance %q overrides nothing this node derives (check the route name)", nodeID, id)
+		c.add("node %q: instance %q overrides nothing this node derives (check the route name)", nodeID, id)
 	}
-	for _, nodeID := range nodeIDsInOrder {
-		for _, o := range overridesByNode[nodeID] {
+	for _, nodeID := range c.nodeIDsInOrder {
+		for _, o := range c.overridesByNode[nodeID] {
 			checkOverride(nodeID, o.ID)
 			if len(o.Unpinned) > 0 {
-				add("node %q: override %q sets %s; an override may only set bind, ports and values", nodeID, o.ID, strings.Join(o.Unpinned, ", "))
+				c.add("node %q: override %q sets %s; an override may only set bind, ports and values", nodeID, o.ID, strings.Join(o.Unpinned, ", "))
 			}
 		}
-		for _, p := range nodeByID[nodeID].Processes {
+		for _, p := range c.g.Processes(nodeID) {
 			if !p.HasService() {
 				checkOverride(nodeID, p.ID)
 			}
@@ -36,13 +31,13 @@ func ruleOverrides(c *checkContext) {
 	// An instance on an owned node that sets service or role is not a valid
 	// override either — it is neither a real instance (those only exist on
 	// unowned, service-hosting nodes by convention) nor a bare override.
-	for _, nodeID := range nodeIDsInOrder {
-		n := nodeByID[nodeID]
+	for _, nodeID := range c.nodeIDsInOrder {
+		n := c.nodeByID[nodeID]
 		if n.Owner == "" {
 			continue
 		}
-		for inst := range n.Programs() {
-			add("node %q: instance %q sets service or role; an override may only set ports and bind", nodeID, inst.ID)
+		for inst := range c.g.Programs(n) {
+			c.add("node %q: instance %q sets service or role; an override may only set ports and bind", nodeID, inst.ID)
 		}
 	}
 }

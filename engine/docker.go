@@ -106,9 +106,7 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 	if err != nil {
 		return composeSettings{}, err
 	}
-	spec := renderSpec{program: &inst, node: node, nodeID: node.ID, serviceName: inst.Service,
-		defaults: confgen.DefaultsDocument}
-	input, err := m.deploymentInput(instance, spec, composeTemplate, defaults)
+	input, err := m.deploymentInput(inst, node, composeTemplate, confgen.DefaultsDocument, defaults)
 	if err != nil {
 		return composeSettings{}, err
 	}

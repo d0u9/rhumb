@@ -372,7 +372,7 @@ func (m *Model) deriveRouteEdges(links linkEnds, terminals map[string][]resolve.
 // exportOverride finds a pinned export on its owning node. Direct inventory
 // callers can supply local IDs, whereas inventory.Load qualifies them.
 func exportOverride(g *resolve.Graph, node, id string) *inventory.Override {
-	override, owner, ok := g.Override(node+inventory.QualifiedSep+id, resolve.SkipBroken)
+	override, owner, ok := g.Override(inventory.QualifiedID(node, id), resolve.SkipBroken)
 	if !ok {
 		override, owner, ok = g.Override(id, resolve.SkipBroken)
 	}

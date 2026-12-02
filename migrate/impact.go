@@ -22,37 +22,53 @@ type migrationTargetWork struct {
 	Files   []engine.File
 }
 
-// migrationSecretSource reads a renamed node's secrets under the old ID
-// until apply moves them.
+// migrationSecretSource reads the target inventory's secrets where they
+// are before apply moves them: every path the old inventory implies is read
+// at the place the same rename that apply performs takes it from.
 type migrationSecretSource struct {
-	source       engine.SecretSource
-	oldID, newID string
+	source    engine.SecretSource
+	paths     map[secretstore.Path]secretstore.Path
+	instances map[string]string
+}
+
+func newMigrationSecretSource(source engine.SecretSource, before engine.Loaded, o Options) migrationSecretSource {
+	rename := newMigrationSecretRename(before, o)
+	s := migrationSecretSource{source: source, paths: map[secretstore.Path]secretstore.Path{}, instances: map[string]string{}}
+	for _, old := range engine.ImpliedSecrets(before.Derived) {
+		s.paths[rename.path(old)] = old
+	}
+	for _, n := range before.Inv.Nodes {
+		for inst := range before.Resolved.Programs(n) {
+			s.instances[rename.instance(inst.ID)] = inst.ID
+		}
+	}
+	return s
+}
+
+func (s migrationSecretSource) stored(p secretstore.Path) secretstore.Path {
+	if old, ok := s.paths[p]; ok {
+		return old
+	}
+	p.Instance = cmp.Or(s.instances[p.Instance], p.Instance)
+	return p
 }
 
 func (s migrationSecretSource) Value(p secretstore.Path) (string, error) {
-	p.Instance = s.storedInstance(p.Instance)
-	return s.source.Value(p)
+	return s.source.Value(s.stored(p))
 }
 
 func (s migrationSecretSource) Previous(p secretstore.Path) (string, bool, error) {
-	p.Instance = s.storedInstance(p.Instance)
-	return s.source.Previous(p)
+	return s.source.Previous(s.stored(p))
 }
 
 func (s migrationSecretSource) Self(instance string) (map[string]any, error) {
-	return s.source.Self(s.storedInstance(instance))
-}
-
-func (s migrationSecretSource) storedInstance(id string) string {
-	if rest, ok := strings.CutPrefix(id, s.newID+inventory.QualifiedSep); s.oldID != s.newID && ok {
-		return s.oldID + inventory.QualifiedSep + rest
-	}
-	return id
+	return s.source.Self(cmp.Or(s.instances[instance], instance))
 }
 
 // compareMigrationTargets uses the export renderer on each side. A failed
 // render is reported as unknown, never mistaken for an unchanged target.
-func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, root, secrets, oldID, newID string) []migrationTargetWork {
+func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, o Options) []migrationTargetWork {
+	root, secrets, oldID, newID := o.Root, o.Secrets, o.Node.From, o.Node.To
 	oldTargets := migrationTargets(before, oldID, newID)
 	newTargets := migrationTargets(after, newID, newID)
 	keys := slices.Sorted(maps.Keys(oldTargets))
@@ -69,7 +85,7 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 		secretProblem: missingMigrationSecret(before, after, secrets),
 	}
 	if source != nil {
-		c.new.Secrets = migrationSecretSource{source: source, oldID: oldID, newID: newID}
+		c.new.Secrets = newMigrationSecretSource(source, before, o)
 	}
 	workDetails := []migrationTargetWork{}
 	for _, key := range keys {
@@ -144,7 +160,7 @@ func (c migrationTargetComparison) compare(old target.Target, hadOld bool, newTa
 }
 
 func missingMigrationSecret(before, after engine.Loaded, secrets string) string {
-	paths := append(engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived), engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)...)
+	paths := append(engine.ImpliedSecrets(before.Derived), engine.ImpliedSecrets(after.Derived)...)
 	if len(paths) == 0 {
 		return ""
 	}
@@ -164,7 +180,7 @@ func migrationTargetKey(t target.Target, oldID, newID string) string {
 	}
 	instance := t.Instance
 	if rest, ok := strings.CutPrefix(instance, oldID+inventory.QualifiedSep); oldID != newID && ok {
-		instance = newID + inventory.QualifiedSep + rest
+		instance = inventory.QualifiedID(newID, rest)
 	} else if rest, ok := strings.CutPrefix(instance, oldID+"-"); oldID != newID && ok {
 		instance = newID + "-" + rest
 	}
@@ -247,8 +263,8 @@ func exportOutputName(path string) string {
 }
 
 func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) {
-	oldPaths := engine.ImpliedSecrets(before.Inv, before.Manifests, before.Derived)
-	newPaths := engine.ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
+	oldPaths := engine.ImpliedSecrets(before.Derived)
+	newPaths := engine.ImpliedSecrets(after.Derived)
 	oldSet, newSet := map[string]bool{}, map[string]bool{}
 	for _, path := range oldPaths {
 		oldSet[path.String()] = true

@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestResolvePackageDependencies(t *testing.T) {
 	}
 	for _, dep := range strings.Fields(string(out)) {
 		name, local := strings.CutPrefix(dep, "github.com/d0u9/rhumb/")
-		if local && name != "resolve" && name != "inventory" {
+		if local && name != "resolve" && name != "inventory" && name != "diag" {
 			t.Errorf("resolve depends on %s", dep)
 		}
 	}
@@ -66,5 +67,18 @@ func TestResolveKeepsValidationAndLoadDiagnostics(t *testing.T) {
 	if got := g.DialProblem("host-a/example-service", "example-target").Message; got !=
 		`instance "host-a/example-service" dials "example-target" at instance "host-b/example-missing", which does not exist` {
 		t.Fatalf("dial report = %q", got)
+	}
+}
+
+// routes.yaml writes a scoped route nested under its scope,
+// `routes: {node-1: {example-route: ...}}`, so the scope is the mapping key
+// at routes.node-1.
+func TestRouteScopeReferenceIsTheScopeKey(t *testing.T) {
+	const name = "node-1/example-route"
+	inv := &inventory.Root{Routes: map[string]inventory.Route{name: {Scope: "node-1"}}}
+	var refs []Ref
+	References(inv, "Route.Scope", func(r Ref) { refs = append(refs, r) })
+	if len(refs) != 1 || !refs[0].Key || refs[0].Value != "node-1" || !slices.Equal(refs[0].Path, []string{"routes", "node-1"}) {
+		t.Fatalf("route scope reference = %+v", refs)
 	}
 }

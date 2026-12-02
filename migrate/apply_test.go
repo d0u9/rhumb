@@ -14,7 +14,6 @@ import (
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestMigrationSecretCopyRetriesAfterPartialFailure(t *testing.T) {
@@ -54,15 +53,15 @@ func TestMigrationSecretCopyRetriesAfterPartialFailure(t *testing.T) {
 func TestMigrationApplyRestoresAfterSecondReplacementFails(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	var before, after engine.Loaded
-	var changes []resolve.Change
-	err := plan(io.Discard, Options{Root: root, Secrets: secrets, Node: Rename{"srv", "srv08"}, Networks: []Rename{{"internet", "wan"}}, Hosts: []HostChange{{Kind: "endpoint", Network: "internet", From: "203.0.113.10", To: "203.0.113.8"}}}, false, func(old, next engine.Loaded, renamed []resolve.Change) bool {
-		before, after, changes = old, next, renamed
+	var edit plannedEdit
+	err := plan(io.Discard, Options{Root: root, Secrets: secrets, Node: Rename{"srv", "srv08"}, Networks: []Rename{{"internet", "wan"}}, Hosts: []HostChange{{Kind: "endpoint", Network: "internet", From: "203.0.113.10", To: "203.0.113.8"}}}, false, func(old, next engine.Loaded, e plannedEdit) bool {
+		before, after, edit = old, next, e
 		return true
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	edits, err := buildMigrationEdits(root, before, after, changes, nil)
+	edits, err := buildMigrationEdits(root, before, after, edit.changes, edit.routes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,15 +93,15 @@ func TestMigrationApplyRestoresAfterSecondReplacementFails(t *testing.T) {
 func TestMigrationApplyRestoresAfterPostWriteMismatch(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	var before, after engine.Loaded
-	var changes []resolve.Change
-	err := plan(io.Discard, Options{Root: root, Secrets: secrets, Node: Rename{"srv", "srv08"}}, false, func(old, next engine.Loaded, renamed []resolve.Change) bool {
-		before, after, changes = old, next, renamed
+	var edit plannedEdit
+	err := plan(io.Discard, Options{Root: root, Secrets: secrets, Node: Rename{"srv", "srv08"}}, false, func(old, next engine.Loaded, e plannedEdit) bool {
+		before, after, edit = old, next, e
 		return true
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	edits, err := buildMigrationEdits(root, before, after, changes, nil)
+	edits, err := buildMigrationEdits(root, before, after, edit.changes, edit.routes)
 	if err != nil {
 		t.Fatal(err)
 	}

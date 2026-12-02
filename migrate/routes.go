@@ -15,6 +15,7 @@ func renameMigrationRoutes(inv *inventory.Root, changes []Rename) (map[string][]
 		return refs, nil, nil
 	}
 	byName := map[string]string{}
+	destinations := map[string]bool{}
 	for _, change := range changes {
 		if _, ok := inv.Routes[change.From]; !ok {
 			return nil, nil, fmt.Errorf("route %q does not exist", change.From)
@@ -22,8 +23,12 @@ func renameMigrationRoutes(inv *inventory.Root, changes []Rename) (map[string][]
 		if _, ok := inv.Routes[change.To]; ok {
 			return nil, nil, fmt.Errorf("route %q already exists", change.To)
 		}
+		if destinations[change.To] {
+			return nil, nil, fmt.Errorf("route destination %q given more than once", change.To)
+		}
+		destinations[change.To] = true
 		byName[change.From] = change.To
-		refs[change.From] = append(refs[change.From], "routes.yaml: routes."+change.From)
+		refs[change.From] = append(refs[change.From], inventory.RoutesFilename+": "+inventory.YAMLKey("routesFile.Routes")+"."+change.From)
 	}
 	renamed := resolve.Rename(inv, resolve.TargetRouteOrSet, byName)
 	for _, c := range renamed {
@@ -47,7 +52,7 @@ func renameMigrationRoutes(inv *inventory.Root, changes []Rename) (map[string][]
 func (c Rename) Target() string {
 	if !strings.Contains(c.To, inventory.QualifiedSep) {
 		if scope, _ := inventory.RouteScope(c.From); scope != "" {
-			return scope + inventory.QualifiedSep + c.To
+			return inventory.QualifiedID(scope, c.To)
 		}
 	}
 	return c.To

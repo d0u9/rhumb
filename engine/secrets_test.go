@@ -59,7 +59,7 @@ func TestImpliedPaths_OnePerPrincipalGrant(t *testing.T) {
 	inv, manifests := testInventory()
 	model := mustDerive(t, inv, manifests)
 
-	paths := ImpliedSecrets(inv, manifests, model)
+	paths := ImpliedSecrets(model)
 	if len(paths) != 1 {
 		t.Fatalf("ImpliedPaths = %+v, want 1", paths)
 	}
@@ -82,7 +82,7 @@ func TestImpliedPaths_Own(t *testing.T) {
 	manifests["ssserver"] = role
 	model := mustDerive(t, inv, manifests)
 
-	paths := ImpliedSecrets(inv, manifests, model)
+	paths := ImpliedSecrets(model)
 	var own *secretstore.Path
 	for i := range paths {
 		if paths[i].Port == secretstore.SelfPort {
@@ -110,14 +110,14 @@ func TestImpliedPaths_InstanceNarrowsItsOwnSecrets(t *testing.T) {
 	manifests["ssserver"] = ss
 
 	// Unwritten: every name the service declares.
-	all := selfNames(ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests)))
+	all := selfNames(ImpliedSecrets(mustDerive(t, inv, manifests)))
 	if len(all) != 2 {
 		t.Fatalf("self paths = %v, want both of the service's own secrets", all)
 	}
 
 	// Narrowed to one.
 	inv.Nodes[0].Instances[0].Self = map[string][]string{"psk": nil}
-	one := selfNames(ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests)))
+	one := selfNames(ImpliedSecrets(mustDerive(t, inv, manifests)))
 	if len(one) != 1 || one[0] != "psk" {
 		t.Fatalf("self paths = %v, want only the narrowed name", one)
 	}
@@ -125,7 +125,7 @@ func TestImpliedPaths_InstanceNarrowsItsOwnSecrets(t *testing.T) {
 	// Written empty: none of them. That is a different statement from
 	// saying nothing, so it is not read as "all of them".
 	inv.Nodes[0].Instances[0].Self = map[string][]string{}
-	none := selfNames(ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests)))
+	none := selfNames(ImpliedSecrets(mustDerive(t, inv, manifests)))
 	if len(none) != 0 {
 		t.Fatalf("self paths = %v, want none", none)
 	}
@@ -161,7 +161,7 @@ func TestImpliedPaths_SetAndFields(t *testing.T) {
 	inst.Self = map[string][]string{"psk": {"users", "relays"}, "account": {"main"}, "tls": nil}
 
 	var got []string
-	for _, p := range ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests)) {
+	for _, p := range ImpliedSecrets(mustDerive(t, inv, manifests)) {
 		if p.Port == secretstore.SelfPort {
 			got = append(got, filepath.ToSlash(p.String()))
 		}
@@ -190,7 +190,7 @@ func TestGenerate_OpaqueIsNeverGenerated(t *testing.T) {
 		"tls_key": {Secret: confgen.Secret{Kind: confgen.KindOpaque}},
 	}
 	manifests["ssserver"] = ss
-	implied := ImpliedSecrets(inv, manifests, mustDerive(t, inv, manifests))
+	implied := ImpliedSecrets(mustDerive(t, inv, manifests))
 
 	root := t.TempDir()
 	graph := resolve.Resolve(inv)
@@ -235,7 +235,7 @@ func TestImpliedPaths_LinkPort(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out []string
-		for _, p := range ImpliedSecrets(inv, manifests, model) {
+		for _, p := range ImpliedSecrets(model) {
 			out = append(out, p.String())
 		}
 		return out

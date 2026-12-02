@@ -26,7 +26,7 @@ func layeredDNSInventory() *inventory.Root {
 		Nodes: []inventory.Node{{ID: "node-a", Host: "host-a", Instances: []inventory.Instance{{ID: "service-a", Service: "web", Ports: map[string]inventory.Port{"web": {Names: []string{"server.example.com"}}}}}}},
 		Names: map[string]string{"nas.example.com": "host-a.dev.example.com", "files.example.com": "nas.example.com"},
 	}
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	return inv
 }
 
@@ -81,7 +81,7 @@ func TestNamesDeviceReferenceSwitch(t *testing.T) {
 	h.Names["host-a.dev.example.com"][0] = inventory.NameRef{Interface: ref.Interface, Address: ref.Address}
 	h.Endpoints["home"] = inventory.Endpoint{From: &ref}
 	inv.Hosts["host-a"] = h
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	after := dnsRecords(t, inv)
 	if !reflect.DeepEqual(members, inv.NetworkMembers()) {
 		t.Fatal("reference switch changed address ownership")
@@ -125,7 +125,8 @@ func TestNamesRejectInvalidLayers(t *testing.T) {
 		}},
 		{"duplicate published name", "duplicate name", func(inv *inventory.Root) {
 			p := inv.Nodes[0].Instances[0].Ports["web"]
-			p.Names = append(p.Names, "SERVER.EXAMPLE.COM.")
+			p.Published = p.Names[0]
+			p.Names = append(p.Names, p.Published)
 			inv.Nodes[0].Instances[0].Ports["web"] = p
 		}},
 		{"duplicate network ref", "multiple references", func(inv *inventory.Root) {
@@ -222,7 +223,7 @@ func TestNamesIPFallbackAndIPv6(t *testing.T) {
 	h.Interfaces["v6"] = inventory.Interface{Addresses: map[string]inventory.InterfaceAddress{"main": {Network: "home", IP: "2001:db8::10", Names: []string{"ipv6.example.test"}}}}
 	inv.Hosts["host-a"] = h
 	inv.Names = nil
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	tables := dnsRecords(t, inv)
 	if got := dnsValues(tables["home"])["server.example.com"]; got != "A 10.0.0.10" {
 		t.Fatalf("fallback: %s", got)

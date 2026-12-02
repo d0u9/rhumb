@@ -17,12 +17,17 @@ import (
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/publish"
 	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/validate"
 )
 
 // Apply previews, confirms and revalidates a plan before replacing local files.
 func Apply(out io.Writer, o Options) error {
+	o, err := normalizeOptions(o)
+	if err != nil {
+		return err
+	}
 	root := o.Root
 	if root == "" {
 		return errors.New("no generator root given")
@@ -50,7 +55,7 @@ func Apply(out io.Writer, o Options) error {
 	if err := checkMigrationInputDigests(root, inputs); err != nil {
 		return err
 	}
-	edits, err := buildMigrationEdits(root, preview.before, preview.after, preview.changes, o.Routes)
+	edits, err := buildMigrationEdits(root, preview.before, preview.after, preview.changes, preview.routes)
 	if err != nil {
 		return err
 	}
@@ -84,12 +89,15 @@ type migrationRun struct {
 	report        bytes.Buffer
 	before, after engine.Loaded
 	changes       []resolve.Change
+	// routes is every route's final name, scoped routes of a renamed node
+	// included.
+	routes []Rename
 }
 
 func runMigrationPlan(o Options) (*migrationRun, error) {
 	run := &migrationRun{}
-	err := plan(&run.report, o, true, func(old, next engine.Loaded, renamed []resolve.Change) bool {
-		run.before, run.after, run.changes = old, next, renamed
+	err := plan(&run.report, o, true, func(old, next engine.Loaded, edit plannedEdit) bool {
+		run.before, run.after, run.changes, run.routes = old, next, edit.changes, edit.routes
 		return false
 	})
 	if err != nil {
@@ -136,7 +144,7 @@ func recheckMigration(o Options, inputs map[string][32]byte, preview *migrationR
 	if !bytes.Equal(preview.report.Bytes(), rebuilt.report.Bytes()) {
 		return engine.Loaded{}, nil, errors.New("migration plan is stale: preview changed before apply")
 	}
-	rebuiltEdits, err := buildMigrationEdits(o.Root, rebuilt.before, rebuilt.after, rebuilt.changes, o.Routes)
+	rebuiltEdits, err := buildMigrationEdits(o.Root, rebuilt.before, rebuilt.after, rebuilt.changes, rebuilt.routes)
 	if err != nil {
 		return engine.Loaded{}, nil, err
 	}
@@ -289,10 +297,7 @@ func applyMigrationEdits(root string, edits []migrationEdit, expected engine.Loa
 func stageMigrationEdits(root, backupDir string, edits []migrationEdit, staged map[string]string) error {
 	for _, edit := range edits {
 		backup := filepath.Join(backupDir, edit.path)
-		if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
-			return fmt.Errorf("creating backup for %s: %w", edit.path, err)
-		}
-		if err := writeMigrationFile(backup, edit.original, edit.mode, true); err != nil {
+		if err := publish.Create(backup, edit.original, edit.mode, 0o700); err != nil {
 			return fmt.Errorf("backing up %s: %w", edit.path, err)
 		}
 		original := filepath.Join(root, edit.path)
@@ -377,7 +382,7 @@ func verifyAppliedMigration(root string, expected engine.Loaded) error {
 	if err != nil {
 		return fmt.Errorf("loading applied inventory: %w", err)
 	}
-	if issues := validate.Check(engine.CheckInput(actual, nil)); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(actual)); len(issues) != 0 {
 		return fmt.Errorf("applied inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	if !migrationInventoryEqual(actual.Inv, expected.Inv) {
@@ -425,40 +430,16 @@ func checkMigrationEdit(root string, edit migrationEdit) error {
 	return nil
 }
 
-func writeMigrationFile(path string, data []byte, mode os.FileMode, exclusive bool) error {
-	flags := os.O_WRONLY | os.O_CREATE
-	if exclusive {
-		flags |= os.O_EXCL
-	}
-	file, err := os.OpenFile(path, flags, mode)
-	if err != nil {
-		return err
-	}
-	if err := file.Chmod(mode); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	return file.Close()
-}
-
 func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	oldID, newID := o.Node.From, o.Node.To
-	if oldID == newID && len(o.Networks)+len(o.Instances)+len(o.Routes)+len(o.Published)+len(o.Hosts) == 0 {
+	if o.changesNothing() {
 		return false, nil
 	}
 	l, err := engine.Load(root)
 	if err != nil {
 		return false, err
 	}
-	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(l)); len(issues) != 0 {
 		return false, fmt.Errorf("current inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}
 	_, oldPresent := l.Resolved.Node(oldID, resolve.IncludeBroken)
@@ -469,7 +450,7 @@ func migrationAlreadyApplied(root string, o Options) (bool, error) {
 	return hostChangesApplied(l, node, o.Hosts, o.Networks) &&
 		networkChangesApplied(l, node, o.Networks) &&
 		instanceChangesApplied(l, node, o.Instances) &&
-		routeChangesApplied(l, o.Routes) &&
+		routeChangesApplied(l, o) &&
 		publishedChangesApplied(l, node, o.Published, o.Instances), nil
 }
 
@@ -488,11 +469,7 @@ func hostChangesApplied(l engine.Loaded, node inventory.Node, hostChanges []Host
 			// Missing target fields mean the plan still needs its normal validation.
 			return false
 		}
-		want := c.To
-		if c.Kind == "mac" && want != "(none)" {
-			want = inventory.NormalizeMAC(want)
-		}
-		if value != want {
+		if value != c.storedTo() {
 			return false
 		}
 	}
@@ -521,12 +498,13 @@ func instanceChangesApplied(l engine.Loaded, node inventory.Node, instances []Re
 	return true
 }
 
-func routeChangesApplied(l engine.Loaded, routes []Rename) bool {
-	for _, change := range routes {
+func routeChangesApplied(l engine.Loaded, o Options) bool {
+	nodeRename := o.nodeRenames()
+	for _, change := range o.Routes {
 		if _, old := l.Inv.Routes[change.From]; old {
 			return false
 		}
-		if _, present := l.Inv.Routes[change.To]; !present {
+		if _, present := l.Inv.Routes[routeDestination(change.From, change.To, nodeRename)]; !present {
 			return false
 		}
 	}
@@ -540,7 +518,7 @@ func publishedChangesApplied(l engine.Loaded, node inventory.Node, published []P
 	}
 	for _, change := range published {
 		instanceID := cmp.Or(instanceNames[change.Instance], change.Instance)
-		if !migrationPublishedApplied(l.Resolved, node.ID+inventory.QualifiedSep+instanceID, change) {
+		if !migrationPublishedApplied(l.Resolved, inventory.QualifiedID(node.ID, instanceID), change) {
 			return false
 		}
 	}

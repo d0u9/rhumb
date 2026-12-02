@@ -8,7 +8,6 @@ import (
 
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/engine"
-	"github.com/d0u9/rhumb/validate"
 )
 
 // DNS exports one network's desired records without contacting a DNS provider.
@@ -23,8 +22,8 @@ func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	if err != nil {
 		return err
 	}
-	if issues := validate.Check(engine.CheckInput(l, nil)); len(issues) > 0 {
-		return fmt.Errorf("invalid inventory: %s", issues[0].Message)
+	if err := engine.RefuseInvalid(l); err != nil {
+		return err
 	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])

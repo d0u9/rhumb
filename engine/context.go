@@ -7,32 +7,47 @@ import (
 	"github.com/d0u9/rhumb/render"
 )
 
-type deploymentContext int
+// contextView is what one kind of template is given of an instance. Each
+// kind is one value below; code reads the fields and never asks which kind
+// it is.
+type contextView struct {
+	// credentials gives secrets, principals, upstreams, links and dials.
+	credentials bool
+	// downstreams gives a fan-out instance's downstreams.
+	downstreams bool
+	// deployment gives the runtime and deploy values, and no credentials.
+	deployment bool
+	// subnets gives each joined container network's subnet.
+	subnets bool
+	// node gives the node's values even for a target with no node.
+	node bool
+}
 
-const (
-	programTemplate deploymentContext = iota
-	deployTemplate
-	composeTemplate
+var (
+	programTemplate = contextView{credentials: true, downstreams: true}
+	deployTemplate  = contextView{downstreams: true, deployment: true}
+	composeTemplate = contextView{deployment: true, subnets: true, node: true}
 )
 
-// instanceContext builds one instance's part of the render context. mode
-// says which template reads it; a deployment template gets overlay as its
-// deploy values and no credentials.
-func (m Renderer) instanceContext(id string, spec renderSpec, mode deploymentContext, overlay map[string]any) (render.InstanceContext, error) {
+// instanceContext builds one instance's part of the render context. view
+// says what the template reading it is given; a deployment view gets overlay
+// as its deploy values.
+func (m Renderer) instanceContext(id string, spec renderSpec, view contextView, overlay map[string]any) (render.InstanceContext, error) {
 	context := render.InstanceContext{
 		Name: inventory.LocalName(id), Service: spec.serviceName,
-		Instance:  m.instanceData(id, spec, mode),
+		Instance:  m.instanceData(id, spec, view),
 		Published: m.publishedFor(id), PublishedNames: m.publishedNamesFor(id),
 	}
-	// Deployment templates see names and topology. They never read
-	// credentials or secret-bearing links, dials or upstreams. Compose also
-	// has no downstream datasource.
-	if mode != composeTemplate {
+	if view.downstreams {
 		context.Downstreams = m.downstreamsFor(id, spec.fansOut)
 	}
-	if mode != programTemplate {
+	if view.deployment {
 		context.Instance["runtime"] = spec.program.RuntimeOr()
 		context.Instance["deploy"] = overlay
+	}
+	// Deployment templates see names and topology, never credentials or
+	// the secret-bearing links, dials and upstreams.
+	if !view.credentials {
 		return context, nil
 	}
 
@@ -57,7 +72,7 @@ func (m Renderer) instanceContext(id string, spec renderSpec, mode deploymentCon
 	return context, nil
 }
 
-func (m Renderer) instanceData(id string, spec renderSpec, mode deploymentContext) map[string]any {
+func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map[string]any {
 	var name, bind string
 	var ports inventory.Ports
 	var values map[string]any
@@ -73,7 +88,7 @@ func (m Renderer) instanceData(id string, spec renderSpec, mode deploymentContex
 			}
 			data["containers"] = containers
 		}
-		if mode == composeTemplate {
+		if view.subnets {
 			var subnets []any
 			for _, c := range joined {
 				subnets = append(subnets, c.Subnet)
@@ -99,13 +114,17 @@ func (m Renderer) instanceData(id string, spec renderSpec, mode deploymentContex
 	return data
 }
 
-func (m Renderer) deploymentInput(id string, spec renderSpec, mode deploymentContext, defaults []byte) (render.Input, error) {
+// deploymentInput is the context a deploy template or the compose file of a
+// containerised program is rendered with.
+func (m Renderer) deploymentInput(inst inventory.Program, node inventory.Node, view contextView, defaultsKind string, defaults []byte) (render.Input, error) {
+	id := inst.ID
+	spec := m.deploymentSpec(inst, node, defaultsKind)
 	// An empty overlay keeps deployment defaults independent of program values.
 	overlay := spec.program.Deploy
 	if overlay == nil {
 		overlay = map[string]any{}
 	}
-	context, err := m.instanceContext(id, spec, mode, overlay)
+	context, err := m.instanceContext(id, spec, view, overlay)
 	if err != nil {
 		return render.Input{}, err
 	}
@@ -116,9 +135,9 @@ func (m Renderer) deploymentInput(id string, spec renderSpec, mode deploymentCon
 	input := render.Input{
 		Target:   render.Target{Service: context.Service, Instance: context.Name},
 		Defaults: defaults, DefaultsKind: spec.defaults,
-		InstanceContext: context, Node: spec.nodeMap(mode),
+		InstanceContext: context, Node: spec.nodeMap(view),
 		Overlay: overlay, Mapping: mapping,
 	}
-	m.setNames(&input, spec.nodeID)
+	m.setNames(&input, spec.node.ID)
 	return input, nil
 }

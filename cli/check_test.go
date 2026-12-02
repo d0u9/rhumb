@@ -169,7 +169,7 @@ func writeImplied(t *testing.T, root, secrets string) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived) {
+	for _, p := range engine.ImpliedSecrets(l.Derived) {
 		writeSecret(t, secrets, p.String(), "value")
 	}
 	return nil

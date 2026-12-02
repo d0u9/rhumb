@@ -69,7 +69,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 		if n.Broken != "" {
 			continue
 		}
-		for inst := range n.Programs() {
+		for inst := range g.Programs(n) {
 			for port := range inst.Ports {
 				for _, entry := range m.Entrances(inst.ID, port) {
 					name := entry.Name
@@ -141,7 +141,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 func (m *Model) containerNames(nodeID string) (map[string][]Name, []string) {
 	node, _ := m.g.Node(nodeID, resolve.SkipBroken)
 	tables := newNameTables("container network")
-	for inst := range node.Programs() {
+	for inst := range m.g.Programs(node) {
 		for port := range inst.Ports {
 			for _, entry := range m.Entrances(inst.ID, port) {
 				if entry.Name == "" || entry.Node != nodeID {

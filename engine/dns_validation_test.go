@@ -139,3 +139,22 @@ func TestFlatnamesErrorIsLocalToRequestedNetwork(t *testing.T) {
 		})
 	}
 }
+
+func TestDNSMissingHostStopsDirectRender(t *testing.T) {
+	r := invalidDNSRenderer(t, `records: {{names "home"}}`)
+	if err := os.Remove(filepath.Join(r.RootPath, "names.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.RootPath, "hosts.yaml"), []byte("hosts: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	r.Data, err = Load(r.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := r.RenderTarget("node-a/resolver")
+	if err == nil || !strings.Contains(err.Error(), `host "host-a" does not exist`) || len(files) != 0 {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+}

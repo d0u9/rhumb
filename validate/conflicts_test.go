@@ -224,7 +224,7 @@ func TestValidateContainerBridgeInterface(t *testing.T) {
 				}},
 				Nodes: []inventory.Node{{ID: "node-1", Host: "host-a", Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: tc.subnet, Gateway: tc.gateway}}}},
 			}
-			inv.ResolveHosts()
+			inv = inv.Normalized()
 			issues := validateInventory(inv, nil, nil, derived(t, inv, nil), nil)
 			if len(issues) != 0 {
 				t.Fatalf("host bridge gateway rejected: %v", messages(issues))

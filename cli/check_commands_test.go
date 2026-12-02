@@ -25,10 +25,12 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 		{"dns", DNS, []string{"internet"}, nil},
 		{"reservations", Reservations, []string{"internet"}, nil},
 		{"migrate", Migrate, []string{"node"}, map[string]string{"node": "from=host-a,to=host-b"}},
+		{"export", Export, []string{"node:host-a"}, map[string]string{"to": "-"}},
+		{"secret sync", Secret, []string{"sync"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := tc.run(nil, &out, tc.args, tc.flags, Settings{Root: root})
+			err := tc.run(nil, &out, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
 			if err == nil || !strings.Contains(err.Error(), "docker.yaml") || !strings.Contains(err.Error(), "yaml:") {
 				t.Fatalf("error = %v, want the broken docker.yaml diagnostic", err)
 			}

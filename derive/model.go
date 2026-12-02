@@ -113,8 +113,8 @@ func (m *Model) LinkMappingsOn(link string) iter.Seq[LinkMapping] {
 // or the export instance it leaves when it has no hop.
 func (e Edge) Source() string { return cmp.Or(e.FromInstance, e.From.Instance) }
 
-// manifestOf is the manifest of the service instance runs.
-func (m *Model) manifestOf(instance string) (confgen.Manifest, bool) {
+// ManifestOf is the manifest of the service the program instance runs.
+func (m *Model) ManifestOf(instance string) (confgen.Manifest, bool) {
 	p, _, ok := m.g.Program(instance, resolve.SkipBroken)
 	if !ok {
 		return confgen.Manifest{}, false
@@ -125,27 +125,27 @@ func (m *Model) manifestOf(instance string) (confgen.Manifest, bool) {
 
 // PassesIdentity reports whether the service presents its caller's identity.
 func (m *Model) PassesIdentity(instance string) bool {
-	manifest, _ := m.manifestOf(instance)
+	manifest, _ := m.ManifestOf(instance)
 	return manifest.PassesIdentity()
 }
 
 // FansOut reports whether instance's service declares that one instance is
 // the entrance for several routes.
 func (m *Model) FansOut(instance string) bool {
-	manifest, _ := m.manifestOf(instance)
+	manifest, _ := m.ManifestOf(instance)
 	return manifest.FansOut()
 }
 
 // DispatchesBy is how instance, when it fans out, tells its routes apart.
 func (m *Model) DispatchesBy(instance string) string {
-	manifest, _ := m.manifestOf(instance)
+	manifest, _ := m.ManifestOf(instance)
 	return manifest.DispatchesBy()
 }
 
 // DispatchesByName reports whether instance is a proxy telling its routes
 // apart by name.
 func (m *Model) DispatchesByName(instance string) bool {
-	manifest, _ := m.manifestOf(instance)
+	manifest, _ := m.ManifestOf(instance)
 	return manifest.DispatchesByName()
 }
 
@@ -185,5 +185,5 @@ func Empty(g *resolve.Graph, manifests map[string]confgen.Manifest) *Model {
 	return m
 }
 
-// TerminalHop is the hop the edge's source authenticates against.
-func (e Edge) TerminalHop() resolve.Hop { return e.Terminal }
+// Resolved is the resolve graph m was derived from.
+func (m *Model) Resolved() *resolve.Graph { return m.g }

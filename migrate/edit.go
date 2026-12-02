@@ -39,6 +39,10 @@ type migrationYAMLFile struct {
 	original []byte
 	mode     os.FileMode
 	changed  bool
+	// anchored is every anchored value a reference rewrite changed. An
+	// alias of one left in the file is no reference, so it would change
+	// meaning with it.
+	anchored []*yaml.Node
 }
 
 func (m *migrationYAML) file(path string) (*migrationYAMLFile, error) {
@@ -144,14 +148,14 @@ func migrationInstanceNode(doc *yaml.Node, id string) *yaml.Node {
 		return nil
 	}
 	if root.Kind == yaml.MappingNode {
-		if _, idNode := migrationMap(root, "id"); idNode != nil && idNode.Value == id {
+		if _, idNode := migrationMap(root, inventory.YAMLKey("Program.Name")); idNode != nil && idNode.Value == id {
 			return root
 		}
-		_, root = migrationMap(root, "instances")
+		_, root = migrationMap(root, inventory.YAMLKey("nodeFile.Instances"))
 	}
 	if root != nil && root.Kind == yaml.SequenceNode {
 		for _, candidate := range root.Content {
-			if _, idNode := migrationMap(candidate, "id"); idNode != nil && idNode.Value == id {
+			if _, idNode := migrationMap(candidate, inventory.YAMLKey("Program.Name")); idNode != nil && idNode.Value == id {
 				return candidate
 			}
 		}
@@ -171,12 +175,12 @@ func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
 	if instance == nil {
 		return fmt.Errorf("%s: instance %q was not found", source.Path, inventory.LocalName(source.ID))
 	}
-	changed, err := migrationSetField(instance, "id", inventory.LocalName(source.ID), inventory.LocalName(target.ID), source.Path+": id")
+	changed, err := migrationSetField(instance, inventory.YAMLKey("Program.Name"), inventory.LocalName(source.ID), inventory.LocalName(target.ID), source.Path+": "+inventory.YAMLKey("Program.Name"))
 	if err != nil {
 		return err
 	}
 	file.changed = file.changed || changed
-	_, ports := migrationMap(instance, "ports")
+	_, ports := migrationMap(instance, inventory.YAMLKey("Program.Ports"))
 	for portName, sourcePort := range source.Ports {
 		targetPort := target.Ports[portName]
 		if sourcePort.Published == targetPort.Published {
@@ -184,7 +188,7 @@ func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
 		}
 		_, port := migrationMap(ports, portName)
 		// published is a name or a list; the first entry is Published.
-		_, published := migrationMap(port, "published")
+		_, published := migrationMap(port, inventory.YAMLKey("portYAML.Published"))
 		where := source.Path + ": ports." + portName + ".published"
 		if published != nil && published.Kind == yaml.SequenceNode && len(published.Content) > 0 {
 			published, where = published.Content[0], where+"[0]"
@@ -218,14 +222,13 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root) error {
 			return err
 		}
 		mapping := migrationRoot(&file.doc)
-		changed, err := migrationSetField(mapping, "id", source.ID, target.ID, source.Path+": id")
+		changed, err := migrationSetField(mapping, inventory.YAMLKey("Node.ID"), source.ID, target.ID, source.Path+": "+inventory.YAMLKey("Node.ID"))
 		if err != nil {
 			return err
 		}
 		file.changed = file.changed || changed
 		if len(source.Instances) != len(target.Instances) ||
-			len(source.Overrides) != len(target.Overrides) ||
-			len(source.Processes) != len(target.Processes) {
+			len(source.Overrides) != len(target.Overrides) {
 			return errors.New("migration changed instance count")
 		}
 		for j, inst := range source.Instances {
@@ -235,11 +238,6 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root) error {
 		}
 		for j, o := range source.Overrides {
 			if err := m.patchInstance(o.Pinned(), target.Overrides[j].Pinned()); err != nil {
-				return err
-			}
-		}
-		for j, proc := range source.Processes {
-			if err := m.patchInstance(proc.Program, target.Processes[j].Program); err != nil {
 				return err
 			}
 		}
@@ -259,7 +257,7 @@ func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 		return err
 	}
 	mapping := migrationRoot(&file.doc)
-	_, sequence := migrationMap(mapping, "networks")
+	_, sequence := migrationMap(mapping, inventory.YAMLKey("networksFile.Networks"))
 	for i := range old.Networks {
 		if old.Networks[i] == next.Networks[i] {
 			continue
@@ -268,8 +266,8 @@ func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
 			return errors.New("missing migration sequence at networks.yaml: networks")
 		}
 		// Each entry is {name, subnet, gateway}; only the name changes.
-		_, name := migrationMap(sequence.Content[i], "name")
-		changed, err := migrationScalar(name, old.Networks[i], next.Networks[i], "networks.yaml: networks["+strconv.Itoa(i)+"].name")
+		_, name := migrationMap(sequence.Content[i], inventory.YAMLKey("Network.Name"))
+		changed, err := migrationScalar(name, old.Networks[i], next.Networks[i], inventory.NetworksFilename+": "+inventory.YAMLKey("networksFile.Networks")+"["+strconv.Itoa(i)+"]."+inventory.YAMLKey("Network.Name"))
 		if err != nil {
 			return err
 		}
@@ -294,10 +292,10 @@ func (m *migrationYAML) patchHosts(old, next *inventory.Root) error {
 	if err := detachHostAliases(root); err != nil {
 		return err
 	}
-	_, hosts := migrationMap(root, "hosts")
+	_, hosts := migrationMap(root, inventory.YAMLKey("hostsFile.Hosts"))
 	if hosts == nil {
 		hosts = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "hosts"}, hosts)
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: inventory.YAMLKey("hostsFile.Hosts")}, hosts)
 	}
 	if hosts.Kind != yaml.MappingNode {
 		return errors.New("hosts must be a mapping")
@@ -494,8 +492,8 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 	if err != nil {
 		return err
 	}
-	_, routes := migrationMap(migrationRoot(&file.doc), "routes")
-	newNameOf := migrationRouteNames(old, next, changes)
+	_, routes := migrationMap(migrationRoot(&file.doc), inventory.YAMLKey("routesFile.Routes"))
+	newNameOf := migrationRouteNames(changes)
 	if err := renameRouteScopes(file, routes, old, newNameOf); err != nil {
 		return err
 	}
@@ -512,23 +510,24 @@ func (m *migrationYAML) patchRoutes(old, next *inventory.Root, changes []Rename)
 	return nil
 }
 
-// migrationRouteNames maps an old route name to its new one: renamed
-// explicitly, or carried along by its scope's renamed node.
-func migrationRouteNames(old, next *inventory.Root, changes []Rename) func(string) string {
+// migrationRouteNames maps an old route name to its new one. changes are
+// final names, scoped routes of a renamed node included; any other route
+// keeps its name.
+func migrationRouteNames(changes []Rename) func(string) string {
 	renamed := map[string]string{}
 	for _, change := range changes {
 		renamed[change.From] = change.To
 	}
-	nodeRename := migrationNodeRename(old, next)
-	return func(oldName string) string {
-		if to := renamed[oldName]; to != "" {
-			return to
-		}
-		if scope, local := inventory.RouteScope(oldName); scope != "" && nodeRename[scope] != "" {
-			return nodeRename[scope] + inventory.QualifiedSep + local
-		}
-		return oldName
+	return func(oldName string) string { return cmp.Or(renamed[oldName], oldName) }
+}
+
+func routeDestination(oldName, explicit string, nodeRename map[string]string) string {
+	name := cmp.Or(explicit, oldName)
+	scope, local := inventory.RouteScope(name)
+	if newScope := nodeRename[scope]; newScope != "" {
+		return inventory.QualifiedID(newScope, local)
 	}
+	return name
 }
 
 // renameRouteScopes renames a scope key in place when every route under
@@ -556,7 +555,7 @@ func renameRouteScopes(file *migrationYAMLFile, routes *yaml.Node, old *inventor
 				continue
 			}
 			key, _ := migrationMap(routes, from)
-			changed, err := migrationScalar(key, from, to, "routes.yaml: scope key")
+			changed, err := migrationScalar(key, from, to, inventory.RoutesFilename+": scope key")
 			if err != nil {
 				return err
 			}
@@ -582,9 +581,9 @@ func moveMigrationRoute(file *migrationYAMLFile, routes *yaml.Node, oldName, new
 	}
 	key, route := migrationMap(parent, oldLocal)
 	if key == nil {
-		return fmt.Errorf("routes.yaml: route %q was not found", oldName)
+		return fmt.Errorf("%s: route %q was not found", inventory.RoutesFilename, oldName)
 	}
-	changed, err := migrationScalar(key, oldLocal, newLocal, "routes.yaml: route key")
+	changed, err := migrationScalar(key, oldLocal, newLocal, inventory.RoutesFilename+": route key")
 	if err != nil {
 		return err
 	}
@@ -632,35 +631,6 @@ func migrationScopeNode(routes *yaml.Node, scope string) *yaml.Node {
 	return v
 }
 
-// migrationNodeRename is the one node id present before and not after,
-// mapped to the one present after and not before, when there is exactly one
-// of each.
-func migrationNodeRename(old, next *inventory.Root) map[string]string {
-	ids := func(r *inventory.Root) map[string]bool {
-		out := map[string]bool{}
-		for _, n := range r.Nodes {
-			out[n.ID] = true
-		}
-		return out
-	}
-	before, after := ids(old), ids(next)
-	var gone, added []string
-	for id := range before {
-		if !after[id] {
-			gone = append(gone, id)
-		}
-	}
-	for id := range after {
-		if !before[id] {
-			added = append(added, id)
-		}
-	}
-	if len(gone) == 1 && len(added) == 1 {
-		return map[string]string{gone[0]: added[0]}
-	}
-	return nil
-}
-
 func buildMigrationEdits(root string, before, after engine.Loaded, changes []resolve.Change, routes []Rename) ([]migrationEdit, error) {
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
 	// A node whose file is named after it moves with a rename.
@@ -705,6 +675,9 @@ func buildMigrationEdits(root string, before, after engine.Loaded, changes []res
 	for path, file := range m.files {
 		if !file.changed {
 			continue
+		}
+		if err := checkAnchoredRewrites(path, file); err != nil {
+			return nil, err
 		}
 		data, err := encodeMigrationYAML(file.original, &file.doc)
 		if err != nil {

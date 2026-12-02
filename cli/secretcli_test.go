@@ -91,12 +91,26 @@ func TestSecretSync_RefusedLeavesTheTreeAlone(t *testing.T) {
 	}
 }
 
-// `secret mv` is named in the design and not implemented; saying so beats a
-// generated value on one side and the old one still on the other.
-func TestSecretMv_SaysItIsNotImplemented(t *testing.T) {
+// `secret mv` moves a path and leaves nothing at the old one.
+func TestSecretMv_MovesAPath(t *testing.T) {
 	root, secretsDir := secretRoot(t)
-	err := Secret(strings.NewReader(""), &bytes.Buffer{}, []string{"mv"}, map[string]string{}, Settings{Root: root, Secrets: secretsDir})
-	if err == nil || !strings.Contains(err.Error(), "not implemented") {
-		t.Fatalf("err = %v, want it to say mv is not implemented", err)
+	old := filepath.Join(secretsDir, "host-a", "example", "main", "alice", "default")
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("synthetic-value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := Secret(strings.NewReader(""), &out, []string{"mv", "host-a/example", "host-b/example"}, map[string]string{}, Settings{Root: root, Secrets: secretsDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(secretsDir, "host-b", "example", "main", "alice", "default"))
+	if err != nil || string(data) != "synthetic-value" {
+		t.Fatalf("moved value = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(secretsDir, "host-a", "example")); !os.IsNotExist(err) {
+		t.Fatalf("old path still there: %v", err)
 	}
 }

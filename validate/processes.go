@@ -1,37 +1,38 @@
 package validate
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func ruleProcesses(c *checkContext) {
 	start := len(c.issues)
+	c.reportUnresolved(resolve.TargetProcess, func(r resolve.Ref) string {
+		return fmt.Sprintf("%s: process %q is not one of node %q's processes", r.Owner, r.Value, r.Scope)
+	}, "Instance.Process")
 	checkProcessDeclarations(c)
 	checkProcessMembers(c)
 	sortIssues(c.issues[start:])
 }
 
 func checkProcessDeclarations(c *checkContext) {
-	manifests := c.manifests
-	inv := c.inv
-	for _, n := range inv.Nodes {
+	for _, n := range c.inv.Nodes {
 		if n.Broken != "" {
 			continue
 		}
 		names := map[string]bool{}
 		for _, inst := range n.Instances {
 			names[inst.Name] = true
-			if name, named := inst.ProcessName(); named && !n.HasProcess(name) {
-				c.add("instance %q: process %q is not one of node %q's processes", inst.ID, name, n.ID)
-			}
+
 		}
 		for _, override := range n.Overrides {
 			names[override.Name] = true
 		}
-		for _, proc := range n.Processes {
+		for _, proc := range c.g.Processes(n.ID) {
 			if !proc.HasMembers() {
 				continue // Rule 43 reports an empty process below.
 			}
@@ -40,7 +41,7 @@ func checkProcessDeclarations(c *checkContext) {
 			}
 			if !proc.HasService() {
 				c.add("process %q names no service", proc.ID)
-			} else if m, ok := manifests[proc.Service]; ok && len(m.Renders()) == 0 {
+			} else if m, ok := c.manifests[proc.Service]; ok && len(m.Renders()) == 0 {
 				c.add("process %q: service %q renders nothing", proc.ID, proc.Service)
 			}
 		}
@@ -54,7 +55,7 @@ func checkProcessMembers(c *checkContext) {
 		}
 		for name := range n.ProcessDecls {
 			members := processMembers(n, name)
-			id := n.ID + inventory.QualifiedSep + name
+			id := inventory.QualifiedID(n.ID, name)
 			if len(members) == 0 {
 				c.add("process %q: no instance names it", id)
 				continue

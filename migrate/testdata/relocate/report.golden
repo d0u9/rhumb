@@ -4,7 +4,7 @@
 
 - Generator root: `<root>`
 - Inventory file: `nodes/node-1.yaml`
-- Needs attention: 6 item(s)
+- Needs attention: 5 item(s)
 
 ## Contents
 
@@ -59,7 +59,11 @@ Grouped by the machine each file is installed on or handed to.
 
 | Instance | File | Change |
 |---|---|---|
-| `example-server/example-renamed` | — | **not compared**: before: absent; after: secretstore: reading node-1/example-renamed/main/alice/default: open <secrets>/node-1/example-renamed/main/alice/default: no such file or directory |
+| `example-server/example-renamed` | `config.txt` | new file |
+| `example-server/example-renamed` | `compose.yaml` | new file |
+| `example-server/example-renamed` | `install.sh` | new file |
+| `example-server/example-renamed` | `uninstall.sh` | new file |
+| `example-server/example-renamed` | `manifest.yaml` | new file |
 
 #### `node-1`
 
@@ -75,7 +79,7 @@ Grouped by the machine each file is installed on or handed to.
 
 | Instance | File | Change |
 |---|---|---|
-| `example-client/example-client` | — | **not compared**: before: rendered; after: node-2/example-client: dial "backend": secretstore: reading node-1/example-renamed/main/node-2-example-client/default: open <secrets>/node-1/example-renamed/main/node-2-example-client/default: no such file or directory |
+| `example-client/example-client` | `config.txt` | content changed |
 
 ### Secret paths
 
@@ -86,20 +90,11 @@ Grouped by the machine each file is installed on or handed to.
 
 ## 2. Needs attention
 
-### 2.1 Render comparison unavailable
-
-These targets could not be rendered, so the plan cannot say whether they change. Treat each as changed: export, inspect and redeploy it.
-
-When an instance is renamed, its secrets reach the new ID only when the plan is applied, so before that `no own secret named` or a missing file under the new ID is expected. Export the target again after applying; only an error that remains then needs fixing.
-
-- `example-server/example-renamed` on `node-0`: before: absent; after: secretstore: reading node-1/example-renamed/main/alice/default: open <secrets>/node-1/example-renamed/main/alice/default: no such file or directory
-- `example-client/example-client` on `node-2`: before: rendered; after: node-2/example-client: dial "backend": secretstore: reading node-1/example-renamed/main/node-2-example-client/default: open <secrets>/node-1/example-renamed/main/node-2-example-client/default: no such file or directory
-
-### 2.2 Inventory filename keeps the old node ID
+### 2.1 Inventory filename keeps the old node ID
 
 Apply changes the `id` inside `nodes/node-1.yaml` but keeps the filename. Rename the file by hand afterwards if the name matters to you; nothing reads it as the ID.
 
-### 2.3 Secret paths change
+### 2.2 Secret paths change
 
 Apply copies each secret to its new path and verifies it; the old files stay for rollback. Until you retire them, `rhumb check` reports the old paths as orphaned and exits non-zero. Investigate every other problem it reports.
 
@@ -108,13 +103,13 @@ Apply copies each secret to its new path and verifies it; the old files stay for
 - removed: `node-1/example-server/main/alice/default`
 - removed: `node-1/example-server/main/node-2-example-client/default`
 
-### 2.4 Instance IDs still contain an old name
+### 2.3 Instance IDs still contain an old name
 
 These IDs are not renamed by this plan. Container names, data directories and secret paths are derived from them, so renaming one later is a second migration. Rename them in this plan if they should change.
 
 - `node-1/example-server` contains `node-1` (`nodes/node-1.yaml`)
 
-### 2.5 DNS records to inspect
+### 2.4 DNS records to inspect
 
 The inventory has no DNS zone, so every item is a check, not a known change. A backend's private address is a candidate only; the answer normally points at the ingress.
 
@@ -125,7 +120,7 @@ The inventory has no DNS zone, so every item is a check, not a known change. A b
 - Ingress: route `example-route` via `node-1` → route `example-route` via `node-0`
 - Ingress `node-1 → node-0`: `internet 192.0.2.10` → `wan 192.0.2.30`
 
-### 2.6 Old names in node files
+### 2.5 Old names in node files
 
 Typed fields in this list are already covered by the inventory changes above. Check the opaque `values`, `deploy` settings and comments.
 
@@ -200,12 +195,11 @@ sha256sum ~/rhumb-migration-data.tgz
 ### Phase 3 — Manual work
 
 - [ ] Resolve each item in [Needs attention](#2.%20Needs%20attention):
-  - [ ] 2.1 Render comparison unavailable
-  - [ ] 2.2 Inventory filename keeps the old node ID
-  - [ ] 2.3 Secret paths change
-  - [ ] 2.4 Instance IDs still contain an old name
-  - [ ] 2.5 DNS records to inspect
-  - [ ] 2.6 Old names in node files
+  - [ ] 2.1 Inventory filename keeps the old node ID
+  - [ ] 2.2 Secret paths change
+  - [ ] 2.3 Instance IDs still contain an old name
+  - [ ] 2.4 DNS records to inspect
+  - [ ] 2.5 Old names in node files
 - [ ] Shut the machine down, move it and boot it. Configure its interfaces so `ip -brief address` shows:
   - `wan 192.0.2.30`
 - [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:
@@ -236,7 +230,7 @@ Listening services start before the jobs that read them.
 
 Other machines whose files change — once the new host works:
 
-- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`. Render not compared: inspect it first.
+- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`.
 
 ### Phase 6 — Verify
 

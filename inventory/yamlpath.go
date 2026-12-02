@@ -43,6 +43,7 @@ func init() {
 		reflect.TypeFor[NameRef](), reflect.TypeFor[Endpoint](), reflect.TypeFor[AddressRef](),
 		reflect.TypeFor[nodeFile](), reflect.TypeFor[usersFile](), reflect.TypeFor[routesFile](),
 		reflect.TypeFor[linksFile](), reflect.TypeFor[hostsFile](), reflect.TypeFor[networksFile](),
+		reflect.TypeFor[Network](), reflect.TypeFor[portYAML](), reflect.TypeFor[ProcessDecl](),
 	} {
 		fieldTypes[t.Name()] = t
 	}

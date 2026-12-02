@@ -123,8 +123,7 @@ func Build(src, dst string, opt Options) error {
 	if err != nil {
 		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
 	}
-	opt.LabelPrefix, opt.Tool = prefix, tool
-	return rt.build(m, src, dst, opt)
+	return rt.build(m, src, dst, opt, prefix, tool)
 }
 
 // checkReplace refuses to build into dst when its ctl is another bundle's.

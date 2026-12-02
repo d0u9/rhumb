@@ -78,7 +78,7 @@ func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte)
 		Node:            spec.nodeMap(programTemplate),
 		Members:         members,
 	}
-	m.setNames(&input, spec.nodeID)
+	m.setNames(&input, spec.node.ID)
 	return input, nil
 }
 
@@ -233,7 +233,7 @@ func (m Renderer) principalsFor(instance string) (map[string][]render.Principal,
 	// forwards route traffic unread.
 	var out map[string][]render.Principal
 	for port := range inst.Ports {
-		if !derive.PortAuthenticates(role, m.Data.Derived, instance, port) {
+		if !m.Data.Derived.PortAuthenticates(instance, port) {
 			continue
 		}
 		if out == nil {
@@ -283,19 +283,6 @@ func (m Renderer) portPrincipals(instance, port string, rotatesInPlace bool) ([]
 		}
 	}
 	return out, nil
-}
-
-// destinationSelf is what instance's port hands to everything granted on
-// it, in the order it writes them, or nil when it hands out nothing. See
-// docs/inventory.md#a-secret-several-people-hold.
-func destinationSelf(m Renderer, instance, port string) []string {
-	if p, _, ok := m.Data.Resolved.Program(instance, resolve.SkipBroken); ok {
-		return p.Ports[port].Self
-	}
-	if o, _, ok := m.Data.Resolved.Override(instance, resolve.SkipBroken); ok {
-		return o.Ports[port].Self
-	}
-	return nil
 }
 
 // lookupSelf reads one reference out of the nested self datasource. A
@@ -489,9 +476,7 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	}
 
 	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
-	spec := renderSpec{program: inst, node: node, nodeID: t.Node, serviceName: t.Service,
-		defaults: deploy.Defaults, fansOut: m.Data.Manifests[t.Service].FansOut()}
-	input, err := m.deploymentInput(instance, spec, deployTemplate, defaultsBytes)
+	input, err := m.deploymentInput(*inst, node, deployTemplate, deploy.Defaults, defaultsBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -514,19 +499,15 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 
 // setNames supplies the raw and flattened tables for each network, including
 // container networks on node. Rule 33 keeps the two from sharing a key.
+// ponytail: recomputed per rendered target, O(targets × names); cache per
+// node in Loaded if a root grows large enough to notice.
 func (m Renderer) setNames(in *render.Input, node string) {
 	tables, problems := m.Data.Derived.Names()
 	containers, containerProblems := m.Data.Derived.ContainerNames(node)
 	problems = append(problems, containerProblems...)
-	for _, problem := range m.Data.Inv.Problems {
-		if problem.Kind == inventory.HostProblem {
-			problems = append(problems, problem.Message)
-		}
-	}
-	for _, file := range []string{inventory.HostsFilename, inventory.NamesFilename} {
-		if problem := m.Data.Inv.ParseProblem(file); problem != "" {
-			problems = append(problems, problem)
-		}
+	problems = append(problems, m.Data.Inv.NameProblems()...)
+	for _, p := range m.Data.Resolved.HostProblems() {
+		problems = append(problems, p.Message)
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)

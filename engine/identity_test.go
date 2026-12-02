@@ -13,7 +13,7 @@ import (
 func TestCallerIdentityRender(t *testing.T) {
 	root := "../derive/testdata/caller-identity"
 	r, _ := identityRenderer(t, root)
-	paths := ImpliedSecrets(r.Data.Inv, r.Data.Manifests, r.Data.Derived)
+	paths := ImpliedSecrets(r.Data.Derived)
 	want := []string{"host-b/gate-01/web/alice/default", "host-b/proxy-01/self/example-key"}
 	var got []string
 	for _, p := range paths {

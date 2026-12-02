@@ -25,8 +25,6 @@ var authoredOnly = map[string]bool{
 	"Override.ID":              true,
 	"Override.Path":            true,
 	"Override.Unpinned":        true,
-	"Process.Members":          true,
-	"Process.Program":          true,
 	"Node.Networks":            true,
 	"Node.Path":                true,
 	"Node.Reaches":             true,
@@ -35,9 +33,6 @@ var authoredOnly = map[string]bool{
 	"Profile.AccessWritten":    true,
 	"Route.Scope":              true,
 	"User.AccessWritten":       true,
-	// Known violations: Load computes these. Node.Processes is each
-	// process's runtime gathered from its members.
-	"Node.Processes": true,
 }
 
 // rootFields lists every field of Root. Root is assembled by Load from

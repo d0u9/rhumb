@@ -10,7 +10,7 @@ import (
 	"github.com/d0u9/rhumb/internal/golden"
 )
 
-var updateUsage = flag.Bool("update-usage", false, "write command usage baselines")
+var updateUsage = flag.Bool("update", false, "write command usage baselines")
 
 func TestUsageGolden(t *testing.T) {
 	t.Setenv("RHUMB_ROOT", "")

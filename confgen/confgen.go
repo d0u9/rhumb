@@ -28,6 +28,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/diag"
 )
 
 // ServicesDir is the generator root's subdirectory holding one directory per
@@ -562,12 +564,6 @@ func ExportKey(service, name string) string {
 	return service + "/" + name
 }
 
-// Problem is a load diagnostic with its path relative to the root.
-type Problem struct {
-	File    string
-	Message string
-}
-
 // Root is a discovered generator root.
 type Root struct {
 	// Services is every subdirectory of ServicesDir holding a confgen.yaml,
@@ -577,7 +573,7 @@ type Root struct {
 	// one, sorted by service and then by name.
 	Exports []ExportDef
 	// Problems holds configuration and deployment diagnostics in discovery order.
-	Problems []Problem
+	Problems []diag.Problem
 }
 
 // Load discovers a generator root's services/, and inside each service its
@@ -601,7 +597,7 @@ func Load(root string) (*Root, error) {
 		}
 		if err != nil {
 			svc.Invalid = true
-			out.Problems = append(out.Problems, Problem{File: filepath.Join(dir, ManifestFilename), Message: err.Error()})
+			out.Problems = append(out.Problems, diag.Problem{File: filepath.Join(dir, ManifestFilename), Message: err.Error(), Kind: diag.File})
 		} else {
 			svc.Manifest = *manifest
 		}
@@ -616,7 +612,7 @@ func Load(root string) (*Root, error) {
 			export, err := loadExport(exportPath)
 			if err != nil {
 				def.Invalid = true
-				out.Problems = append(out.Problems, Problem{File: filepath.Join(exportDir, ManifestFilename), Message: err.Error()})
+				out.Problems = append(out.Problems, diag.Problem{File: filepath.Join(exportDir, ManifestFilename), Message: err.Error(), Kind: diag.File})
 			} else {
 				def.Export = *export
 			}
@@ -678,7 +674,7 @@ func (r *Root) loadDeployment(root string, svc *Service) {
 }
 
 func (r *Root) addDeploymentProblem(service, file string, err error) {
-	r.Problems = append(r.Problems, Problem{File: file, Message: fmt.Sprintf("service %s: %s", service, err)})
+	r.Problems = append(r.Problems, diag.Problem{File: file, Message: fmt.Sprintf("service %s: %s", service, err), Kind: diag.File})
 }
 
 // eachManifest calls fn for every subdirectory of root/which that holds a

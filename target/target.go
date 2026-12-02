@@ -55,11 +55,7 @@ type Target struct {
 // String is node/instance, the identifying pair --targets and an error name
 // a target by.
 func (t Target) String() string {
-	node := t.Node
-	if node == "" {
-		node = t.User
-	}
-	return node + "/" + inventory.LocalName(t.Instance)
+	return inventory.QualifiedID(cmp.Or(t.Node, t.User), inventory.LocalName(t.Instance))
 }
 
 // List is every target an inventory and its derivation hold, sorted by
@@ -82,7 +78,7 @@ func List(g *resolve.Graph, model *derive.Model) []Target {
 			}
 			out = append(out, programTarget(g, model, n, inst.ID, inst.Service, nil))
 		}
-		for _, proc := range n.Processes {
+		for _, proc := range g.Processes(n.ID) {
 			if proc.HasService() {
 				out = append(out, programTarget(g, model, n, proc.ID, proc.Service, proc.Members))
 			}

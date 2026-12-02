@@ -9,7 +9,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
@@ -21,7 +21,7 @@ type Input struct {
 	Exports      map[string]confgen.Export
 	Dockers      map[string]confgen.Docker
 	Model        *derive.Model
-	LoadProblems []inventory.Problem
+	LoadProblems []diag.Problem
 	Previous     map[string]time.Time
 	Secrets      *SecretsView
 }
@@ -43,7 +43,7 @@ func Check(in Input) []Issue {
 	for _, problem := range in.LoadProblems {
 		c.add("%s", problem.Message)
 	}
-	for _, rule := range rules {
+	for _, rule := range registry() {
 		rule.Check(c)
 	}
 	return c.issues
@@ -51,7 +51,7 @@ func Check(in Input) []Issue {
 
 func ruleDockerDeployKeys(c *checkContext) {
 	for _, n := range c.inv.Nodes {
-		for inst := range n.Programs() {
+		for inst := range c.g.Programs(n) {
 			if _, ok := c.dockers[inst.Service]; ok && inst.Deploy != nil {
 				if err := confgen.CheckDeployKeys("instance "+strconv.Quote(inst.ID), inst.Deploy); err != nil {
 					c.add("%s", err)
@@ -70,30 +70,29 @@ func ruleServiceRenders(c *checkContext) {
 }
 
 func ruleSecretStore(c *checkContext) {
-	s := c.secrets
-	if s == nil {
+	if c.secrets == nil {
 		return
 	}
-	if s.NoRoot {
+	if c.secrets.NoRoot {
 		c.add("no secrets root given: no credential can be read or checked")
 		return
 	}
-	if s.Err != nil {
-		c.add("secrets store: %v", s.Err)
+	if c.secrets.Err != nil {
+		c.add("secrets store: %v", c.secrets.Err)
 		return
 	}
-	for _, p := range s.Generated {
+	for _, p := range c.secrets.Generated {
 		c.add("secret missing: %s — run secret sync to generate it", p.String())
 	}
-	for _, p := range s.Opaque {
+	for _, p := range c.secrets.Opaque {
 		c.add("secret missing: %s — an opaque value, which nothing generates: write the file yourself", p.String())
 	}
-	for _, p := range s.Orphaned {
+	for _, p := range c.secrets.Orphaned {
 		c.add("secret orphaned: %s — nothing implies it; sync never deletes", p.String())
 	}
-	if s.RenameHint {
+	if c.secrets.RenameHint {
 		c.add("%s missing and %s orphaned: this may be a rename, which is secret mv rather than a generate",
-			pathCount(len(s.Generated)+len(s.Opaque)), pathCount(len(s.Orphaned)))
+			pathCount(len(c.secrets.Generated)+len(c.secrets.Opaque)), pathCount(len(c.secrets.Orphaned)))
 	}
 }
 

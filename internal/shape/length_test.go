@@ -16,9 +16,6 @@ const maxFunctionLines = 80
 // These functions may only shrink. Delete an entry when it fits the limit.
 var lengthAllowlist = map[string]int{}
 
-// Flat table functions are exempt. Each entry must give its reason.
-var flatTables = map[string]string{}
-
 func TestFunctionLength(t *testing.T) {
 	files := token.NewFileSet()
 	seen := map[string]bool{}
@@ -56,22 +53,11 @@ func TestFunctionLength(t *testing.T) {
 			t.Errorf("%s no longer exists; remove it from lengthAllowlist", name)
 		}
 	}
-	for name := range flatTables {
-		if !seen[name] {
-			t.Errorf("%s no longer exists; remove it from flatTables", name)
-		}
-	}
 }
 
 func checkFunctionLength(t *testing.T, name string, start token.Position, end int) {
 	t.Helper()
 	lines := end - start.Line + 1
-	if reason, ok := flatTables[name]; ok {
-		if strings.TrimSpace(reason) == "" || lines <= maxFunctionLines || lengthAllowlist[name] != 0 {
-			t.Errorf("%s: invalid flatTables exception for %s (%d lines)", start, name, lines)
-		}
-		return
-	}
 	limit, allowed := lengthAllowlist[name]
 	if allowed && lines <= maxFunctionLines {
 		t.Errorf("%s: %s is %d lines; remove it from lengthAllowlist", start, name, lines)

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
@@ -13,13 +12,13 @@ import (
 // target is a service's instance or an export a person carries. sourceFor
 // is the one place that tells the two apart.
 type renderSpec struct {
-	files               []confgen.File
-	program             *inventory.Program
-	node                inventory.Node
-	nodeID, serviceName string
-	dir, defaults       string
-	wants               confgen.UpstreamDecls
-	fansOut             bool
+	files         []confgen.File
+	program       *inventory.Program
+	node          inventory.Node
+	serviceName   string
+	dir, defaults string
+	wants         confgen.UpstreamDecls
+	fansOut       bool
 	// service is true for a service's own target: an authored instance or
 	// a device profile's program, as opposed to an export.
 	service bool
@@ -52,40 +51,40 @@ func (m Renderer) memberSource(id string) (renderSpec, error) {
 // specFor is the one place a service's target and an export become the same
 // renderSpec.
 func (m Renderer) specFor(instance string, t targetRef) (renderSpec, error) {
-	spec := renderSpec{nodeID: t.Node, serviceName: t.Service}
+	spec := renderSpec{serviceName: t.Service}
 	spec.program, spec.node, _ = m.Data.Resolved.Program(instance, resolve.SkipBroken)
 	if spec.program == nil {
 		if ci, ok := m.Data.Derived.ExportInstance(instance); ok {
 			spec.node, _ = m.Data.Resolved.Node(ci.Node, resolve.SkipBroken)
 		}
 	}
-	if t.Export != "" {
-		key := confgen.ExportKey(t.Service, t.Export)
-		export, ok := m.Data.Exports[key]
-		if !ok {
-			return renderSpec{}, fmt.Errorf("%s: export %q is not defined", instance, t.Export)
+	for _, source := range renderSources {
+		if source.matches(t) {
+			return source.fill(m, instance, t, spec)
 		}
-		if export.Template == "" {
-			return renderSpec{}, fmt.Errorf("%s: export %q writes nothing", instance, t.Export)
-		}
-		spec.files = []confgen.File{{Template: export.Template, Output: export.Output}}
-		spec.dir = filepath.Join(m.RootPath, m.Data.ExportDirs[key])
-		spec.defaults, spec.wants = export.Defaults, export.Upstream
-		return spec, nil
 	}
-	manifest, ok := m.Data.Manifests[t.Service]
-	if !ok {
-		return renderSpec{}, fmt.Errorf("%s: service %q is not defined", instance, t.Service)
-	}
-	spec.files = manifest.Renders()
-	spec.dir = filepath.Join(m.RootPath, m.Data.ServiceDirs[t.Service])
-	spec.defaults, spec.wants = manifest.Defaults, manifest.Upstream
-	spec.fansOut, spec.service = manifest.FansOut(), true
-	return spec, nil
+	return renderSpec{}, fmt.Errorf("%s: no render source", instance)
 }
 
-func (s renderSpec) nodeMap(mode deploymentContext) map[string]any {
-	if s.node.ID == "" && mode != composeTemplate {
+type renderSource interface {
+	matches(targetRef) bool
+	fill(Renderer, string, targetRef, renderSpec) (renderSpec, error)
+}
+
+var renderSources = []renderSource{serviceSource{}, exportSource{}}
+
+// deploymentSpec is the render spec of a containerised program's deploy
+// files: its own program and node, which deployment always has, and the
+// service's fan-out.
+func (m Renderer) deploymentSpec(inst inventory.Program, node inventory.Node, defaultsKind string) renderSpec {
+	return renderSpec{
+		program: &inst, node: node, serviceName: inst.Service,
+		defaults: defaultsKind, fansOut: m.Data.Manifests[inst.Service].FansOut(),
+	}
+}
+
+func (s renderSpec) nodeMap(view contextView) map[string]any {
+	if s.node.ID == "" && !view.node {
 		return nil
 	}
 	return nodeValues(s.node)

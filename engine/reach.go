@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -76,7 +77,7 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 }
 
 func (m Renderer) reachShared(context string, hop resolve.Hop) ([]string, error) {
-	handed := destinationSelf(m, hop.Instance, hop.Port)
+	handed := m.Data.Resolved.PortSelf(hop.Instance, hop.Port)
 	own, err := m.Secrets.Self(hop.Instance)
 	if err != nil {
 		return nil, err
@@ -108,12 +109,12 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 }
 
 func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.UpstreamDecls) (render.Reach, error) {
-	hop := edge.TerminalHop()
+	hop := edge.Terminal
 	spec := reachSpec{
 		hop: edge.To, terminal: hop, address: edge.Address, number: edge.Port,
 		published: m.Data.Derived.PublishedOn(edge.To, edge.Network),
 		route:     edge.Route, link: edge.Link, wants: wants,
-		suppressShared: m.Data.Derived.PassesIdentity(instance),
+		suppressShared: m.Data.Derived.PassesIdentityOn(*edge),
 		context:        hop.Instance + ": " + instance,
 	}
 	if access, ok := m.Data.Derived.UpstreamAccess(*edge); ok {
@@ -131,6 +132,9 @@ func AccessPath(a derive.Access) secretstore.Path {
 
 func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 	from, fromNode, ok := m.Data.Resolved.Program(instance, resolve.IncludeBroken)
+	if problem := m.Data.Resolved.FirstDialProblem(instance); problem.Message != "" {
+		return nil, errors.New(problem.Message)
+	}
 	dials := m.Data.Derived.Dials(instance)
 	if !ok || len(dials) == 0 {
 		return nil, nil

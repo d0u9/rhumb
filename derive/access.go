@@ -91,8 +91,7 @@ func (m *Model) EdgeSource(e Edge) Source {
 // AccessFor is the access source gives at hop, when hop's port
 // authenticates per principal.
 func (m *Model) AccessFor(source Source, hop resolve.Hop) (Access, bool) {
-	to, _, ok := m.g.Program(hop.Instance, resolve.SkipBroken)
-	if !ok || !PortAuthenticates(m.manifests[to.Service], m, hop.Instance, hop.Port) {
+	if !m.PortAuthenticates(hop.Instance, hop.Port) {
 		return Access{}, false
 	}
 	for a := range m.Accesses() {
@@ -105,7 +104,7 @@ func (m *Model) AccessFor(source Source, hop resolve.Hop) (Access, bool) {
 
 // UpstreamAccess returns the credential an edge uses at its terminal hop.
 func (m *Model) UpstreamAccess(e Edge) (Access, bool) {
-	return m.AccessFor(m.EdgeSource(e), e.TerminalHop())
+	return m.AccessFor(m.EdgeSource(e), e.Terminal)
 }
 
 // LinkAccess returns the credential a link's from end uses at its to end.

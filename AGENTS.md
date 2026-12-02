@@ -37,8 +37,10 @@ anywhere else in the repository.**
 
 - The only exceptions are `examples/`, `docs/fixtures/` and tests, and
   nothing in them is embedded in the binary. New material in them is
-  synthetic; the real program names already there are listed under known
-  violations, and goldens rendered from them rename those programs first.
+  synthetic. The real program names already in `examples/` and
+  `docs/fixtures/` stay, as a deliberate exception: they show a service
+  definition as a user writes one. Goldens rendered from them rename those
+  programs first, so no golden spells one.
 - Tests exercise rhumb's own behavior, never the deployment of a specific
   service. A test needing a service uses an invented definition, such as
   `deploy/testdata/services/`.
@@ -51,6 +53,8 @@ Each package owns one concern. Listed from the bottom up: a package imports
 only packages listed above it, and the stricter limits noted. A guard is
 named where one exists; a missing guard is not permission.
 
+- `diag` defines `Problem`, the one record every stage reports a problem
+  in. It imports nothing.
 - `inventory` reads and normalises the generator root's inventory files.
   Authored instances, overrides and processes have separate types; an
   instance and a process share `Program`. Load diagnostics are in
@@ -61,14 +65,21 @@ named where one exists; a missing guard is not permission.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
-- `resolve` indexes nodes and instances and checks inventory references
-  once, before derivation. It imports only `inventory`. Guarded. It
-  declares every reference kind once, in `resolve/refs.go`, and renames
-  references through it; `resolve/classified_test.go` fails on an
-  inventory field that is neither a reference kind nor plain data.
+- `resolve` indexes nodes and instances, builds each declared process
+  from its members, and checks inventory references once, before
+  derivation. It imports only `inventory` and `diag`.
+  Guarded. It declares every reference kind once, in `resolve/refs.go`:
+  where each occurrence is written, who holds it and, for the kinds
+  migrate renames, how to rename it. `resolve/classified_test.go` fails on
+  an inventory field that is neither a reference kind nor plain data.
+  `validate` reads occurrences through it and resolves each target kind in
+  one table, `validate/references.go`; `validate/references_test.go`
+  requires every target kind to be resolved there or by one named stage.
 - `derive` computes graph facts from a resolved inventory and its
   manifests: edges, addresses, access, principals, names, dials.
-  `Entrances` owns published names and where they receive connections. Each
+  `Entrances` owns published names and where they receive connections.
+  `Successors` and `ExportServices` answer from the resolved hops alone,
+  so validation reads them for roots that do not derive. Each
   Access records its route-user, route-hop, route-origin, link or dial
   sources; each source kind implements `accessSource` and is listed once
   in `accessSources`, and `Model.EdgeSource` alone decides which kind an
@@ -80,23 +91,28 @@ named where one exists; a missing guard is not permission.
   writes nothing into the inventory; `engine/authored_test.go` checks
   that loading leaves each golden root's inventory as read.
 - `secretstore` stores secrets: paths, files, sync, generate, moves. It
-  imports only `confgen`, for value shapes, and `publish`, to create files.
+  imports only `confgen`, for value shapes, `publish`, to create files,
+  and `diag`.
   Guarded.
 - `validate.Check` is the one check for input problems. Checks
   that share a traversal use one registry entry in `validate/rules.go`. The
   registry retains report order and `validate/rules_doc_test.go` guards the
-  documented rule IDs.
+  documented rule IDs. A rule computes what it reads through
+  `checkContext` methods, never state an earlier rule left;
+  `validate/independence_test.go` runs the rules in reverse. Every command
+  that writes or prints from a root refuses it through
+  `engine.RefuseInvalid`.
   Derivation reports address failures before validation. Rule 15 reads an
   optional view of the secret directory.
 - `target` and `topology` are read-only views of a derivation: targets and
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
   and link peers share `Reach`. Targets and process members share
-  `InstanceContext`. It imports only `confgen` and `ntlm`, guarded by
+  `InstanceContext`. It imports only `confgen`, `ntlm` and `diag`, guarded by
   `render/boundary_test.go`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   builds instance contexts only through `instanceContext`, turns a service
-  or an export into one `renderSpec` through `sourceFor`, renders
+  or an export into one `renderSpec` through the `renderSources` registry, renders
   manifests, and joins derived access with secret storage (implied paths
   and value shapes). It reads secrets only through `SecretSource`, guarded
   by `engine/secret_source_test.go`.
@@ -105,7 +121,8 @@ named where one exists; a missing guard is not permission.
 - `deploy` builds a bundle from an export. It imports only `bundle`; the
   manifest is the whole contract. Guarded.
 - `migrate` plans, previews and applies inventory changes. Guarded against
-  importing `cli`.
+  importing `cli`. It names every YAML key it edits through
+  `inventory.YAMLKey`, guarded by `migrate/yamlkeys_test.go`.
 - `cli` is wiring: flags, stdin, prompts, exit codes. `cli.Commands`
   registers command names, usage and actions. `cmd/rhumb` reads the
   registry, guarded by `cmd/rhumb/command_boundary_test.go`. The migration
@@ -198,9 +215,8 @@ does not follow one yet, "Known violations" says so.
 
 ## Host service managers — mandatory
 
-`runtimeFor` in `deploy/runtime.go` selects `hostRuntime` or
-`containerRuntime`. The host runtime uses `managerFor` to select systemd
-or launchd.
+`runtimeFor` in `deploy/runtime.go` reads the `bundleRuntimes` registry.
+The host runtime uses `managerFor` to read the `hostManagers` registry.
 
 - `deploy/host.go` holds the internal manager interface, `managerFor`,
   shared `hostCtl` data and shell template blocks: `requires`, `notice`,
@@ -259,7 +275,7 @@ or launchd.
 - A function stays within 80 lines, unless it is one flat table such as a
   template function map. Longer work is split into named steps that each
   do one thing. Guarded by `internal/shape/length_test.go`, whose
-  allowlist is empty and lists any flat table by name with its reason.
+  allowlist is empty; a flat table gets an exemption there when one exists.
 - Run `go test ./...`, `go vet ./...` and `gofmt -l .`. No real networks,
   credentials or deployments in tests or fixtures.
 
@@ -268,35 +284,4 @@ or launchd.
 These predate the rules above. Do not copy or extend them; remove each line
 in the change that fixes it.
 
-- `inventory.Load` writes each process's runtime and members into
-  `Node.Processes`, computed from its member instances.
-- `migrate` names YAML keys as strings where it rewrites definitions:
-  instance and node ids, route keys and scopes, network names and
-  published names. References already take their paths from
-  `inventory`'s yaml tags.
-- `validate/exports.go:ruleExportsAndProfiles` assembles services reached by
-  people and devices because the model does not expose eligible entry
-  services for export checks, including routes with no rendered exports.
-- `validate/routes.go:ruleRouteSuccessors` assembles successor and fan-out
-  tables because derived edges omit unresolved routes and do not retain the
-  authored successor spelling used in comparisons.
-- `validate/names.go:rulePublishedConflicts` assembles named-proxy
-  membership because `Entrances` selects a route's first receiving hop,
-  while this check includes name-dispatching proxies anywhere along the
-  route.
-- `validate/links.go:ruleLinkEnds` assembles link ports and peer-node
-  membership because resolved links expose individual ends, and derived
-  links are unavailable when another link fails to derive.
-- `validate/secrets.go:ruleSharedSecrets` assembles port self declarations
-  because neither query API exposes them for both authored programs and
-  overrides.
-- Reference kinds whose target `migrate` does not rename have no `Each`;
-  `validate` checks their targets itself instead of through
-  `resolve.ReferenceKinds`.
-- `inventory.ResolveHosts` computes node networks and host problems into
-  `Root`, and `Root.Problems` mixes file and host problems told apart by
-  `Kind`.
-- `secretstore.Mv` checks the target with `os.Stat` before `os.Rename`;
-  a target appearing in between is overwritten. A no-replace rename needs
-  per-platform syscalls.
-- `examples/` and `docs/fixtures/` name real programs.
+None at present. A change that cannot keep a rule adds its line here.

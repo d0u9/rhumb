@@ -17,17 +17,18 @@ import (
 // container network, then one node, then each network in preference order the
 // caller reaches — and exactly one of them. None anywhere, or two in the first
 // scope holding any, is an error saying which to write.
-func serviceDial(inv *inventory.Root, from inventory.Program, fromNode inventory.Node, decl confgen.DialDecl) (string, error) {
+func serviceDial(g *resolve.Graph, from inventory.Program, fromNode inventory.Node, decl confgen.DialDecl) (string, error) {
+	inv := g.Inventory()
 	type candidate struct {
 		inst inventory.Program
 		node inventory.Node
 	}
 	var all []candidate
-	for _, n := range inv.Nodes {
+	for _, n := range g.Inventory().Nodes {
 		if n.Broken != "" {
 			continue
 		}
-		for inst := range n.Programs() {
+		for inst := range g.Programs(n) {
 			if inst.Service != decl.Service || inst.ID == from.ID {
 				continue
 			}
@@ -93,7 +94,7 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) (map[s
 		if n.Broken != "" {
 			continue
 		}
-		for inst := range n.Programs() {
+		for inst := range g.Programs(n) {
 			for name := range inst.Dials {
 				if hop, ok := g.Dial(inst.ID, name); ok {
 					add(inst.ID, name, hop)
@@ -103,7 +104,7 @@ func deriveDials(g *resolve.Graph, manifests map[string]confgen.Manifest) (map[s
 				if _, ok := inst.Dials[name]; ok {
 					continue
 				}
-				target, err := serviceDial(inv, *inst, n, decl)
+				target, err := serviceDial(g, *inst, n, decl)
 				if err != nil {
 					problems = append(problems, fmt.Sprintf("instance %q dials %q by service: %s", inst.ID, name, err))
 					continue
@@ -131,7 +132,7 @@ func (dialAccess) grantAccess(m *Model, _ accessInput) {
 	var programs []*inventory.Program
 	for _, n := range g.Inventory().Nodes {
 		if n.Broken == "" {
-			programs = slices.AppendSeq(programs, n.Programs())
+			programs = slices.AppendSeq(programs, g.Programs(n))
 		}
 	}
 	slices.SortFunc(programs, func(a, b *inventory.Program) int { return cmp.Compare(a.ID, b.ID) })
@@ -139,8 +140,7 @@ func (dialAccess) grantAccess(m *Model, _ accessInput) {
 		dials := m.Dials(from.ID)
 		for _, name := range slices.Sorted(maps.Keys(dials)) {
 			hop := dials[name]
-			to, _, _ := g.Program(hop.Instance, resolve.SkipBroken)
-			if !PortAuthenticates(m.manifests[to.Service], m, hop.Instance, hop.Port) {
+			if !m.PortAuthenticates(hop.Instance, hop.Port) {
 				continue
 			}
 			m.grant(instancePrincipal(from.ID), hop.Instance, hop.Port,

@@ -2,11 +2,13 @@ package validate
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func ruleServicesSecretsAndPrincipals(c *checkContext) {
@@ -15,26 +17,25 @@ func ruleServicesSecretsAndPrincipals(c *checkContext) {
 }
 
 func checkUserPrincipals(c *checkContext) {
-	add := c.add
-	principalOf := c.principalOf
-	realIDs := c.realIDs
-	g := c.g
-	inv := c.inv
-	principalRouteNames := slices.Sorted(maps.Keys(inv.Routes))
-	for _, id := range realIDs {
-		if principalOf(id) == "" {
+	c.reportUnresolved(resolve.TargetUser, ownerSays("%s: principal %q is not a user"), "Instance.Principal")
+	principalRouteNames := slices.Sorted(maps.Keys(c.inv.Routes))
+	for _, id := range c.realIDs {
+		if c.principalOf(id) == "" {
 			continue
 		}
-		user, ok := inv.Users[principalOf(id)]
+		user, ok := c.inv.Users[c.principalOf(id)]
 		if !ok {
-			add("instance %q: principal %q is not a user", id, principalOf(id))
-			continue
+			continue // reported above.
 		}
 		for _, routeName := range principalRouteNames {
-			if origin, ok := g.Origin(routeName); ok && origin == id {
-				continue // An origin may carry the user's credential without granting them the route.
+			if origin, ok := c.g.Origin(routeName); ok && origin == id {
+				if !slices.Contains(user.CredentialNames(), inventory.DefaultCredential) {
+					c.add("instance %q: principal %q has no %q credential for origin route %q",
+						id, c.principalOf(id), inventory.DefaultCredential, routeName)
+				}
+				continue // An origin may use the credential without granting the user the route.
 			}
-			hops := g.Hops(routeName)
+			hops := c.g.Hops(routeName)
 			if len(hops) < 2 {
 				continue
 			}
@@ -54,26 +55,17 @@ func checkUserPrincipals(c *checkContext) {
 			// holds it under some other credential that narrows away from
 			// it, and not whether they keep a `default` at all.
 			if !user.OpensRoute(inventory.DefaultCredential, routeName) {
-				add("instance %q: principal %q's %q credential has no access to route %q",
-					id, principalOf(id), inventory.DefaultCredential, routeName)
+				c.add("instance %q: principal %q's %q credential has no access to route %q",
+					id, c.principalOf(id), inventory.DefaultCredential, routeName)
 			}
 		}
 	}
 }
 
 func ruleAccessAndOwners(c *checkContext) {
-	add := c.add
-	userKeys := c.userKeys
-	nodeIDsInOrder := c.nodeIDsInOrder
-	nodeByID := c.nodeByID
-	inv := c.inv
-	for _, key := range userKeys {
-		user := inv.Users[key]
-		for _, routeName := range user.Access {
-			if _, ok := inv.Routes[routeName]; !ok {
-				add("user %q: access names route %q, which does not exist", key, routeName)
-			}
-		}
+	c.reportUnresolved(resolve.TargetRoute, ownerSays("%s: access names route %q, which does not exist"), "User.Access")
+	for _, key := range c.userKeys {
+		user := c.inv.Users[key]
 		// A credential chooses among the routes the person already holds.
 		// One naming a route they do not have would grant access from the
 		// wrong place: access is the person's, and narrowing is all a
@@ -81,7 +73,7 @@ func ruleAccessAndOwners(c *checkContext) {
 		for _, credential := range user.CredentialNames() {
 			for _, routeName := range user.Credentials[credential].Access {
 				if !slices.Contains(user.Access, routeName) {
-					add("user %q: credential %q names route %q, which is not one of their routes, which are %s",
+					c.add("user %q: credential %q names route %q, which is not one of their routes, which are %s",
 						key, credential, routeName, strings.Join(user.Access, ", "))
 				}
 			}
@@ -89,70 +81,62 @@ func ruleAccessAndOwners(c *checkContext) {
 		// `devices: none` asserts this inventory holds no node file for this
 		// person. A node file owned by them contradicts it, and the two say
 		// opposite things about whether a missing device is deliberate.
-		if inv.Users[key].Devices == inventory.DevicesNone {
+		if c.inv.Users[key].Devices == inventory.DevicesNone {
 			var owned []string
-			for _, nodeID := range nodeIDsInOrder {
-				if nodeByID[nodeID].Owner == key {
+			for _, nodeID := range c.nodeIDsInOrder {
+				if c.nodeByID[nodeID].Owner == key {
 					owned = append(owned, nodeID)
 				}
 			}
 			if len(owned) > 0 {
-				add("user %q: devices: none says this inventory holds no node file for them, but %s is theirs", key, strings.Join(owned, ", "))
+				c.add("user %q: devices: none says this inventory holds no node file for them, but %s is theirs", key, strings.Join(owned, ", "))
 			}
 		}
 	}
-	for _, nodeID := range nodeIDsInOrder {
-		owner := nodeByID[nodeID].Owner
+	c.reportUnresolved(resolve.TargetUser, ownerSays("%s: owner %q is not a user"), "Node.Owner")
+	// A device names one of its owner's credentials. Naming one they do not
+	// keep would file its secret under a name nothing else refers to, and
+	// the device would authenticate as somebody who does not exist.
+	notTheirs := func(owner, credential string) string {
+		return fmt.Sprintf("%q is not one of %q's credentials, which are %s",
+			credential, owner, strings.Join(c.inv.Users[owner].CredentialNames(), ", "))
+	}
+	c.reportUnresolved(resolve.TargetCredential, func(r resolve.Ref) string {
+		return r.Owner + ": credential " + notTheirs(r.Scope, r.Value)
+	}, "Node.Credential")
+	for _, nodeID := range c.nodeIDsInOrder {
+		owner := c.nodeByID[nodeID].Owner
 		if owner == "" {
 			continue
 		}
-		if _, ok := inv.Users[owner]; !ok {
-			add("node %q: owner %q is not a user", nodeID, owner)
-		}
-		// A device names one of its owner's credentials. Naming one they
-		// do not keep would file its secret under a name nothing else
-		// refers to, and the device would authenticate as somebody who
-		// does not exist.
-		n := nodeByID[nodeID]
-		if owner == "" {
+		// One that names none takes the owner's default, which they must
+		// keep as well; that is no reference, so it is checked here.
+		n := c.nodeByID[nodeID]
+		if _, ok := c.inv.Users[owner]; !ok || n.Credential != "" {
 			continue
 		}
-		if _, ok := inv.Users[owner]; !ok {
-			continue // already reported above.
-		}
-		credential := n.CredentialOr()
-		if !slices.Contains(inv.Users[owner].CredentialNames(), credential) {
-			add("node %q: credential %q is not one of %q's credentials, which are %s",
-				nodeID, credential, owner, strings.Join(inv.Users[owner].CredentialNames(), ", "))
+		if credential := n.CredentialOr(); !slices.Contains(c.inv.Users[owner].CredentialNames(), credential) {
+			c.add("node %q: credential %s", nodeID, notTheirs(owner, credential))
 		}
 	}
 }
 
 func ruleCarriedCredentials(c *checkContext) {
-	add := c.add
-	authored := c.authored
-	userKeys := c.userKeys
-	nodeByID := c.nodeByID
-	g := c.g
-	inv := c.inv
-	for _, key := range userKeys {
-		user := inv.Users[key]
-		carried := credentialsCarriedThemselves(inv, key, user)
+	c.reportUnresolved(resolve.TargetNetwork, ownerSays("%s reaches unknown network %q"), "Credential.Reaches")
+	for _, key := range c.userKeys {
+		user := c.inv.Users[key]
+		carried := c.model.CarriedCredentials(key)
 		for _, credential := range user.CredentialNames() {
 			reaches := user.Credentials[credential].Reaches
 			if len(reaches) > 0 && !slices.Contains(carried, credential) {
-				add("user %q: credential %q declares reaches, but a device of theirs names it, and the device's own networks apply", key, credential)
+				c.add("user %q: credential %q declares reaches, but a device of theirs names it, and the device's own networks apply", key, credential)
 			}
-			for _, network := range reaches {
-				if !slices.Contains(inv.Networks, network) {
-					add("user %q: credential %q reaches unknown network %q", key, credential, network)
-				}
-			}
+
 		}
 	}
-	for _, key := range userKeys {
-		user := inv.Users[key]
-		carried := credentialsCarriedThemselves(inv, key, user)
+	for _, key := range c.userKeys {
+		user := c.inv.Users[key]
+		carried := c.model.CarriedCredentials(key)
 		if len(carried) == 0 {
 			continue
 		}
@@ -167,23 +151,23 @@ func ruleCarriedCredentials(c *checkContext) {
 			if !opened {
 				continue
 			}
-			route, ok := inv.Routes[routeName]
+			route, ok := c.inv.Routes[routeName]
 			if !ok || len(route.Hops) == 0 {
 				continue // rule 6 already reported the missing route.
 			}
-			if _, origin := g.Origin(routeName); origin {
+			if _, origin := c.g.Origin(routeName); origin {
 				continue // Reported by resolution.
 			}
-			hop, _ := g.Entry(routeName)
+			hop, _ := c.g.Entry(routeName)
 			if hop.Instance == "" {
 				continue
 			}
-			r, ok := authored(hop.Instance)
+			r, ok := c.authored(hop.Instance)
 			if !ok {
 				continue // rule 4 already reported the missing instance.
 			}
-			node := nodeByID[r.nodeID]
-			tried := carriedNetworks(inv.Universal, user, carried, routeName)
+			node := c.nodeByID[r.nodeID]
+			tried := c.model.CarriedNetworks(key, routeName)
 			reachable := false
 			for _, network := range tried {
 				if _, ok := node.Networks[network]; ok {
@@ -192,18 +176,16 @@ func ruleCarriedCredentials(c *checkContext) {
 				}
 			}
 			if !reachable {
-				add("user %q: route %q enters %q, which has no address on a network reachable by their carried credential (tried: %s)", key, routeName, hop.Instance, strings.Join(tried, ", "))
+				c.add("user %q: route %q enters %q, which has no address on a network reachable by their carried credential (tried: %s)", key, routeName, hop.Instance, strings.Join(tried, ", "))
 			}
 		}
 	}
 }
 
 func ruleAccountNames(c *checkContext) {
-	add := c.add
-	model := c.model
 	type portKey struct{ instance, port string }
 	seenPorts := map[portKey]bool{}
-	for g := range model.Accesses() {
+	for g := range c.model.Accesses() {
 		seenPorts[portKey{g.Instance, g.Port}] = true
 	}
 	portKeys := slices.SortedFunc(maps.Keys(seenPorts), func(a, b portKey) int {
@@ -211,13 +193,13 @@ func ruleAccountNames(c *checkContext) {
 	})
 	for _, k := range portKeys {
 		byName := map[string]int{}
-		for _, p := range model.Principals(k.instance, k.port) {
+		for _, p := range c.model.Principals(k.instance, k.port) {
 			byName[p.Name]++
 		}
 		names := slices.Sorted(maps.Keys(byName))
 		for _, n := range names {
 			if byName[n] > 1 {
-				add("%s, port %s: account %q is rendered by more than one principal", k.instance, k.port, n)
+				c.add("%s, port %s: account %q is rendered by more than one principal", k.instance, k.port, n)
 			}
 		}
 	}

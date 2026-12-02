@@ -62,12 +62,11 @@ sha256sum ~/rhumb-migration-data.tgz
 ### Phase 3 — Manual work
 
 - [ ] Resolve each item in [Needs attention](#2.%20Needs%20attention):
-  - [ ] 2.1 Render comparison unavailable
-  - [ ] 2.2 Inventory filename keeps the old node ID
-  - [ ] 2.3 Secret paths change
-  - [ ] 2.4 Instance IDs still contain an old name
-  - [ ] 2.5 DNS records to inspect
-  - [ ] 2.6 Old names in node files
+  - [ ] 2.1 Inventory filename keeps the old node ID
+  - [ ] 2.2 Secret paths change
+  - [ ] 2.3 Instance IDs still contain an old name
+  - [ ] 2.4 DNS records to inspect
+  - [ ] 2.5 Old names in node files
 - [ ] Shut the machine down, move it and boot it. Configure its interfaces so `ip -brief address` shows:
   - `wan 192.0.2.30`
 - [ ] On the workstation, apply the inventory change: run the plan with `rhumb migrate node ... --apply`, or apply it from a front end. Then check it and export the new bundle:
@@ -98,7 +97,7 @@ Listening services start before the jobs that read them.
 
 Other machines whose files change — once the new host works:
 
-- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`. Render not compared: inspect it first.
+- [ ] `example-client/node-2/example-client` on `node-2`: `rhumb export instance:'node-2/example-client' --to 'migration-other-node-2' --yes`, copy it there and run its `install.sh`.
 
 ### Phase 6 — Verify
 

@@ -1,11 +1,13 @@
 package migrate
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
@@ -13,7 +15,10 @@ import (
 )
 
 func migrationInventoryEqual(actual, expected *inventory.Root) bool {
-	return reflect.DeepEqual(actual.Nodes, expected.Nodes) &&
+	comparePath := func(a, b inventory.Node) int { return cmp.Compare(a.Path, b.Path) }
+	actualNodes := slices.SortedFunc(slices.Values(actual.Nodes), comparePath)
+	expectedNodes := slices.SortedFunc(slices.Values(expected.Nodes), comparePath)
+	return reflect.DeepEqual(actualNodes, expectedNodes) &&
 		migrationUserReferencesEqual(actual.Users, expected.Users) &&
 		reflect.DeepEqual(actual.Routes, expected.Routes) &&
 		reflect.DeepEqual(actual.Links, expected.Links) &&
@@ -67,7 +72,7 @@ func validateStagedMigration(root string, edits []migrationEdit, expected engine
 	if err != nil {
 		return fmt.Errorf("staged migration: %w", err)
 	}
-	if issues := validate.Check(engine.CheckInput(loaded, nil)); len(issues) != 0 {
+	if issues := validate.Check(engine.CheckInput(loaded)); len(issues) != 0 {
 		return fmt.Errorf("staged migration is invalid: %s", issues[0].Message)
 	}
 	if !migrationInventoryEqual(loaded.Inv, expected.Inv) {

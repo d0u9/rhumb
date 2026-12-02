@@ -31,13 +31,13 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 	if err != nil {
 		t.Fatalf("engine.Load: %v", err)
 	}
-	for _, issue := range validate.Check(engine.CheckInput(l, nil)) {
+	for _, issue := range validate.Check(engine.CheckInput(l)) {
 		t.Errorf("validate: %s", issue.Message)
 	}
 
 	// The two files written into the secrets root are not credentials, so
 	// the store is in step rather than holding two orphans.
-	res, err := secretstore.Sync(secrets, engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived))
+	res, err := secretstore.Sync(secrets, engine.ImpliedSecrets(l.Derived))
 	if err != nil {
 		t.Fatalf("Sync: %v", err)
 	}

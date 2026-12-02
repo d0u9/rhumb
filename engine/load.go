@@ -3,6 +3,7 @@ package engine
 import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -23,7 +24,7 @@ type Loaded struct {
 	// Dockers holds the docker.yaml of the services that declare one: how
 	// the deployment tool starts their containers.
 	Dockers  map[string]confgen.Docker
-	Problems []inventory.Problem
+	Problems []diag.Problem
 	Derived  *derive.Model
 	Resolved *resolve.Graph
 }
@@ -48,9 +49,7 @@ func Load(rootPath string) (Loaded, error) {
 	deployDirs := map[string]string{}
 	dockers := map[string]confgen.Docker{}
 	l.Problems = append(l.Problems, inv.Problems...)
-	for _, p := range confRoot.Problems {
-		l.Problems = append(l.Problems, inventory.Problem{File: p.File, Message: p.Message})
-	}
+	l.Problems = append(l.Problems, confRoot.Problems...)
 	for _, svc := range confRoot.Services {
 		if svc.Docker != nil {
 			dockers[svc.Name] = *svc.Docker

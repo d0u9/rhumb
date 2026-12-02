@@ -22,7 +22,7 @@ func TestSecretsGolden(t *testing.T) {
 			expected[filepath.Join(name, "load-error.golden")] = []byte(err.Error() + "\n")
 			continue
 		}
-		paths := ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
+		paths := ImpliedSecrets(l.Derived)
 		generated, _ := GeneratedSecrets(l.Resolved, l.Manifests, paths)
 		writable := map[secretstore.Path]bool{}
 		for _, p := range generated {

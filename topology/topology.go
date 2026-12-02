@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 // Container is one node, holding every instance that runs on it. An
@@ -76,19 +76,19 @@ type Graph struct {
 	Links      []Link
 }
 
-// Build computes Graph from inv and model. Broken nodes contribute no
+// Build computes Graph from g and model. Broken nodes contribute no
 // container and no shapes — the same way they contribute no target to
 // target.List.
-func Build(inv *inventory.Root, model *derive.Model) *Graph {
+func Build(rg *resolve.Graph, model *derive.Model) *Graph {
 	g := &Graph{}
 
-	for _, n := range inv.Nodes {
+	for _, n := range rg.Inventory().Nodes {
 		if n.Broken != "" {
 			continue
 		}
 		g.Containers = append(g.Containers, Container{ID: n.ID, Owner: n.Owner, Group: n.Group})
 
-		for inst := range n.Programs() {
+		for inst := range rg.Programs(n) {
 			g.Shapes = append(g.Shapes, Shape{
 				Instance:  inst.ID,
 				Service:   inst.Service,

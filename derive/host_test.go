@@ -13,7 +13,7 @@ func TestHostDerivedNetworkValues(t *testing.T) {
 		Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}}},
 		Endpoints:  map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "primary"}}},
 	}}}
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	tables, conflicts := Empty(testGraph(inv), nil).Names()
 	if len(conflicts) != 0 || len(tables["home"]) != 1 || tables["home"][0].Value != "10.0.0.10" {
 		t.Fatalf("DNS: %v %v", tables, conflicts)
@@ -36,7 +36,7 @@ func TestHostEndpointSwitchPreservesAddressOwners(t *testing.T) {
 			"wifi":  {MAC: "02:00:00:00:00:12", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.11", DHCPReservation: true, Names: []string{"wifi.home.test"}}}},
 		}, Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "a"}}},
 	}}}
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	before := reservations(inv, "home")
 	if len(before) != 2 || before[0].ID != "host-a/wired/a" || before[1].ID != "host-a/wifi/a" {
 		t.Fatalf("interface reservation labels = %+v", before)
@@ -48,7 +48,7 @@ func TestHostEndpointSwitchPreservesAddressOwners(t *testing.T) {
 	h := inv.Hosts["host-a"]
 	h.Endpoints["home"] = inventory.Endpoint{From: &inventory.AddressRef{Interface: "wifi", Address: "a"}}
 	inv.Hosts["host-a"] = h
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	if inv.Nodes[0].Networks["home"] != "10.0.0.11" {
 		t.Fatal("endpoint did not switch")
 	}

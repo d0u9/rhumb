@@ -42,9 +42,12 @@ users:
 host: host-a
 profiles:
   p1: {access: [r1]}
+processes:
+  proc-1: {service: svc}
 instances:
   - id: app
     service: svc
+    process: proc-1
     ports: {main: 1}
     dials: {loop: app:main}
   - id: pin
@@ -70,6 +73,7 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 	changes = append(changes, resolve.Rename(inv, resolve.TargetInstance, map[string]string{"node-a/app": "node-a/app2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetNetwork, map[string]string{"net-1": "net-2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteOrSet, map[string]string{"r1": "r2"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetProcess, map[string]string{"node-a/proc-1": "node-a/proc-2"})...)
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
 	for _, c := range changes {
 		if err := m.applyChange(c, nil); err != nil {
@@ -97,8 +101,7 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 		k.Each(loaded, func(r resolve.Ref) { was = append(was, r.Value) })
 		k.Each(inv, func(r resolve.Ref) { want = append(want, r.Value) })
 		k.Each(reread, func(r resolve.Ref) { got = append(got, r.Value) })
-		// Process members are derived, so no file holds them.
-		if k.Field != "Process.Members" && slices.Equal(was, want) {
+		if slices.Equal(was, want) {
 			t.Errorf("%s: the fixture renames none", k.Field)
 		}
 		if !slices.Equal(want, got) {

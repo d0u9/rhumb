@@ -2,11 +2,13 @@ package validate
 
 import (
 	"flag"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
@@ -32,8 +34,17 @@ func TestDiagnosticBaselines(t *testing.T) {
 		if err != nil {
 			model = derive.Empty(g, manifests)
 		}
+		in := Input{Graph: g, Manifests: manifests, Exports: exports, Model: model}
+		issues := CheckModelRulesForTest(in)
+		// Rules read only what they compute, so reversing them finds the same.
+		forward, reversed := issueMessages(issues), issueMessages(CheckModelRulesReversedForTest(in))
+		slices.Sort(forward)
+		slices.Sort(reversed)
+		if !slices.Equal(forward, reversed) {
+			t.Errorf("%s: rules in reverse found %v, want %v", name, reversed, forward)
+		}
 		var report strings.Builder
-		for _, issue := range CheckModelRulesForTest(Input{Graph: g, Manifests: manifests, Exports: exports, Model: model}) {
+		for _, issue := range issues {
 			report.WriteString(issue.Message + "\n")
 		}
 		expected[name+".golden"] = []byte(report.String())
@@ -101,15 +112,14 @@ func routeDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[strin
 func processLinkDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[string]confgen.Export) {
 	return &inventory.Root{
 		Nodes: []inventory.Node{
-			{ID: "host-a", ProcessDecls: map[string]inventory.ProcessDecl{"example-empty": {}, "example-proc": {}},
-				Processes: []inventory.Process{{Program: inventory.Program{ID: "host-a/example-proc", Name: "example-proc", Service: "example-server"}, Members: []string{"host-a/example-a"}}},
+			{ID: "host-a", ProcessDecls: map[string]inventory.ProcessDecl{"example-empty": {Service: "example-server"}, "example-proc": {Service: "example-server"}},
 				Instances: []inventory.Instance{
 					{ID: "host-a/example-a", Name: "example-proc", Process: "example-proc", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"web": 80})},
 					{ID: "host-a/example-b", Process: "example-proc", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"web": 80})},
 				}},
 			{ID: "host-b", Instances: []inventory.Instance{{ID: "host-b/example-c", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"web": 80})}}},
 		},
-		Problems: []inventory.Problem{{File: inventory.LinksFilename, Message: "links.yaml: synthetic parse error"}},
+		Problems: []diag.Problem{{File: inventory.LinksFilename, Message: "links.yaml: synthetic parse error"}},
 		Links:    map[string]inventory.Link{"example-link": {From: "host-a/example-a", To: "host-b/example-c:web"}},
 	}, map[string]confgen.Manifest{"example-server": {}}, nil
 }
@@ -121,7 +131,7 @@ func networkDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 			"example-net":     {Subnet: "192.0.2.0/24", Gateway: "198.51.100.1"},
 			"example-gateway": {Gateway: "192.0.2.1"},
 		},
-		Problems: []inventory.Problem{{File: inventory.HostsFilename, Message: "hosts.yaml: synthetic parse error"}},
+		Problems: []diag.Problem{{File: inventory.HostsFilename, Message: "hosts.yaml: synthetic parse error"}},
 		Hosts: map[string]inventory.Host{"host-a": {
 			Endpoints: map[string]inventory.Endpoint{"example-unknown": {Address: "192.0.2.20"}},
 			Interfaces: map[string]inventory.Interface{"example-if": {
@@ -156,4 +166,12 @@ func derivedDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 		"example-server":   {},
 		"example-exporter": {Exports: []string{"example-export"}},
 	}, nil
+}
+
+func issueMessages(issues []Issue) []string {
+	out := make([]string, len(issues))
+	for i, issue := range issues {
+		out[i] = issue.Message
+	}
+	return out
 }

@@ -38,7 +38,7 @@ func TestRouteOriginRender(t *testing.T) {
 			t.Errorf("revoked credential still renders in %s", id)
 		}
 	}
-	paths := ImpliedSecrets(after.Inv, after.Manifests, after.Derived)
+	paths := ImpliedSecrets(after.Derived)
 	for _, p := range paths {
 		if filepath.ToSlash(p.String()) == monitorCredential {
 			t.Fatal("revoked credential is still implied")
@@ -86,7 +86,7 @@ func originRenderer(t *testing.T, root string) (Renderer, string) {
 	t.Helper()
 	r, secrets := identityRenderer(t, root)
 	writeOriginFile(t, secrets, monitorCredential, "synthetic-monitor-token")
-	paths := ImpliedSecrets(r.Data.Inv, r.Data.Manifests, r.Data.Derived)
+	paths := ImpliedSecrets(r.Data.Derived)
 	if !slices.ContainsFunc(paths, func(p secretstore.Path) bool { return filepath.ToSlash(p.String()) == monitorCredential }) {
 		t.Fatal("missing implied monitor credential")
 	}

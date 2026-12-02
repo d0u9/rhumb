@@ -139,7 +139,7 @@ func TestRealWorld_ShadowsocksServerCombinesOwnAcrossTwoPorts(t *testing.T) {
 	}
 
 	secretsRoot := t.TempDir()
-	implied := engine.ImpliedSecrets(inv, manifests, model)
+	implied := engine.ImpliedSecrets(model)
 	if err := engine.GenerateSecrets(secretsRoot, implied, graph, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}

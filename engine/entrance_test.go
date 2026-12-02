@@ -45,7 +45,7 @@ func entranceSnapshot(t *testing.T, r Renderer) []byte {
 	snapshot.Names, snapshot.Problems = r.Data.Derived.Names()
 	for _, node := range r.Data.Inv.Nodes {
 		snapshot.ContainerNames[node.ID], snapshot.ContainerProblems[node.ID] = r.Data.Derived.ContainerNames(node.ID)
-		for program := range node.Programs() {
+		for program := range r.Data.Resolved.Programs(node) {
 			snapshot.Published[program.ID] = r.publishedFor(program.ID)
 			for _, d := range r.downstreamsFor(program.ID, r.Data.Derived.FansOut(program.ID)) {
 				snapshot.Downstreams[program.ID] = append(snapshot.Downstreams[program.ID], downstream{d.Route, d.Instance, d.Port, d.Published})

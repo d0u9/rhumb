@@ -158,7 +158,7 @@ func TestMigratePreviewMarksMissingSecretsUncompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived)
+	paths := engine.ImpliedSecrets(l.Derived)
 	if len(paths) == 0 {
 		t.Fatal("fixture has no implied secrets")
 	}

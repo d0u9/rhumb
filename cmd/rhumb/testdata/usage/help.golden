@@ -5,6 +5,7 @@ commands:
   targets                      list every target, grouped by node
   export <selector>...         render targets into --to <dir>, --zip <file>, or --to -
   secret sync [--yes]          generate the secrets the inventory implies
+  secret mv <old> <new>        move a secret path after a rename
   init [dir] [--gitignore]     write the scaffold a generator root starts from
   dns <network>                print backend-neutral DNS records as JSON
   reservations <network>       print the address reservations a router should hold

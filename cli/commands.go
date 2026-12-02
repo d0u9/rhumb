@@ -33,7 +33,8 @@ var Commands = []Command{
 			{"overwrite", "replace files the destination already holds", true},
 			{"yes", "write without asking", true}, {"y", "same as --yes", true},
 		}},
-	{Name: "secret", Usage: "  secret sync [--yes]          generate the secrets the inventory implies", Run: Secret,
+	{Name: "secret", Usage: `  secret sync [--yes]          generate the secrets the inventory implies
+  secret mv <old> <new>        move a secret path after a rename`, Run: Secret,
 		options: []commandFlag{{"yes", "generate without asking", true}, {"y", "same as --yes", true}}},
 	{Name: "init", Usage: "  init [dir] [--gitignore]     write the scaffold a generator root starts from", Run: Init,
 		options: []commandFlag{{"gitignore", "also write a .gitignore into the secrets root", true}}},

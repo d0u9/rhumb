@@ -29,8 +29,8 @@ func TestInstanceLookupsRetainBrokenPolicy(t *testing.T) {
 				if broken == "" {
 					want = []string{"example-key"}
 				}
-				if got := destinationSelf(m, "node-1/app", "web"); !reflect.DeepEqual(got, want) {
-					t.Fatalf("destinationSelf=%v, want %v", got, want)
+				if got := m.Data.Resolved.PortSelf("node-1/app", "web"); !reflect.DeepEqual(got, want) {
+					t.Fatalf("PortSelf=%v, want %v", got, want)
 				}
 				if service == "" {
 					if _, err := m.memberFor("node-1/app"); err == nil {

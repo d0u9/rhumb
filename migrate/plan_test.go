@@ -1,15 +1,14 @@
 package migrate
 
 import (
-	"github.com/d0u9/rhumb/internal/testfixture"
-	yaml "gopkg.in/yaml.v3"
-
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/d0u9/rhumb/engine"
+	yaml "gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/internal/testfixture"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -39,7 +38,7 @@ func TestReportServiceReferencesFlagsUnchangedInstanceID(t *testing.T) {
 	err := reportServiceReferences(rep, root, "node-4-server-linux-01", inventory.Node{
 		Path:      "nodes/home/server.yaml",
 		Instances: []inventory.Instance{{ID: "samba-network-4-01", Path: "nodes/home/server.yaml"}},
-	}, []Rename{{From: "network-4", To: "network-8"}}, nil, nil, nil)
+	}, nil, []Rename{{From: "network-4", To: "network-8"}}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

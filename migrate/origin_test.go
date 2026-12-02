@@ -80,3 +80,49 @@ instances:
 		t.Fatalf("dial credential did not move: %q, %v", data, err)
 	}
 }
+
+// A request that renames and edits nothing is refused before loading.
+func TestMigrationRefusesARequestThatChangesNothing(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
+		t.Fatal(err)
+	}
+	err := cli.Migrate(nil, io.Discard, []string{"node"}, map[string]string{"node": "from=host-a,to=host-a"}, cli.Settings{Root: root})
+	if err == nil || !strings.Contains(err.Error(), "give a new node ID, network name, or address") {
+		t.Fatalf("error = %v, want the nothing-to-change refusal", err)
+	}
+}
+
+// Applying a migration whose target state is already in place changes no
+// file and says so.
+func TestMigrationApplyTwiceChangesNothing(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
+		t.Fatal(err)
+	}
+	secrets := t.TempDir()
+	testfixture.WriteFile(t, filepath.Join(secrets, "host-b/gate-01/web/host-a-monitor-01/default"), "synthetic-token")
+	flags := map[string]string{
+		"apply": "true", "yes": "true", "node": "from=host-a,to=host-a",
+		"instance": `["from=monitor-01,to=watch-01"]`,
+	}
+	settings := cli.Settings{Root: root, Secrets: secrets}
+	if err := cli.Migrate(nil, io.Discard, []string{"node"}, flags, settings); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := cli.Migrate(nil, &out, []string{"node"}, flags, settings); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "already present; no files changed") {
+		t.Fatalf("second apply said %q", out.String())
+	}
+	after, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("second apply changed routes.yaml: %v", err)
+	}
+}

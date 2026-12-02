@@ -48,7 +48,7 @@ func dumpModel(t *testing.T, root string, l engine.Loaded) string {
 	var dials []dial
 	for _, n := range l.Inv.Nodes {
 		ids := slices.Collect(func(yield func(string) bool) {
-			for p := range n.Programs() {
+			for p := range l.Resolved.Programs(n) {
 				if !yield(p.ID) {
 					return
 				}

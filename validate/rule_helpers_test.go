@@ -19,9 +19,11 @@ func processIssues(inv *inventory.Root, manifests map[string]confgen.Manifest) [
 
 func linkIssues(g *resolve.Graph, manifests map[string]confgen.Manifest) []string {
 	c := newCheckContext(g, manifests, nil, derive.Empty(g, manifests), nil)
-	ruleLinkEnds(c)
-	ruleLinkPortExclusive(c)
+	// Last to first: a rule that needed ruleLinkEnds to run first would find
+	// nothing.
 	ruleLinkUnambiguous(c)
+	ruleLinkPortExclusive(c)
+	ruleLinkEnds(c)
 	return messages(c.issues)
 }
 
@@ -35,7 +37,7 @@ func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]in
 }
 
 func hostIssues(inv *inventory.Root) []string {
-	c := &checkContext{inv: inv}
+	c := &checkContext{inv: inv, g: resolve.Resolve(inv)}
 	checkHosts(c)
 	return messages(c.issues)
 }

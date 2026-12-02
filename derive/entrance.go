@@ -74,11 +74,13 @@ func (m *Model) Entrances(instance, port string) []Entrance {
 	}
 	at.Name = p.Published
 	out := []Entrance{at}
-	for _, name := range p.Names {
-		if name != p.Published {
-			at.Name = name
-			out = append(out, at)
-		}
+	names := p.Names
+	if len(names) != 0 && names[0] == p.Published {
+		names = names[1:]
+	}
+	for _, name := range names {
+		at.Name = name
+		out = append(out, at)
 	}
 	return out
 }

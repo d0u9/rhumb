@@ -34,8 +34,6 @@ type checkContext struct {
 	invalidIDs                                                []instRef
 	downstreamsOf                                             map[string][]downstream
 	fanOutIDs                                                 []string
-	linkToPorts                                               map[string]bool
-	linkEnds                                                  map[string]map[string][]string
 }
 
 func newCheckContext(g *resolve.Graph, manifests map[string]confgen.Manifest, exports map[string]confgen.Export, model *derive.Model, previous map[string]time.Time) *checkContext {
@@ -66,7 +64,7 @@ func (c *checkContext) indexPrograms() {
 		}
 		c.nodeByID[n.ID] = n
 		c.overridesByNode[n.ID] = append(c.overridesByNode[n.ID], n.Overrides...)
-		for inst := range n.Programs() {
+		for inst := range c.g.Programs(n) {
 			if strings.ContainsAny(inst.Name, inventory.QualifiedSep+":") {
 				c.invalidIDs = append(c.invalidIDs, instRef{n.ID, *inst})
 			}

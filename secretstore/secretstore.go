@@ -352,14 +352,21 @@ func ReadSelf(root, instance string) (map[string]any, error) {
 		if err != nil {
 			return err
 		}
+		rel = filepath.ToSlash(rel)
+		if !isCredentialFile(SelfPort + "/" + rel) {
+			return nil
+		}
 		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		put(self, strings.Split(filepath.ToSlash(rel), "/"), fileValue(data))
+		put(self, strings.Split(rel, "/"), fileValue(data))
 		return nil
 	})
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
 		return nil, fmt.Errorf("secretstore: reading %s: %w", dir, err)
 	}
 	return self, nil
@@ -384,22 +391,109 @@ func put(into map[string]any, segments []string, value string) {
 }
 
 // Mv moves a secret path (a node, instance or the whole tree under one
-// instance) from oldPath to newPath, both relative to root. It is
-// docs/inventory.md's explicit answer to a rename: sync only
-// reports equal counts of new and orphaned paths, this performs it.
+// instance) from oldRel to newRel, both relative to root. It is
+// docs/inventory.md's explicit answer to a rename: sync only reports equal
+// counts of new and orphaned paths, this performs it.
+//
+// Each file is hard-linked to its new name, which fails rather than
+// replaces when that name exists, even one appearing while Mv runs; only
+// once every file is in place are the old names removed. A failure removes
+// newly made links before source removal begins. If removal fails, a retry
+// recognizes existing links to the same file and finishes the move.
 func Mv(root, oldRel, newRel string) error {
-	oldFull, newFull := filepath.Join(root, oldRel), filepath.Join(root, newRel)
-	if _, err := os.Stat(oldFull); err != nil {
+	if !filepath.IsLocal(oldRel) || !filepath.IsLocal(newRel) {
+		return fmt.Errorf("secretstore: %s and %s must both be paths inside the secrets root", oldRel, newRel)
+	}
+	oldPath, newPath := filepath.Clean(oldRel), filepath.Clean(newRel)
+	if rel, err := filepath.Rel(oldPath, newPath); err == nil && filepath.IsLocal(rel) {
+		return fmt.Errorf("secretstore: %s is inside %s", newRel, oldRel)
+	}
+	store, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	files, err := secretFiles(store, oldPath)
+	if err != nil {
 		return fmt.Errorf("secretstore: %w", err)
 	}
-	if _, err := os.Stat(newFull); err == nil {
-		return fmt.Errorf("secretstore: %s already exists", newFull)
+	if len(files) == 0 {
+		if err := store.MkdirAll(newPath, 0o700); err != nil {
+			return err
+		}
 	}
-	if err := os.MkdirAll(filepath.Dir(newFull), 0o700); err != nil {
+	var linked []string
+	for _, rel := range files {
+		to := filepath.Join(newPath, rel)
+		err := store.MkdirAll(filepath.Dir(to), 0o700)
+		from := filepath.Join(oldPath, rel)
+		if err == nil {
+			err = store.Link(from, to)
+		}
+		if errors.Is(err, fs.ErrExist) && sameSecretFile(store, from, to) {
+			continue
+		}
+		if err != nil {
+			for _, path := range linked {
+				_ = store.Remove(path)
+			}
+			return fmt.Errorf("secretstore: moving %s: %w", filepath.Join(oldRel, rel), err)
+		}
+		linked = append(linked, to)
+	}
+	for _, rel := range files {
+		if err := store.Remove(filepath.Join(oldPath, rel)); err != nil {
+			return fmt.Errorf("secretstore: removing %s after moving it: %w", filepath.Join(oldRel, rel), err)
+		}
+	}
+	return removeEmptyDirs(store, oldPath)
+}
+
+func sameSecretFile(store *os.Root, from, to string) bool {
+	a, err := store.Lstat(from)
+	if err != nil || !a.Mode().IsRegular() {
+		return false
+	}
+	b, err := store.Lstat(to)
+	return err == nil && b.Mode().IsRegular() && os.SameFile(a, b)
+}
+
+// secretFiles is every regular file at or under path, relative to it: "."
+// alone when path is a file.
+func secretFiles(store *os.Root, path string) ([]string, error) {
+	var files []string
+	err := fs.WalkDir(store.FS(), filepath.ToSlash(path), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", p)
+		}
+		rel, err := filepath.Rel(path, p)
+		files = append(files, rel)
+		return err
+	})
+	return files, err
+}
+
+// removeEmptyDirs removes path's directories deepest first; one that is not
+// empty, because a file appeared while Mv ran, is left in place.
+func removeEmptyDirs(store *os.Root, path string) error {
+	var dirs []string
+	err := fs.WalkDir(store.FS(), filepath.ToSlash(path), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return err
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("secretstore: %w", err)
 	}
-	if err := os.Rename(oldFull, newFull); err != nil {
-		return fmt.Errorf("secretstore: %w", err)
+	for _, dir := range slices.Backward(dirs) {
+		_ = store.Remove(dir)
 	}
 	return nil
 }

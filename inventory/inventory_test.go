@@ -572,32 +572,6 @@ func TestLoad_ReverseExitFixtureLinks(t *testing.T) {
 // TestAddProcesses_SelfNarrowsTheProcess: a process names the secrets of its
 // own it holds, as an instance does, so one that uses no optional feature is
 // not asked for that feature's key. Unwritten still means all of them.
-func TestAddProcesses_SelfNarrowsTheProcess(t *testing.T) {
-	node := Node{
-		ID: "host-a",
-		ProcessDecls: map[string]ProcessDecl{
-			"proc-a": {Service: "svc", Self: map[string][]string{"key-a": nil}},
-			"proc-b": {Service: "svc"},
-		},
-		Instances: []Instance{
-			{ID: "host-a/inst-a", Service: "member", Process: "proc-a", Ports: PortsOf(map[string]int{"pa": 1000})},
-			{ID: "host-a/inst-b", Service: "member", Process: "proc-b", Ports: PortsOf(map[string]int{"pb": 1001})},
-		},
-	}
-	addProcesses(&node)
-	declared := []string{"key-a", "key-b"}
-	got := map[string][]string{}
-	for _, proc := range node.Processes {
-		got[proc.Name] = proc.SelfNames(declared)
-	}
-	if fmt.Sprint(got["proc-a"]) != "[key-a]" {
-		t.Fatalf("proc-a holds %v, want only key-a", got["proc-a"])
-	}
-	if fmt.Sprint(got["proc-b"]) != "[key-a key-b]" {
-		t.Fatalf("proc-b holds %v, want every declared name", got["proc-b"])
-	}
-}
-
 // TestLoad_ProcessSelfIsAKnownField: `self` under a process is read, not
 // rejected as an unknown key.
 func TestLoad_ProcessSelfIsAKnownField(t *testing.T) {
@@ -635,17 +609,12 @@ processes:
 		t.Fatal(err)
 	}
 	n := inv.Nodes[0]
-	if n.Broken != "" || len(n.Instances) != 1 || len(n.Overrides) != 1 || len(n.Processes) != 1 {
+	if n.Broken != "" || len(n.Instances) != 1 || len(n.Overrides) != 1 || len(n.ProcessDecls) != 1 {
 		t.Fatalf("unexpected kinds: %+v", n)
 	}
 	if n.Instances[0].ID != "host-a/example-member" || n.Overrides[0].ID != "host-a/example-pin" ||
 		n.Overrides[0].Path != path || n.Overrides[0].Ports["web"].Number != 8080 {
 		t.Fatalf("instance or override lost its authored data: %+v", n)
-	}
-	p := n.Processes[0]
-	if p.ID != "host-a/example-group" || p.Ports["web"].Number != 8081 ||
-		!slices.Equal(p.Members, []string{"host-a/example-member"}) {
-		t.Fatalf("process did not retain its member and port: %+v", p)
 	}
 	if !slices.Equal(n.Overrides[0].Unpinned, []string{"process"}) {
 		t.Fatalf("override's unpinned keys = %v, want [process]", n.Overrides[0].Unpinned)

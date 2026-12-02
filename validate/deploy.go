@@ -10,41 +10,33 @@ import (
 )
 
 func ruleRuntime(c *checkContext) {
-	add := c.add
-	realIDs := c.realIDs
-	g := c.g
-	for _, id := range realIDs {
-		inst, _, _ := g.Program(id, resolve.SkipBroken)
+	for _, id := range c.realIDs {
+		inst, _, _ := c.g.Program(id, resolve.SkipBroken)
 		switch runtime := inst.Runtime; runtime {
 		case "", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman:
 		default:
-			add("instance %q: runtime %q is not %q, %q or %q",
+			c.add("instance %q: runtime %q is not %q, %q or %q",
 				id, runtime, inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman)
 		}
 	}
 }
 
 func ruleNodeBuildOptions(c *checkContext) {
-	add := c.add
-	inv := c.inv
-	for _, n := range inv.Nodes {
+	for _, n := range c.inv.Nodes {
 		if p := n.Platform; p != "" {
 			if os, arch, ok := strings.Cut(p, "/"); !ok || os == "" || arch == "" || strings.Contains(arch, "/") {
-				add("node %q: platform %q is not os/arch, such as linux/amd64", n.ID, p)
+				c.add("node %q: platform %q is not os/arch, such as linux/amd64", n.ID, p)
 			}
 		}
 		if d := n.Download; d != "" && d != "build" && d != "install" {
-			add("node %q: download %q is not build or install", n.ID, d)
+			c.add("node %q: download %q is not build or install", n.ID, d)
 		}
 	}
 }
 
 func ruleDeployShape(c *checkContext) {
-	authored := c.authored
-	realIDs := c.realIDs
-	manifests := c.manifests
-	for _, id := range realIDs {
-		ref, _ := authored(id)
+	for _, id := range c.realIDs {
+		ref, _ := c.authored(id)
 		inst := ref.inst
 		if inst.Deploy == nil {
 			continue
@@ -65,7 +57,7 @@ func ruleDeployShape(c *checkContext) {
 			}
 			continue
 		}
-		if !manifests[inst.Service].Deploys {
+		if !c.manifests[inst.Service].Deploys {
 			c.add("instance %q writes deploy values, and service %q holds neither a %s/ directory nor a %s to start it from",
 				id, inst.Service, confgen.DeployDir, confgen.DockerFilename)
 		}

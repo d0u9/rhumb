@@ -1,6 +1,6 @@
 # Configuration: Inventory
 
-The inventory is the set of facts `rhumb conf` renders from: which machines exist,
+The inventory is the set of facts `rhumb` renders from: which machines exist,
 which services run on them, who is allowed to reach what, and which chains relay
 through which. [`export.md`](export.md) describes the renderer and what it
 writes. This page describes what it reads.
@@ -69,8 +69,9 @@ something written by hand for every client reaching every server, which is the
 N×M table this model exists to avoid. What remains of it is the route, which is
 written once per chain, and the grant, which is derived.
 
-Once the inventory is loaded, the resolve stage indexes its instances and
-parses hop, link and dial references once. Derivation and validation read
+Once the inventory is loaded, the resolve stage indexes its instances,
+builds each declared process from its members, and parses hop, link and
+dial references once. Derivation and validation read
 that shared graph. Resolve records broken references, and derivation
 computes addresses and the connections that can be made.
 
@@ -83,8 +84,9 @@ or a route with `rhumb migrate` rewrites every field naming it:
 | a network | `universal`; a host's `reaches`, `endpoints` keys, a name's `endpoint` and an address's `network`; a credential's `reaches` |
 | a route or `@set` | `sets` members; the `access` of a user, a credential and a profile |
 
-The rest are checked but not renamed: an instance's `process`
-(a process on its node), `principal` and a node's `owner` (a user), a node's
+Renaming a declared process rewrites its `processes` key and its members'
+`process` references. The rest are checked but not renamed: an instance's
+`principal` and a node's `owner` (a user), a node's
 `credential` (its owner's credential), `host`, `containers` keys (a container
 network), `service` and a profile's `runs` (a service), `export`, a port's
 `self`, a host name's `interface` and `address`, and a `names.yaml` alias's
@@ -684,7 +686,7 @@ instance enters at least one route, and exactly one user's `default` credential
 opens every route it enters, rhumb fills that user in: `users.yaml` already names
 the only identity the instance could be carrying. With no such user, or with
 several, the instance dials as itself unless it writes `principal`. A filled
-principal is never written back by `rhumb conf migrate`.
+principal is never written back by `rhumb migrate`.
 
 This is separate from a device's `credential`: that key chooses which of a
 person's credentials a device carries, while `principal` chooses which person
@@ -2722,8 +2724,12 @@ on the other.
 
 Renaming a node or an instance is therefore an explicit move,
 `rhumb secret mv <old> <new>`, and sync says so when the number of new paths
-and orphaned paths match. `mv` is not implemented yet: sync names the orphans
-and the hint, and moving the files is done by hand until it is.
+and orphaned paths match. `mv` takes two paths relative to the secrets root,
+a whole node or instance or a single secret, and moves every file under the
+first to the second. It never replaces a file: each one is linked to its new
+name first, which fails if that name exists, and the old names go only once
+every file is in place. If removing the old files fails, correct the error and
+retry the same move. Existing hard links to the same source file are reused.
 
 Sync names what it is about to write before writing it, and asks — the values
 are credentials, and a server has to be rendered again and deployed before
@@ -2858,8 +2864,10 @@ Templates can use `with (upstream).Exit` to read it when present.
 ## Validation
 
 `rhumb check` reports load problems followed by these rules.
-`rhumb dns`, `rhumb reservations`, and `rhumb migrate` use the same
-inventory checks. Secret directory checks run only with `rhumb check`.
+`rhumb dns`, `rhumb reservations`, `rhumb migrate`, `rhumb export` and
+`rhumb secret sync` refuse a root these checks reject, naming the first
+problem. Secret directory checks run only with `rhumb check`. `rhumb
+deploy build` reads an export, not the root, and checks only that.
 
 1. Node identifiers are unique. Instance identifiers are unique, including
    derived ones, and a local instance name contains neither `/` nor `:`.

@@ -46,6 +46,9 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	if err != nil {
 		return err
 	}
+	if err := engine.RefuseInvalid(l); err != nil {
+		return err
+	}
 	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secretsDir)}
 
 	instances, err := selectExportTargets(&r, strings.Join(args, " "))

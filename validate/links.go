@@ -10,80 +10,64 @@ import (
 )
 
 func ruleLinkEnds(c *checkContext) {
-	add := c.add
-	manifests := c.manifests
-	g := c.g
-	inv := c.inv
-	if problem := inv.ParseProblem(inventory.LinksFilename); problem != "" {
-		add("links.yaml will not parse: %s", problem)
+	if problem := c.inv.ParseProblem(inventory.LinksFilename); problem != "" {
+		c.add("links.yaml will not parse: %s", problem)
 	}
 
-	names := slices.Sorted(maps.Keys(inv.Links))
+	names := slices.Sorted(maps.Keys(c.inv.Links))
 
 	// Rule 37: the ends exist, run on different nodes, and their services
 	// declare the ends they are.
-	toPorts := map[string]bool{}
-	// ends[instance][node] is the links instance ends whose other end runs
-	// on node, for rule 40.
-	ends := map[string]map[string][]string{}
 	for _, name := range names {
-		for _, p := range g.LinkProblems(name) {
+		for _, p := range c.g.LinkProblems(name) {
 			c.add("%s", p.Message)
 		}
-		fromID, hop, parsed := g.LinkEnds(name)
-		if !parsed {
-			continue
-		}
-		from, fromNode, okFrom := g.Program(fromID, resolve.SkipBroken)
-		to, toNode, okTo := g.Program(hop.Instance, resolve.SkipBroken)
-		if !okFrom || !okTo {
+		fromID, hop, from, fromNode, to, toNode, ok := c.linkEnd(name)
+		if !ok {
 			continue
 		}
 		if fromNode.ID == toNode.ID {
-			add("link %q: both ends run on %s; two instances on one node need no link", name, fromNode.ID)
+			c.add("link %q: both ends run on %s; two instances on one node need no link", name, fromNode.ID)
 		}
-		if !manifests[from.Service].LinkFrom() {
-			add("link %q: from %s: service %s does not declare link.from", name, fromID, from.Service)
+		if !c.manifests[from.Service].LinkFrom() {
+			c.add("link %q: from %s: service %s does not declare link.from", name, fromID, from.Service)
 		}
-		if !manifests[to.Service].LinkTo() {
-			add("link %q: to %s: service %s does not declare link.to", name, hop.Instance, to.Service)
-		}
-		toPorts[hop.Instance+":"+hop.Port] = true
-		for _, pair := range [][2]string{{fromID, toNode.ID}, {hop.Instance, fromNode.ID}} {
-			if ends[pair[0]] == nil {
-				ends[pair[0]] = map[string][]string{}
-			}
-			ends[pair[0]][pair[1]] = append(ends[pair[0]][pair[1]], name)
+		if !c.manifests[to.Service].LinkTo() {
+			c.add("link %q: to %s: service %s does not declare link.to", name, hop.Instance, to.Service)
 		}
 	}
+}
 
-	c.linkToPorts, c.linkEnds = toPorts, ends
+// linkEnd is a link's two ends when both parse and name running programs.
+func (c *checkContext) linkEnd(name string) (fromID string, hop resolve.Hop, from *inventory.Program, fromNode inventory.Node, to *inventory.Program, toNode inventory.Node, ok bool) {
+	fromID, hop, parsed := c.g.LinkEnds(name)
+	if !parsed {
+		return
+	}
+	from, fromNode, okFrom := c.g.Program(fromID, resolve.SkipBroken)
+	to, toNode, okTo := c.g.Program(hop.Instance, resolve.SkipBroken)
+	return fromID, hop, from, fromNode, to, toNode, okFrom && okTo
 }
 
 func ruleLinkPortExclusive(c *checkContext) {
-	add := c.add
-	g := c.g
-	inv := c.inv
-	toPorts := c.linkToPorts
-	routeNames := c.routeNames
-	for _, name := range routeNames {
-		for i, hop := range g.Hops(name) {
-			if hop.Instance != "" && toPorts[hop.Instance+":"+hop.Port] {
-				add("route %q: hop %s is a link's to port; a port is a route's or a link's, never both", name, inv.Routes[name].Hops[i])
+	toPorts := c.g.LinkPorts()
+	for _, name := range c.routeNames {
+		for i, hop := range c.g.Hops(name) {
+			if hop.Instance != "" && toPorts[hop] {
+				c.add("route %q: hop %s is a link's to port; a port is a route's or a link's, never both", name, c.inv.Routes[name].Hops[i])
 			}
 		}
 	}
 }
 
 func ruleLinkUnambiguous(c *checkContext) {
-	add := c.add
-	ends := c.linkEnds
+	ends := c.g.LinkPeers()
 	instances := slices.Sorted(maps.Keys(ends))
 	for _, id := range instances {
 		nodes := slices.Sorted(maps.Keys(ends[id]))
 		for _, node := range nodes {
 			if links := ends[id][node]; len(links) > 1 {
-				add("%s ends links %s whose other end runs on %s; an edge from it there would ride one chosen by nothing",
+				c.add("%s ends links %s whose other end runs on %s; an edge from it there would ride one chosen by nothing",
 					id, strings.Join(links, ", "), node)
 			}
 		}

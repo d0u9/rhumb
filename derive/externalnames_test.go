@@ -13,7 +13,7 @@ func externalInventory(address string) *inventory.Root {
 		{ID: "node-1/web", Service: "web", Ports: inventory.Ports{"web": {Names: []string{"web.example.test"}}}},
 		{ID: "node-1/files", Service: "files", Ports: inventory.Ports{"main": {Names: []string{"files.example.test"}}}},
 	}}}}
-	inv.ResolveHosts()
+	inv = inv.Normalized()
 	return inv
 }
 func TestPublishedNamesFollowMachineAccessAddress(t *testing.T) {

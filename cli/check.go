@@ -39,7 +39,7 @@ func Check(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global S
 		return err
 	}
 
-	problems := validate.Check(engine.CheckInput(l, &secretsDir))
+	problems := validate.Check(engine.CheckInputWithSecrets(l, secretsDir))
 
 	if len(problems) == 0 {
 		fmt.Fprintf(out, "%s, %s, %s: no problem found\n",

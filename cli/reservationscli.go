@@ -9,7 +9,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/d0u9/rhumb/engine"
-	"github.com/d0u9/rhumb/validate"
 )
 
 func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
@@ -24,8 +23,8 @@ func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]s
 	if err != nil {
 		return err
 	}
-	if problems := validate.Check(engine.CheckInput(l, nil)); len(problems) != 0 {
-		return fmt.Errorf("invalid inventory: %s", problems[0].Message)
+	if err := engine.RefuseInvalid(l); err != nil {
+		return err
 	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])

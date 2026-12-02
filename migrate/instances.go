@@ -25,7 +25,7 @@ func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 		path := node.Path
 		if ok {
 			path = node.Instances[i].Path
-		} else if p, _, found := g.Process(sourceNode+inventory.QualifiedSep+change.From, resolve.IncludeBroken); !found || !p.HasService() {
+		} else if p, _, found := g.Process(inventory.QualifiedID(sourceNode, change.From), resolve.IncludeBroken); !found || !p.HasService() {
 			return nil, nil, fmt.Errorf("node %q has no authored instance %q", node.ID, change.From)
 		}
 		refs[change.From] = append(refs[change.From], path+": id")
@@ -35,7 +35,7 @@ func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 		if migrationHasInstance(g, sourceNode, change.To) {
 			return nil, nil, fmt.Errorf("instance %q already exists", change.To)
 		}
-		changesByID[node.ID+inventory.QualifiedSep+change.From] = node.ID + inventory.QualifiedSep + change.To
+		changesByID[inventory.QualifiedID(node.ID, change.From)] = inventory.QualifiedID(node.ID, change.To)
 	}
 	// References first: each one's location still names the instance as
 	// its file does.
@@ -47,14 +47,16 @@ func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 			refs[local] = append(refs[local], c.Where)
 		}
 	}
+	// A renamed process is its key under `processes` and each member's
+	// `process`; resolve.Resolve builds the process again from them.
+	for _, c := range resolve.Rename(inv, resolve.TargetProcess, changesByID) {
+		renamed = append(renamed, c)
+		local := inventory.LocalName(c.Old)
+		refs[local] = append(refs[local], c.Where)
+	}
 	for i := range node.Instances {
 		if to := changesByID[node.Instances[i].ID]; to != "" {
 			node.Instances[i].ID, node.Instances[i].Name = to, inventory.LocalName(to)
-		}
-	}
-	for i := range node.Processes {
-		if to := changesByID[node.Processes[i].ID]; to != "" {
-			node.Processes[i].ID, node.Processes[i].Name = to, inventory.LocalName(to)
 		}
 	}
 	for from := range refs {
@@ -64,7 +66,7 @@ func renameMigrationInstances(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 }
 
 func migrationAuthoredPosition(g *resolve.Graph, node, name string) (int, bool) {
-	owner, position, ok := g.InstancePosition(node+inventory.QualifiedSep+name, resolve.IncludeBroken)
+	owner, position, ok := g.InstancePosition(inventory.QualifiedID(node, name), resolve.IncludeBroken)
 	if !ok {
 		// Direct inventory callers can supply an unqualified local ID.
 		owner, position, ok = g.InstancePosition(name, resolve.IncludeBroken)
@@ -73,7 +75,7 @@ func migrationAuthoredPosition(g *resolve.Graph, node, name string) (int, bool) 
 }
 
 func migrationHasInstance(g *resolve.Graph, node, name string) bool {
-	for _, id := range []string{node + inventory.QualifiedSep + name, name} {
+	for _, id := range []string{inventory.QualifiedID(node, name), name} {
 		if _, owner, ok := g.Instance(id, resolve.IncludeBroken); ok && owner.ID == node {
 			return true
 		}
@@ -95,7 +97,7 @@ func renameMigrationNode(inv *inventory.Root, nodeIndex int, newID string) []res
 	if node.ID == newID {
 		return nil
 	}
-	requalify := func(id string) string { return newID + inventory.QualifiedSep + inventory.LocalName(id) }
+	requalify := func(id string) string { return inventory.QualifiedID(newID, inventory.LocalName(id)) }
 	ids := map[string]string{}
 	for _, inst := range node.Instances {
 		ids[inst.ID] = requalify(inst.ID)
@@ -103,8 +105,9 @@ func renameMigrationNode(inv *inventory.Root, nodeIndex int, newID string) []res
 	for _, o := range node.Overrides {
 		ids[o.ID] = requalify(o.ID)
 	}
-	for _, p := range node.Processes {
-		ids[p.ID] = requalify(p.ID)
+	for name := range node.ProcessDecls {
+		id := inventory.QualifiedID(node.ID, name)
+		ids[id] = requalify(id)
 	}
 	renamed := resolve.Rename(inv, resolve.TargetInstance, ids)
 	node.ID = newID
@@ -114,23 +117,25 @@ func renameMigrationNode(inv *inventory.Root, nodeIndex int, newID string) []res
 	for i := range node.Overrides {
 		node.Overrides[i].ID = ids[node.Overrides[i].ID]
 	}
-	for i := range node.Processes {
-		node.Processes[i].ID = ids[node.Processes[i].ID]
-	}
 	return renamed
 }
 
-// scopedRouteRenames is the rename of every route scoped to a renamed node.
-func scopedRouteRenames(inv *inventory.Root, oldID, newID string) []Rename {
-	var scoped []Rename
-	if oldID == newID {
-		return nil
+// combinedRouteRenames gives each original route one final destination.
+func combinedRouteRenames(inv *inventory.Root, o Options) []Rename {
+	moves := make([]Rename, 0, len(o.Routes))
+	explicit := map[string]bool{}
+	nodeRename := o.nodeRenames()
+	for _, change := range o.Routes {
+		explicit[change.From] = true
+		change.To = routeDestination(change.From, change.To, nodeRename)
+		moves = append(moves, change)
 	}
-	for name, route := range inv.Routes {
-		if route.Scope == oldID {
-			_, local := inventory.RouteScope(name)
-			scoped = append(scoped, Rename{From: name, To: newID + inventory.QualifiedSep + local})
+	if len(nodeRename) != 0 {
+		for _, name := range resolve.RoutesInScope(inv, o.Node.From) {
+			if !explicit[name] {
+				moves = append(moves, Rename{From: name, To: routeDestination(name, "", nodeRename)})
+			}
 		}
 	}
-	return scoped
+	return moves
 }

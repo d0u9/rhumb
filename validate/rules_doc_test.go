@@ -37,7 +37,7 @@ func TestRulesMatchValidationDocumentation(t *testing.T) {
 	for _, id := range registered {
 		seen[id] = true
 	}
-	for _, rule := range rules {
+	for _, rule := range registry() {
 		if len(rule.IDs) == 0 || strings.TrimSpace(rule.Name) == "" || rule.Check == nil {
 			t.Errorf("rule %v needs IDs, a name and a check", rule.IDs)
 		}
@@ -60,7 +60,7 @@ func TestRulesMatchValidationDocumentation(t *testing.T) {
 // to the external golden coverage test.
 func DocumentedRuleIDsForTest() []int {
 	ids := slices.Clone(derivedRules)
-	for _, rule := range rules {
+	for _, rule := range registry() {
 		ids = append(ids, rule.IDs...)
 	}
 	return ids

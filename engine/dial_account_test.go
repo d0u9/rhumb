@@ -86,7 +86,7 @@ instances:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if issues := validate.Check(CheckInput(l, nil)); len(issues) != 0 {
+	if issues := validate.Check(CheckInput(l)); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
 	return l, Renderer{Data: l, RootPath: root, Secrets: SecretsAt(secrets)}, secrets
@@ -122,7 +122,7 @@ func TestDial_AccountOnAuthenticatingPort(t *testing.T) {
 
 	// Secret sync and --check see each client's account as any grant's.
 	implied := map[string]bool{}
-	for _, p := range ImpliedSecrets(l.Inv, l.Manifests, l.Derived) {
+	for _, p := range ImpliedSecrets(l.Derived) {
 		implied[p.Instance+"/"+p.Port+"/"+p.Group] = true
 	}
 	for _, group := range []string{"srv-app-01", "srv-hub-01", "yak"} {
@@ -159,5 +159,29 @@ func TestDial_NoAccountOnUnauthenticatedPort(t *testing.T) {
 	}
 	if _, err := m.RenderTarget("srv/app-01"); err == nil || !strings.Contains(err.Error(), "does not authenticate per principal") {
 		t.Fatalf("err = %v, want no account", err)
+	}
+}
+
+func TestRenderRejectsMissingDialEvenWhenTemplateDoesNotReadIt(t *testing.T) {
+	_, r, _ := dialAccountRoot(t, "none", false)
+	nodePath := filepath.Join(r.RootPath, "nodes", "srv.yaml")
+	source, err := os.ReadFile(nodePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := "    service: mqtt-client"
+	changed := strings.Replace(string(source), old, old+"\n    dials: {mqtt: missing-example:main}", 1)
+	if err := os.WriteFile(nodePath, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.RootPath, "services", "mqtt-client", "templates", "client.tmpl"), []byte("example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.Data, err = Load(r.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.RenderTarget("srv/app-01"); err == nil || !strings.Contains(err.Error(), "missing-example") {
+		t.Fatalf("want unresolved dial, got %v", err)
 	}
 }

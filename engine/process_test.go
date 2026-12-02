@@ -21,7 +21,7 @@ func TestProcess_OneFileForTwoInstances(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
-	if issues := validate.Check(CheckInput(l, nil)); len(issues) != 0 {
+	if issues := validate.Check(CheckInput(l)); len(issues) != 0 {
 		t.Fatalf("issues = %v", issues)
 	}
 

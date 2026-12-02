@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/diag"
 )
 
 // Interface is a stable inventory identity, not an operating-system name.
@@ -118,12 +120,13 @@ func AddressSource(host, iface, address string) string {
 	return HostSource(host) + ".interfaces." + iface + ".addresses." + address + ".ip"
 }
 
-// ResolveHosts refreshes computed node values after loading or a planned edit.
-// Problems stay inspectable; a host with any invalid endpoint exposes none.
-func (r *Root) ResolveHosts() {
-	var problems []Problem
+// resolveHosts computes each node's networks and reaches from hosts.yaml,
+// and the problems it finds there, replacing any computed before. A host
+// with any invalid endpoint exposes none.
+func (r *Root) resolveHosts() {
+	var problems []diag.Problem
 	add := func(file, message string) {
-		problems = append(problems, Problem{File: file, Message: message, Kind: HostProblem})
+		problems = append(problems, diag.Problem{File: file, Message: message, Kind: diag.Host})
 	}
 	bound := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(r.Hosts)) {
@@ -143,8 +146,7 @@ func (r *Root) ResolveHosts() {
 		n.Networks, n.Reaches = nil, nil
 		h, ok := r.Hosts[n.Host]
 		if !ok {
-			add(n.Path, fmt.Sprintf("%s: host %q does not exist", n.Path, n.Host))
-			continue
+			continue // resolve reports a host that does not exist, as every unresolved reference.
 		}
 		if prior, ok := bound[n.Host]; ok {
 			add("", fmt.Sprintf("host %q is bound by nodes %q and %q", n.Host, prior, n.ID))
@@ -162,11 +164,11 @@ func (r *Root) ResolveHosts() {
 		}
 		if valid {
 			n.Networks = networks
-			n.Reaches = slices.Concat(h.Reaches)
+			n.Reaches = slices.Clone(h.Reaches)
 		}
 	}
-	slices.SortFunc(problems, func(a, b Problem) int { return strings.Compare(a.Message, b.Message) })
-	r.Problems = slices.Concat(problems, slices.DeleteFunc(r.Problems, func(p Problem) bool { return p.Kind == HostProblem }))
+	slices.SortFunc(problems, func(a, b diag.Problem) int { return strings.Compare(a.Message, b.Message) })
+	r.Problems = slices.Concat(problems, slices.DeleteFunc(r.Problems, func(p diag.Problem) bool { return p.Kind == diag.Host }))
 }
 
 // NetworkMember is an authored address owner, never an endpoint reference.

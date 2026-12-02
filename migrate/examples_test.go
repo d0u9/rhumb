@@ -15,7 +15,7 @@ func examplesRoot(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	secrets := t.TempDir()
-	if err := engine.GenerateSecrets(secrets, engine.ImpliedSecrets(l.Inv, l.Manifests, l.Derived), l.Resolved, l.Manifests); err != nil {
+	if err := engine.GenerateSecrets(secrets, engine.ImpliedSecrets(l.Derived), l.Resolved, l.Manifests); err != nil {
 		t.Fatal(err)
 	}
 	return root, secrets
