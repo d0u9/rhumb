@@ -152,7 +152,7 @@ systemctl() { record "systemctl $*"; }
 	}
 	writeGoldenInput(t, filepath.Join(wants, label+".service"), []byte("old resident unit"), 0o600)
 	calls, err := run("install", false)
-	wantCalls := "requires\nas_root\nvalidate calendar *:0/15\ncopy_in\ninstall_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	wantCalls := "requires\nas_root\nvalidate calendar -- *:0/15\ncopy_in\ninstall_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
 	if err != nil || calls != wantCalls {
 		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
 	}
@@ -165,7 +165,7 @@ systemctl() { record "systemctl $*"; }
 		t.Fatalf("timer=%s\nwant=%s", got, wantTimer)
 	}
 	for _, tc := range []struct{ verb, want string }{
-		{"reload", "as_root\nvalidate calendar *:0/15\nsystemctl daemon-reload\nsystemctl restart " + label + ".timer\n"},
+		{"reload", "as_root\nvalidate calendar -- *:0/15\nsystemctl daemon-reload\nsystemctl restart " + label + ".timer\n"},
 		{"start", "as_root\nsystemctl start " + label + ".timer\nnotice\n"},
 		{"stop", "as_root\nsystemctl stop " + label + ".timer\nsystemctl stop " + label + ".service\n"},
 		{"trigger", "as_root\nsystemctl start " + label + ".service\n"},

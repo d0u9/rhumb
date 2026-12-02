@@ -138,7 +138,11 @@ copy_in() {
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
-{{if .Schedule}}write_timer() {
+{{if .Schedule}}validate_schedule() {
+	systemd-analyze calendar -- "$SCHEDULE" >/dev/null
+}
+
+write_timer() {
 	{
 {{template "unit_header" .}}
 		echo
@@ -201,7 +205,7 @@ copy_in() {
 case "${1:-}" in
 {{if .Schedule}}install)
 	requires; as_root "$@"
-	systemd-analyze calendar "$SCHEDULE" >/dev/null
+	validate_schedule
 	copy_in; install_binary; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
@@ -224,7 +228,7 @@ uninstall)
 	;;
 start) as_root "$@"; systemctl start "$LABEL.timer"; notice ;;
 stop) as_root "$@"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
-reload) as_root "$@"; systemd-analyze calendar "$SCHEDULE" >/dev/null; write_unit; systemctl restart "$LABEL.timer" ;;
+reload) as_root "$@"; validate_schedule; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; systemctl start "$LABEL.service" ;;
 {{else}}install) requires; as_root "$@"; copy_in; install_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
