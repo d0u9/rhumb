@@ -2414,6 +2414,9 @@ upstream:
 | `shared` | The secrets the upstream port hands to everything granted on it, in the order that port writes them |
 | `values` | The upstream instance's own values, as that instance wrote them |
 
+Both are read at the instance the credential ends at, past any hop that
+forwards or passes its caller's identity.
+
 A declaration is empty, or carries `optional: true`:
 
 ```yaml

@@ -836,6 +836,7 @@ they are flat:
 | `append`, `slice`, `dict` | Building a list or a map in a template. |
 | `toYAML`, `toJSON` | `yaml.Marshal` and `json.Marshal`, which rhumb already has. |
 | `required` | The value, or an error naming what is missing. |
+| `regexMatch` | Whether a string matches a Go `regexp` pattern in full, unlike sprig's: `regexMatch "[a-z0-9-]+" .id`. An invalid pattern is a render error naming it. It runs at export; `check` renders nothing. |
 | `b64` | base64url without padding, which is what a share URI's userinfo is. |
 | `join` | Values joined by a separator, which is how the protocols taking more than one credential take them: a Shadowsocks 2022 password is the server's PSK and the user's own, joined by a colon — `join ":" (upstream).Shared` beside `(upstream).Secret`, for a manifest that declared it needs them. |
 | `nthash` | The NT hash of a password, as 32 uppercase hexadecimal characters: the MD4 digest of its UTF-16 little-endian encoding, which is the value SMB proves knowledge of. It is not a password hash and nothing treats it as one — it is unsalted, and knowing it is knowing the password — so a file holding one is as sensitive as the password it stands for. |

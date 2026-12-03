@@ -445,3 +445,33 @@ func TestRender_Links(t *testing.T) {
 		t.Fatal("want an error for a link the instance does not end")
 	}
 }
+
+// regexMatch matches the whole string, and an invalid pattern fails the
+// render naming it.
+func TestRender_RegexMatch(t *testing.T) {
+	tests := []struct{ name, call, want, problem string }{
+		{"match", `regexMatch "[a-z0-9-]+" "app-01"`, "true", ""},
+		{"no match", `regexMatch "[a-z0-9-]+" "App_01"`, "false", ""},
+		{"partial match is refused", `regexMatch "[a-z]+" "abc1"`, "false", ""},
+		{"alternation is anchored as a whole", `regexMatch "a|b" "ab"`, "false", ""},
+		{"invalid pattern", `regexMatch "[a-z" "a"`, "", `regexMatch: pattern "[a-z"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := Render(Input{
+				Target:       Target{Service: "s", Instance: "i"},
+				Template:     "{{ " + tc.call + " }}",
+				DefaultsKind: confgen.DefaultsDocument,
+			})
+			if tc.problem != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.problem) {
+					t.Fatalf("err = %v, want %q", err, tc.problem)
+				}
+				return
+			}
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("out = %q, %v; want %q", out, err, tc.want)
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"maps"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -16,9 +17,32 @@ import (
 	"github.com/d0u9/rhumb/ntlm"
 )
 
+// pureFuncs are the template functions that read nothing of the target
+// being rendered.
+var pureFuncs = map[string]any{
+	"merge":      mergeFunc,
+	"omit":       omitFunc,
+	"pick":       pickFunc,
+	"has":        hasFunc,
+	"append":     appendFunc,
+	"slice":      sliceFunc,
+	"dict":       dictFunc,
+	"toYAML":     toYAMLFunc,
+	"toJSON":     toJSONFunc,
+	"required":   requiredFunc,
+	"regexMatch": regexMatchFunc,
+	"b64":        b64Func,
+	"join":       joinFunc,
+	// The NT hash of a password, so an account file for a protocol
+	// that proves knowledge of it can be rendered without putting a
+	// plaintext credential in a deployed file.
+	"nthash":  ntlm.NTHash,
+	"replace": func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
+}
+
 // funcs builds the template.FuncMap: the function set
-// docs/export.md#the-template-language names, closing over
-// defaults and the render context in's other fields carry.
+// docs/export.md#the-template-language names, pureFuncs and the functions
+// closing over defaults and the render context in's other fields carry.
 func funcs(defaults map[string]any, in Input) map[string]any {
 	nameRecords := func(network string) ([]Name, error) {
 		if in.NamesError != nil {
@@ -26,23 +50,7 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 		}
 		return in.Names[network], nil
 	}
-	return map[string]any{
-		"merge":    mergeFunc,
-		"omit":     omitFunc,
-		"pick":     pickFunc,
-		"has":      hasFunc,
-		"append":   appendFunc,
-		"slice":    sliceFunc,
-		"dict":     dictFunc,
-		"toYAML":   toYAMLFunc,
-		"toJSON":   toJSONFunc,
-		"required": requiredFunc,
-		"b64":      b64Func,
-		"join":     joinFunc,
-		// The NT hash of a password, so an account file for a protocol
-		// that proves knowledge of it can be rendered without putting a
-		// plaintext credential in a deployed file.
-		"nthash":   ntlm.NTHash,
+	out := map[string]any{
 		"secret":   secretFunc(in.Self),
 		"defaults": func() map[string]any { return defaults },
 		"node":     func() map[string]any { return in.Node },
@@ -51,7 +59,6 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 			return selectUpstream(in.Upstream, in.Upstreams, route)
 		},
 		"upstreams": func() []Reach { return in.Upstreams },
-		"replace":   func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
 		"principals": func(port string) []Principal {
 			return in.Principals[port]
 		},
@@ -98,6 +105,8 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 			}
 		},
 	}
+	maps.Copy(out, pureFuncs)
+	return out
 }
 
 // mergeFunc implements merge: the first argument wins, each later one losing
@@ -243,6 +252,17 @@ func requiredFunc(value any, name string) (any, error) {
 		}
 	}
 	return value, nil
+}
+
+// regexMatchFunc reports whether s matches pattern in full. An invalid
+// pattern is an error, never false, so a typo in a check cannot pass every
+// value.
+func regexMatchFunc(pattern, s string) (bool, error) {
+	re, err := regexp.Compile(`^(?:` + pattern + `)$`)
+	if err != nil {
+		return false, fmt.Errorf("regexMatch: pattern %q: %w", pattern, err)
+	}
+	return re.MatchString(s), nil
 }
 
 // secretFunc returns one of the instance's own secrets — a TLS key, an
