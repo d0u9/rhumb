@@ -39,11 +39,21 @@ const (
 )
 
 // Option declares one flag a command takes. Alias, when set, is a second
-// name for it.
+// name for it. Default, when set, says in words what the command uses when
+// the flag is not given; an embedder with other defaults says its own.
 type Option struct {
 	Name, Help string
 	Kind       Kind
 	Alias      string
+	Default    string
+}
+
+// Usage is the option's help with its default.
+func (o Option) Usage() string {
+	if o.Default == "" {
+		return o.Help
+	}
+	return o.Help + "; " + o.Default + " by default"
 }
 
 // Values are flag values by flag name or alias, as a command line or an
@@ -270,7 +280,7 @@ func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error
 			if name == "" {
 				continue
 			}
-			help := o.Help
+			help := o.Usage()
 			if name != o.Name {
 				help = "same as --" + o.Name
 			}

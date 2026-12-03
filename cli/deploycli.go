@@ -14,19 +14,19 @@ import (
 var deploySubcommands = []Command{
 	{Name: "build", run: deployBuild, Options: []Option{
 		{Name: "to", Help: "bundle directory to write"},
-		{Name: "platform", Help: "target os/arch, this machine's by default"},
+		{Name: "platform", Help: "target os/arch", Default: "this machine's"},
 		{Name: "bin", Help: "bundle this program instead of what the source gives"},
-		{Name: "download", Help: "when a release is downloaded: install, by ctl on the machine, or build, into the bundle; the node's download, else install, by default"},
+		{Name: "download", Help: "when a release is downloaded: install, by ctl on the machine, or build, into the bundle", Default: "the node's download, else install"},
 		{Name: "services", Help: "directory of service definitions"},
-		{Name: "install-root", Help: "where a Linux host bundle with no dir is installed, as <root>/<service>; " + deploy.DefaultInstallRoot + " by default"},
+		{Name: "install-root", Help: "where a Linux host bundle with no dir is installed, as <root>/<service>", Default: deploy.DefaultInstallRoot},
 		{Name: "relabel", Help: "replace a bundle of the same instance built under another label prefix; not for a macOS bundle", Kind: KindBool},
-		{Name: "tool", Help: "tool name for bundle ownership markers; rhumb by default"},
-		{Name: "label-prefix", Help: "prefix of the service manager label, <prefix>.<node>.<instance>; " + deploy.DefaultLabelPrefix + " by default"},
+		{Name: "tool", Help: "tool name for bundle ownership markers", Default: "rhumb"},
+		{Name: "label-prefix", Help: "prefix of the service manager label, <prefix>.<node>.<instance>", Default: deploy.DefaultLabelPrefix},
 	}},
 	{Name: "gc", run: deployGC, Options: []Option{
-		{Name: "tool", Help: "tool name the bundles were built with; rhumb by default"},
+		{Name: "tool", Help: "tool name the bundles were built with", Default: "rhumb"},
 		{Name: "yes", Help: "remove what is listed", Kind: KindBool, Alias: "y"},
-		{Name: "label-prefix", Help: "label prefix the bundles were built with; " + deploy.DefaultLabelPrefix + " by default"},
+		{Name: "label-prefix", Help: "label prefix the bundles were built with", Default: deploy.DefaultLabelPrefix},
 	}},
 }
 
