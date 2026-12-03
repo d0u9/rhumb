@@ -11,7 +11,7 @@ import (
 	"github.com/d0u9/rhumb/engine"
 )
 
-func Reservations(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
+func Reservations(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: reservations <network>")
 	}

@@ -29,7 +29,7 @@ func TestParseArgs(t *testing.T) {
 		{"explicit false", "export", []string{"--yes=false", "x"}, []string{"x"}, map[string]string{"yes": "false"}},
 		{"migrate plan", "migrate", []string{"node", "--node", "from=a,to=b", "--apply"},
 			[]string{"node"}, map[string]string{"node": "from=a,to=b", "apply": "true"}},
-		{"no flags", "check", []string{"--anything"}, []string{"--anything"}, nil},
+		{"no flags", "check", []string{"x"}, []string{"x"}, nil},
 		{"deploy build", "deploy", []string{"build", "exp", "--to", "b", "--relabel", "--services", "s"},
 			[]string{"build", "exp"}, map[string]string{"to": "b", "relabel": "true", "services": "s"}},
 		{"deploy gc", "deploy", []string{"gc", "--yes", "--tool", "t"}, []string{"gc"}, map[string]string{"yes": "true", "tool": "t"}},
@@ -62,6 +62,7 @@ func TestParseArgsRejects(t *testing.T) {
 		args    []string
 	}{
 		{"export", []string{"--nope"}},
+		{"check", []string{"--anything"}},
 		{"init", []string{"--yes"}},
 		{"deploy", []string{"gc", "--to", "x"}},
 		{"deploy", []string{"build", "--yes"}},

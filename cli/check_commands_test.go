@@ -18,7 +18,7 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "services/example-app/docker.yaml"), "[")
 	for _, tc := range []struct {
 		name  string
-		run   func(io.Reader, io.Writer, []string, map[string]string, Settings) error
+		run   func(io.Reader, io.Writer, []string, Flags, Settings) error
 		args  []string
 		flags map[string]string
 	}{

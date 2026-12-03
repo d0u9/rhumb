@@ -125,7 +125,10 @@ named where one exists; a missing guard is not permission.
   importing `cli`. It names every YAML key it edits through
   `inventory.YAMLKey`, guarded by `migrate/yamlkeys_test.go`.
 - `cli` is wiring: flags, stdin, prompts, exit codes. `cli.Commands`
-  registers command names, usage and actions. `cmd/rhumb` reads the
+  registers command names, usage and actions. Each command, and each
+  subcommand, declares its flags once as `commandFlag`s; actions read them
+  through `Flags`. `cli/flags_declared_test.go` fails on a flag read but
+  not declared, or declared but not read. `cmd/rhumb` reads the
   registry, guarded by `cmd/rhumb/command_boundary_test.go`. The migration
   wiring is in `cli/migratecli.go`.
 - `internal/golden`, `internal/testfixture` and `internal/shape` serve

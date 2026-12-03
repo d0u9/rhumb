@@ -18,7 +18,7 @@ import (
 // Sync generates what is missing and never deletes what is orphaned: it
 // cannot tell a rename from a removal, and guessing wrong fails silently —
 // a new random value on one side and the old one still on the other.
-func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
+func Secret(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) == 0 {
 		return errors.New("give a secret command: sync or mv")
 	}
@@ -69,7 +69,7 @@ func Secret(in io.Reader, out io.Writer, args []string, flags map[string]string,
 	}
 	fmt.Fprintln(out, "\nAdding a credential is a change on the server side: every instance it\nreaches has to be rendered again and deployed before anything connects with it.")
 
-	if flags["yes"] != "true" {
+	if !flags.Bool("yes") {
 		ok, err := Confirm(in, out, "Generate them? [y/N] ")
 		if err != nil {
 			return err

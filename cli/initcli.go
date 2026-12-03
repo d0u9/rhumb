@@ -26,7 +26,7 @@ import (
 //
 // It never overwrites. A root half-built by hand, or built by an older
 // version of this command, gains what it is missing and keeps what it has.
-func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
+func Init(_ io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	root := global.Root
 	if len(args) > 0 {
 		root = args[0]
@@ -36,9 +36,6 @@ func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	}
 
 	secrets := global.Secrets
-	if v := flags["secrets"]; v != "" {
-		secrets = v
-	}
 
 	// Two roots, two maps: a path is relative to the one it belongs to, and
 	// joining the wrong one silently writes into the working directory.
@@ -48,10 +45,10 @@ func Init(_ io.Reader, out io.Writer, args []string, flags map[string]string, gl
 	}
 	if secrets != "" {
 		planned[filepath.Join(secrets, "README.md")] = secretsReadme
-		if flags["gitignore"] == "true" {
+		if flags.Bool("gitignore") {
 			planned[filepath.Join(secrets, ".gitignore")] = secretsGitignore
 		}
-	} else if flags["gitignore"] == "true" {
+	} else if flags.Bool("gitignore") {
 		return errors.New("--gitignore writes into the secrets root, and no secrets root is set")
 	}
 

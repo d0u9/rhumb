@@ -36,7 +36,7 @@ var ErrOut io.Writer = os.Stderr
 // Everything it writes is plaintext: the same material the secrets store
 // holds, in the form a server reads it. So it says what it is about to write
 // and where, and asks — unless --yes, which is what a script uses.
-func Export(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
+func Export(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	root, secretsDir := global.Root, global.Secrets
 	if root == "" {
 		return errors.New("no generator root given")
@@ -56,9 +56,9 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 		return err
 	}
 
-	destDir, zipPath, format := flags["to"], flags["zip"], flags["format"]
+	destDir, zipPath, format := flags.String("to"), flags.String("zip"), flags.String("format")
 	if destDir == stdoutDest {
-		return exportToStdout(r, out, instances, zipPath, format, flags["overwrite"] == "true")
+		return exportToStdout(r, out, instances, zipPath, format, flags.Bool("overwrite"))
 	}
 	switch {
 	case format != "":
@@ -82,11 +82,11 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 
 	existing := printExportPlan(out, files, destDir, zipPath)
 
-	overwrite := flags["overwrite"] == "true"
+	overwrite := flags.Bool("overwrite")
 	if len(existing) > 0 && !overwrite {
 		// --yes answers a question; it does not decide that replacing a file
 		// already on disk is what was meant. A script says --overwrite.
-		if flags["yes"] == "true" {
+		if flags.Bool("yes") {
 			return fmt.Errorf("%s already %s; pass --overwrite to replace %s",
 				plural(len(existing), "file"), exists(len(existing)), them(len(existing)))
 		}
@@ -100,7 +100,7 @@ func Export(in io.Reader, out io.Writer, args []string, flags map[string]string,
 			return nil
 		}
 		overwrite = true
-	} else if flags["yes"] != "true" {
+	} else if !flags.Bool("yes") {
 		ok, err := Confirm(in, out, "Write them? [y/N] ")
 		if err != nil {
 			return err

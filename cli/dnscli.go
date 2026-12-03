@@ -11,7 +11,7 @@ import (
 )
 
 // DNS exports one network's desired records without contacting a DNS provider.
-func DNS(in io.Reader, out io.Writer, args []string, flags map[string]string, global Settings) error {
+func DNS(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: dns <network>")
 	}

@@ -1,17 +1,21 @@
 Usage of rhumb migrate:
   -apply
     	write the plan into the root
-  -instance value
+  -expected-inputs string
+    	refuse to apply unless the inputs still have this digest
+  -host-edit string
+    	migration plan: host-edit changes
+  -instance string
     	migration plan: instance changes
-  -network value
+  -network string
     	migration plan: network changes
-  -node value
+  -node string
     	migration plan: node changes
-  -published value
+  -published string
     	migration plan: published changes
-  -route value
+  -route string
     	migration plan: route changes
-  -scenario value
+  -scenario string
     	migration plan: scenario changes
   -y	same as --yes
   -yes

@@ -11,12 +11,12 @@ import (
 )
 
 // Migrate parses the embedding entry point's flags and wires confirmation and output.
-func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string, s Settings) error {
-	applying := flags["apply"] == "true"
-	if applying && (len(args) != 1 || args[0] != "node" || flags["node"] == "") {
+func Migrate(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+	applying := flags.Bool("apply")
+	if applying && (len(args) != 1 || args[0] != "node" || flags.String("node") == "") {
 		return errors.New("apply needs a migration plan with a source node")
 	}
-	if !applying && flags["yes"] == "true" {
+	if !applying && flags.Bool("yes") {
 		return errors.New("confirmation given without apply")
 	}
 	if len(args) != 1 || args[0] != "node" {
@@ -25,35 +25,35 @@ func Migrate(in io.Reader, out io.Writer, args []string, flags map[string]string
 	if s.Root == "" {
 		return errors.New("no generator root given")
 	}
-	if flags["node"] == "" {
+	if flags.String("node") == "" {
 		return errors.New("migration plan names no source node")
 	}
-	o := migrate.Options{Root: s.Root, Secrets: s.Secrets, Scenario: flags["scenario"], ExpectedInputs: flags["expected-inputs"]}
+	o := migrate.Options{Root: s.Root, Secrets: s.Secrets, Scenario: flags.String("scenario"), ExpectedInputs: flags.String("expected-inputs")}
 	var err error
-	o.Node.From, o.Node.To, err = parseNodeChange(flags["node"])
+	o.Node.From, o.Node.To, err = parseNodeChange(flags.String("node"))
 	if err != nil {
 		return err
 	}
-	if o.Networks, err = parseNetworkChanges(flags["network"]); err != nil {
+	if o.Networks, err = parseNetworkChanges(flags.String("network")); err != nil {
 		return err
 	}
-	if o.Instances, err = parseInstanceChanges(flags["instance"]); err != nil {
+	if o.Instances, err = parseInstanceChanges(flags.String("instance")); err != nil {
 		return err
 	}
-	if o.Routes, err = parseRouteChanges(flags["route"]); err != nil {
+	if o.Routes, err = parseRouteChanges(flags.String("route")); err != nil {
 		return err
 	}
-	if o.Published, err = parsePublishedChanges(flags["published"]); err != nil {
+	if o.Published, err = parsePublishedChanges(flags.String("published")); err != nil {
 		return err
 	}
-	if o.Hosts, err = parseHostChanges(flags["host-edit"]); err != nil {
+	if o.Hosts, err = parseHostChanges(flags.String("host-edit")); err != nil {
 		return err
 	}
 	if in == nil {
 		in = strings.NewReader("")
 	}
 	o.Confirm = func(prompt string) (bool, error) { return Confirm(in, out, prompt) }
-	if flags["yes"] == "true" {
+	if flags.Bool("yes") {
 		o.Confirm = func(string) (bool, error) { return true, nil }
 	}
 	if applying {

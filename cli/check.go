@@ -28,7 +28,7 @@ func (e ErrProblems) Error() string {
 // It writes nothing on success beyond one line, because a report that prints
 // the whole inventory when the inventory is fine is a report nobody reads
 // the top of.
-func Check(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global Settings) error {
+func Check(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settings) error {
 	root, secretsDir := global.Root, global.Secrets
 	if root == "" {
 		return errors.New("no generator root given")
@@ -61,7 +61,7 @@ func Check(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global S
 // node, which is what docs/export.md#targets-and-selectors calls
 // for: a way to see what the root holds, and what a selector would match,
 // without rendering anything.
-func Targets(_ io.Reader, out io.Writer, _ []string, _ map[string]string, global Settings) error {
+func Targets(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settings) error {
 	root := global.Root
 	if root == "" {
 		return errors.New("no generator root given")

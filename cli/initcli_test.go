@@ -22,8 +22,8 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 	secrets := filepath.Join(t.TempDir(), "secrets")
 
 	var out bytes.Buffer
-	flags := map[string]string{"secrets": secrets, "gitignore": "true"}
-	if err := Init(nil, &out, []string{root}, flags, Settings{}); err != nil {
+	flags := Flags{"gitignore": "true"}
+	if err := Init(nil, &out, []string{root}, flags, Settings{Secrets: secrets}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
