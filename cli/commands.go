@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -88,11 +87,11 @@ func (c Command) Execute(args []string, in io.Reader, out, errOut io.Writer, s S
 	if sub, ok := c.subcommand(args); ok {
 		return sub.Run(in, out, args[1:], flags, s)
 	}
-	names := make([]string, len(c.subcommands))
-	for i, sub := range c.subcommands {
-		names[i] = sub.Name
-	}
 	if len(args) == 0 {
+		var names []string
+		for _, sub := range c.subcommands {
+			names = append(names, sub.Name)
+		}
 		return fmt.Errorf("usage: rhumb %s %s", c.Name, strings.Join(names, "|"))
 	}
 	return fmt.Errorf("unknown %s command %q", c.Name, args[0])
@@ -125,38 +124,30 @@ func (c Command) parseArgs(args []string, errOut io.Writer) ([]string, Flags, er
 	}
 	fs := flag.NewFlagSet("rhumb "+c.Name, flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	flags := Flags{}
+	names := map[string]string{}
 	for _, opt := range c.options {
-		opt.register(fs, flags)
+		opt.register(fs, names)
 	}
 	if err := fs.Parse(interleaved(fs, args)); err != nil {
 		return nil, nil, err
 	}
-	fs.Visit(func(f *flag.Flag) {
-		if !isBool(f) {
-			flags[f.Name] = f.Value.String()
-		}
-	})
+	flags := Flags{}
+	fs.Visit(func(f *flag.Flag) { flags[names[f.Name]] = f.Value.String() })
 	return fs.Args(), flags, nil
 }
 
-// register declares opt, and its alias, on fs. A boolean records its value
-// into flags as it is parsed; parseArgs collects the others afterwards.
-func (opt commandFlag) register(fs *flag.FlagSet, flags Flags) {
+// register declares opt, and its alias, on fs, and records in names which
+// declared flag each name sets.
+func (opt commandFlag) register(fs *flag.FlagSet, names map[string]string) {
+	names[opt.name] = opt.name
 	if !opt.boolean {
 		fs.String(opt.name, "", opt.help)
 		return
 	}
-	set := func(name string) func(string) error {
-		return func(v string) error {
-			b, err := strconv.ParseBool(v)
-			flags[name], flags[opt.name] = strconv.FormatBool(b), strconv.FormatBool(b)
-			return err
-		}
-	}
-	fs.BoolFunc(opt.name, opt.help, set(opt.name))
+	p := fs.Bool(opt.name, false, opt.help)
 	if opt.alias != "" {
-		fs.BoolFunc(opt.alias, "same as --"+opt.name, set(opt.alias))
+		names[opt.alias] = opt.name
+		fs.BoolVar(p, opt.alias, false, "same as --"+opt.name)
 	}
 }
 

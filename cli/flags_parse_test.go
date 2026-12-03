@@ -25,7 +25,7 @@ func TestParseArgs(t *testing.T) {
 	}{
 		{"flags after positionals", "export", []string{"node:host-a", "--to", "out", "--overwrite"},
 			[]string{"node:host-a"}, map[string]string{"to": "out", "overwrite": "true"}},
-		{"short yes", "secret", []string{"sync", "-y"}, []string{"sync"}, map[string]string{"y": "true", "yes": "true"}},
+		{"short yes", "secret", []string{"sync", "-y"}, []string{"sync"}, map[string]string{"yes": "true"}},
 		{"explicit false", "export", []string{"--yes=false", "x"}, []string{"x"}, map[string]string{"yes": "false"}},
 		{"double dash", "export", []string{"--to", "-", "--", "--zip"}, []string{"--zip"}, map[string]string{"to": "-"}},
 		{"migrate plan", "migrate", []string{"node", "--node", "from=a,to=b", "--apply"},
