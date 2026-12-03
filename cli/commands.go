@@ -224,17 +224,17 @@ func Call(in io.Reader, out io.Writer, args []string, values Values, s Settings)
 }
 
 func (c Command) call(in io.Reader, out io.Writer, args []string, values Values, s Settings) error {
-	flags, err := c.flags(values)
+	flags, err := c.Flags(values)
 	if err != nil {
 		return err
 	}
 	return c.run(in, out, args, flags, s)
 }
 
-// flags checks values against c's options: every name is declared, an
+// Flags checks values against c's options: every name is declared, an
 // alias becomes its option's name, a flag that is not a list has one
 // value, and a boolean parses.
-func (c Command) flags(values Values) (Flags, error) {
+func (c Command) Flags(values Values) (Flags, error) {
 	f := Flags{options: c.Options, values: Values{}}
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		i := slices.IndexFunc(c.Options, func(o Option) bool { return o.Name == name || (o.Alias != "" && o.Alias == name) })

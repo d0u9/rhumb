@@ -32,7 +32,7 @@ func TestMigrateRejectsDuplicateNetworkDestination(t *testing.T) {
 func TestMigrationPlanRequiresNamedEndpoints(t *testing.T) {
 	plan := func(spec string) (migrate.Options, error) {
 		c, _ := Lookup("migrate", "node")
-		flags, err := c.flags(Values{"node": {spec}})
+		flags, err := c.Flags(Values{"node": {spec}})
 		if err != nil {
 			t.Fatal(err)
 		}

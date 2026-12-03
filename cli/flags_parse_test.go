@@ -21,7 +21,7 @@ func parseLine(args []string) ([]string, Flags, error) {
 	if err != nil {
 		return nil, Flags{}, err
 	}
-	flags, err := c.flags(values)
+	flags, err := c.Flags(values)
 	return args, flags, err
 }
 
@@ -105,7 +105,7 @@ func TestCallChecksValues(t *testing.T) {
 
 func TestFlagsPanicOnUndeclaredRead(t *testing.T) {
 	c, _ := Lookup("export")
-	flags, err := c.flags(nil)
+	flags, err := c.Flags(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestFlagsPathExpandsHome(t *testing.T) {
 	for given, want := range map[string]string{
 		"~/out": filepath.Join(home, "out"), "~": home, "~bob/out": "~bob/out", "out": "out", "": "",
 	} {
-		flags, err := c.flags(Values{"to": {given}})
+		flags, err := c.Flags(Values{"to": {given}})
 		if err != nil {
 			t.Fatal(err)
 		}

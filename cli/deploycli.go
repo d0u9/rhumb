@@ -30,11 +30,10 @@ var deploySubcommands = []Command{
 	}},
 }
 
-// deployBuild runs `rhumb deploy build`. Each flag given replaces what
-// s.Deploy gives.
-func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
-	to := flags.Path("to")
-	opt := s.Deploy
+// BundleOptions are the deploy options `deploy build` flags give over base.
+// flags are deploy build's.
+func BundleOptions(flags Flags, base deploy.Options) deploy.Options {
+	opt := base
 	opt.Platform = cmp.Or(flags.String("platform"), opt.Platform)
 	opt.Binary = cmp.Or(flags.Path("bin"), opt.Binary)
 	opt.Download = cmp.Or(flags.String("download"), opt.Download)
@@ -43,6 +42,13 @@ func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Setti
 	opt.Relabel = flags.Bool("relabel")
 	opt.Tool = cmp.Or(flags.String("tool"), opt.Tool)
 	opt.LabelPrefix = cmp.Or(flags.String("label-prefix"), opt.LabelPrefix)
+	return opt
+}
+
+// deployBuild runs `rhumb deploy build` over s.Deploy.
+func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+	to := flags.Path("to")
+	opt := BundleOptions(flags, s.Deploy)
 	if len(args) != 1 || to == "" {
 		return errors.New("usage: rhumb deploy build <export-dir> --to <bundle>")
 	}
