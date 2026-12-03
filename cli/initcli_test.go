@@ -22,8 +22,8 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 	secrets := filepath.Join(t.TempDir(), "secrets")
 
 	var out bytes.Buffer
-	flags := Flags{"gitignore": "true"}
-	if err := Init(nil, &out, []string{root}, flags, Settings{Secrets: secrets}); err != nil {
+	flags := Values{"gitignore": {"true"}}
+	if err := Call(nil, &out, []string{"init", root}, flags, Settings{Secrets: secrets}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -65,7 +65,7 @@ func TestInit_NeverOverwrites(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Init(nil, &out, []string{root}, map[string]string{}, Settings{}); err != nil {
+	if err := Call(nil, &out, []string{"init", root}, Values{}, Settings{}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -84,7 +84,7 @@ func TestInit_NeverOverwrites(t *testing.T) {
 // TestInit_NoRootIsAnErrorNamingTheKey covers the one way it can be called
 // with nothing to write to.
 func TestInit_NoRootIsAnErrorNamingTheKey(t *testing.T) {
-	err := Init(nil, &bytes.Buffer{}, nil, map[string]string{}, Settings{})
+	err := Call(nil, &bytes.Buffer{}, []string{"init"}, Values{}, Settings{})
 	if err == nil || !strings.Contains(err.Error(), "generator root") {
 		t.Fatalf("err = %v, want it to name the generator root", err)
 	}

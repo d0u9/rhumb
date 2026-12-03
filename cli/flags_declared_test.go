@@ -18,8 +18,8 @@ func TestFlagsReadAreDeclared(t *testing.T) {
 	var walk func([]Command)
 	walk = func(cs []Command) {
 		for _, c := range cs {
-			for _, o := range c.options {
-				declared[o.name] = true
+			for _, o := range c.Options {
+				declared[o.Name] = true
 			}
 			walk(c.subcommands)
 		}
@@ -27,7 +27,7 @@ func TestFlagsReadAreDeclared(t *testing.T) {
 	walk(Commands)
 
 	read := map[string]bool{}
-	use := regexp.MustCompile(`flags\.(?:String|Bool)\("([^"]+)"\)`)
+	use := regexp.MustCompile(`\.(?:String|Path|Bool|List)\("([^"]+)"\)`)
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

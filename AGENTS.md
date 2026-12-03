@@ -126,8 +126,12 @@ named where one exists; a missing guard is not permission.
   `inventory.YAMLKey`, guarded by `migrate/yamlkeys_test.go`.
 - `cli` is wiring: flags, stdin, prompts, exit codes. `cli.Commands`
   registers command names, usage and actions. Each command, and each
-  subcommand, declares its flags once as `commandFlag`s; actions read them
-  through `Flags`. `cli/flags_declared_test.go` fails on a flag read but
+  subcommand, declares its flags once as `Option`s; actions read them
+  through `Flags`, which panics on a name or kind the command does not
+  declare. A command line reaches an action through `cli.Execute`, an
+  embedder's values through `cli.Call`; both check values through one
+  constructor. `cli.LoadValid` is how a command loads a root it refuses
+  when invalid. `cli/flags_declared_test.go` fails on a flag read but
   not declared, or declared but not read. `cmd/rhumb` reads the
   registry, guarded by `cmd/rhumb/command_boundary_test.go`. The migration
   wiring is in `cli/migratecli.go`.

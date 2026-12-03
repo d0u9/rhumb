@@ -2,75 +2,144 @@ package cli
 
 import (
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
-func command(t *testing.T, name string) Command {
-	t.Helper()
-	i := slices.IndexFunc(Commands, func(c Command) bool { return c.Name == name })
-	if i < 0 {
-		t.Fatalf("no command %q", name)
+// parseLine runs a command line through the steps Execute takes before it
+// runs the command.
+func parseLine(args []string) ([]string, Flags, error) {
+	c, args, err := resolve(args)
+	if err != nil {
+		return nil, Flags{}, err
 	}
-	return Commands[i]
+	values, args, err := c.parse(args, io.Discard)
+	if err != nil {
+		return nil, Flags{}, err
+	}
+	flags, err := c.flags(values)
+	return args, flags, err
 }
 
-// TestParseArgs locks how each command splits its arguments into positional
-// arguments and flags.
-func TestParseArgs(t *testing.T) {
+// TestParseLine checks how a command line becomes positional arguments and
+// flag values.
+func TestParseLine(t *testing.T) {
 	for _, tc := range []struct {
-		name, command string
-		args, want    []string
-		flags         map[string]string
+		name       string
+		args, want []string
+		flags      Values
 	}{
-		{"flags after positionals", "export", []string{"node:host-a", "--to", "out", "--overwrite"},
-			[]string{"node:host-a"}, map[string]string{"to": "out", "overwrite": "true"}},
-		{"short yes", "secret", []string{"sync", "-y"}, []string{"sync"}, map[string]string{"yes": "true"}},
-		{"explicit false", "export", []string{"--yes=false", "x"}, []string{"x"}, map[string]string{"yes": "false"}},
-		{"double dash", "export", []string{"--to", "-", "--", "--zip"}, []string{"--zip"}, map[string]string{"to": "-"}},
-		{"migrate plan", "migrate", []string{"node", "--node", "from=a,to=b", "--apply"},
-			[]string{"node"}, map[string]string{"node": "from=a,to=b", "apply": "true"}},
-		{"no flags", "check", []string{"x"}, []string{"x"}, nil},
-		{"deploy build", "deploy", []string{"build", "exp", "--to", "b", "--relabel", "--services", "s"},
-			[]string{"exp"}, map[string]string{"to": "b", "relabel": "true", "services": "s"}},
-		{"deploy gc", "deploy", []string{"gc", "--yes", "--tool", "t"}, nil, map[string]string{"yes": "true", "tool": "t"}},
+		{"flags after positionals", []string{"export", "node:host-a", "--to", "out", "--overwrite"},
+			[]string{"node:host-a"}, Values{"to": {"out"}, "overwrite": {"true"}}},
+		{"short yes", []string{"secret", "sync", "-y"}, nil, Values{"yes": {"true"}}},
+		{"explicit false", []string{"export", "--yes=false", "x"}, []string{"x"}, Values{"yes": {"false"}}},
+		{"double dash", []string{"export", "--to", "-", "--", "--zip"}, []string{"--zip"}, Values{"to": {"-"}}},
+		{"migrate plan", []string{"migrate", "node", "--node", "from=a,to=b", "--apply"},
+			nil, Values{"node": {"from=a,to=b"}, "apply": {"true"}}},
+		{"repeated list", []string{"migrate", "node", "--network", "from=a,to=b", "--network", "from=c,to=d"},
+			nil, Values{"network": {"from=a,to=b", "from=c,to=d"}}},
+		{"no flags", []string{"check", "x"}, []string{"x"}, Values{}},
+		{"deploy build", []string{"deploy", "build", "exp", "--to", "b", "--relabel", "--services", "s"},
+			[]string{"exp"}, Values{"to": {"b"}, "relabel": {"true"}, "services": {"s"}}},
+		{"deploy gc", []string{"deploy", "gc", "-y", "--tool", "t"}, nil, Values{"yes": {"true"}, "tool": {"t"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, args, flags, err := command(t, tc.command).parseArgs(tc.args, io.Discard)
+			args, flags, err := parseLine(tc.args)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(args, tc.want) {
 				t.Errorf("args = %q, want %q", args, tc.want)
 			}
-			if len(flags) != len(tc.flags) {
-				t.Errorf("flags = %v, want %v", flags, tc.flags)
-			}
-			for k, v := range tc.flags {
-				if flags[k] != v {
-					t.Errorf("flags = %v, want %v", flags, tc.flags)
-				}
+			if !maps.EqualFunc(flags.values, tc.flags, slices.Equal) {
+				t.Errorf("flags = %v, want %v", flags.values, tc.flags)
 			}
 		})
 	}
 }
 
-func TestParseArgsRejects(t *testing.T) {
-	for _, tc := range []struct {
-		command string
-		args    []string
-	}{
-		{"export", []string{"--nope"}},
-		{"check", []string{"--anything"}},
-		{"init", []string{"--yes"}},
-		{"deploy", []string{"gc", "--to", "x"}},
-		{"deploy", []string{"build", "--yes"}},
-		{"deploy", []string{"other"}},
-		{"deploy", nil},
-		{"secret", []string{"--yes=maybe"}},
+func TestParseLineRejects(t *testing.T) {
+	for _, args := range [][]string{
+		{"export", "--nope"},
+		{"check", "--anything"},
+		{"init", "--yes"},
+		{"deploy", "gc", "--to", "x"},
+		{"deploy", "build", "--yes"},
+		{"deploy", "other"},
+		{"deploy"},
+		{"secret", "sync", "--yes=maybe"},
+		{"secret", "mv", "--yes"},
+		{"export", "-y", "--yes"},
 	} {
-		if _, _, _, err := command(t, tc.command).parseArgs(tc.args, io.Discard); err == nil {
-			t.Errorf("%s %q: parsed, want an error", tc.command, tc.args)
+		if _, _, err := parseLine(args); err == nil {
+			t.Errorf("%q: parsed, want an error", args)
+		}
+	}
+}
+
+// TestCallChecksValues covers an embedder's values: they are checked as a
+// command line's would be.
+func TestCallChecksValues(t *testing.T) {
+	for _, tc := range []struct {
+		args   []string
+		values Values
+		want   string
+	}{
+		{[]string{"init"}, Values{"secrets": {"x"}}, "takes no flag --secrets"},
+		{[]string{"export"}, Values{"to": {"a", "b"}}, "takes one value"},
+		{[]string{"export"}, Values{"yes": {"maybe"}}, "--yes"},
+		{[]string{"export"}, Values{"yes": {"true"}, "y": {"true"}}, "given twice"},
+		{[]string{"deploy"}, nil, "usage: rhumb deploy build|gc"},
+		{[]string{"secret", "rm"}, nil, `unknown secret command "rm"`},
+	} {
+		err := Call(nil, io.Discard, tc.args, tc.values, Settings{})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Call(%q, %v) = %v, want %q", tc.args, tc.values, err, tc.want)
+		}
+	}
+}
+
+func TestFlagsPanicOnUndeclaredRead(t *testing.T) {
+	c, _ := Lookup("export")
+	flags, err := c.flags(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, read := range map[string]func(){
+		"undeclared":     func() { flags.String("apply") },
+		"bool as string": func() { flags.String("yes") },
+		"string as list": func() { flags.List("to") },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: read without a panic", name)
+				}
+			}()
+			read()
+		}()
+	}
+}
+
+func TestFlagsPathExpandsHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	c, _ := Lookup("export")
+	for given, want := range map[string]string{
+		"~/out": filepath.Join(home, "out"), "~": home, "~bob/out": "~bob/out", "out": "out", "": "",
+	} {
+		flags, err := c.flags(Values{"to": {given}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := flags.Path("to"); got != want {
+			t.Errorf("Path(%q) = %q, want %q", given, got, want)
 		}
 	}
 }

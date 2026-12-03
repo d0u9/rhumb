@@ -27,7 +27,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 	args := []string{"*"}
 
 	var out bytes.Buffer
-	if err := Export(strings.NewReader(""), &out, args, map[string]string{"to": dest, "yes": "true"}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	written := filesUnder(t, dest)
@@ -42,7 +42,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := Export(strings.NewReader("n\n"), &out, args, map[string]string{"to": dest}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("n\n"), &out, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("declined export: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "(overwrites)") || !strings.Contains(got, "Overwrite") {
@@ -54,7 +54,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 
 	// Answering yes replaces them.
 	out.Reset()
-	if err := Export(strings.NewReader("y\n"), &out, args, map[string]string{"to": dest}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("y\n"), &out, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("accepted export: %v", err)
 	}
 	if data, _ := os.ReadFile(written[0]); string(data) == "stale" {
@@ -68,21 +68,21 @@ func TestExport_YesAloneDoesNotOverwrite(t *testing.T) {
 	root, secretsDir := exportCLIRoot(t)
 	dest := t.TempDir()
 	args := []string{"*"}
-	flags := map[string]string{"to": dest, "yes": "true"}
+	flags := Values{"to": {dest}, "yes": {"true"}}
 
 	var out bytes.Buffer
-	if err := Export(strings.NewReader(""), &out, args, flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	out.Reset()
-	err := Export(strings.NewReader(""), &out, args, flags, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir})
 	if err == nil || !strings.Contains(err.Error(), "--overwrite") {
 		t.Fatalf("second export error = %v, want it to name --overwrite", err)
 	}
 
 	out.Reset()
-	flags["overwrite"] = "true"
-	if err := Export(strings.NewReader(""), &out, args, flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	flags["overwrite"] = []string{"true"}
+	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("export --overwrite: %v", err)
 	}
 }
@@ -94,11 +94,11 @@ func TestExport_AsksBeforeOverwritingAZip(t *testing.T) {
 	args := []string{"*"}
 
 	var out bytes.Buffer
-	if err := Export(strings.NewReader(""), &out, args, map[string]string{"zip": zipPath, "yes": "true"}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), Values{"zip": {zipPath}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	out.Reset()
-	if err := Export(strings.NewReader("y\n"), &out, args, map[string]string{"zip": zipPath}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("y\n"), &out, append([]string{"export"}, args...), Values{"zip": {zipPath}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("second export: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "already there") {
@@ -142,8 +142,8 @@ func TestExport_ToStdoutWritesOneFileAndNothingElse(t *testing.T) {
 	plan := swapErrOut(t)
 
 	var out bytes.Buffer
-	err := Export(strings.NewReader(""), &out, []string{"export:link", "user:friend-a"},
-		map[string]string{"to": "-"}, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, []string{"export", "export:link", "user:friend-a"},
+		Values{"to": {"-"}}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatalf("export to stdout: %v", err)
 	}
@@ -165,8 +165,8 @@ func TestExport_ToStdoutRefusesSeveralFiles(t *testing.T) {
 	swapErrOut(t)
 
 	var out bytes.Buffer
-	err := Export(strings.NewReader(""), &out, []string{"*"},
-		map[string]string{"to": "-"}, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, []string{"export", "*"},
+		Values{"to": {"-"}}, Settings{Root: root, Secrets: secretsDir})
 	if err == nil {
 		t.Fatal("export of several files to stdout: want an error")
 	}
@@ -185,8 +185,8 @@ func TestExport_ToStdoutYAMLCarriesEveryFileWithItsPath(t *testing.T) {
 	swapErrOut(t)
 
 	var out bytes.Buffer
-	err := Export(strings.NewReader(""), &out, []string{"*"},
-		map[string]string{"to": "-", "format": "yaml"}, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, []string{"export", "*"},
+		Values{"to": {"-"}, "format": {"yaml"}}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatalf("export as yaml: %v", err)
 	}
@@ -214,18 +214,18 @@ func TestExport_StdoutFlagsRefuseTheWrongDestination(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		flags map[string]string
+		flags Values
 		want  string
 	}{
-		{"overwrite to stdout", map[string]string{"to": "-", "overwrite": "true"}, "--overwrite"},
-		{"unknown format", map[string]string{"to": "-", "format": "json"}, "unknown --format"},
-		{"format to a directory", map[string]string{"to": t.TempDir(), "format": "yaml"}, "--to -"},
-		{"stdout and zip", map[string]string{"to": "-", "zip": filepath.Join(t.TempDir(), "b.zip")}, "two destinations"},
+		{"overwrite to stdout", Values{"to": {"-"}, "overwrite": {"true"}}, "--overwrite"},
+		{"unknown format", Values{"to": {"-"}, "format": {"json"}}, "unknown --format"},
+		{"format to a directory", Values{"to": {t.TempDir()}, "format": {"yaml"}}, "--to -"},
+		{"stdout and zip", Values{"to": {"-"}, "zip": {filepath.Join(t.TempDir(), "b.zip")}}, "two destinations"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := Export(strings.NewReader(""), &out, []string{"*"}, c.flags, Settings{Root: root, Secrets: secretsDir})
+			err := Call(strings.NewReader(""), &out, []string{"export", "*"}, c.flags, Settings{Root: root, Secrets: secretsDir})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error = %v, want one naming %q", err, c.want)
 			}

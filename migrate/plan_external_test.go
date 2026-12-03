@@ -21,8 +21,8 @@ func TestMigrateNodePreviewShowsChangedEdgeWithoutWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestMigrationReportMarksTemplateAndDeployForReview(t *testing.T) {
 	path := filepath.Join(root, "services", "hysteria2", "deploy", "templates", "install.sh.tmpl")
 	testfixture.WriteFile(t, path, "# previous node srv\necho srv\n")
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{"node": "from=srv,to=srv08"}, cli.Settings{Root: root, Secrets: secrets})
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{"node": {"from=srv,to=srv08"}}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +62,9 @@ func TestMigrationReportMarksTemplateAndDeployForReview(t *testing.T) {
 func TestMigrationCutoverListsSameMachineStopAndStartInstances(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node":     "from=srv,to=srv08",
-		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node":     {"from=srv,to=srv08"},
+		"instance": {"from=u-node-group-09,to=u-node-group-0908"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -98,8 +98,8 @@ func TestMigratePublishedNamePreviewDoesNotWriteInventory(t *testing.T) {
 	}
 	testfixture.WriteFile(t, path, strings.Replace(string(before), "main: 443", "main: {port: 443, published: old.example.test}", 1))
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv", "published": `["instance=u-node-group-09,port=main,to=new.example.test"]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv"}, "published": {"instance=u-node-group-09,port=main,to=new.example.test"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -122,8 +122,8 @@ func TestMigrationAddressChangeReviewsUnchangedPublishedName(t *testing.T) {
 	}
 	testfixture.WriteFile(t, path, strings.Replace(string(data), "main: 443", "main: {port: 443, published: service.example.test}", 1))
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -144,8 +144,8 @@ func TestMigrationAddressChangeReviewsUnchangedPublishedName(t *testing.T) {
 
 func TestExplicitMigrationFlagsNeedNode(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
-	err := cli.Migrate(strings.NewReader(""), &bytes.Buffer{}, []string{"node"}, map[string]string{
-		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
+	err := cli.Call(strings.NewReader(""), &bytes.Buffer{}, []string{"migrate", "node"}, cli.Values{
+		"instance": {"from=u-node-group-09,to=u-node-group-0908"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "names no source node") {
 		t.Fatalf("error = %v", err)
@@ -166,8 +166,8 @@ func TestMigratePreviewMarksMissingSecretsUncompared(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -182,8 +182,8 @@ func TestMigratePreviewListsLiteralServiceNodeReferences(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "services", "hysteria2", "defaults.yaml"), "listen: :443\nlabel: srv\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "hysteria2", "templates", "server.yaml.tmpl"), "listen: {{ .listen }}\n# srv 203.0.113.10\n")
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +198,8 @@ func TestMigratePreviewListsLiteralServiceNodeReferences(t *testing.T) {
 
 func TestMigrateNodePreviewRejectsUnknownNetwork(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
-	err := cli.Migrate(nil, &bytes.Buffer{}, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "network": `["from=home,to=lan"]`,
+	err := cli.Call(nil, &bytes.Buffer{}, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "network": {"from=home,to=lan"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), `no address on network "home"`) {
 		t.Fatalf("error = %v", err)
@@ -209,8 +209,8 @@ func TestMigrateNodePreviewRejectsUnknownNetwork(t *testing.T) {
 func TestMigrateNodePreviewAllowsAddressOnlyChange(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv", "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -223,8 +223,8 @@ func TestMigrateNodePreviewAllowsAddressOnlyChange(t *testing.T) {
 func TestMigrateNodePreviewRenamesNetworkAndAddress(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node": "from=srv,to=srv08", "network": `["from=internet,to=wan"]`, "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node": {"from=srv,to=srv08"}, "network": {"from=internet,to=wan"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -242,10 +242,10 @@ func TestMigrateNodePreviewHandlesMultipleNetworks(t *testing.T) {
 	testfixture.WriteTestHost(t, root, "host-a", inventory.Host{Endpoints: map[string]inventory.Endpoint{"network-4": {Address: "10.0.1.4"}, "tailnet": {Address: "10.0.2.4"}, "internet": {Address: "203.0.113.10"}}})
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: network-4}, {name: tailnet}, {name: internet}]\nuniversal: internet\n")
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"node":      "from=srv,to=srv08",
-		"network":   `["from=network-4,to=network-8"]`,
-		"host-edit": `[{"kind":"endpoint","network":"network-4","from":"10.0.1.4","to":"10.0.1.8"},{"kind":"endpoint","network":"tailnet","from":"10.0.2.4","to":"10.0.2.8"}]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"node":      {"from=srv,to=srv08"},
+		"network":   {"from=network-4,to=network-8"},
+		"host-edit": {`[{"kind":"endpoint","network":"network-4","from":"10.0.1.4","to":"10.0.1.8"},{"kind":"endpoint","network":"tailnet","from":"10.0.2.4","to":"10.0.2.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -11,31 +12,37 @@ import (
 
 // deploySubcommands are the deploy commands and the flags each takes.
 var deploySubcommands = []Command{
-	{Name: "build", Run: deployBuild, options: []commandFlag{
-		{"to", "bundle directory to write", false, ""},
-		{"platform", "target os/arch, this machine's by default", false, ""},
-		{"bin", "bundle this program instead of what the source gives", false, ""},
-		{"download", "when a release is downloaded: install, by ctl on the machine, or build, into the bundle; the node's download, else install, by default", false, ""},
-		{"services", "directory of service definitions", false, ""},
-		{"install-root", "where a Linux host bundle with no dir is installed, as <root>/<service>; " + deploy.DefaultInstallRoot + " by default", false, ""},
-		{"relabel", "replace a bundle of the same instance built under another label prefix; not for a macOS bundle", true, ""},
-		{"tool", "tool name for bundle ownership markers; rhumb by default", false, ""},
-		{"label-prefix", "prefix of the service manager label, <prefix>.<node>.<instance>; " + deploy.DefaultLabelPrefix + " by default", false, ""},
+	{Name: "build", run: deployBuild, Options: []Option{
+		{Name: "to", Help: "bundle directory to write"},
+		{Name: "platform", Help: "target os/arch, this machine's by default"},
+		{Name: "bin", Help: "bundle this program instead of what the source gives"},
+		{Name: "download", Help: "when a release is downloaded: install, by ctl on the machine, or build, into the bundle; the node's download, else install, by default"},
+		{Name: "services", Help: "directory of service definitions"},
+		{Name: "install-root", Help: "where a Linux host bundle with no dir is installed, as <root>/<service>; " + deploy.DefaultInstallRoot + " by default"},
+		{Name: "relabel", Help: "replace a bundle of the same instance built under another label prefix; not for a macOS bundle", Kind: KindBool},
+		{Name: "tool", Help: "tool name for bundle ownership markers; rhumb by default"},
+		{Name: "label-prefix", Help: "prefix of the service manager label, <prefix>.<node>.<instance>; " + deploy.DefaultLabelPrefix + " by default"},
 	}},
-	{Name: "gc", Run: deployGC, options: []commandFlag{
-		{"tool", "tool name the bundles were built with; rhumb by default", false, ""},
-		{"yes", "remove what is listed", true, ""},
-		{"label-prefix", "label prefix the bundles were built with; " + deploy.DefaultLabelPrefix + " by default", false, ""},
+	{Name: "gc", run: deployGC, Options: []Option{
+		{Name: "tool", Help: "tool name the bundles were built with; rhumb by default"},
+		{Name: "yes", Help: "remove what is listed", Kind: KindBool, Alias: "y"},
+		{Name: "label-prefix", Help: "label prefix the bundles were built with; " + deploy.DefaultLabelPrefix + " by default"},
 	}},
 }
 
-func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, _ Settings) error {
-	to := flags.String("to")
-	opt := deploy.Options{
-		Platform: flags.String("platform"), Binary: flags.String("bin"), Download: flags.String("download"),
-		Services: flags.String("services"), InstallRoot: flags.String("install-root"), Relabel: flags.Bool("relabel"),
-		Tool: flags.String("tool"), LabelPrefix: flags.String("label-prefix"),
-	}
+// deployBuild runs `rhumb deploy build`. Each flag given replaces what
+// s.Deploy gives.
+func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+	to := flags.Path("to")
+	opt := s.Deploy
+	opt.Platform = cmp.Or(flags.String("platform"), opt.Platform)
+	opt.Binary = cmp.Or(flags.Path("bin"), opt.Binary)
+	opt.Download = cmp.Or(flags.String("download"), opt.Download)
+	opt.Services = cmp.Or(flags.Path("services"), opt.Services)
+	opt.InstallRoot = cmp.Or(flags.Path("install-root"), opt.InstallRoot)
+	opt.Relabel = flags.Bool("relabel")
+	opt.Tool = cmp.Or(flags.String("tool"), opt.Tool)
+	opt.LabelPrefix = cmp.Or(flags.String("label-prefix"), opt.LabelPrefix)
 	if len(args) != 1 || to == "" {
 		return errors.New("usage: rhumb deploy build <export-dir> --to <bundle>")
 	}
@@ -46,8 +53,15 @@ func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, _ Setti
 	return nil
 }
 
-func deployGC(_ io.Reader, out io.Writer, _ []string, flags Flags, _ Settings) error {
-	tool, prefix, yes := flags.String("tool"), flags.String("label-prefix"), flags.Bool("yes")
+// deployGC runs `rhumb deploy gc`. Each flag given replaces what s.Deploy
+// gives.
+func deployGC(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+	if len(args) != 0 {
+		return errors.New("deploy gc takes no arguments")
+	}
+	tool := cmp.Or(flags.String("tool"), s.Deploy.Tool)
+	prefix := cmp.Or(flags.String("label-prefix"), s.Deploy.LabelPrefix)
+	yes := flags.Bool("yes")
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

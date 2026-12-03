@@ -46,7 +46,7 @@ instances:
 {{ end }}{{ range flatnames "lab" }}{{ .Name }} {{ .Type }} {{ .Value }}
 {{ end }}`)
 	var check bytes.Buffer
-	if err := Check(nil, &check, nil, nil, Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := Call(nil, &check, []string{"check"}, nil, Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("check: %v: %s", err, &check)
 	}
 	loaded, err := engine.Load(root)
@@ -72,12 +72,12 @@ instances:
 		t.Fatalf("DNS alias edit did not invalidate migration inputs: %v", err)
 	}
 	check.Reset()
-	if err := Check(nil, &check, nil, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "absent from every network") {
+	if err := Call(nil, &check, []string{"check"}, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "absent from every network") {
 		t.Fatalf("bad DNS accepted: %v: %s", err, &check)
 	}
 	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: [")
 	check.Reset()
-	if err := Check(nil, &check, nil, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "names.yaml") {
+	if err := Call(nil, &check, []string{"check"}, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(check.String(), "names.yaml") {
 		t.Fatalf("bad DNS YAML accepted: %v: %s", err, &check)
 	}
 }

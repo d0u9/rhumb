@@ -17,7 +17,7 @@ import (
 	"github.com/d0u9/rhumb/publish"
 )
 
-// Init runs `rhumb init [<dir>] [--secrets <dir>] [--gitignore]`.
+// initCommand runs `rhumb init [<dir>] [--secrets <dir>] [--gitignore]`.
 //
 // It is a scaffold, not an example: every file it writes is a valid, empty
 // one, so `rhumb check` is clean the moment it finishes and nothing has
@@ -26,7 +26,7 @@ import (
 //
 // It never overwrites. A root half-built by hand, or built by an older
 // version of this command, gains what it is missing and keeps what it has.
-func Init(_ io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func initCommand(_ io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	root := global.Root
 	if len(args) > 0 {
 		root = args[0]

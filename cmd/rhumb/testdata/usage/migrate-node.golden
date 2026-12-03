@@ -1,0 +1,21 @@
+Usage of rhumb migrate node:
+  -apply
+    	write the plan into the root
+  -host-edit string
+    	host edits, as one JSON array
+  -instance value
+    	an instance rename, from=<old>,to=<new>; repeatable
+  -network value
+    	a network rename, from=<old>,to=<new>; repeatable
+  -node string
+    	the node whose workload moves: from=<old>,to=<new>
+  -published value
+    	a published name change, instance=<id>,port=<name>,to=<hostname>; repeatable
+  -route value
+    	a route rename, from=<old>,to=<new>; repeatable
+  -scenario string
+    	relocate or replace
+  -y	same as --yes
+  -yes
+    	apply without asking
+rhumb: flag: help requested

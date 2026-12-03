@@ -7,23 +7,14 @@ import (
 	"fmt"
 	"io"
 	"text/tabwriter"
-
-	"github.com/d0u9/rhumb/engine"
 )
 
-func Reservations(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func reservationsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: reservations <network>")
 	}
-	root := global.Root
-	if root == "" {
-		return errors.New("no generator root given")
-	}
-	l, err := engine.Load(root)
+	l, err := LoadValid(global)
 	if err != nil {
-		return err
-	}
-	if err := engine.RefuseInvalid(l); err != nil {
 		return err
 	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {

@@ -3,6 +3,7 @@ Usage of rhumb deploy gc:
     	label prefix the bundles were built with; rhumb by default
   -tool string
     	tool name the bundles were built with; rhumb by default
+  -y	same as --yes
   -yes
     	remove what is listed
 rhumb: flag: help requested

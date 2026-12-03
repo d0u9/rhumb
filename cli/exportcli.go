@@ -31,32 +31,24 @@ const stdoutDest = "-"
 // safe to pipe into a program that parses what it reads.
 var ErrOut io.Writer = os.Stderr
 
-// Export runs `rhumb export <selector>... [--to dir | --zip file]`.
+// exportCommand runs `rhumb export <selector>... [--to dir | --zip file]`.
 //
 // Everything it writes is plaintext: the same material the secrets store
 // holds, in the form a server reads it. So it says what it is about to write
 // and where, and asks — unless --yes, which is what a script uses.
-func Export(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
-	root, secretsDir := global.Root, global.Secrets
-	if root == "" {
-		return errors.New("no generator root given")
-	}
-
-	l, err := engine.Load(root)
+func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+	l, err := LoadValid(global)
 	if err != nil {
 		return err
 	}
-	if err := engine.RefuseInvalid(l); err != nil {
-		return err
-	}
-	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secretsDir)}
+	r := engine.Renderer{Data: l, RootPath: global.Root, Secrets: engine.SecretsAt(global.Secrets)}
 
-	instances, err := selectExportTargets(&r, strings.Join(args, " "))
+	instances, err := SelectTargets(&r, strings.Join(args, " "))
 	if err != nil {
 		return err
 	}
 
-	destDir, zipPath, format := flags.String("to"), flags.String("zip"), flags.String("format")
+	destDir, zipPath, format := flags.Path("to"), flags.Path("zip"), flags.String("format")
 	if destDir == stdoutDest {
 		return exportToStdout(r, out, instances, zipPath, format, flags.Bool("overwrite"))
 	}
@@ -129,7 +121,10 @@ func publishExport(r engine.Renderer, out io.Writer, instances []string, destDir
 	return nil
 }
 
-func selectExportTargets(r *engine.Renderer, selector string) ([]string, error) {
+// SelectTargets returns the instances selector matches, sorted, and sets
+// r.Routes to the routes it names. It refuses a selector that matches a
+// target that cannot be rendered.
+func SelectTargets(r *engine.Renderer, selector string) ([]string, error) {
 	matched, err := target.Match(selector, target.List(r.Data.Resolved, r.Data.Derived))
 	if err != nil {
 		return nil, err

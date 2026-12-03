@@ -97,6 +97,15 @@ const (
 	DownloadInstall = "install"
 )
 
+// CheckDownload refuses a download that is neither DownloadBuild nor
+// DownloadInstall. Empty is allowed: it means the manifest's choice.
+func CheckDownload(download string) error {
+	if download == "" || download == DownloadBuild || download == DownloadInstall {
+		return nil
+	}
+	return fmt.Errorf("unknown download %q; give %s or %s", download, DownloadBuild, DownloadInstall)
+}
+
 // Build writes the bundle for the exported instance in src into dst.
 //
 // A bundle is self-contained and does not know where it will be installed:
@@ -104,6 +113,9 @@ const (
 // bundle replaces ctl, bin/, conf/ and manifest.yaml and keeps var/, where
 // the running program's state and logs are.
 func Build(src, dst string, opt Options) error {
+	if err := CheckDownload(opt.Download); err != nil {
+		return err
+	}
 	m, err := bundle.Read(src)
 	if err != nil {
 		return err

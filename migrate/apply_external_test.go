@@ -30,13 +30,13 @@ func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flags := map[string]string{
-		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
-		"network": `["from=internet,to=wan"]`, "host-edit": `[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`,
-		"route": `["from=sea,to=sea08"]`,
+	flags := cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=srv,to=srv08"},
+		"network": {"from=internet,to=wan"}, "host-edit": {`[{"kind":"endpoint","network":"internet","from":"203.0.113.10","to":"203.0.113.8"}]`},
+		"route": {"from=sea,to=sea08"},
 	}
 	var out bytes.Buffer
-	if err := cli.Migrate(nil, &out, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Call(nil, &out, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "Applied 5 local inventory file(s)") {
@@ -75,7 +75,7 @@ func TestMigrationApplyWritesTypedFieldsAndIsIdempotent(t *testing.T) {
 		t.Fatal("backup does not contain exact original bytes")
 	}
 	var again bytes.Buffer
-	if err := cli.Migrate(nil, &again, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Call(nil, &again, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(again.String(), "already present") {
@@ -101,9 +101,9 @@ func TestMigrationApplyCopiesRenamedSecretsAndKeepsOriginals(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
-		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=srv,to=srv08"},
+		"instance": {"from=u-node-group-09,to=u-node-group-0908"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("err = %v\n%s", err, out.String())
@@ -136,9 +136,9 @@ func TestMigrationApplyRejectsConflictingSecretDestination(t *testing.T) {
 	}
 	testfixture.WriteFile(t, filepath.Join(secrets, "srv08", "u-node-group-0908", "main", "friend-a", "default"), "different")
 	var out bytes.Buffer
-	err = cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
-		"instance": `["from=u-node-group-09,to=u-node-group-0908"]`,
+	err = cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=srv,to=srv08"},
+		"instance": {"from=u-node-group-09,to=u-node-group-0908"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "different content") {
 		t.Fatalf("err = %v", err)
@@ -157,8 +157,8 @@ func TestMigrationApplyDeclinedDoesNotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err = cli.Migrate(strings.NewReader("n\n"), &out, []string{"node"}, map[string]string{
-		"apply": "true", "node": "from=srv,to=srv08",
+	err = cli.Call(strings.NewReader("n\n"), &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "node": {"from=srv,to=srv08"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -192,9 +192,9 @@ ports:
   main: {port: 443, published: old.example.test}
 `)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
-		"published": `["instance=u-node-group-09,port=main,to=new.example.test"]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=srv,to=srv08"},
+		"published": {"instance=u-node-group-09,port=main,to=new.example.test"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
@@ -230,9 +230,9 @@ host: host-guest
         reaches: [home]
 `)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=srv,to=srv08",
-		"network": `["from=home,to=network-8"]`, "host-edit": `[{"kind":"ip","interface":"wired","address":"primary","from":"10.0.1.4","to":"10.0.1.8"}]`,
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=srv,to=srv08"},
+		"network": {"from=home,to=network-8"}, "host-edit": {`[{"kind":"ip","interface":"wired","address":"primary","from":"10.0.1.4","to":"10.0.1.8"}]`},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
@@ -292,8 +292,8 @@ func TestMigrationApplyRejectsStaleInputAfterConfirmation(t *testing.T) {
 		return file.Close()
 	}}
 	var out bytes.Buffer
-	err := cli.Migrate(reader, &out, []string{"node"}, map[string]string{
-		"apply": "true", "node": "from=srv,to=srv08",
+	err := cli.Call(reader, &out, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "node": {"from=srv,to=srv08"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("err = %v\n%s", err, out.String())

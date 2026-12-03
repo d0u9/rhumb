@@ -46,11 +46,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		global.Usage()
 		return errors.New("no command given")
 	}
-	for _, command := range cli.Commands {
-		if command.Name == rest[0] {
-			return command.Execute(rest[1:], in, out, errOut, s)
-		}
+	if _, ok := cli.Lookup(rest[0]); !ok {
+		global.Usage()
+		return fmt.Errorf("unknown command %q", rest[0])
 	}
-	global.Usage()
-	return fmt.Errorf("unknown command %q", rest[0])
+	return cli.Execute(rest, in, out, errOut, s)
 }

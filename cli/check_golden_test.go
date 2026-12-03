@@ -71,7 +71,7 @@ func TestCheckGolden(t *testing.T) {
 func checkGolden(t *testing.T, root, store string) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	if err := Check(nil, &out, nil, nil, checkConfig(root, store)); err != nil {
+	if err := Call(nil, &out, []string{"check"}, nil, checkConfig(root, store)); err != nil {
 		fmt.Fprintf(&out, "error: %v\n", err)
 	}
 	return golden.NormalizeRoot(root, bytes.ReplaceAll(out.Bytes(), []byte(store), []byte("<secrets>")))

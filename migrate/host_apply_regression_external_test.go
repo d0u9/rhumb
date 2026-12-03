@@ -30,7 +30,7 @@ func TestHostEndpointEditAndNetworkRenameApplyAndRetry(t *testing.T) {
     endpoints:
       home: {address: origin.example.test}
 `, "host-a")
-	flags := map[string]string{"node": "from=node-a,to=node-a", "network": `["from=home,to=lan"]`, "host-edit": `[{"kind":"endpoint","network":"home","from":"origin.example.test","to":"new-origin.example.test"}]`}
+	flags := cli.Values{"node": {"from=node-a,to=node-a"}, "network": {"from=home,to=lan"}, "host-edit": {`[{"kind":"endpoint","network":"home","from":"origin.example.test","to":"new-origin.example.test"}]`}}
 	applyHostMigration(t, root, "", flags)
 	inv, err := inventory.Load(root)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestHostScopedEditsDoNotChangeAliasPeers(t *testing.T) {
 			if err != nil || before.ParseProblem(inventory.HostsFilename) != "" {
 				t.Fatal(err, before.ParseProblem(inventory.HostsFilename))
 			}
-			flags := map[string]string{"node": "from=node-a,to=node-a", "host-edit": `[{"kind":"endpoint","network":"home","from":"origin.example.test","to":"new-origin.example.test"}]`}
+			flags := cli.Values{"node": {"from=node-a,to=node-a"}, "host-edit": {`[{"kind":"endpoint","network":"home","from":"origin.example.test","to":"new-origin.example.test"}]`}}
 			applyHostMigration(t, root, "", flags)
 			after, err := inventory.Load(root)
 			if err != nil || after.ParseProblem(inventory.HostsFilename) != "" {
@@ -142,7 +142,7 @@ func TestNetworkRenameRemovesInheritedEndpointKey(t *testing.T) {
     endpoints:
       <<: *targets
 `, "host-b")
-	applyHostMigration(t, root, "", map[string]string{"node": "from=node-a,to=node-a", "network": `["from=home,to=lan"]`})
+	applyHostMigration(t, root, "", cli.Values{"node": {"from=node-a,to=node-a"}, "network": {"from=home,to=lan"}})
 	inv, err := inventory.Load(root)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestMissingEndpointEditIsRejectedWithoutWriting(t *testing.T) {
 	path := filepath.Join(root, "hosts.yaml")
 	before, _ := os.ReadFile(path)
 	var out bytes.Buffer
-	err := cli.Migrate(nil, &out, []string{"node"}, map[string]string{"node": "from=node-a,to=node-a", "host-edit": `[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`, "apply": "true", "yes": "true"}, cli.Settings{Root: root})
+	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{"node": {"from=node-a,to=node-a"}, "host-edit": {`[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`}, "apply": {"true"}, "yes": {"true"}}, cli.Settings{Root: root})
 	after, _ := os.ReadFile(path)
 	if err == nil || !bytes.Equal(before, after) {
 		t.Fatalf("missing authored source: error=%v changed=%t", err, !bytes.Equal(before, after))

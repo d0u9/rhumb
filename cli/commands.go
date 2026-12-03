@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -12,125 +17,282 @@ import (
 type Command struct {
 	Name  string
 	Usage string
-	Run   func(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error
+	// Options are the flags the command takes.
+	Options []Option
 
-	options []commandFlag
-	// subcommands, when set, are chosen by the first argument; each
-	// declares its own flags.
+	run func(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error
+	// subcommands, when set, are chosen by the next argument; each declares
+	// its own options.
 	subcommands []Command
 }
 
-// commandFlag declares one flag. alias, when set, is a second name that
-// sets the same flag.
-type commandFlag struct {
-	name, help string
-	boolean    bool
-	alias      string
+// Kind is what values a flag takes.
+type Kind int
+
+const (
+	// KindString takes one value.
+	KindString Kind = iota
+	// KindBool is given or not, or set with --name=false.
+	KindBool
+	// KindList takes a value each time it is given.
+	KindList
+)
+
+// Option declares one flag a command takes. Alias, when set, is a second
+// name for it.
+type Option struct {
+	Name, Help string
+	Kind       Kind
+	Alias      string
 }
 
-// Flags holds the flags a command was given, by declared name.
-type Flags map[string]string
+// Values are flag values by flag name or alias, as a command line or an
+// embedder gives them: one value, or one per occurrence of a list flag.
+type Values map[string][]string
 
-// String returns the value given for name, or "" when it was not given.
-func (f Flags) String(name string) string { return f[name] }
+// Flags are a command's flag values, checked against its options. Reading a
+// flag the command does not declare, or as another kind, panics: that is a
+// bug in the command, not in its input.
+type Flags struct {
+	options []Option
+	values  Values
+}
+
+// String returns the value given for name, or "".
+func (f Flags) String(name string) string { return f.one(name, KindString) }
+
+// Path returns the path given for name with a leading ~ expanded, or "".
+func (f Flags) Path(name string) string { return expandHome(f.one(name, KindString)) }
 
 // Bool reports whether the boolean flag name was given as true.
-func (f Flags) Bool(name string) bool { return f[name] == "true" }
+func (f Flags) Bool(name string) bool { return f.one(name, KindBool) == "true" }
+
+// List returns every value given for name, in order.
+func (f Flags) List(name string) []string {
+	f.declared(name, KindList)
+	return f.values[name]
+}
+
+func (f Flags) one(name string, k Kind) string {
+	f.declared(name, k)
+	if v := f.values[name]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+func (f Flags) declared(name string, k Kind) {
+	if !slices.ContainsFunc(f.options, func(o Option) bool { return o.Name == name && o.Kind == k }) {
+		panic(fmt.Sprintf("flag --%s is read but not declared as that kind", name))
+	}
+}
+
+// expandHome expands a leading ~, which a shell leaves alone in --to=~/dir.
+func expandHome(path string) string {
+	rest, ok := strings.CutPrefix(path, "~")
+	if !ok || (rest != "" && rest[0] != '/') {
+		return path
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, rest)
+	}
+	return path
+}
 
 // Commands is the ordered registry shared by the CLI and its callers.
 var Commands = []Command{
-	{Name: "check", Usage: "  check                        report every problem in the root and its secrets", Run: Check},
-	{Name: "targets", Usage: "  targets                      list every target, grouped by node", Run: Targets},
-	{Name: "export", Usage: "  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -", Run: Export,
-		options: []commandFlag{
-			{"to", "write into this directory, or - for stdout", false, ""},
-			{"zip", "write into this .zip", false, ""},
-			{"format", "with --to -, yaml writes every file as one document", false, ""},
-			{"overwrite", "replace files the destination already holds", true, ""},
-			{"yes", "write without asking", true, "y"},
+	{Name: "check", Usage: "  check                        report every problem in the root and its secrets", run: checkCommand},
+	{Name: "targets", Usage: "  targets                      list every target, grouped by node", run: targetsCommand},
+	{Name: "export", Usage: "  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -", run: exportCommand,
+		Options: []Option{
+			{Name: "to", Help: "write into this directory, or - for stdout"},
+			{Name: "zip", Help: "write into this .zip"},
+			{Name: "format", Help: "with --to -, yaml writes every file as one document"},
+			{Name: "overwrite", Help: "replace files the destination already holds", Kind: KindBool},
+			{Name: "yes", Help: "write without asking", Kind: KindBool, Alias: "y"},
 		}},
 	{Name: "secret", Usage: `  secret sync [--yes]          generate the secrets the inventory implies
-  secret mv <old> <new>        move a secret path after a rename`, Run: Secret,
-		options: []commandFlag{{"yes", "generate without asking", true, "y"}}},
-	{Name: "init", Usage: "  init [dir] [--gitignore]     write the scaffold a generator root starts from", Run: Init,
-		options: []commandFlag{{"gitignore", "also write a .gitignore into the secrets root", true, ""}}},
-	{Name: "dns", Usage: "  dns <network>                print backend-neutral DNS records as JSON", Run: DNS},
-	{Name: "reservations", Usage: "  reservations <network>       print the address reservations a router should hold", Run: Reservations},
+  secret mv <old> <new>        move a secret path after a rename`, subcommands: []Command{
+		{Name: "sync", run: secretSync, Options: []Option{{Name: "yes", Help: "generate without asking", Kind: KindBool, Alias: "y"}}},
+		{Name: "mv", run: secretMv},
+	}},
+	{Name: "init", Usage: "  init [dir] [--gitignore]     write the scaffold a generator root starts from", run: initCommand,
+		Options: []Option{{Name: "gitignore", Help: "also write a .gitignore into the secrets root", Kind: KindBool}}},
+	{Name: "dns", Usage: "  dns <network>                print backend-neutral DNS records as JSON", run: dnsCommand},
+	{Name: "reservations", Usage: "  reservations <network>       print the address reservations a router should hold", run: reservationsCommand},
 	{Name: "migrate", Usage: `  migrate node --node from=<old>,to=<new> [--network ...] [--apply --yes]
-                               report, or apply, moving a node's workload to another node`, Run: Migrate,
-		options: migrationCommandFlags()},
+                               report, or apply, moving a node's workload to another node`, subcommands: []Command{
+		{Name: "node", run: migrateNode, Options: migrationOptions},
+	}},
 	{Name: "deploy", Usage: `  deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file] [--services dir]
                                bundle one exported instance with its program and ctl
   deploy gc [--yes]            list, or remove, what deleted bundles left registered`, subcommands: deploySubcommands},
 }
 
-func migrationCommandFlags() []commandFlag {
-	var flags []commandFlag
-	for _, name := range []string{"node", "network", "instance", "route", "published", "host-edit", "scenario"} {
-		flags = append(flags, commandFlag{name, "migration plan: " + name + " changes", false, ""})
-	}
-	return append(flags, commandFlag{"expected-inputs", "refuse to apply unless the inputs still have this digest", false, ""},
-		commandFlag{"apply", "write the plan into the root", true, ""},
-		commandFlag{"yes", "apply without asking", true, "y"})
+var migrationOptions = []Option{
+	{Name: "node", Help: "the node whose workload moves: from=<old>,to=<new>"},
+	{Name: "network", Help: "a network rename, from=<old>,to=<new>; repeatable", Kind: KindList},
+	{Name: "instance", Help: "an instance rename, from=<old>,to=<new>; repeatable", Kind: KindList},
+	{Name: "route", Help: "a route rename, from=<old>,to=<new>; repeatable", Kind: KindList},
+	{Name: "published", Help: "a published name change, instance=<id>,port=<name>,to=<hostname>; repeatable", Kind: KindList},
+	{Name: "host-edit", Help: "host edits, as one JSON array"},
+	{Name: "scenario", Help: "relocate or replace"},
+	{Name: "apply", Help: "write the plan into the root", Kind: KindBool},
+	{Name: "yes", Help: "apply without asking", Kind: KindBool, Alias: "y"},
 }
 
-// Execute parses command-line arguments and runs the command. Embedders with
-// parsed arguments can call Run directly.
-func (c Command) Execute(args []string, in io.Reader, out, errOut io.Writer, s Settings) error {
-	cmd, args, flags, err := c.parseArgs(args, errOut)
-	if err != nil {
-		return err
+// Lookup returns the command a path of names chooses, such as "deploy",
+// "build". A subcommand's Name is its whole path.
+func Lookup(path ...string) (Command, bool) {
+	c := Command{subcommands: Commands}
+	for _, name := range path {
+		i := slices.IndexFunc(c.subcommands, func(sub Command) bool { return sub.Name == name })
+		if i < 0 {
+			return Command{}, false
+		}
+		sub := c.subcommands[i]
+		sub.Name = strings.TrimPrefix(c.Name+" "+sub.Name, " ")
+		c = sub
 	}
-	return cmd.Run(in, out, args, flags, s)
+	return c, len(path) > 0
 }
 
-// parseArgs picks the command to run, c or the subcommand the first
-// argument names, and splits the rest into positional arguments and the
-// flags that command declares.
-func (c Command) parseArgs(args []string, errOut io.Writer) (Command, []string, Flags, error) {
-	if c.subcommands != nil {
+// resolve splits args into the command they name and its own arguments. It
+// stops at a command with subcommands when the next argument asks for help.
+func resolve(args []string) (Command, []string, error) {
+	if len(args) == 0 {
+		return Command{}, nil, errors.New("no command given")
+	}
+	c, ok := Lookup(args[0])
+	if !ok {
+		return Command{}, nil, fmt.Errorf("unknown command %q", args[0])
+	}
+	path, args := args[:1], args[1:]
+	for c.subcommands != nil {
+		if len(args) > 0 && isHelp(args[0]) {
+			return c, args, nil
+		}
 		if len(args) == 0 {
 			var names []string
 			for _, sub := range c.subcommands {
 				names = append(names, sub.Name)
 			}
-			return c, nil, nil, fmt.Errorf("usage: rhumb %s %s", c.Name, strings.Join(names, "|"))
+			return Command{}, nil, fmt.Errorf("usage: rhumb %s %s", c.Name, strings.Join(names, "|"))
 		}
-		i := slices.IndexFunc(c.subcommands, func(sub Command) bool { return sub.Name == args[0] })
-		if i < 0 {
-			return c, nil, nil, fmt.Errorf("unknown %s command %q", c.Name, args[0])
+		path = append(path, args[0])
+		if c, ok = Lookup(path...); !ok {
+			return Command{}, nil, fmt.Errorf("unknown %s command %q", strings.Join(path[:len(path)-1], " "), args[0])
 		}
-		sub := c.subcommands[i]
-		sub.Name = c.Name + " " + sub.Name
-		return sub.parseArgs(args[1:], errOut)
+		args = args[1:]
 	}
-	fs := flag.NewFlagSet("rhumb "+c.Name, flag.ContinueOnError)
-	fs.SetOutput(errOut)
-	names := map[string]string{}
-	for _, opt := range c.options {
-		opt.register(fs, names)
-	}
-	if err := fs.Parse(interleaved(fs, args)); err != nil {
-		return c, nil, nil, err
-	}
-	flags := Flags{}
-	fs.Visit(func(f *flag.Flag) { flags[names[f.Name]] = f.Value.String() })
-	return c, fs.Args(), flags, nil
+	return c, args, nil
 }
 
-// register declares opt, and its alias, on fs, and records in names which
-// declared flag each name sets.
-func (opt commandFlag) register(fs *flag.FlagSet, names map[string]string) {
-	names[opt.name] = opt.name
-	if !opt.boolean {
-		fs.String(opt.name, "", opt.help)
-		return
+func isHelp(arg string) bool {
+	return arg == "-h" || arg == "-help" || arg == "--help"
+}
+
+// Execute runs the command args name, parsing its flags from the command
+// line.
+func Execute(args []string, in io.Reader, out, errOut io.Writer, s Settings) error {
+	c, args, err := resolve(args)
+	if err != nil {
+		return err
 	}
-	p := fs.Bool(opt.name, false, opt.help)
-	if opt.alias != "" {
-		names[opt.alias] = opt.name
-		fs.BoolVar(p, opt.alias, false, "same as --"+opt.name)
+	if c.subcommands != nil {
+		fmt.Fprintf(errOut, "Usage of rhumb %s:\n%s\n", c.Name, c.Usage)
+		return flag.ErrHelp
 	}
+	values, args, err := c.parse(args, errOut)
+	if err != nil {
+		return err
+	}
+	return c.call(in, out, args, values, s)
+}
+
+// Call runs the command args name with flag values an embedder already
+// holds, checked as a command line's would be.
+func Call(in io.Reader, out io.Writer, args []string, values Values, s Settings) error {
+	c, args, err := resolve(args)
+	if err != nil {
+		return err
+	}
+	if c.subcommands != nil {
+		return fmt.Errorf("rhumb %s needs a subcommand", c.Name)
+	}
+	return c.call(in, out, args, values, s)
+}
+
+func (c Command) call(in io.Reader, out io.Writer, args []string, values Values, s Settings) error {
+	flags, err := c.flags(values)
+	if err != nil {
+		return err
+	}
+	return c.run(in, out, args, flags, s)
+}
+
+// flags checks values against c's options: every name is declared, an
+// alias becomes its option's name, a flag that is not a list has one
+// value, and a boolean parses.
+func (c Command) flags(values Values) (Flags, error) {
+	f := Flags{options: c.Options, values: Values{}}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		i := slices.IndexFunc(c.Options, func(o Option) bool { return o.Name == name || (o.Alias != "" && o.Alias == name) })
+		if i < 0 {
+			return Flags{}, fmt.Errorf("rhumb %s takes no flag --%s", c.Name, name)
+		}
+		o, given := c.Options[i], values[name]
+		if _, twice := f.values[o.Name]; twice {
+			return Flags{}, fmt.Errorf("--%s given twice", o.Name)
+		}
+		if o.Kind != KindList && len(given) != 1 {
+			return Flags{}, fmt.Errorf("--%s takes one value", o.Name)
+		}
+		if o.Kind == KindBool {
+			b, err := strconv.ParseBool(given[0])
+			if err != nil {
+				return Flags{}, fmt.Errorf("--%s: %w", o.Name, err)
+			}
+			given = []string{strconv.FormatBool(b)}
+		}
+		f.values[o.Name] = given
+	}
+	return f, nil
+}
+
+// parse splits a command line into flag values and positional arguments.
+func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error) {
+	fs := flag.NewFlagSet("rhumb "+c.Name, flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	values := Values{}
+	for _, o := range c.Options {
+		for _, name := range []string{o.Name, o.Alias} {
+			if name == "" {
+				continue
+			}
+			help := o.Help
+			if name != o.Name {
+				help = "same as --" + o.Name
+			}
+			switch o.Kind {
+			case KindBool:
+				fs.Bool(name, false, help)
+			case KindList:
+				fs.Func(name, help, func(v string) error { values[name] = append(values[name], v); return nil })
+			default:
+				fs.String(name, "", help)
+			}
+		}
+	}
+	if err := fs.Parse(interleaved(fs, args)); err != nil {
+		return nil, nil, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if _, list := values[f.Name]; !list {
+			values[f.Name] = []string{f.Value.String()}
+		}
+	})
+	return values, fs.Args(), nil
 }
 
 // interleaved moves flags that follow positional arguments to the front, so

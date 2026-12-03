@@ -24,7 +24,7 @@ func TestSecretSync_GeneratesWhatIsMissing(t *testing.T) {
 	secretsDir := t.TempDir()
 
 	var out bytes.Buffer
-	err := Secret(strings.NewReader(""), &out, []string{"sync"}, map[string]string{"yes": "true"}, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, []string{"secret", "sync"}, Values{"yes": {"true"}}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatalf("Secret: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestSecretSync_GeneratesWhatIsMissing(t *testing.T) {
 
 	// Running it again writes nothing: every implied path is on disk.
 	out.Reset()
-	if err := Secret(strings.NewReader(""), &out, []string{"sync"}, map[string]string{"yes": "true"}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, []string{"secret", "sync"}, Values{"yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("second Secret: %v", err)
 	}
 	if !strings.Contains(out.String(), "nothing to generate") {
@@ -59,7 +59,7 @@ func TestSecretSync_ReportsOrphansAndLeavesThem(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Secret(strings.NewReader(""), &out, []string{"sync"}, map[string]string{"yes": "true"}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, []string{"secret", "sync"}, Values{"yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("Secret: %v", err)
 	}
 	if !strings.Contains(out.String(), "ss-gone/main/dana/default") {
@@ -76,7 +76,7 @@ func TestSecretSync_RefusedLeavesTheTreeAlone(t *testing.T) {
 	secretsDir := t.TempDir()
 
 	var out bytes.Buffer
-	if err := Secret(strings.NewReader("n\n"), &out, []string{"sync"}, map[string]string{}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("n\n"), &out, []string{"secret", "sync"}, Values{}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("Secret: %v", err)
 	}
 	if !strings.Contains(out.String(), "nothing generated") {
@@ -102,7 +102,7 @@ func TestSecretMv_MovesAPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err := Secret(strings.NewReader(""), &out, []string{"mv", "host-a/example", "host-b/example"}, map[string]string{}, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, []string{"secret", "mv", "host-a/example", "host-b/example"}, Values{}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatal(err)
 	}

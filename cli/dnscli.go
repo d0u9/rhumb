@@ -7,22 +7,15 @@ import (
 	"io"
 
 	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/engine"
 )
 
-// DNS exports one network's desired records without contacting a DNS provider.
-func DNS(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+// dnsCommand exports one network's desired records without contacting a DNS provider.
+func dnsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: dns <network>")
 	}
-	if global.Root == "" {
-		return errors.New("no generator root given")
-	}
-	l, err := engine.Load(global.Root)
+	l, err := LoadValid(global)
 	if err != nil {
-		return err
-	}
-	if err := engine.RefuseInvalid(l); err != nil {
 		return err
 	}
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {

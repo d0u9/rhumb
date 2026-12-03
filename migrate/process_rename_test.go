@@ -47,9 +47,9 @@ func TestMigrationRenamesAProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err = cli.Migrate(nil, io.Discard, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=nce,to=nce",
-		"instance": `["from=xray-nce,to=example-proc","from=relay-nce,to=example-member"]`,
+	err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=nce,to=nce"},
+		"instance": {"from=xray-nce,to=example-proc", "from=relay-nce,to=example-member"},
 	}, cli.Settings{Root: root, Secrets: secrets})
 	if err != nil {
 		t.Fatal(err)
@@ -93,9 +93,9 @@ func TestMigrationRefusesAnchorAliasedOutsideReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
-	err = cli.Migrate(nil, io.Discard, []string{"node"}, map[string]string{
-		"apply": "true", "yes": "true", "node": "from=nce,to=nce",
-		"instance": `["from=xray-nce,to=example-proc"]`,
+	err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+		"apply": {"true"}, "yes": {"true"}, "node": {"from=nce,to=nce"},
+		"instance": {"from=xray-nce,to=example-proc"},
 	}, cli.Settings{Root: root, Secrets: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "alias *sharedprocess") {
 		t.Fatalf("want anchored alias refusal, got %v", err)

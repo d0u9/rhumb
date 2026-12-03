@@ -15,11 +15,11 @@ import (
 	. "github.com/d0u9/rhumb/migrate"
 )
 
-func applyHostMigration(t *testing.T, root, secrets string, flags map[string]string) string {
+func applyHostMigration(t *testing.T, root, secrets string, flags cli.Values) string {
 	t.Helper()
-	flags["apply"], flags["yes"] = "true", "true"
+	flags["apply"], flags["yes"] = []string{"true"}, []string{"true"}
 	var out bytes.Buffer
-	if err := cli.Migrate(nil, &out, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Call(nil, &out, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("migration: %v\n%s", err, out.String())
 	}
 	return out.String()
@@ -38,7 +38,7 @@ func TestHostMigrationExplicitEmptyMAC(t *testing.T) {
       internet: {from: {interface: lan, address: primary}}
 `)
 	changes, _ := json.Marshal([]HostChange{{Kind: "mac", Interface: "lan", From: "(none)", To: "02:00:00:00:00:31"}})
-	applyHostMigration(t, root, secrets, map[string]string{"node": "from=srv,to=srv", "host-edit": string(changes)})
+	applyHostMigration(t, root, secrets, cli.Values{"node": {"from=srv,to=srv"}, "host-edit": {string(changes)}})
 	data, err := os.ReadFile(filepath.Join(root, "hosts.yaml"))
 	if err != nil || bytes.Count(data, []byte("mac:")) != 1 || !bytes.Contains(data, []byte("# keep this note")) {
 		t.Fatalf("MAC edit lost source structure: %s (%v)", data, err)
@@ -64,7 +64,7 @@ func TestHostTypedEditsAndNetworkRename(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
 	changes := []HostChange{{Kind: "ip", Interface: "wired", Address: "primary", From: "203.0.113.10", To: "203.0.113.20"}, {Kind: "mac", Interface: "wired", From: "02:00:00:00:00:11", To: "02:00:00:00:00:21"}, {Kind: "target", Network: "internet", From: "wired/primary", To: "wired/secondary"}, {Kind: "endpoint", Network: "home", From: "host-a.home.test", To: "host-b.home.test"}}
 	raw, _ := json.Marshal(changes)
-	flags := map[string]string{"node": "from=srv,to=srv", "host-edit": string(raw)}
+	flags := cli.Values{"node": {"from=srv,to=srv"}, "host-edit": {string(raw)}}
 	applyHostMigration(t, root, secrets, flags)
 	inv, err := inventory.Load(root)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestHostTypedEditsAndNetworkRename(t *testing.T) {
 	if out := applyHostMigration(t, root, secrets, flags); !strings.Contains(out, "already present") {
 		t.Fatal("typed edit retry not recognized")
 	}
-	applyHostMigration(t, root, secrets, map[string]string{"node": "from=srv,to=srv-next", "network": `["from=internet,to=wan"]`})
+	applyHostMigration(t, root, secrets, cli.Values{"node": {"from=srv,to=srv-next"}, "network": {"from=internet,to=wan"}})
 	inv, err = inventory.Load(root)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestHostTypedEditsAndNetworkRename(t *testing.T) {
 	if _, ok := h.Endpoints["internet"]; ok {
 		t.Fatal("old endpoint scope remains")
 	}
-	applyHostMigration(t, root, secrets, map[string]string{"node": "from=srv-next,to=srv-next", "network": `["from=home,to=lan"]`})
+	applyHostMigration(t, root, secrets, cli.Values{"node": {"from=srv-next,to=srv-next"}, "network": {"from=home,to=lan"}})
 	inv, err = inventory.Load(root)
 	if err != nil {
 		t.Fatal(err)

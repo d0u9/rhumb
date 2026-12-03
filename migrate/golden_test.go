@@ -27,15 +27,15 @@ func TestMigrateGolden(t *testing.T) {
 	for _, scenario := range []string{"relocate", "replace"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, secrets := migrationGoldenRoot(t)
-			flags := map[string]string{
-				"node": "from=node-1,to=node-0", "scenario": scenario,
-				"network":   `["from=internet,to=wan"]`,
-				"instance":  `["from=example-server,to=example-renamed"]`,
-				"published": `["instance=example-server,port=main,to=new.example.com"]`,
-				"host-edit": `[{"kind":"ip","interface":"wired","address":"primary","from":"192.0.2.10","to":"192.0.2.30"},{"kind":"mac","interface":"wired","from":"02:00:00:00:00:11","to":"02:00:00:00:00:31"}]`,
+			flags := cli.Values{
+				"node": {"from=node-1,to=node-0"}, "scenario": {scenario},
+				"network":   {"from=internet,to=wan"},
+				"instance":  {"from=example-server,to=example-renamed"},
+				"published": {"instance=example-server,port=main,to=new.example.com"},
+				"host-edit": {`[{"kind":"ip","interface":"wired","address":"primary","from":"192.0.2.10","to":"192.0.2.30"},{"kind":"mac","interface":"wired","from":"02:00:00:00:00:11","to":"02:00:00:00:00:31"}]`},
 			}
 			var report bytes.Buffer
-			if err := cli.Migrate(nil, &report, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+			if err := cli.Call(nil, &report, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 				t.Fatal(err)
 			}
 			normalize := func(s string) []byte {
@@ -73,8 +73,8 @@ func TestMigrateGolden(t *testing.T) {
 			}
 			expected[scenario+"/snapshot.golden"] = normalize(snapshot.String())
 			original := migrationGoldenFiles(t, root)
-			flags["apply"], flags["yes"] = "true", "true"
-			if err := cli.Migrate(nil, &bytes.Buffer{}, []string{"node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+			flags["apply"], flags["yes"] = []string{"true"}, []string{"true"}
+			if err := cli.Call(nil, &bytes.Buffer{}, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 				t.Fatal(err)
 			}
 			current := migrationGoldenFiles(t, root)

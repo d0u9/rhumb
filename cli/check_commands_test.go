@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,19 +17,18 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "services/example-app/docker.yaml"), "[")
 	for _, tc := range []struct {
 		name  string
-		run   func(io.Reader, io.Writer, []string, Flags, Settings) error
 		args  []string
-		flags map[string]string
+		flags Values
 	}{
-		{"dns", DNS, []string{"internet"}, nil},
-		{"reservations", Reservations, []string{"internet"}, nil},
-		{"migrate", Migrate, []string{"node"}, map[string]string{"node": "from=host-a,to=host-b"}},
-		{"export", Export, []string{"node:host-a"}, map[string]string{"to": "-"}},
-		{"secret sync", Secret, []string{"sync"}, nil},
+		{"dns", []string{"dns", "internet"}, nil},
+		{"reservations", []string{"reservations", "internet"}, nil},
+		{"migrate", []string{"migrate", "node"}, Values{"node": {"from=host-a,to=host-b"}}},
+		{"export", []string{"export", "node:host-a"}, Values{"to": {"-"}}},
+		{"secret sync", []string{"secret", "sync"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := tc.run(nil, &out, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
+			err := Call(nil, &out, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
 			if err == nil || !strings.Contains(err.Error(), "docker.yaml") || !strings.Contains(err.Error(), "yaml:") {
 				t.Fatalf("error = %v, want the broken docker.yaml diagnostic", err)
 			}

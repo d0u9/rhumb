@@ -26,6 +26,7 @@ func TestUsageGolden(t *testing.T) {
 		{"reservations", []string{"reservations", "--help"}}, {"migrate", []string{"migrate", "--help"}},
 		{"deploy", []string{"deploy"}}, {"deploy-build", []string{"deploy", "build", "--help"}},
 		{"deploy-gc", []string{"deploy", "gc", "--help"}},
+		{"secret-sync", []string{"secret", "sync", "--help"}}, {"migrate-node", []string{"migrate", "node", "--help"}},
 	}
 	expected := map[string][]byte{}
 	for _, tc := range cases {

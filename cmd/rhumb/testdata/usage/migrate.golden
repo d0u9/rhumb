@@ -1,23 +1,4 @@
 Usage of rhumb migrate:
-  -apply
-    	write the plan into the root
-  -expected-inputs string
-    	refuse to apply unless the inputs still have this digest
-  -host-edit string
-    	migration plan: host-edit changes
-  -instance string
-    	migration plan: instance changes
-  -network string
-    	migration plan: network changes
-  -node string
-    	migration plan: node changes
-  -published string
-    	migration plan: published changes
-  -route string
-    	migration plan: route changes
-  -scenario string
-    	migration plan: scenario changes
-  -y	same as --yes
-  -yes
-    	apply without asking
+  migrate node --node from=<old>,to=<new> [--network ...] [--apply --yes]
+                               report, or apply, moving a node's workload to another node
 rhumb: flag: help requested

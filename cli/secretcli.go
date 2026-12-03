@@ -13,41 +13,23 @@ import (
 	"github.com/d0u9/rhumb/secretstore"
 )
 
-// Secret runs `rhumb secret sync [--yes]`.
+// secretSync runs `rhumb secret sync [--yes]`.
 //
 // Sync generates what is missing and never deletes what is orphaned: it
 // cannot tell a rename from a removal, and guessing wrong fails silently —
 // a new random value on one side and the old one still on the other.
-func Secret(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
-	if len(args) == 0 {
-		return errors.New("give a secret command: sync or mv")
+func secretSync(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+	if len(args) != 0 {
+		return errors.New("secret sync takes no arguments")
 	}
-	switch args[0] {
-	case "sync":
-		if len(args) != 1 {
-			return errors.New("secret sync takes no arguments")
-		}
-	case "mv":
-		return secretMv(out, args[1:], global)
-	default:
-		return fmt.Errorf("unknown secret command %q; the ones that exist are `sync` and `mv`", args[0])
-	}
-
-	root, secretsDir := global.Root, global.Secrets
-	if root == "" {
-		return errors.New("no generator root given")
-	}
-	if secretsDir == "" {
+	secretsDir := global.Secrets
+	if global.Root != "" && secretsDir == "" {
 		return errors.New("no secrets root given")
-	}
-
-	l, err := engine.Load(root)
-	if err != nil {
-		return err
 	}
 	// Secrets outlive the inventory that implied them; generating them
 	// for one check rejects would file them under paths that may not last.
-	if err := engine.RefuseInvalid(l); err != nil {
+	l, err := LoadValid(global)
+	if err != nil {
 		return err
 	}
 
@@ -125,7 +107,7 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []
 
 // secretMv moves one secret path to another, the explicit answer to a
 // rename that sync reports as missing and orphaned paths.
-func secretMv(out io.Writer, args []string, global Settings) error {
+func secretMv(_ io.Reader, out io.Writer, args []string, _ Flags, global Settings) error {
 	if len(args) != 2 {
 		return errors.New("secret mv takes the old path and the new one, both relative to the secrets root")
 	}
