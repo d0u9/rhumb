@@ -65,17 +65,20 @@ func migrationCommandFlags() []commandFlag {
 // Execute parses command-line arguments and runs the command. Embedders with
 // parsed arguments can call Run directly.
 func (c Command) Execute(args []string, in io.Reader, out, errOut io.Writer, s Settings) error {
-	var flags map[string]string
-	var err error
-	if c.parse != nil {
-		args, flags, err = c.parse(args, errOut)
-	} else {
-		args, flags, err = c.parseOptions(args, errOut)
-	}
+	args, flags, err := c.parseArgs(args, errOut)
 	if err != nil {
 		return err
 	}
 	return c.Run(in, out, args, flags, s)
+}
+
+// parseArgs splits a command's arguments into positional arguments and the
+// flags it declares.
+func (c Command) parseArgs(args []string, errOut io.Writer) ([]string, map[string]string, error) {
+	if c.parse != nil {
+		return c.parse(args, errOut)
+	}
+	return c.parseOptions(args, errOut)
 }
 
 func (c Command) parseOptions(args []string, errOut io.Writer) ([]string, map[string]string, error) {
