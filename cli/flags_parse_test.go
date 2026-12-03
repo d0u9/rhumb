@@ -27,6 +27,7 @@ func TestParseArgs(t *testing.T) {
 			[]string{"node:host-a"}, map[string]string{"to": "out", "overwrite": "true"}},
 		{"short yes", "secret", []string{"sync", "-y"}, []string{"sync"}, map[string]string{"y": "true", "yes": "true"}},
 		{"explicit false", "export", []string{"--yes=false", "x"}, []string{"x"}, map[string]string{"yes": "false"}},
+		{"double dash", "export", []string{"--to", "-", "--", "--zip"}, []string{"--zip"}, map[string]string{"to": "-"}},
 		{"migrate plan", "migrate", []string{"node", "--node", "from=a,to=b", "--apply"},
 			[]string{"node"}, map[string]string{"node": "from=a,to=b", "apply": "true"}},
 		{"no flags", "check", []string{"x"}, []string{"x"}, nil},

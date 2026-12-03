@@ -184,7 +184,7 @@ func interleaved(fs *flag.FlagSet, args []string) []string {
 		}
 		positional = append(positional, a)
 	}
-	return append(flagArgs, positional...)
+	return append(append(flagArgs, "--"), positional...)
 }
 
 func isBool(f *flag.Flag) bool {
