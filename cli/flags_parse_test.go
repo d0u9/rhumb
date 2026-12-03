@@ -32,13 +32,11 @@ func TestParseArgs(t *testing.T) {
 			[]string{"node"}, map[string]string{"node": "from=a,to=b", "apply": "true"}},
 		{"no flags", "check", []string{"x"}, []string{"x"}, nil},
 		{"deploy build", "deploy", []string{"build", "exp", "--to", "b", "--relabel", "--services", "s"},
-			[]string{"build", "exp"}, map[string]string{"to": "b", "relabel": "true", "services": "s"}},
-		{"deploy gc", "deploy", []string{"gc", "--yes", "--tool", "t"}, []string{"gc"}, map[string]string{"yes": "true", "tool": "t"}},
-		{"deploy unknown", "deploy", []string{"other", "--x"}, []string{"other", "--x"}, nil},
-		{"deploy bare", "deploy", nil, nil, nil},
+			[]string{"exp"}, map[string]string{"to": "b", "relabel": "true", "services": "s"}},
+		{"deploy gc", "deploy", []string{"gc", "--yes", "--tool", "t"}, nil, map[string]string{"yes": "true", "tool": "t"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args, flags, err := command(t, tc.command).parseArgs(tc.args, io.Discard)
+			_, args, flags, err := command(t, tc.command).parseArgs(tc.args, io.Discard)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,9 +65,11 @@ func TestParseArgsRejects(t *testing.T) {
 		{"init", []string{"--yes"}},
 		{"deploy", []string{"gc", "--to", "x"}},
 		{"deploy", []string{"build", "--yes"}},
+		{"deploy", []string{"other"}},
+		{"deploy", nil},
 		{"secret", []string{"--yes=maybe"}},
 	} {
-		if _, _, err := command(t, tc.command).parseArgs(tc.args, io.Discard); err == nil {
+		if _, _, _, err := command(t, tc.command).parseArgs(tc.args, io.Discard); err == nil {
 			t.Errorf("%s %q: parsed, want an error", tc.command, tc.args)
 		}
 	}

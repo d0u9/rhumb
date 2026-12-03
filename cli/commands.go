@@ -77,50 +77,32 @@ func migrationCommandFlags() []commandFlag {
 // Execute parses command-line arguments and runs the command. Embedders with
 // parsed arguments can call Run directly.
 func (c Command) Execute(args []string, in io.Reader, out, errOut io.Writer, s Settings) error {
-	args, flags, err := c.parseArgs(args, errOut)
+	cmd, args, flags, err := c.parseArgs(args, errOut)
 	if err != nil {
 		return err
 	}
-	if c.subcommands == nil {
-		return c.Run(in, out, args, flags, s)
-	}
-	if sub, ok := c.subcommand(args); ok {
-		return sub.Run(in, out, args[1:], flags, s)
-	}
-	if len(args) == 0 {
-		var names []string
-		for _, sub := range c.subcommands {
-			names = append(names, sub.Name)
-		}
-		return fmt.Errorf("usage: rhumb %s %s", c.Name, strings.Join(names, "|"))
-	}
-	return fmt.Errorf("unknown %s command %q", c.Name, args[0])
+	return cmd.Run(in, out, args, flags, s)
 }
 
-// subcommand returns the subcommand the first argument names.
-func (c Command) subcommand(args []string) (Command, bool) {
-	if len(args) == 0 {
-		return Command{}, false
-	}
-	i := slices.IndexFunc(c.subcommands, func(sub Command) bool { return sub.Name == args[0] })
-	if i < 0 {
-		return Command{}, false
-	}
-	return c.subcommands[i], true
-}
-
-// parseArgs splits a command's arguments into positional arguments and the
-// flags it declares. A command with subcommands keeps the subcommand's name
-// as the first positional argument.
-func (c Command) parseArgs(args []string, errOut io.Writer) ([]string, Flags, error) {
+// parseArgs picks the command to run, c or the subcommand the first
+// argument names, and splits the rest into positional arguments and the
+// flags that command declares.
+func (c Command) parseArgs(args []string, errOut io.Writer) (Command, []string, Flags, error) {
 	if c.subcommands != nil {
-		sub, ok := c.subcommand(args)
-		if !ok {
-			return args, nil, nil
+		if len(args) == 0 {
+			var names []string
+			for _, sub := range c.subcommands {
+				names = append(names, sub.Name)
+			}
+			return c, nil, nil, fmt.Errorf("usage: rhumb %s %s", c.Name, strings.Join(names, "|"))
 		}
+		i := slices.IndexFunc(c.subcommands, func(sub Command) bool { return sub.Name == args[0] })
+		if i < 0 {
+			return c, nil, nil, fmt.Errorf("unknown %s command %q", c.Name, args[0])
+		}
+		sub := c.subcommands[i]
 		sub.Name = c.Name + " " + sub.Name
-		rest, flags, err := sub.parseArgs(args[1:], errOut)
-		return append([]string{args[0]}, rest...), flags, err
+		return sub.parseArgs(args[1:], errOut)
 	}
 	fs := flag.NewFlagSet("rhumb "+c.Name, flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -129,11 +111,11 @@ func (c Command) parseArgs(args []string, errOut io.Writer) ([]string, Flags, er
 		opt.register(fs, names)
 	}
 	if err := fs.Parse(interleaved(fs, args)); err != nil {
-		return nil, nil, err
+		return c, nil, nil, err
 	}
 	flags := Flags{}
 	fs.Visit(func(f *flag.Flag) { flags[names[f.Name]] = f.Value.String() })
-	return fs.Args(), flags, nil
+	return c, fs.Args(), flags, nil
 }
 
 // register declares opt, and its alias, on fs, and records in names which
