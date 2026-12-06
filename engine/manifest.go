@@ -17,11 +17,7 @@ import (
 // configuration and deployment files were rendered from, given the files
 // already rendered for it. It returns nil for a file written for a person,
 // which is not deployed.
-func (m Renderer) manifestFor(instance string, files []artefact) ([]byte, error) {
-	t, err := m.findTarget(instance)
-	if err != nil {
-		return nil, err
-	}
+func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([]byte, error) {
 	inst := m.programByID(instance)
 	if inst == nil {
 		return m.profileManifest(instance, t, files)

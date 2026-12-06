@@ -21,6 +21,10 @@ const (
 	// Template is a template that will not parse, or that calls or shares a
 	// define wrongly.
 	Template
+	// Output is an instance's outputs that cannot all be written: a values
+	// mapping each reads that is no mapping, a key that is no file name, or
+	// outputs landing on one another.
+	Output
 )
 
 // Problem is one diagnostic. File is the path relative to the root it was
@@ -47,6 +51,15 @@ func TemplateProblem(file, position, cause string) Problem {
 		at += ":" + position
 	}
 	return Problem{File: file, Message: at + ": " + cause, Kind: Template}
+}
+
+// OutputProblem is a problem with what an instance writes, named by the
+// file the instance is declared in, when it has one.
+func OutputProblem(file, cause string) Problem {
+	if file == "" {
+		return Problem{Message: cause, Kind: Output}
+	}
+	return Problem{File: file, Message: file + ": " + cause, Kind: Output}
 }
 
 // Error is the message: a problem reads as one line wherever it is printed.

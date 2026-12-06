@@ -10,8 +10,8 @@ import (
 )
 
 // renderSpec is what rendering a target reads, the same record whether the
-// target is a service's instance or an export a person carries. sourceFor
-// is the one place that tells the two apart.
+// target is a service's instance, an export a person carries or a
+// deployment: specFor and deploymentSpec are where they are told apart.
 type renderSpec struct {
 	files       []confgen.File
 	program     *inventory.Program
@@ -27,20 +27,6 @@ type renderSpec struct {
 	// service is true for a service's own target: an authored instance or
 	// a device profile's program, as opposed to an export.
 	service bool
-}
-
-// sourceFor is the render spec of a target: an authored instance, a device
-// profile's program or an export.
-func (m Renderer) sourceFor(instance string) (renderSpec, error) {
-	t, err := m.findTarget(instance)
-	if err != nil {
-		return renderSpec{}, err
-	}
-	spec, err := m.specFor(instance, t)
-	if err == nil && spec.service && len(spec.files) == 0 {
-		err = fmt.Errorf("%s: service %q renders nothing", instance, t.Service)
-	}
-	return spec, err
 }
 
 // memberSource is the render spec of a process member, which is no target

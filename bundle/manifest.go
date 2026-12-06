@@ -126,6 +126,11 @@ type Mount struct {
 	ReadOnly    bool   `yaml:"ro,omitempty"`
 	Propagation string `yaml:"propagation,omitempty"`
 	Create      bool   `yaml:"create,omitempty"`
+	// AllowEmpty marks an output directory that may have no files to
+	// place. It still belongs in the staged configuration and at install.
+	// Its json omitempty keeps it out of a mount that cannot be empty, as
+	// the yaml one does, so reports of existing mounts read as before.
+	AllowEmpty bool `yaml:"allow_empty,omitempty" json:"AllowEmpty,omitempty"`
 	// Mode is a created directory's permission bits, when not the
 	// default.
 	Mode string `yaml:"mode,omitempty"`

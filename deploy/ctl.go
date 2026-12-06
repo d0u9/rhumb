@@ -84,16 +84,36 @@ changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo 
 # BACKUP for a file of the instance's directory, where a program reading a
 # whole mounted directory does not see it, and as FILE.bak elsewhere.
 BACKUP="$DIR/.{{.Tool}}-backup"
+
+# Save an earlier backup when the same path changes between file and
+# directory again: neither shape can share its original backup path. One
+# earlier backup is kept per path, replacing the one before it.
+archive_backup() {
+	saved="$BACKUP/.previous/${1#"$BACKUP"/}"
+	rm -rf -- "$saved"
+	mkdir -p "$(dirname "$saved")"
+	give_dirs "$(dirname "$saved")"
+	mv -- "$1" "$saved"
+}
+
+make_backup_dirs() {
+	[ -d "$1" ] && return 0
+	make_backup_dirs "$(dirname "$1")"
+	if [ -e "$1" ] || [ -L "$1" ]; then archive_backup "$1"; fi
+	mkdir -- "$1"
+}
+
 backup() {
 	case $1 in
 	"$DIR"/*)
 		b="$BACKUP/${1#"$DIR"/}"
 		mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
 		give "$BACKUP"
+		make_backup_dirs "$(dirname "$b")"
+		if [ -d "$b" ] && [ ! -L "$b" ]; then archive_backup "$b"; fi
 		;;
-	*) b="$1.bak" ;;
+	*) b="$1.bak"; mkdir -p "$(dirname "$b")" ;;
 	esac
-	mkdir -p "$(dirname "$b")"
 	give_dirs "$(dirname "$b")"
 	rm -rf -- "$b"
 	cp -pRP -- "$1" "$b"
@@ -141,10 +161,100 @@ kept() {
 	return 1
 }
 
-# PLACED lists every path the last successful install placed. A path on it
-# that this install does not place is stale: forget_stale moves it out of
-# the way as a replaced file is, and touches nothing ctl did not place.
+# PLACED lists every path the last successful install placed.
 PLACED="$DIR/.{{.Tool}}-placed"
+# Check that casing is the only difference. Multiple directory entries
+# can share an inode through hard links, so refuse ambiguous matches.
+unique_entry() {
+	found=no
+	for actual in "${1%/*}"/* "${1%/*}"/.[!.]* "${1%/*}"/..?*; do
+		[ ! -L "$actual" ] && [ "$actual" -ef "$1" ] || continue
+		[ "$found" = no ] || return 1
+		found=yes
+	done
+	[ "$found" = yes ]
+}
+
+same_entry() {
+	[ "$1" = "$2" ] && return 0
+	[ ! -L "$1" ] && [ ! -L "$2" ] && [ "$1" -ef "$2" ] || return 1
+	[ "${1%/*}" -ef "${2%/*}" ] || return 1
+	[ "${1##*/}" = "${2##*/}" ] || unique_entry "$1"
+}
+
+# A previous path can give way to a new one if it is no longer placed.
+stale() {
+	[ -f "$PLACED" ] || return 1
+	while IFS= read -r old; do
+		if [ -n "$old" ] && ! kept "$old" && same_entry "$old" "$1"; then return 0; fi
+	done <"$PLACED"
+	return 1
+}
+
+stale_below() {
+	[ -f "$PLACED" ] || return 1
+	while IFS= read -r old; do
+		case $old in "$DIR"/*) ;; *) continue ;; esac
+		kept "$old" && continue
+		[ -e "$old" ] || [ -L "$old" ] || continue
+		ancestor=${old%/*}
+		while [ -n "$ancestor" ] && [ "$ancestor" != "$DIR" ]; do
+			same_entry "$ancestor" "$1" && return 0
+			ancestor=${ancestor%/*}
+		done
+	done <"$PLACED"
+	return 1
+}
+
+refuse_path() {
+	printf 'cannot install over untracked path %s\n' "$1" >&2
+	return 1
+}
+
+check_parents() {
+	parent=$1
+	while [ "$parent" != / ] && [ ! -d "$parent" ]; do
+		if { [ -e "$parent" ] || [ -L "$parent" ]; } && ! stale "$parent"; then
+			refuse_path "$parent"
+			return 1
+		fi
+		parent=$(dirname "$parent")
+	done
+}
+
+# A directory can give way to a file only if all of its current
+# contents belong to placements that this install removes.
+check_file_path() {
+	check_parents "$(dirname "$1")" || return 1
+	[ -d "$1" ] || return 0
+	[ ! -L "$1" ] || { refuse_path "$1"; return 1; }
+	case $1 in
+	"$DIR"/*) ;;
+	*) refuse_path "$1"; return 1 ;;
+	esac
+	entries=$(find "$1" -depth -print) || return 1
+	printf '%s\n' "$entries" | while IFS= read -r entry; do
+		if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+			stale_below "$entry" && continue
+		else
+			stale "$entry" && continue
+		fi
+		refuse_path "$entry"
+		exit 1
+	done
+}
+
+check_placements() {
+{{- range .Creates}}
+	check_parents {{q .Dir}} || return 1
+{{- end}}
+{{- range .Places}}
+	check_file_path {{q .To}} || return 1
+{{- end}}
+	:
+}
+
+# Clear the previous placements that would block or alias new paths.
 forget_stale() {
 	[ -f "$PLACED" ] || return 0
 	while IFS= read -r p; do
@@ -158,7 +268,7 @@ forget_stale() {
 			echo "removed ${p#"$DIR"/}; a copy is in $BACKUP"
 			changed "${p#"$DIR"/}"
 			d=$(dirname "$p")
-			while [ "$d" != "$DIR" ] && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
+			while [ "$d" != "$DIR" ]{{if .PreservedDirs}} && removable_dir "$d"{{end}} && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
 			;;
 		*)
 			mv -f -- "$p" "$p.bak"
@@ -167,6 +277,13 @@ forget_stale() {
 		esac
 	done <"$PLACED"
 }
+
+{{- if .PreservedDirs}}
+# removable_dir succeeds when install may remove the empty directory.
+removable_dir() {
+	case $1 in {{.PreservedDirs}}) return 1 ;; esac
+}
+{{- end}}
 
 # record_placed writes PLACED once every file is in place.
 record_placed() {
@@ -202,6 +319,9 @@ stage() {
 	give "$DIR"
 	rm -rf "$STAGE"
 	mkdir -p "$STAGE" && chmod 700 "$STAGE"
+{{- range .StagedDirs}}
+	mkdir -p "$STAGE/"{{q .}}
+{{- end}}
 {{- range .Staged}}
 	mkdir -p "$(dirname "$STAGE/"{{q .Rel}})"
 	install -m {{.Mode}} "$HERE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
@@ -280,6 +400,7 @@ escalate() {
 {{- end}}
 
 install_files() {
+	forget_stale
 	mkdir -p "$DIR"
 	give "$DIR"
 {{- range .Creates}}
@@ -295,7 +416,6 @@ install_files() {
 {{- range .Prunes}}
 	prune {{q .}}
 {{- end}}
-	forget_stale
 	record_placed
 {{- range .Owners}}
 	chown -R {{q .Owner}} {{q .Source}}
@@ -312,6 +432,7 @@ install)
 {{- if .C.Check}}
 	if pending; then run_check; fi
 {{- end}}
+	check_placements
 	networks
 	install_files
 {{- if .RestartOn}}

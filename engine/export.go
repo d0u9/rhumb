@@ -52,7 +52,11 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		if t.Export != "" {
 			kind = t.Service + "-" + t.Export
 		}
-		rendered, err := m.RenderTarget(instance)
+		plan, err := m.planTarget(instance, t)
+		if err != nil {
+			return nil, err
+		}
+		rendered, err := m.renderConfig(instance, plan.config)
 		if err != nil {
 			return nil, err
 		}
@@ -73,7 +77,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		// next to how the program behaves. Both are rendered from one
 		// `ports` field, which is what makes the port mapping in it derived
 		// rather than maintained by hand.
-		deploy, err := m.deployFor(instance)
+		deploy, err := m.renderDeployment(plan.deploy)
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +92,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		// Every node instance, containerised or not, also writes the
 		// manifest: the derived values a deployment tool needs, so that the
 		// tool never reads the inventory.
-		manifest, err := m.manifestFor(instance, append(rendered, deploy...))
+		manifest, err := m.manifestFor(instance, t, append(rendered, deploy...))
 		if err != nil {
 			return nil, err
 		}

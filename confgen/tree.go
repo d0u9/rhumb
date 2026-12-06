@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -106,7 +107,17 @@ func expand(svcDir, manifestPath string, m *Manifest) error {
 		}
 		m.Expanded = files
 	}
-	return checkOutputs(manifestPath, files)
+	err := CheckOutputs(func(yield func(string) bool) {
+		for _, f := range files {
+			if f.Each == "" && !yield(f.Output) {
+				return
+			}
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("parsing %s: %w", manifestPath, err)
+	}
+	return nil
 }
 
 // walkTree is the files below one Tree entry, in path order.
@@ -184,28 +195,39 @@ func walkTree(svcDir string, f File) ([]File, error) {
 	return out, nil
 }
 
-// checkOutputs refuses outputs that would land on one another: the same
+// foldPath is p as a filesystem that ignores case sees it: the one way
+// outputs are compared for landing on one another.
+func foldPath(p string) string { return strings.ToLower(p) }
+
+// Encloses reports whether output is dir, or a directory above it, as a
+// filesystem that ignores case sees them: a file there leaves no room for
+// the directory.
+func Encloses(output, dir string) bool {
+	return strings.HasPrefix(foldPath(dir)+"/", foldPath(output)+"/")
+}
+
+// CheckOutputs refuses outputs that would land on one another: the same
 // path, the same path but for case on a filesystem that ignores it, or a
 // file where another output needs a directory.
-func checkOutputs(manifestPath string, files []File) error {
+func CheckOutputs(outputs iter.Seq[string]) error {
 	byFold := map[string]string{}
-	for _, f := range files {
-		if err := CheckOutput(f.Output); err != nil {
-			return fmt.Errorf("parsing %s: %w", manifestPath, err)
+	for output := range outputs {
+		if err := CheckOutput(output); err != nil {
+			return err
 		}
-		fold := strings.ToLower(f.Output)
+		fold := foldPath(output)
 		if other, ok := byFold[fold]; ok {
-			if other == f.Output {
-				return fmt.Errorf("parsing %s: output %q is written twice", manifestPath, f.Output)
+			if other == output {
+				return fmt.Errorf("output %q is written twice", output)
 			}
-			return fmt.Errorf("parsing %s: outputs %q and %q differ only in case", manifestPath, other, f.Output)
+			return fmt.Errorf("outputs %q and %q differ only in case", other, output)
 		}
-		byFold[fold] = f.Output
+		byFold[fold] = output
 	}
 	for _, p := range slices.Sorted(maps.Keys(byFold)) {
 		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
 			if file, ok := byFold[dir]; ok {
-				return fmt.Errorf("parsing %s: output %q is a file, and %q needs it to be a directory", manifestPath, file, byFold[p])
+				return fmt.Errorf("output %q is a file, and %q needs it to be a directory", file, byFold[p])
 			}
 		}
 	}

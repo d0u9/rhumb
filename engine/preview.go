@@ -23,25 +23,35 @@ import (
 // context — node, instance, upstream, principals and own — from the
 // inventory's derivation and the secrets root.
 //
-// It returns one artefact per file the service declares. A program reading
+// It returns one artefact per output the target renders. A program reading
 // two files is still one service, and both are rendered from one defaults
 // file and one context, so an account table and the configuration naming it
 // cannot disagree about what the instance is.
 func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
-	spec, err := m.sourceFor(instance)
+	t, err := m.findTarget(instance)
 	if err != nil {
 		return nil, err
 	}
-	defaultsBytes, err := readDefaults(filepath.Join(m.RootPath, spec.dir))
+	plan, err := m.planConfig(instance, t)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkPlanOutputs(instance, plan); err != nil {
+		return nil, err
+	}
+	return m.renderConfig(instance, plan)
+}
 
-	input, err := m.renderInput(instance, spec, defaultsBytes)
+func (m Renderer) renderConfig(instance string, plan renderPlan) ([]artefact, error) {
+	defaults, err := readDefaults(filepath.Join(m.RootPath, plan.spec.dir))
 	if err != nil {
 		return nil, err
 	}
-	return m.renderFiles(spec, input)
+	input, err := m.renderInput(instance, plan.spec, defaults)
+	if err != nil {
+		return nil, err
+	}
+	return m.renderFiles(plan, input)
 }
 
 func readDefaults(dir string) ([]byte, error) {
@@ -117,34 +127,38 @@ func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Rea
 	return upstream, upstreams, nil
 }
 
-// renderFiles renders spec's files with input, each template as Load read
-// it.
-func (m Renderer) renderFiles(spec renderSpec, input render.Input) ([]artefact, error) {
-	out := make([]artefact, 0, len(spec.files))
-	for _, file := range spec.files {
-		if file.Copy != "" {
-			// A file of a tree that is not a template is the service's
-			// own bytes, which no render reads or changes.
-			name := templatePath(spec.dir, file.Copy)
-			copied, err := os.ReadFile(filepath.Join(m.RootPath, name))
-			if err != nil {
-				return nil, fmt.Errorf("reading %s: %s", name, diag.ReadFailure(err))
-			}
-			out = append(out, artefact{Output: file.Output, Bytes: copied, Executable: file.Executable(), Copied: true})
-			continue
-		}
-		text, err := m.Data.template(spec.serviceName, templatePath(spec.dir, file.Template))
+func (m Renderer) renderFiles(plan renderPlan, input render.Input) ([]artefact, error) {
+	out := make([]artefact, 0, len(plan.outputs))
+	for _, file := range plan.outputs {
+		a, err := m.renderFile(plan.spec, input, file)
 		if err != nil {
 			return nil, err
 		}
-		input.Template = text
-		rendered, err := render.Render(input)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, artefact{Output: file.Output, Bytes: rendered, Executable: file.Executable()})
+		out = append(out, a)
 	}
 	return out, nil
+}
+
+func (m Renderer) renderFile(spec renderSpec, input render.Input, file fileRender) (artefact, error) {
+	a := artefact{Output: file.Output, Executable: file.Executable(), Copied: file.Copy != ""}
+	if a.Copied {
+		name := templatePath(spec.dir, file.Copy)
+		copied, err := os.ReadFile(filepath.Join(m.RootPath, name))
+		if err != nil {
+			return artefact{}, fmt.Errorf("reading %s: %s", name, diag.ReadFailure(err))
+		}
+		a.Bytes = copied
+		return a, nil
+	}
+
+	text, err := m.Data.template(spec.serviceName, templatePath(spec.dir, file.Template))
+	if err != nil {
+		return artefact{}, err
+	}
+	input.Template = text
+	input.Item = file.item
+	a.Bytes, err = render.Render(input)
+	return a, err
 }
 
 // findTarget locates instance among the tree's targets.
@@ -433,18 +447,12 @@ type artefact struct {
 	Copied bool
 }
 
-// deployArtefact is what a deployment's render returns. It is artefact: the
-// two were one thing as soon as a service could write several files too.
-type deployArtefact = artefact
-
-// deployFor is what a containerised instance writes beside its
+// renderDeployment is what a containerised instance writes beside its
 // configuration: the file a deployment tool reads, and whatever else has to
 // be in place before that tool runs — the step that puts the rendered
 // configuration where the runtime expects it being the case this exists for.
-// It returns nothing at all for an instance that renders only its
-// configuration — a host process, a file written out for a person, or an
-// instance of a service holding no deploy/ — so a caller asks without
-// checking first.
+// It renders nothing for a plan with no outputs: a host process, a file
+// written out for a person, or an instance of a service holding no deploy/.
 //
 // Every file of one deployment is rendered from one view: the instance's
 // own, plus the two things only the model can resolve — the host mapping of
@@ -454,49 +462,20 @@ type deployArtefact = artefact
 // any of them: the credential is in the file beside them, and a deploy
 // template names that file rather than repeating what is in it. See
 // docs/export.md#a-second-file-what-deploys-it.
-func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
-	t, err := m.findTarget(instance)
-	if err != nil {
-		return nil, err
-	}
-	// An export is no program, so it deploys nothing.
-	inst := m.programByID(instance)
-	if inst == nil || !inst.Containerised() {
+func (m Renderer) renderDeployment(plan renderPlan) ([]artefact, error) {
+	if len(plan.outputs) == 0 {
 		return nil, nil
 	}
-	deploy, ok := m.Data.Deploys[t.Service]
-	if !ok {
-		return nil, nil
-	}
-	if len(deploy.Files) == 0 {
-		return nil, fmt.Errorf("%s: service %q deploys nothing: its deploy/confgen.yaml names no file", instance, t.Service)
-	}
-
-	dir := m.Data.DeployDirs[t.Service]
-	defaultsBytes, err := readDefaults(filepath.Join(m.RootPath, dir))
+	spec := plan.spec
+	defaults, err := readDefaults(filepath.Join(m.RootPath, spec.dir))
 	if err != nil {
 		return nil, err
 	}
-
-	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
-	input, err := m.deploymentInput(*inst, node, deployTemplate, deploy.Defaults, defaultsBytes)
+	input, err := m.deploymentInput(spec, deployTemplate, defaults)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]deployArtefact, 0, len(deploy.Files))
-	for _, file := range deploy.Files {
-		text, err := m.Data.template(t.Service, templatePath(dir, file.Template))
-		if err != nil {
-			return nil, err
-		}
-		input.Template = text
-		rendered, err := render.Render(input)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, deployArtefact{Output: file.Output, Bytes: rendered, Executable: file.Executable()})
-	}
-	return out, nil
+	return m.renderFiles(plan, input)
 }
 
 // setNames supplies the raw and flattened tables for each network, including

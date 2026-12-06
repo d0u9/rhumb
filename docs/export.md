@@ -129,7 +129,7 @@ off any particular spelling. The two lists are in
 | `secret` | The shape of a generated credential for this service: `kind` and its size. Omitted, a printable random string. |
 | `auth` | Whether this service's inbound side authenticates each principal separately: `per-principal` or `none`. Its own credentials are `self`'s business, not this key's. See [inventory](inventory.md#how-a-service-says-what-it-needs). |
 | `template` | The template rendered for this service, relative to the service directory. The one-file form, written with `output`. |
-| `files` | What this service writes when one file is not enough: a list of `template` and `output` pairs, and of `tree` entries, in the order written. A manifest declares this or `template` and `output`, never both. See [a service that reads more than one file](#a-service-that-reads-more-than-one-file) and [a directory of files](#a-directory-of-files). |
+| `files` | What this service writes when one file is not enough: a list of `template` and `output` pairs (optionally with `each`), and of `tree` entries, in the order written. A manifest declares this or `template` and `output`, never both. See [a service that reads more than one file](#a-service-that-reads-more-than-one-file) and [a directory of files](#a-directory-of-files). |
 | `defaults` | How `defaults.yaml` applies: `document` or `element`. See below. |
 | `output` | The path the rendered file is written under, relative to the instance's directory — the name the program expects where it runs, such as `config.json` or `server.env`, or a path through directories such as `conf/app.conf`. See [output paths](#output-paths). |
 | `accounts` | `person` when the account name a server sees is the person's username alone, rather than `<username>-<credential>`. Written only beside `auth: per-principal`. See [the account name](#the-account-name). |
@@ -183,13 +183,73 @@ files:
 Every file renders from one `defaults.yaml` and one render context, in the
 order declared, so what one names and what another holds come from the same
 facts in one pass. The rules are the deployment's, for the same reasons:
-writing one output name twice is an error where the manifest is rather than
-once per instance at render time, and an output ending in `.sh` is written
-with the execute bit.
+duplicate fixed output names fail at load time, and an output ending in
+`.sh` is written with the execute bit.
 
 Writing `files` together with `template` or `output` is an error: the two say
 the same thing, and a manifest holding both leaves which one renders up to
 whoever reads the code.
+
+| File entry key | Meaning |
+| --- | --- |
+| `template` | Template path relative to the service directory. |
+| `output` | Output path relative to the instance directory. With `each`, it contains exactly one `{key}`. |
+| `each` | Optional name of a top-level instance `values` mapping. The template renders once per key. Only a service's own template entries take `each`. |
+| `tree` | Service directory to include in the output. See [a directory of files](#a-directory-of-files). |
+| `exclude` | What to leave out of a `tree`. |
+
+### One file per entry in a values mapping
+
+A service can render its main configuration and one file per site from the
+same instance:
+
+```yaml
+files:
+  - template: templates/app.conf.tmpl
+    output: app.conf
+  - template: templates/site.conf.tmpl
+    each: sites
+    output: sites/{key}.conf
+```
+
+The instance supplies the keys:
+
+```yaml
+values:
+  sites:
+    alpha: {listen: apps, names: [a.example.com]}
+    beta: {listen: edge, names: [b.example.com]}
+```
+
+This writes `app.conf`, `sites/alpha.conf` and then `sites/beta.conf`. In
+`site.conf.tmpl`, `{{ (item).key }}` reads the current key and
+`{{ (item).value.listen }}` reads its `listen` value. The template root
+`$` keeps its usual meaning, including the full merged document with
+`document` defaults. Only the instance's own `values.sites` supplies
+entries to `each`. The main template can iterate `(instance).values.sites`
+when it needs to refer to those files. A missing or empty mapping produces
+no site files.
+Calling `item` in a template for a file without `each` is a render error.
+
+An `each` entry takes a nonempty mapping name, a template and exactly one
+`{key}` in its output pattern. The placeholder requires `each`, and `each` cannot appear with
+`tree`. Every mapping key must be nonempty, contain no slash and begin with
+a character other than `.`. Expanded paths follow the same checks as other
+outputs, including collisions. Loading the root reports invalid mappings,
+keys and output paths per instance, against the file the instance is
+declared in, since that is where its values are; `check` lists them. A file
+that `docker.yaml` places, or restarts on, through an `each` pattern alone is
+reported when no instance renders it, since its key is then likely misspelt.
+
+A deployment's outputs share the instance's directory with its
+configuration, so the two are checked together, with or without `each`: a
+`deploy/` file and a configuration file of the same name are refused by
+`check` and by the export.
+
+When a key is removed, the new bundle omits its file. If the files are in a
+directory mount such as `sites`, install prunes the obsolete file. A
+`restart_on` entry of `sites/` covers changes and removals below that
+directory, including the removal of its last file.
 
 ### Output paths
 
@@ -425,14 +485,14 @@ defaults:                               # what an instance's deploy overrides
 | Key | Meaning |
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
-| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. |
-| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it, and one holding none is an error, as is a mount inside another or inside a `state` directory. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
+| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in that directory of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
-| `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming at least one output. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
+| `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). Refused beside `compose`. |
 | `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
@@ -502,9 +562,13 @@ placed on the machine with `host`. After placing every file it writes the
 paths it placed to `.<tool>-placed` (mode `0600`); on the next install a path
 on that record and not placed again is moved to the backup directory, or kept
 beside itself as `.bak` outside the instance's directory, and reported, and
-a directory it leaves empty in the instance's directory is removed. Only
-paths on the record are touched, never what the program or a person wrote, nor
-a state directory. With no record yet nothing is removed; a failed install
+a directory it leaves empty in the instance's directory is removed.
+Before placing files, install checks for a file where it needs a directory
+or a directory where it needs a file. It refuses a conflict with an untracked
+path and clears obsolete placements before writing their replacements. This
+also lets a case-only rename work on a case-insensitive filesystem. When a
+path changes between file and directory more than once, the backup before
+the latest is kept under `.previous/` in the backup directory, one per path. With no record yet nothing is removed; a failed install
 keeps the record it had. A host bundle needs no record: install replaces its
 `conf/` whole.
 
@@ -889,6 +953,7 @@ they are flat:
 | `append`, `slice`, `dict` | Building a list or a map in a template. |
 | `toYAML`, `toJSON` | `yaml.Marshal` and `json.Marshal`, which rhumb already has. |
 | `fromYAML` | The value YAML text holds, decoded as the render context is, so an integer is an integer `eq` and `printf "%d"` take. |
+| `item` | The current entry of a file with [`each`](#one-file-per-entry-in-a-values-mapping), as `key` and `value`. |
 | `include` | A define's output as a string rather than written in place, `include "name" ARG`, so data a [shared define](#shared-defines) builds comes back through `fromYAML`. The name is a literal string, as `template`'s is. |
 | `required` | The value, or an error naming what is missing. |
 | `regexMatch` | Whether a string matches a Go `regexp` pattern in full, unlike sprig's: `regexMatch "[a-z0-9-]+" .id`. An invalid pattern is a render error naming it. It runs at export; `check` renders nothing. |

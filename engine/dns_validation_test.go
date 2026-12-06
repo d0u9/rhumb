@@ -37,6 +37,20 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 	return Renderer{Data: loaded, RootPath: root}
 }
 
+func testDNSDeployment(t *testing.T, r Renderer) ([]artefact, error) {
+	t.Helper()
+	const instance = "node-a/resolver"
+	ref, err := r.findTarget(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := r.planTarget(instance, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.renderDeployment(plan.deploy)
+}
+
 func TestDNSInvalidGraphStopsInstanceAndDeployRendering(t *testing.T) {
 	for _, function := range []string{"names", "flatnames"} {
 		t.Run(function, func(t *testing.T) {
@@ -45,7 +59,7 @@ func TestDNSInvalidGraphStopsInstanceAndDeployRendering(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "duplicate") || len(files) != 0 {
 				t.Fatalf("instance files=%v error=%v", files, err)
 			}
-			deploy, err := renderer.deployFor("node-a/resolver")
+			deploy, err := testDNSDeployment(t, renderer)
 			if err == nil || !strings.Contains(err.Error(), "duplicate") || len(deploy) != 0 {
 				t.Fatalf("deploy files=%v error=%v", deploy, err)
 			}
@@ -59,7 +73,7 @@ func TestDNSInvalidGraphDoesNotStopUnrelatedRendering(t *testing.T) {
 	if err != nil || len(files) != 1 || string(files[0].Bytes) != "ordinary configuration" {
 		t.Fatalf("instance files=%v error=%v", files, err)
 	}
-	deploy, err := renderer.deployFor("node-a/resolver")
+	deploy, err := testDNSDeployment(t, renderer)
 	if err != nil || len(deploy) != 1 || string(deploy[0].Bytes) != "ordinary configuration" {
 		t.Fatalf("deploy files=%v error=%v", deploy, err)
 	}

@@ -85,6 +85,9 @@ func Load(rootPath string) (Loaded, error) {
 		return l, err
 	}
 	l.Derived = model
+	// Expanding each needs the derivation; what an instance cannot write is
+	// a problem of the root as much as a template that will not parse.
+	l.Problems = append(l.Problems, Renderer{Data: l, RootPath: rootPath}.outputProblems()...)
 
 	return l, nil
 }

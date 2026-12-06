@@ -90,9 +90,10 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 }
 
 type composeSettings struct {
-	values map[string]any
-	view   dockerView
-	fail   func(string, ...any) error
+	service confgen.Manifest
+	values  map[string]any
+	view    dockerView
+	fail    func(string, ...any) error
 }
 
 func (m Renderer) composeSettings(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker) (composeSettings, error) {
@@ -106,7 +107,8 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 	if err != nil {
 		return composeSettings{}, err
 	}
-	input, err := m.deploymentInput(inst, node, composeTemplate, confgen.DefaultsDocument, defaults)
+	spec := m.deploymentSpec(inst, node, confgen.DefaultsDocument)
+	input, err := m.deploymentInput(spec, composeTemplate, defaults)
 	if err != nil {
 		return composeSettings{}, err
 	}
@@ -117,7 +119,7 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 
 	view := dockerView{in: input}
 
-	return composeSettings{values: values, view: view, fail: fail}, nil
+	return composeSettings{service: m.Data.Manifests[inst.Service], values: values, view: view, fail: fail}, nil
 }
 
 func (s composeSettings) text(key string) (string, error) {
@@ -237,26 +239,27 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		man.Files[i].Mode = fileMode(mode, f.Executable)
 	}
 	for name := range docker.Files {
-		if !hasFile(man.Files, name) {
+		if !hasFile(man.Files, name) && !s.service.HasEachOutput(name) {
 			return s.fail("files.%s: the service renders no such file", name)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(docker.Mounts)) {
 		mt := docker.Mounts[name]
-		held := false
-		for _, f := range man.Files {
-			if docker.MountOf(f.Path) == name {
-				held = true
-			}
-		}
-		if !held {
+		allowEmpty := s.service.HasEachOutput(name + "/")
+		held := slices.ContainsFunc(man.Files, func(f bundle.File) bool { return docker.MountOf(f.Path) == name })
+		if !held && !allowEmpty {
 			return s.fail("mounts.%s: the service renders no file below %s/", name, name)
+		}
+		for _, f := range man.Files {
+			if confgen.Encloses(f.Path, name) {
+				return s.fail("mounts.%s: output %q is a file where the mount needs a directory", name, f.Path)
+			}
 		}
 		dirMode := ""
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
 			dirMode = "0700"
 		}
-		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, Mode: dirMode, Owner: mt.Owner})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, AllowEmpty: allowEmpty, Mode: dirMode, Owner: mt.Owner})
 	}
 	for _, name := range slices.Sorted(maps.Keys(docker.State)) {
 		s := docker.State[name]
@@ -319,7 +322,7 @@ func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Do
 				matched = true
 			}
 		}
-		if !matched {
+		if !matched && !s.service.HasEachOutput(e) {
 			return s.fail("restart_on %q names no output of the service", e)
 		}
 	}

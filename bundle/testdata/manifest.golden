@@ -54,6 +54,7 @@ container:
       ro: true
       propagation: rslave
       create: true
+      allow_empty: true
       mode: "0700"
       owner: 1001:1002
   volumes:

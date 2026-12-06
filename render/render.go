@@ -186,6 +186,8 @@ type Mapping struct {
 // returning them.
 type Input struct {
 	Target Target
+	// Item is set only for a file expanded from an each declaration.
+	Item map[string]any
 
 	// Template is the role's template text.
 	Template string

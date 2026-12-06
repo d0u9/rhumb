@@ -54,8 +54,9 @@ only packages listed above it, and the stricter limits noted. A guard is
 named where one exists; a missing guard is not permission.
 
 - `diag` defines `Problem`, the one record every stage reports a problem
-  in; `FileProblem` and `TemplateProblem`, the two ways a problem names its
-  file, the second with a position; and `ReadFailure`, why a file would not
+  in; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways a
+  problem names its file — the second with a position, the third for what
+  an instance writes; and `ReadFailure`, why a file would not
   read without the path a problem already names. It imports no package of
   rhumb's.
 - `inventory` reads and normalises the generator root's inventory files.

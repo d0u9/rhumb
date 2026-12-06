@@ -57,6 +57,12 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 		"defaults": func() map[string]any { return defaults },
 		"node":     func() map[string]any { return in.Node },
 		"instance": func() map[string]any { return in.Instance },
+		"item": func() (map[string]any, error) {
+			if in.Item == nil {
+				return nil, errors.New("item is available only in a file with each")
+			}
+			return in.Item, nil
+		},
 		"upstream": func(route ...string) (*Reach, error) {
 			return selectUpstream(in.Upstream, in.Upstreams, route)
 		},

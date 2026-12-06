@@ -305,7 +305,9 @@ func (m Manifest) PassesIdentity() bool { return m.Forwards || m.Identity == Ide
 
 // Renders is every file an instance of this service writes, in the order
 // written. It is the one place the two forms of the declaration meet, so
-// nothing downstream has to ask which one a manifest used.
+// nothing downstream has to ask which one a manifest used. A tree is
+// already expanded; an entry with Each still names an output pattern, which
+// only an instance's values turn into files.
 func (m Manifest) Renders() []File {
 	if m.Expanded != nil {
 		return m.Expanded
@@ -500,6 +502,9 @@ type File struct {
 	// the instance's directory: a name, or a path through directories such
 	// as conf/app.conf. See CheckOutput.
 	Output string `yaml:"output"`
+	// Each names the top-level instance values mapping whose entries render
+	// this template. Output then contains one {key} placeholder.
+	Each string `yaml:"each"`
 	// Tree is a directory of the service whose every file is part of the
 	// render: a .tmpl file rendered and written without the suffix, any
 	// other copied byte for byte. Output is then the prefix they are
@@ -767,6 +772,9 @@ func loadExport(path string) (*Export, error) {
 	if err := dec.Decode(&e); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if err := checkEach(File{Output: e.Output}, false); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
 	if err := checkUpstream(path, e.Upstream); err != nil {
 		return nil, err
 	}
@@ -846,6 +854,9 @@ func loadDeploy(path string) (*Deploy, error) {
 func checkFiles(path string, files []File, trees bool) error {
 	seen := map[string]bool{}
 	for i, f := range files {
+		if err := checkEach(f, trees); err != nil {
+			return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
+		}
 		if f.Tree != "" || len(f.Exclude) > 0 {
 			switch {
 			case !trees:
@@ -873,6 +884,9 @@ func checkFiles(path string, files []File, trees bool) error {
 		}
 		if err := CheckOutput(f.Output); err != nil {
 			return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
+		}
+		if f.Each != "" {
+			continue
 		}
 		if seen[f.Output] {
 			return fmt.Errorf("parsing %s: files[%d]: output %q is written twice", path, i, f.Output)
@@ -908,6 +922,9 @@ func loadManifest(path string) (*Manifest, error) {
 	// One file is template and output; more than one is files.
 	if len(m.Files) > 0 && (m.Template != "" || m.Output != "") {
 		return nil, fmt.Errorf("parsing %s: files together with template or output: a service declares one or the other", path)
+	}
+	if err := checkEach(File{Output: m.Output}, false); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if err := checkFiles(path, m.Files, true); err != nil {
 		return nil, err

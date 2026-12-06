@@ -116,9 +116,8 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 
 // deploymentInput is the context a deploy template or the compose file of a
 // containerised program is rendered with.
-func (m Renderer) deploymentInput(inst inventory.Program, node inventory.Node, view contextView, defaultsKind string, defaults []byte) (render.Input, error) {
-	id := inst.ID
-	spec := m.deploymentSpec(inst, node, defaultsKind)
+func (m Renderer) deploymentInput(spec renderSpec, view contextView, defaults []byte) (render.Input, error) {
+	id := spec.program.ID
 	// An empty overlay keeps deployment defaults independent of program values.
 	overlay := spec.program.Deploy
 	if overlay == nil {

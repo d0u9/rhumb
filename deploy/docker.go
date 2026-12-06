@@ -84,7 +84,7 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	cc.Dir = stage
 	cc.Mounts = nil
 	for _, mt := range c.Mounts {
-		if holdsBundle(mt.Source) {
+		if mt.AllowEmpty || holdsBundle(mt.Source) {
 			mt.Source = path.Join(stage, strings.TrimPrefix(mt.Source, c.Dir+"/"))
 		}
 		mt.ReadOnly = true
@@ -320,9 +320,14 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	}
 	type create struct{ Dir, Mode string }
 	var creates []create
+	var stagedDirs, preservedDirs []string
 	for _, mt := range m.Container.Mounts {
 		if mt.Create {
 			creates = append(creates, create{Dir: mt.Source, Mode: mt.Mode})
+		}
+		if mt.AllowEmpty {
+			stagedDirs = append(stagedDirs, strings.TrimPrefix(mt.Source, m.Container.Dir+"/"))
+			preservedDirs = append(preservedDirs, shQuote(mt.Source))
 		}
 	}
 	slices.SortFunc(creates, func(a, b create) int { return cmp.Compare(a.Dir, b.Dir) })
@@ -364,8 +369,9 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
-		"Staged": stagedFiles, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
-		"Tool": tool, "Writer": toolWriter(tool),
+		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
+		"PreservedDirs": strings.Join(preservedDirs, "|"),
+		"Tool":          tool, "Writer": toolWriter(tool),
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Prunes": prunes, "Kept": keptPattern(kept), "KeptList": strings.Join(kept, " "),
 		"Reload":     strings.Join(quoteAll(m.Container.Reload), " "),
