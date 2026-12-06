@@ -19,7 +19,7 @@ func loadNames(root string) (map[string]string, string, error) {
 		Names map[string]string `yaml:"names"`
 	}
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, err.Error(), nil
 	}
 	return doc.Names, "", nil
 }

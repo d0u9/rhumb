@@ -620,3 +620,34 @@ processes:
 		t.Fatalf("override's unpinned keys = %v, want [process]", n.Overrides[0].Unpinned)
 	}
 }
+
+// A node file that will not parse, will not read, or holds a broken
+// instance file is named once in its
+// problem: by its path relative to the root, never by the root itself.
+func TestBrokenNodeNamesItsFileOnce(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "nodes", "host-a.yaml"), "x: [\n")
+	writeFile(t, filepath.Join(root, "nodes", "host-c.yaml"), "id: host-c\ninstances:\n  directory: host-c\n")
+	writeFile(t, filepath.Join(root, "nodes", "host-c", "app.yaml"), "x: [\n")
+	if err := os.Symlink(filepath.Join(root, "missing.yaml"), filepath.Join(root, "nodes", "host-b.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"nodes/host-a.yaml: yaml:": "", "nodes/host-b.yaml: open:": "",
+		"nodes/host-c.yaml: instance file nodes/host-c/app.yaml: yaml:": ""}
+	for _, problem := range inv.Problems {
+		for prefix := range want {
+			if strings.HasPrefix(problem.Message, prefix) {
+				want[prefix] = problem.Message
+			}
+		}
+	}
+	for prefix, line := range want {
+		if line == "" || strings.Contains(line, root) {
+			t.Errorf("problem %q, want prefix %q and no root path; all: %v", line, prefix, inv.Problems)
+		}
+	}
+}

@@ -826,9 +826,9 @@ func Load(root string) (*Root, error) {
 	}
 	rt.Names = names
 
-	// Preserve the report's ordering, independent of load dependencies.
-	rt.addFileProblem(NamesFilename, brokenNames)
+	// Hosts before names: names resolve against hosts.
 	rt.addFileProblem(HostsFilename, brokenHosts)
+	rt.addFileProblem(NamesFilename, brokenNames)
 	for _, node := range rt.Nodes {
 		rt.addFileProblem(node.Path, node.Broken)
 	}
@@ -839,6 +839,23 @@ func Load(root string) (*Root, error) {
 	rt.normalize()
 
 	return rt, nil
+}
+
+// readFailure is why a file or directory would not read, without its path:
+// the message around it names it already, relative to the root.
+func readFailure(err error) string {
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		return pathErr.Op + ": " + pathErr.Err.Error()
+	}
+	return err.Error()
+}
+
+// relTo is path relative to root, or path itself when it has none.
+func relTo(root, path string) string {
+	if rel, err := filepath.Rel(root, path); err == nil {
+		return rel
+	}
+	return path
 }
 
 func loadNodes(root string) ([]Node, error) {
@@ -854,15 +871,12 @@ func loadNodes(root string) ([]Node, error) {
 	var nodes []Node
 	rootInstanceDirs := map[string]bool{}
 	read := func(path, group string) {
-		relPath, err := filepath.Rel(root, path)
-		if err != nil {
-			relPath = path
-		}
+		relPath := relTo(root, path)
 
 		node := Node{Path: relPath, Group: group}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			node.Broken = err.Error()
+			node.Broken = readFailure(err)
 			nodes = append(nodes, node)
 			return
 		}
@@ -884,7 +898,7 @@ func loadNodes(root string) ([]Node, error) {
 		if err != nil {
 			// decodeStrict may have partially populated node before failing;
 			// start clean so a broken node carries no half-parsed fields.
-			node = Node{Path: relPath, Group: group, Broken: fmt.Sprintf("%s: %s", path, err)}
+			node = Node{Path: relPath, Group: group, Broken: err.Error()}
 		}
 		node.Group = group
 		splitOverrides(&node)
@@ -979,7 +993,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 func loadInstanceDir(root, dir string) ([]Instance, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("reading instance directory %s: %w", dir, err)
+		return nil, fmt.Errorf("reading instance directory %s: %s", relTo(root, dir), readFailure(err))
 	}
 	var instances []Instance
 	for _, entry := range entries {
@@ -987,43 +1001,40 @@ func loadInstanceDir(root, dir string) ([]Instance, error) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
+		relPath := relTo(root, path)
 		if entry.IsDir() {
-			return nil, fmt.Errorf("instance file %s is a directory", path)
+			return nil, fmt.Errorf("instance file %s is a directory", relPath)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading instance file %s: %w", path, err)
-		}
-		relPath, err := filepath.Rel(root, path)
-		if err != nil {
-			relPath = path
+			return nil, fmt.Errorf("reading instance file %s: %s", relPath, readFailure(err))
 		}
 		var doc yaml.Node
 		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, fmt.Errorf("instance file %s: %w", path, err)
+			return nil, fmt.Errorf("instance file %s: %w", relPath, err)
 		}
 		if len(doc.Content) == 0 {
-			return nil, fmt.Errorf("instance file %s: empty document", path)
+			return nil, fmt.Errorf("instance file %s: empty document", relPath)
 		}
 		switch doc.Content[0].Kind {
 		case yaml.MappingNode:
 			var instance Instance
 			if err := decodeStrict(data, &instance); err != nil {
-				return nil, fmt.Errorf("instance file %s: %w", path, err)
+				return nil, fmt.Errorf("instance file %s: %w", relPath, err)
 			}
 			instance.Path = relPath
 			instances = append(instances, instance)
 		case yaml.SequenceNode:
 			var group []Instance
 			if err := decodeStrictKind(data, &group, yaml.SequenceNode); err != nil {
-				return nil, fmt.Errorf("instance file %s: %w", path, err)
+				return nil, fmt.Errorf("instance file %s: %w", relPath, err)
 			}
 			for i := range group {
 				group[i].Path = relPath
 			}
 			instances = append(instances, group...)
 		default:
-			return nil, fmt.Errorf("instance file %s: expected an instance mapping or list", path)
+			return nil, fmt.Errorf("instance file %s: expected an instance mapping or list", relPath)
 		}
 	}
 	return instances, nil
@@ -1041,7 +1052,7 @@ func loadUsers(root string) (map[string]User, map[string][]string, string, error
 
 	var doc usersFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, nil, err.Error(), nil
 	}
 	return doc.Users, doc.Sets, "", nil
 }
@@ -1058,7 +1069,7 @@ func loadRoutes(root string) (map[string]Route, string, error) {
 
 	var doc routesFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, err.Error(), nil
 	}
 	// A key is a route when its value holds `hops`, and a scope otherwise:
 	// a mapping of route names to routes, each keyed <scope>/<name>.
@@ -1105,7 +1116,7 @@ func loadLinks(root string) (map[string]Link, string, error) {
 	}
 	var doc linksFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, err.Error(), nil
 	}
 	return doc.Links, "", nil
 }
@@ -1120,11 +1131,11 @@ func loadHosts(root string) (map[string]Host, string, error) {
 		return nil, "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
 	if err := checkHostMappings(data); err != nil {
-		return nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, err.Error(), nil
 	}
 	var doc hostsFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, fmt.Sprintf("%s: %s", path, err), nil
+		return nil, err.Error(), nil
 	}
 	for id, h := range doc.Hosts {
 		for key, iface := range h.Interfaces {
@@ -1148,7 +1159,7 @@ func loadNetworks(root string) (networks []Network, universal string, broken str
 
 	var doc networksFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, "", fmt.Sprintf("%s: %s", path, err), nil
+		return nil, "", err.Error(), nil
 	}
 	return doc.Networks, doc.Universal, "", nil
 }
