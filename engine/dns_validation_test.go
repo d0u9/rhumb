@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,14 +92,8 @@ func TestDNSBrokenAuthoredFileStopsNamesRendering(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(renderer.RootPath, "names.yaml"), []byte("names: ["), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var err error
-	renderer.Data, err = Load(renderer.RootPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := renderer.RenderTarget("node-a/resolver")
-	if err == nil || len(files) != 0 {
-		t.Fatalf("broken names file produced artifacts: %v %v", files, err)
+	if _, err := Load(renderer.RootPath); !errors.As(err, new(Unreadable)) {
+		t.Fatalf("Load = %v, want Unreadable: a broken names file stops the root before rendering", err)
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
-	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/internal/golden"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
@@ -119,8 +118,7 @@ func processLinkDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map
 				}},
 			{ID: "host-b", Instances: []inventory.Instance{{ID: "host-b/example-c", Service: "example-server", Ports: inventory.PortsOf(map[string]int{"web": 80})}}},
 		},
-		Problems: []diag.Problem{{File: inventory.LinksFilename, Message: "links.yaml: synthetic parse error"}},
-		Links:    map[string]inventory.Link{"example-link": {From: "host-a/example-a", To: "host-b/example-c:web"}},
+		Links: map[string]inventory.Link{"example-link": {From: "host-a/example-a", To: "host-b/example-c:web"}},
 	}, map[string]confgen.Manifest{"example-server": {}}, nil
 }
 
@@ -131,7 +129,6 @@ func networkDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 			"example-net":     {Subnet: "192.0.2.0/24", Gateway: "198.51.100.1"},
 			"example-gateway": {Gateway: "192.0.2.1"},
 		},
-		Problems: []diag.Problem{{File: inventory.HostsFilename, Message: "hosts.yaml: synthetic parse error"}},
 		Hosts: map[string]inventory.Host{"host-a": {
 			Endpoints: map[string]inventory.Endpoint{"example-unknown": {Address: "192.0.2.20"}},
 			Interfaces: map[string]inventory.Interface{"example-if": {

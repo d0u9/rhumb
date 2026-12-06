@@ -38,6 +38,11 @@ const (
 	NamesFilename    = "names.yaml"
 )
 
+// TableFiles are the top-level inventory files, each one table every stage
+// may read from. Unlike a node file, none of them can be set aside on its
+// own when it will not parse.
+var TableFiles = []string{UsersFilename, RoutesFilename, NetworksFilename, HostsFilename, NamesFilename, LinksFilename}
+
 // DevicesNone is the one value a user's `devices` key may take: this person
 // has no node file in this inventory, and that is deliberate. It says only
 // that, so it exists to tell a person with no devices apart from one whose

@@ -59,6 +59,9 @@ named where one exists; a missing guard is not permission.
   Authored instances, overrides and processes have separate types; an
   instance and a process share `Program`. Load diagnostics are in
   `Root.Problems`. Guarded by `internal/shape/kinds_test.go`.
+  `Root.Unreadable` is the table files among them that will not parse, from
+  `TableFiles`, the one list of those files;
+  `internal/shape/tablefiles_test.go` checks the list.
   `Root.Clone` is the one deep copy of an inventory;
   `inventory/clone_test.go` checks it shares nothing.
 - `confgen` reads service manifests, including a hop’s `identity` policy and a
@@ -112,6 +115,8 @@ named where one exists; a missing guard is not permission.
   `InstanceContext`. It imports only `confgen`, `ntlm` and `diag`, guarded by
   `render/boundary_test.go`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
+  and stops with `Unreadable` before resolving when a table file will not
+  parse; `rhumb check` lists those problems alone. It
   builds instance contexts only through `instanceContext`, turns a service
   or an export into one `renderSpec` through the `renderSources` registry, renders
   manifests, and joins derived access with secret storage (implied paths

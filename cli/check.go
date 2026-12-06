@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -29,6 +30,9 @@ func (e ErrProblems) Error() string {
 // the top of.
 func checkCommand(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settings) error {
 	l, err := Load(global)
+	if unreadable, ok := errors.AsType[engine.Unreadable](err); ok {
+		return writeProblems(out, unreadable.Problems)
+	}
 	if err != nil {
 		return err
 	}
@@ -43,11 +47,16 @@ func checkCommand(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settin
 		return nil
 	}
 
+	return writeProblems(out, problems)
+}
+
+// writeProblems writes one problem a line. The count is the error's own
+// message: printing it here as well would put the same line on stdout and
+// on stderr.
+func writeProblems[P error](out io.Writer, problems []P) error {
 	for _, p := range problems {
-		fmt.Fprintln(out, p.Message)
+		fmt.Fprintln(out, p.Error())
 	}
-	// The count is the error's own message: printing it here as well would
-	// put the same line on stdout and on stderr.
 	return ErrProblems{Count: len(problems)}
 }
 

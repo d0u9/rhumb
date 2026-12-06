@@ -23,3 +23,6 @@ type Problem struct {
 	Message string
 	Kind    Kind
 }
+
+// Error is the message: a problem reads as one line wherever it is printed.
+func (p Problem) Error() string { return p.Message }

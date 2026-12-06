@@ -1,3 +1,2 @@
-names.yaml: names.yaml: yaml: line 1: did not find expected node content
-names.yaml will not parse: names.yaml: yaml: line 1: did not find expected node content
-error: 2 problems found
+names.yaml: <root>/names.yaml: yaml: line 1: did not find expected node content
+error: 1 problem found

@@ -189,7 +189,7 @@ func writeMigration(out io.Writer, o Options, edits []migrationEdit, after engin
 
 func migrationInputDigests(root string) (map[string][32]byte, error) {
 	paths := map[string]bool{}
-	for _, name := range []string{inventory.UsersFilename, inventory.RoutesFilename, inventory.NetworksFilename, inventory.HostsFilename, inventory.NamesFilename, inventory.LinksFilename} {
+	for _, name := range inventory.TableFiles {
 		paths[name] = true
 	}
 	for _, subtree := range []string{"nodes", "services"} {

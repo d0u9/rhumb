@@ -29,6 +29,17 @@ type Loaded struct {
 	Resolved *resolve.Graph
 }
 
+// Unreadable is Load refusing a root whose table files will not parse. It
+// names the first; Problems holds them all, for a report that lists them.
+type Unreadable struct{ Problems []diag.Problem }
+
+func (e Unreadable) Error() string {
+	if len(e.Problems) == 0 {
+		return "inventory will not parse"
+	}
+	return e.Problems[0].Error()
+}
+
 // Load reads rootPath's inventory and services/, and derives from both.
 func Load(rootPath string) (Loaded, error) {
 	var l Loaded
@@ -36,6 +47,9 @@ func Load(rootPath string) (Loaded, error) {
 	inv, err := inventory.Load(rootPath)
 	if err != nil {
 		return l, err
+	}
+	if problems := inv.Unreadable(); len(problems) != 0 {
+		return l, Unreadable{Problems: problems}
 	}
 	l.Inv = inv
 

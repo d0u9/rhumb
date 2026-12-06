@@ -1,7 +1,7 @@
 package inventory
 
 import (
-	"strings"
+	"slices"
 
 	"github.com/d0u9/rhumb/diag"
 )
@@ -12,30 +12,26 @@ func (r *Root) addFileProblem(file, message string) {
 	}
 }
 
-// ParseProblem returns the parser's diagnostic for file, without its
-// filename prefix. It is empty for files that parsed or were absent.
-func (r *Root) ParseProblem(file string) string {
+// Unreadable is every table file that will not parse. Resolving or deriving
+// from the tables that are left would report what is missing as errors of
+// its own, so a root with any of these stops at them.
+func (r *Root) Unreadable() []diag.Problem {
+	var out []diag.Problem
 	for _, problem := range r.Problems {
-		if problem.Kind == diag.File && problem.File == file {
-			return strings.TrimPrefix(problem.Message, file+": ")
+		if problem.Kind == diag.File && slices.Contains(TableFiles, problem.File) {
+			out = append(out, problem)
 		}
 	}
-	return ""
+	return out
 }
 
-// NameProblems is everything that makes the name tables untrustworthy: each
-// hosts.yaml endpoint that does not resolve, then hosts.yaml or names.yaml
-// failing to parse.
+// NameProblems is every hosts.yaml endpoint that does not resolve: what
+// makes the name tables untrustworthy once both files parse.
 func (r *Root) NameProblems() []string {
 	var out []string
 	for _, problem := range r.Problems {
 		if problem.Kind == diag.Host {
 			out = append(out, problem.Message)
-		}
-	}
-	for _, file := range []string{HostsFilename, NamesFilename} {
-		if problem := r.ParseProblem(file); problem != "" {
-			out = append(out, problem)
 		}
 	}
 	return out

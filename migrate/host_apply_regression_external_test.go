@@ -104,14 +104,14 @@ func TestHostScopedEditsDoNotChangeAliasPeers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := hostApplyRoot(t, tc.hosts, tc.bound)
 			before, err := inventory.Load(root)
-			if err != nil || before.ParseProblem(inventory.HostsFilename) != "" {
-				t.Fatal(err, before.ParseProblem(inventory.HostsFilename))
+			if err != nil || len(before.Unreadable()) != 0 {
+				t.Fatal(err, before.Unreadable())
 			}
 			flags := cli.Values{"node": {"from=node-a,to=node-a"}, "host-edit": {`[{"kind":"endpoint","network":"home","from":"origin.example.test","to":"new-origin.example.test"}]`}}
 			applyHostMigration(t, root, "", flags)
 			after, err := inventory.Load(root)
-			if err != nil || after.ParseProblem(inventory.HostsFilename) != "" {
-				t.Fatal(err, after.ParseProblem(inventory.HostsFilename))
+			if err != nil || len(after.Unreadable()) != 0 {
+				t.Fatal(err, after.Unreadable())
 			}
 			for id, h := range before.Hosts {
 				if id == tc.bound {

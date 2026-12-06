@@ -191,12 +191,6 @@ func (c *checkContext) checkNetworkMembers(prefixes map[string]netip.Prefix) {
 }
 
 func ruleNetworksHostsAndDNS(c *checkContext) {
-	if problem := c.inv.ParseProblem(inventory.HostsFilename); problem != "" {
-		c.add("hosts.yaml will not parse: %s", problem)
-	}
-	if problem := c.inv.ParseProblem(inventory.NamesFilename); problem != "" {
-		c.add("names.yaml will not parse: %s", problem)
-	}
 	prefixes := c.checkNetworkPrefixes()
 	checkHosts(c)
 	c.checkNetworkMembers(prefixes)

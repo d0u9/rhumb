@@ -10,10 +10,6 @@ import (
 )
 
 func ruleLinkEnds(c *checkContext) {
-	if problem := c.inv.ParseProblem(inventory.LinksFilename); problem != "" {
-		c.add("links.yaml will not parse: %s", problem)
-	}
-
 	names := slices.Sorted(maps.Keys(c.inv.Links))
 
 	// Rule 37: the ends exist, run on different nodes, and their services

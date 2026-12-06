@@ -2889,7 +2889,12 @@ Templates can use `with (upstream).Exit` to read it when present.
 
 ## Validation
 
-`rhumb check` reports load problems followed by these rules.
+`rhumb check` reports load problems followed by these rules. A top-level
+inventory file, one beside `nodes/`, that will not parse is reported alone:
+every rule reads those tables, so what the broken one leaves out would only
+reappear as errors of their own. Every command that loads the root refuses it, naming the
+file. A node file that will not parse is set aside instead, and the rest is
+checked.
 `rhumb dns`, `rhumb reservations`, `rhumb migrate`, `rhumb export` and
 `rhumb secret sync` refuse a root these checks reject, naming the first
 problem. Secret directory checks run only with `rhumb check`. `rhumb
@@ -3000,10 +3005,10 @@ deploy build` reads an export, not the root, and checks only that.
     by two host interfaces. Multiple IPs on one interface share its MAC.
     A MAC is six colon-separated octets; explicit DHCP reservations require
     a MAC and at most one IPv4 per MAC/network.
-29. The hosts file must parse. Host addresses, endpoints and reaches name declared networks. Device
+29. Host addresses, endpoints and reaches name declared networks. Device
     bindings and local interface/address references must exist; one host binds
     at most one node. Inventory identifiers never infer DNS names.
-30. The names file must parse. On one network, and on one node's container network, a DNS name has one
+30. On one network, and on one node's container network, a DNS name has one
     record. Identical records requested by different published ports merge;
     repeating a name within one port is an error. On physical networks,
     interface names, device references, published names and optional
@@ -3040,7 +3045,7 @@ deploy build` reads an export, not the root, and checks only that.
     not write it, to exactly one instance in the innermost shared scope.
 36. A node's id is its file's name without `.yaml`, and every account in a
     node's `accounts` has a uid.
-37. The links file must parse. A link's `from` names an existing authored instance, and its `to` an
+37. A link's `from` names an existing authored instance, and its `to` an
     existing authored instance and port. The two run on different nodes, and
     their services declare `link.from` and `link.to` respectively.
 38. A link resolves an address as rule 10 requires of an edge, with `from`

@@ -34,6 +34,9 @@ func TestCheckGolden(t *testing.T) {
 		{"broken-networks", "networks.yaml", "["},
 		{"broken-hosts", "hosts.yaml", "["},
 		{"broken-names", "names.yaml", "["},
+		{"routed-broken-hosts", "hosts.yaml", "["},
+		{"routed-broken-networks", "networks.yaml", "["},
+		{"routed-broken-names", "names.yaml", "["},
 		{"broken-node", "nodes/host-a.yaml", "["},
 		{"broken-service", "services/example-app/confgen.yaml", "["},
 		{"broken-deploy", "services/example-app/deploy/confgen.yaml", "["},
@@ -53,6 +56,18 @@ func TestCheckGolden(t *testing.T) {
 			testfixture.WriteFile(t, filepath.Join(root, "nodes/host-a.yaml"), strings.Replace(checkNode, "instances:", "host: host-a\ninstances:", 1)+"    ports: {main: 443}\n")
 			testfixture.WriteFile(t, filepath.Join(root, "routes.yaml"), "routes: {app: {hops: [host-a/app:main]}}\n")
 			testfixture.WriteFile(t, filepath.Join(root, "users.yaml"), "users: {alice: {devices: none, access: [app], export: share}}\n")
+		}
+		if strings.HasPrefix(tc.name, "routed-") {
+			// A route between two nodes needs an address from hosts.yaml
+			// on a network from networks.yaml: with either table broken,
+			// deriving it would fail, so the parse failure is all check
+			// reports.
+			for _, id := range []string{"host-a", "host-b"} {
+				testfixture.WriteFile(t, filepath.Join(root, "nodes", id+".yaml"), strings.Replace(checkNode, "host-a", id+"\nhost: "+id, 1)+"    ports: {main: 443}\n")
+			}
+			testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: lan}]\n")
+			testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a: {endpoints: {lan: {address: 192.0.2.10}}}\n  host-b: {endpoints: {lan: {address: 192.0.2.20}}}\n")
+			testfixture.WriteFile(t, filepath.Join(root, "routes.yaml"), "routes: {app: {hops: [host-b/app:main, host-a/app:main]}}\n")
 		}
 		if tc.name == "wrong-deploy-key" {
 			testfixture.WriteFile(t, filepath.Join(root, "services/example-app/docker.yaml"), "defaults: {image: example:1}\n")
