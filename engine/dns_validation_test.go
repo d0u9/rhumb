@@ -121,6 +121,7 @@ func TestFlatnamesErrorIsLocalToRequestedNetwork(t *testing.T) {
 		t.Run(tc.function+"/"+tc.network, func(t *testing.T) {
 			template := `{{ range ` + tc.function + ` "` + tc.network + `" }}{{ .Type }} {{ .Value }}{{ end }}`
 			writeOriginFile(t, root, "services/dns/templates/dns.tmpl", template)
+			reload(t, &renderer)
 			files, err := renderer.RenderTarget("node-a/resolver")
 			if tc.diagnostic != "" {
 				if err == nil || !strings.HasSuffix(err.Error(), tc.diagnostic) || len(files) != 0 {

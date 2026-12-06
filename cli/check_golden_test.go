@@ -42,6 +42,7 @@ func TestCheckGolden(t *testing.T) {
 		{"broken-deploy", "services/example-app/deploy/confgen.yaml", "["},
 		{"broken-docker", "services/example-app/docker.yaml", "["},
 		{"broken-export", "services/example-app/exports/share/confgen.yaml", "["},
+		{"broken-partial", "services/example-app/partials/shared.tmpl", `{{ define "unused" }}{{ end }}`},
 		{"wrong-deploy-key", "nodes/host-a.yaml", checkNode + "    runtime: docker\n    deploy: {unknown-key: true}\n"},
 		{"no-role", "services/example-app/confgen.yaml", "auth: none\n"},
 		{"secret-missing", "services/example-app/confgen.yaml", checkService + "self: {example-token: {kind: opaque}}\n"},
@@ -50,6 +51,7 @@ func TestCheckGolden(t *testing.T) {
 		root, store := t.TempDir(), t.TempDir()
 		testfixture.WriteFile(t, filepath.Join(root, "nodes/host-a.yaml"), checkNode)
 		testfixture.WriteFile(t, filepath.Join(root, "services/example-app/confgen.yaml"), checkService)
+		testfixture.WriteFile(t, filepath.Join(root, "services/example-app/app.tmpl"), "app\n")
 		if tc.name == "broken-export" {
 			testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}]\nuniversal: internet\n")
 			testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n")

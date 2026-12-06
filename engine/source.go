@@ -5,6 +5,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -12,13 +13,17 @@ import (
 // target is a service's instance or an export a person carries. sourceFor
 // is the one place that tells the two apart.
 type renderSpec struct {
-	files         []confgen.File
-	program       *inventory.Program
-	node          inventory.Node
-	serviceName   string
+	files       []confgen.File
+	program     *inventory.Program
+	node        inventory.Node
+	serviceName string
+	// dir is the directory declaring files, relative to the root.
 	dir, defaults string
-	wants         confgen.UpstreamDecls
-	fansOut       bool
+	// partials is the defines the service's templates share, parsed when
+	// the root loaded; an export has none.
+	partials render.Partials
+	wants    confgen.UpstreamDecls
+	fansOut  bool
 	// service is true for a service's own target: an authored instance or
 	// a device profile's program, as opposed to an export.
 	service bool

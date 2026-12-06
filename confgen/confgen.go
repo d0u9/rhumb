@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,6 +51,13 @@ const (
 // own manifest grows no key. A service holding none renders one file. See
 // docs/export.md#a-second-file-what-deploys-it.
 const DeployDir = "deploy"
+
+// PartialsDir is the subdirectory of a service holding the defines its
+// templates share. Like DeployDir, the directory is what declares them, so
+// no list in the manifest can name a file that is not there or miss one
+// that is. A partial is never written: it is part of every template of the
+// service and an output of none. See docs/export.md#shared-defines.
+const PartialsDir = "partials"
 
 // ManifestFilename names the file that marks a subdirectory of ServicesDir
 // as a service, and declares how it renders.
@@ -528,8 +536,10 @@ type Service struct {
 	Name string
 	// Dir is the subdirectory's path, relative to the generator root.
 	Dir string
-	// Manifest is the parsed confgen.yaml. Invalid is its parse status;
-	// the diagnostic is in Root.Problems.
+	// Manifest is the parsed confgen.yaml. Invalid is set when the
+	// service's definition will not load — its manifest, or its
+	// PartialsDir, which every one of its templates reads — and nothing
+	// renders it; the diagnostic is in Root.Problems.
 	Manifest Manifest
 	Invalid  bool
 	// Deploy is the parsed deployment manifest, if present and valid.
@@ -539,6 +549,9 @@ type Service struct {
 	// Docker is the parsed DockerFilename, if present and valid. A service
 	// holds either it or a DeployDir.
 	Docker *Docker
+	// Partials is every file of the service's PartialsDir, relative to the
+	// service directory as a File's Template is, in name order.
+	Partials []string
 }
 
 // ExportDef is one subdirectory of a service's ExportsDir that holds a
@@ -626,6 +639,7 @@ func Load(root string) (*Root, error) {
 		slices.Sort(svc.Manifest.Exports)
 
 		out.loadDeployment(root, &svc)
+		out.loadPartials(root, &svc)
 
 		out.Services = append(out.Services, svc)
 		return nil
@@ -671,6 +685,38 @@ func (r *Root) loadDeployment(root string, svc *Service) {
 		default:
 			svc.Docker = docker
 		}
+	}
+}
+
+// loadPartials lists the service's PartialsDir: files only, each a
+// template. A directory holding anything else leaves the service Invalid,
+// since a template calling a define it was meant to hold would otherwise
+// report that define missing as well. A problem names the file relative to
+// the root.
+func (r *Root) loadPartials(root string, svc *Service) {
+	dir := filepath.Join(svc.Dir, PartialsDir)
+	entries, err := os.ReadDir(filepath.Join(root, dir))
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		svc.Invalid = true
+		r.Problems = append(r.Problems, diag.FileProblem(dir, diag.ReadFailure(err)))
+		return
+	}
+	for _, entry := range entries {
+		var cause string
+		switch {
+		case !entry.Type().IsRegular():
+			cause = PartialsDir + "/ holds template files only"
+		case !strings.HasSuffix(entry.Name(), TemplateSuffix):
+			cause = "a partial's name ends in " + TemplateSuffix
+		default:
+			svc.Partials = append(svc.Partials, path.Join(PartialsDir, entry.Name()))
+			continue
+		}
+		svc.Invalid = true
+		r.Problems = append(r.Problems, diag.FileProblem(filepath.Join(dir, entry.Name()), cause))
 	}
 }
 

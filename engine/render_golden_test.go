@@ -24,10 +24,16 @@ func TestRenderGolden(t *testing.T) {
 			continue
 		}
 		if name != "examples" {
-			golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+			golden.AddContextTemplates(t, root)
+			if l, err = Load(root); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if name == "reverse-exit-one-process" {
 			readProcessMembers(t, root, l)
+			if l, err = Load(root); err != nil {
+				t.Fatal(err)
+			}
 		}
 		secrets := t.TempDir()
 		paths := ImpliedSecrets(l.Derived)

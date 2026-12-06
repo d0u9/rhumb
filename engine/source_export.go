@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/d0u9/rhumb/confgen"
 )
@@ -21,7 +20,7 @@ func (exportSource) fill(m Renderer, instance string, t targetRef, spec renderSp
 		return renderSpec{}, fmt.Errorf("%s: export %q writes nothing", instance, t.Export)
 	}
 	spec.files = []confgen.File{{Template: export.Template, Output: export.Output}}
-	spec.dir = filepath.Join(m.RootPath, m.Data.ExportDirs[key])
+	spec.dir = m.Data.ExportDirs[key]
 	spec.defaults, spec.wants = export.Defaults, export.Upstream
 	return spec, nil
 }

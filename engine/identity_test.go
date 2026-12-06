@@ -85,3 +85,14 @@ func identityArtefact(t *testing.T, r Renderer, id string) []byte {
 	}
 	return files[0].Bytes
 }
+
+// reload loads r's root again: a render reads the templates its load read,
+// so a test that rewrites one loads again before rendering it.
+func reload(t *testing.T, r *Renderer) {
+	t.Helper()
+	l, err := Load(r.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Data = l
+}

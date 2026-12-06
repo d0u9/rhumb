@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"path/filepath"
 )
 
 type serviceSource struct{}
@@ -16,7 +15,8 @@ func (serviceSource) fill(m Renderer, instance string, t targetRef, spec renderS
 		return renderSpec{}, fmt.Errorf("%s: service %q is not defined", instance, t.Service)
 	}
 	spec.files = manifest.Renders()
-	spec.dir = filepath.Join(m.RootPath, m.Data.ServiceDirs[t.Service])
+	spec.dir = m.Data.ServiceDirs[t.Service]
+	spec.partials = m.Data.templates[t.Service].partials
 	spec.defaults, spec.wants = manifest.Defaults, manifest.Upstream
 	spec.fansOut, spec.service = manifest.FansOut(), true
 	return spec, nil

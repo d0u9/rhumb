@@ -24,7 +24,7 @@ func TestDNSGolden(t *testing.T) {
 			continue
 		}
 		if name != "examples" {
-			golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+			golden.AddContextTemplates(t, root)
 		}
 		for network := range l.Inv.NetworkInfo {
 			var out bytes.Buffer

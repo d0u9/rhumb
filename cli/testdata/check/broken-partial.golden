@@ -1,0 +1,2 @@
+services/example-app/partials/shared.tmpl: define "unused" is reached from no template
+error: 1 problem found

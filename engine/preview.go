@@ -11,6 +11,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
@@ -31,8 +32,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := spec.dir
-	defaultsBytes, err := readDefaults(dir)
+	defaultsBytes, err := readDefaults(filepath.Join(m.RootPath, spec.dir))
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	if err != nil {
 		return nil, err
 	}
-	return renderFiles(dir, spec.files, input)
+	return m.renderFiles(spec, input)
 }
 
 func readDefaults(dir string) ([]byte, error) {
@@ -77,6 +77,7 @@ func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte)
 		InstanceContext: context,
 		Node:            spec.nodeMap(programTemplate),
 		Members:         members,
+		Partials:        spec.partials,
 	}
 	m.setNames(&input, spec.node.ID)
 	return input, nil
@@ -116,25 +117,27 @@ func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Rea
 	return upstream, upstreams, nil
 }
 
-func renderFiles(dir string, files []confgen.File, input render.Input) ([]artefact, error) {
-	out := make([]artefact, 0, len(files))
-	for _, file := range files {
+// renderFiles renders spec's files with input, each template as Load read
+// it.
+func (m Renderer) renderFiles(spec renderSpec, input render.Input) ([]artefact, error) {
+	out := make([]artefact, 0, len(spec.files))
+	for _, file := range spec.files {
 		if file.Copy != "" {
 			// A file of a tree that is not a template is the service's
 			// own bytes, which no render reads or changes.
-			copied, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file.Copy)))
+			name := templatePath(spec.dir, file.Copy)
+			copied, err := os.ReadFile(filepath.Join(m.RootPath, name))
 			if err != nil {
-				return nil, fmt.Errorf("reading %s: %w", filepath.Join(dir, file.Copy), err)
+				return nil, fmt.Errorf("reading %s: %s", name, diag.ReadFailure(err))
 			}
 			out = append(out, artefact{Output: file.Output, Bytes: copied, Executable: file.Executable(), Copied: true})
 			continue
 		}
-		templatePath := filepath.Join(dir, file.Template)
-		templateBytes, err := os.ReadFile(templatePath)
+		text, err := m.Data.template(spec.serviceName, templatePath(spec.dir, file.Template))
 		if err != nil {
-			return nil, fmt.Errorf("reading template %s: %w", templatePath, err)
+			return nil, err
 		}
-		input.Template = string(templateBytes)
+		input.Template = text
 		rendered, err := render.Render(input)
 		if err != nil {
 			return nil, err
@@ -469,8 +472,8 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 		return nil, fmt.Errorf("%s: service %q deploys nothing: its deploy/confgen.yaml names no file", instance, t.Service)
 	}
 
-	dir := filepath.Join(m.RootPath, m.Data.DeployDirs[t.Service])
-	defaultsBytes, err := readDefaults(dir)
+	dir := m.Data.DeployDirs[t.Service]
+	defaultsBytes, err := readDefaults(filepath.Join(m.RootPath, dir))
 	if err != nil {
 		return nil, err
 	}
@@ -482,12 +485,11 @@ func (m Renderer) deployFor(instance string) ([]deployArtefact, error) {
 	}
 	out := make([]deployArtefact, 0, len(deploy.Files))
 	for _, file := range deploy.Files {
-		templatePath := filepath.Join(dir, file.Template)
-		templateBytes, err := os.ReadFile(templatePath)
+		text, err := m.Data.template(t.Service, templatePath(dir, file.Template))
 		if err != nil {
-			return nil, fmt.Errorf("reading template %s: %w", templatePath, err)
+			return nil, err
 		}
-		input.Template = string(templateBytes)
+		input.Template = text
 		rendered, err := render.Render(input)
 		if err != nil {
 			return nil, err

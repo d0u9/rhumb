@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"text/template"
 
 	"gopkg.in/yaml.v3"
@@ -187,6 +189,10 @@ type Input struct {
 
 	// Template is the role's template text.
 	Template string
+	// Partials is the defines the service shares between its templates,
+	// added to Template before it runs. A deploy template and a docker.yaml
+	// expression are given none.
+	Partials Partials
 
 	// Defaults is the role's defaults.yaml content. Nil or empty means no
 	// defaults.
@@ -332,8 +338,8 @@ func render(in Input) ([]byte, error) {
 		return nil, fmt.Errorf("unknown defaults kind %q", in.DefaultsKind)
 	}
 
-	tmpl, err := template.New(in.Target.String()).Funcs(funcs(defaults, in)).Parse(in.Template)
-	if err != nil {
+	tmpl := newTemplate(in.Target.String(), defaults, in)
+	if err := parseWith(tmpl, in.Template, in.Partials); err != nil {
 		return nil, fmt.Errorf("parsing template: %w", err)
 	}
 
@@ -342,6 +348,34 @@ func render(in Input) ([]byte, error) {
 		return nil, fmt.Errorf("rendering: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// newTemplate is the one way a template is made: every template function,
+// and include bound to the template itself, so it reaches the template's own
+// defines and every partial added to it.
+func newTemplate(name string, defaults map[string]any, in Input) *template.Template {
+	t := template.New(name).Funcs(funcs(defaults, in))
+	return t.Funcs(template.FuncMap{"include": includeFunc(t)})
+}
+
+// parseWith parses text into t and adds p's defines, refusing a define of
+// t's own that a partial also declares: text/template would let one replace
+// the other without a word.
+func parseWith(t *template.Template, text string, p Partials) error {
+	if _, err := t.Parse(text); err != nil {
+		return err
+	}
+	for _, d := range t.Templates() {
+		if file, ok := p.files[d.Name()]; ok {
+			return fmt.Errorf("define %q is also in %s", d.Name(), file)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.trees)) {
+		if _, err := t.AddParseTree(name, p.trees[name]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // decodeMapping parses YAML that must be a mapping, or nothing when data is

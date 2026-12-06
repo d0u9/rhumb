@@ -54,7 +54,10 @@ only packages listed above it, and the stricter limits noted. A guard is
 named where one exists; a missing guard is not permission.
 
 - `diag` defines `Problem`, the one record every stage reports a problem
-  in. It imports nothing.
+  in; `FileProblem` and `TemplateProblem`, the two ways a problem names its
+  file, the second with a position; and `ReadFailure`, why a file would not
+  read without the path a problem already names. It imports no package of
+  rhumb's.
 - `inventory` reads and normalises the generator root's inventory files.
   Authored instances, overrides and processes have separate types; an
   instance and a process share `Program`. Load diagnostics are in
@@ -65,7 +68,7 @@ named where one exists; a missing guard is not permission.
   `Root.Clone` is the one deep copy of an inventory;
   `inventory/clone_test.go` checks it shares nothing.
 - `confgen` reads service manifests, including a hop’s `identity` policy and a
-  dial’s `credential`.
+  dial’s `credential`, and lists a service's `partials/`.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
@@ -112,8 +115,10 @@ named where one exists; a missing guard is not permission.
   selectors, and the connectivity graph a front end draws.
 - `render` executes templates over a context it is given. Upstreams, dials
   and link peers share `Reach`. Targets and process members share
-  `InstanceContext`. It imports only `confgen`, `ntlm` and `diag`, guarded by
-  `render/boundary_test.go`.
+  `InstanceContext`. Every template is made by `newTemplate`, and
+  `ParseService` is the one judge of a group of templates and the
+  partials they share. It imports only `confgen`, `ntlm` and `diag`,
+  guarded by `render/boundary_test.go`.
 - `engine` loads a root through `inventory`, `confgen`, `resolve` and `derive`,
   and stops with `Unreadable` before resolving when a table file will not
   parse; `rhumb check` lists those problems alone. It
@@ -144,7 +149,9 @@ named where one exists; a missing guard is not permission.
   tests only.
 
 Only these touch files. Reading: `inventory` and `confgen` (inventory and
-manifests), `engine` (templates and defaults while rendering), `secretstore`
+manifests), `engine` (every template once, while loading, through
+`loadTemplates`, which a render then reads them from; defaults and copied
+files while rendering), `secretstore`
 (the secrets root), `deploy` (an export and service definitions) and
 `migrate` (the files it edits). Writing: `secretstore`, `migrate`, `deploy`
 (bundles) and `cli` (exports through `publish`, and `init`). `derive`,

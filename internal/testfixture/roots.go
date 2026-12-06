@@ -38,6 +38,8 @@ auth: per-principal
 self:
   psk: {set: true}
 `)
+	WriteFile(t, filepath.Join(dir, "services", "ssserver", "templates", "config.json.tmpl"), "{}\n")
+	WriteFile(t, filepath.Join(dir, "services", "ssserver", "exports", "ss-json", "templates", "config.json.tmpl"), "{}\n")
 	WriteFile(t, filepath.Join(dir, "services", "ssserver", "exports", "ss-json", "confgen.yaml"), `
 template: templates/config.json.tmpl
 defaults: element

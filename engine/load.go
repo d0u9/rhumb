@@ -27,6 +27,9 @@ type Loaded struct {
 	Problems []diag.Problem
 	Derived  *derive.Model
 	Resolved *resolve.Graph
+	// templates is each valid service's templates, read once here for
+	// every render of the service.
+	templates map[string]serviceTemplates
 }
 
 // Unreadable is Load refusing a root whose table files will not parse. It
@@ -57,31 +60,10 @@ func Load(rootPath string) (Loaded, error) {
 	if err != nil {
 		return l, err
 	}
-	manifests := map[string]confgen.Manifest{}
-	serviceDirs := map[string]string{}
-	deploys := map[string]confgen.Deploy{}
-	deployDirs := map[string]string{}
-	dockers := map[string]confgen.Docker{}
 	l.Problems = append(l.Problems, inv.Problems...)
 	l.Problems = append(l.Problems, confRoot.Problems...)
-	for _, svc := range confRoot.Services {
-		if svc.Docker != nil {
-			dockers[svc.Name] = *svc.Docker
-		}
-		if !svc.Invalid {
-			manifests[svc.Name] = svc.Manifest
-			serviceDirs[svc.Name] = svc.Dir
-		}
-		if svc.Deploy != nil {
-			deploys[svc.Name] = *svc.Deploy
-			deployDirs[svc.Name] = svc.DeployDir
-		}
-	}
-	l.Manifests = manifests
-	l.ServiceDirs = serviceDirs
-	l.Deploys = deploys
-	l.DeployDirs = deployDirs
-	l.Dockers = dockers
+	l.addServices(confRoot.Services)
+	l.loadTemplates(rootPath, confRoot.Services, confRoot.Exports)
 
 	// An export is keyed by the service it writes out as well as its own
 	// name: two services may both offer a "link", and they are two exports
@@ -98,11 +80,35 @@ func Load(rootPath string) (Loaded, error) {
 	l.ExportDirs = exportDirs
 
 	l.Resolved = resolve.Resolve(inv)
-	model, err := derive.Derive(l.Resolved, manifests)
+	model, err := derive.Derive(l.Resolved, l.Manifests)
 	if err != nil {
 		return l, err
 	}
 	l.Derived = model
 
 	return l, nil
+}
+
+// addServices fills l's per-service maps from the services confgen read.
+// A service whose manifest will not load contributes only its deployment
+// halves; its problem is already among confgen's.
+func (l *Loaded) addServices(services []confgen.Service) {
+	l.Manifests = map[string]confgen.Manifest{}
+	l.ServiceDirs = map[string]string{}
+	l.Deploys = map[string]confgen.Deploy{}
+	l.DeployDirs = map[string]string{}
+	l.Dockers = map[string]confgen.Docker{}
+	for _, svc := range services {
+		if svc.Docker != nil {
+			l.Dockers[svc.Name] = *svc.Docker
+		}
+		if !svc.Invalid {
+			l.Manifests[svc.Name] = svc.Manifest
+			l.ServiceDirs[svc.Name] = svc.Dir
+		}
+		if svc.Deploy != nil {
+			l.Deploys[svc.Name] = *svc.Deploy
+			l.DeployDirs[svc.Name] = svc.DeployDir
+		}
+	}
 }

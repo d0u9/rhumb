@@ -72,11 +72,13 @@ func TestRouteOriginSelectsNamedUpstream(t *testing.T) {
 		{"web-monitor", "web-monitor "},
 	} {
 		writeOriginFile(t, root, path, `{{ with upstream "`+tc.route+`" }}{{ .Route }} {{ if .Account }}{{ .Account }} {{ .Secret }}{{ end }}{{ end }}`)
+		reload(t, &r)
 		if got := string(identityArtefact(t, r, monitorOrigin)); got != tc.want {
 			t.Errorf("route %s = %q, want %q", tc.route, got, tc.want)
 		}
 	}
 	writeOriginFile(t, root, path, `{{ upstream "missing" }}`)
+	reload(t, &r)
 	if _, err := r.RenderTarget(monitorOrigin); err == nil || !strings.Contains(err.Error(), `route "missing" is not available`) {
 		t.Fatalf("unknown upstream error = %v", err)
 	}

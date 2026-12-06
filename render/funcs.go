@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"text/template"
 
 	"gopkg.in/yaml.v3"
 
@@ -29,6 +30,7 @@ var pureFuncs = map[string]any{
 	"dict":       dictFunc,
 	"toYAML":     toYAMLFunc,
 	"toJSON":     toJSONFunc,
+	"fromYAML":   fromYAMLFunc,
 	"required":   requiredFunc,
 	"regexMatch": regexMatchFunc,
 	"b64":        b64Func,
@@ -225,6 +227,43 @@ func toYAMLFunc(v any) (string, error) {
 		return "", fmt.Errorf("toYAML: %w", err)
 	}
 	return string(out), nil
+}
+
+// maxIncludeDepth is how deep include calls may nest. text/template bounds
+// a template action's own recursion, but include executes a define afresh
+// from a function, so a define including itself would otherwise exhaust the
+// stack instead of failing.
+const maxIncludeDepth = 1000
+
+// includeFunc is include: a define executed with arg, its output returned
+// as a value rather than written, so a template can pass it on — to fromYAML,
+// for a define that builds data.
+func includeFunc(t *template.Template) func(string, any) (string, error) {
+	depth := 0
+	return func(name string, arg any) (string, error) {
+		if depth >= maxIncludeDepth {
+			return "", fmt.Errorf("include %q: nested more than %d deep", name, maxIncludeDepth)
+		}
+		depth++
+		defer func() { depth-- }()
+		var b strings.Builder
+		if err := t.ExecuteTemplate(&b, name, arg); err != nil {
+			return "", err
+		}
+		return b.String(), nil
+	}
+}
+
+// fromYAMLFunc implements fromYAML: the value YAML text holds, decoded as
+// every other value of the render context is, so an integer is an int that
+// eq and printf "%d" take. It is how data built in a define comes back from
+// include.
+func fromYAMLFunc(s string) (any, error) {
+	var v any
+	if err := yaml.Unmarshal([]byte(s), &v); err != nil {
+		return nil, fmt.Errorf("fromYAML: %w", err)
+	}
+	return v, nil
 }
 
 func toJSONFunc(v any) (string, error) {

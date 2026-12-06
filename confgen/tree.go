@@ -54,6 +54,9 @@ func checkTreeDir(dir string) error {
 	if path.IsAbs(dir) || path.Clean(dir) != dir || dir == "." || dir == ".." || strings.HasPrefix(dir, "../") {
 		return fmt.Errorf("tree %q: name a directory inside the service", dir)
 	}
+	if dir == PartialsDir || strings.HasPrefix(dir, PartialsDir+"/") {
+		return fmt.Errorf("tree %q: %s/ holds partials, which are never written", dir, PartialsDir)
+	}
 	return nil
 }
 

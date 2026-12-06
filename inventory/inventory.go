@@ -841,15 +841,6 @@ func Load(root string) (*Root, error) {
 	return rt, nil
 }
 
-// readFailure is why a file or directory would not read, without its path:
-// the message around it names it already, relative to the root.
-func readFailure(err error) string {
-	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
-		return pathErr.Op + ": " + pathErr.Err.Error()
-	}
-	return err.Error()
-}
-
 // relTo is path relative to root, or path itself when it has none.
 func relTo(root, path string) string {
 	if rel, err := filepath.Rel(root, path); err == nil {
@@ -876,7 +867,7 @@ func loadNodes(root string) ([]Node, error) {
 		node := Node{Path: relPath, Group: group}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			node.Broken = readFailure(err)
+			node.Broken = diag.ReadFailure(err)
 			nodes = append(nodes, node)
 			return
 		}
@@ -993,7 +984,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 func loadInstanceDir(root, dir string) ([]Instance, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("reading instance directory %s: %s", relTo(root, dir), readFailure(err))
+		return nil, fmt.Errorf("reading instance directory %s: %s", relTo(root, dir), diag.ReadFailure(err))
 	}
 	var instances []Instance
 	for _, entry := range entries {
@@ -1007,7 +998,7 @@ func loadInstanceDir(root, dir string) ([]Instance, error) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading instance file %s: %s", relPath, readFailure(err))
+			return nil, fmt.Errorf("reading instance file %s: %s", relPath, diag.ReadFailure(err))
 		}
 		var doc yaml.Node
 		if err := yaml.Unmarshal(data, &doc); err != nil {

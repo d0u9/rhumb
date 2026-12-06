@@ -62,7 +62,7 @@ the generator root (`--root`) holds the services and the inventory:
 
 ```text
 ~/confgen/
-├── services/<service>/       confgen.yaml, templates, defaults
+├── services/<service>/       confgen.yaml, templates, partials/, defaults
 ├── nodes/<group>/*.yaml       node files
 ├── nodes/<group>/*.instances/*.yaml  optional instance files
 ├── users.yaml
@@ -244,6 +244,59 @@ A tree is expanded when the root is loaded, so validation, the preview and the
 export see the same files. Only a service's own `files` takes `tree`: an
 export is one file by construction, and a `deploy/` directory writes the
 files a deployment tool reads.
+
+### Shared defines
+
+A service whose files are one configuration often derives one thing for
+several of them — the account table and the configuration naming it both
+build the same list of accounts. Written in each template, the two copies can
+drift apart, which is what one service with several files exists to prevent.
+So a service may hold a `partials/` directory, whose every file is a set of
+defines its templates share:
+
+```text
+services/app/
+├── confgen.yaml
+├── partials/accounts.tmpl    {{ define "accounts" }}…{{ end }}  {{ define "account-lines" }}…{{ end }}
+└── templates/
+    ├── app.conf.tmpl         {{ range $name, $a := fromYAML (include "accounts" .) }}…
+    └── passwd.tmpl           {{ template "account-lines" . }}
+```
+
+The directory is the declaration, as `exports/` and `deploy/` are: no key in
+the manifest lists it, so nothing can name a partial that is not there or miss
+one that is. Every partial is added to each of the service's own templates —
+`template`, every `files` entry and every template of a `tree` — before it
+runs, so a define in it reads the same functions and the same render context
+as the template calling it. An export's and a `deploy/` template are not the
+service's own and are given none, and nothing is shared between services. A
+partial is never written: it is no output, and a `tree` may not be
+`partials/` or below it.
+
+A define is called with `{{ template "name" . }}`, which writes its output in
+place, or with `include "name" ARG`, which returns it as a string, so a define
+can build data: it writes the value with `toYAML`, and the caller reads it back
+with `fromYAML`, an integer still an integer.
+
+Every template of a service — its own, its `deploy/` directory's and its
+exports' — is read once, when the root is loaded, and checked then, so `check`
+reports these without rendering anything, and a render uses the templates as
+they were loaded. A service's own templates are checked with its partials,
+the others with none: a template or partial that will not parse; a partial
+writing anything outside a define; a define two partials declare, or that a
+partial and a template both declare, since text/template would otherwise let
+one silently replace the other; a call naming no define; an `include` whose
+name is not written out, which no check could follow, as `template` already
+requires; and a define of a partial that no template reaches, directly or
+through another define, the way a stale golden is an error. A partial is
+followed once, from the first template reaching it, so a call it makes to a
+define only some templates hold is checked against that template alone; the
+others fail on it when they render. A service with any
+of these renders nothing, refusing with the first rather than failing on what
+it leads to. A file in `partials/` that is not a `.tmpl`, or a directory
+there, makes the service's definition one that does not load, as a broken
+manifest does. `include` nests at most 1000 deep, so a define including itself
+fails instead of exhausting the stack.
 
 ### The account name
 
@@ -835,6 +888,8 @@ they are flat:
 | `has` | Whether a map has a key or a list holds a value. |
 | `append`, `slice`, `dict` | Building a list or a map in a template. |
 | `toYAML`, `toJSON` | `yaml.Marshal` and `json.Marshal`, which rhumb already has. |
+| `fromYAML` | The value YAML text holds, decoded as the render context is, so an integer is an integer `eq` and `printf "%d"` take. |
+| `include` | A define's output as a string rather than written in place, `include "name" ARG`, so data a [shared define](#shared-defines) builds comes back through `fromYAML`. The name is a literal string, as `template`'s is. |
 | `required` | The value, or an error naming what is missing. |
 | `regexMatch` | Whether a string matches a Go `regexp` pattern in full, unlike sprig's: `regexMatch "[a-z0-9-]+" .id`. An invalid pattern is a render error naming it. It runs at export; `check` renders nothing. |
 | `b64` | base64url without padding, which is what a share URI's userinfo is. |

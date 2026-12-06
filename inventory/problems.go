@@ -8,7 +8,7 @@ import (
 
 func (r *Root) addFileProblem(file, message string) {
 	if message != "" {
-		r.Problems = append(r.Problems, diag.Problem{File: file, Message: file + ": " + message, Kind: diag.File})
+		r.Problems = append(r.Problems, diag.FileProblem(file, message))
 	}
 }
 

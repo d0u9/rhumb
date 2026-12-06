@@ -36,7 +36,7 @@ func TestMigrationRenamesAProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+	golden.AddContextTemplates(t, root)
 	secrets := t.TempDir()
 	for _, path := range engine.ImpliedSecrets(l.Derived) {
 		file := filepath.Join(secrets, path.String())
@@ -88,11 +88,7 @@ func TestMigrationRefusesAnchorAliasedOutsideReferences(t *testing.T) {
 	if err := os.WriteFile(nodePath, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := engine.Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.AddContextTemplates(t, root, l.Manifests, l.ServiceDirs)
+	golden.AddContextTemplates(t, root)
 	err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=nce,to=nce"},
 		"instance": {"from=xray-nce,to=example-proc"},
