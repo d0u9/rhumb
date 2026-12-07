@@ -24,6 +24,18 @@ func (r *Root) Route(name string) (Route, bool) {
 	return value, ok
 }
 
+// RouteOpened reports whether any credential of any user opens route.
+func (r *Root) RouteOpened(route string) bool {
+	for _, u := range r.Users {
+		for _, credential := range u.CredentialNames() {
+			if u.OpensRoute(credential, route) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // UserNames lists the user identifiers.
 func (r *Root) UserNames() iter.Seq[string] { return maps.Keys(r.Users) }
 

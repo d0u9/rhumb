@@ -59,6 +59,8 @@ type recordEntry[T any] struct {
 
 type route struct {
 	origin string
+	name   string
+	scopes []Scope
 	hops   []Hop
 	syntax error
 	edges  []error
@@ -127,6 +129,8 @@ func Resolve(inv *inventory.Root) *Graph {
 		problems = g.resolveRoute(name, hops[name], problems)
 	}
 	problems = append(problems, g.originAccessProblems()...)
+	problems = g.resolveRouteSelections(problems)
+
 	g.routeProblems = len(problems)
 	from, to := map[string]string{}, map[string]string{}
 	References(inv, "Link.From", func(r Ref) { from[r.ownerID] = r.Value })

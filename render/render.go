@@ -71,6 +71,7 @@ type Grantee struct {
 // renders one site block per Downstream, matching on Published and
 // forwarding to Address and Port.
 type Downstream struct {
+	Scopes []map[string]any
 	// Route is the route this hop belongs to. Downstreams are ordered by
 	// it, so a rendered file does not change because a route was added
 	// above another.
@@ -83,6 +84,7 @@ type Downstream struct {
 	// downstream from the others sharing the entrance, for an instance that
 	// dispatches by name.
 	Published string
+	Aliases   []string `json:"Aliases,omitempty"`
 	// Entry and EntryNumber are the port of this instance that the route
 	// came in on: its name, and the number it listens on. They are what
 	// tells one downstream from another for an instance that dispatches by

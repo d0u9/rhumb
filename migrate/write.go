@@ -33,6 +33,9 @@ func (m *migrationYAML) applyChange(c resolve.Change, moved migrationFileMoves) 
 			return fmt.Errorf("%s: %w", where, err)
 		}
 		if node == nil {
+			if c.Defaulted {
+				return nil
+			}
 			return fmt.Errorf("%s was not found", where)
 		}
 	}
@@ -48,6 +51,9 @@ func (m *migrationYAML) applyChange(c resolve.Change, moved migrationFileMoves) 
 		if err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
+	}
+	if target == nil && c.Defaulted && len(node.Content) == 0 {
+		return nil
 	}
 	if target != nil && target.Anchor != "" && target.Kind == yaml.ScalarNode && target.Value == c.Old {
 		file.anchored = append(file.anchored, target)

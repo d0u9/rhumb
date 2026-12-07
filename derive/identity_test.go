@@ -52,3 +52,42 @@ func TestCallerIdentityRouteNeedsAnExit(t *testing.T) {
 		t.Fatal("route with no credential target produced access")
 	}
 }
+
+// A route naming the proxy's own site ends there: nothing sits behind it to
+// authenticate, and only a credential opening it needs one.
+func TestCallerIdentityRouteToOwnSite(t *testing.T) {
+	l, err := engine.Load("testdata/caller-identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, access string
+		wantErr      bool
+	}{
+		{"home.example.com", "", false},
+		{"home.example.com", "home", true},
+		{"", "", true},
+	} {
+		inv := l.Inv.Clone()
+		inst, _, ok := resolve.Resolve(inv).Instance("host-b/proxy-01", resolve.SkipBroken)
+		if !ok {
+			t.Fatal("fixture has no proxy")
+		}
+		port := inst.Ports["https"]
+		port.Published, port.Names = "home.example.com", []string{"home.example.com"}
+		inst.Ports["https"] = port
+		inv.Routes["home"] = inventory.Route{Hops: []string{"host-b/proxy-01:https"}, Name: tc.name}
+		alice := inv.Users["alice"]
+		if tc.access != "" {
+			alice.Access = append(alice.Access, tc.access)
+		}
+		inv.Users["alice"] = alice
+		model, err := derive.Derive(resolve.Resolve(inv), l.Manifests)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := model.RouteIdentityError("home") != nil; got != tc.wantErr {
+			t.Errorf("name %q access %q: error = %v, want error %t", tc.name, tc.access, model.RouteIdentityError("home"), tc.wantErr)
+		}
+	}
+}

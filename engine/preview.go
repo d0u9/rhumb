@@ -392,12 +392,14 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 		return nil
 	}
 	var out []render.Downstream
-	for e := range m.Data.Derived.HopEdgesFrom(instance) {
+	for _, e := range m.Data.Derived.ProxyDownstreams(instance) {
 		d := render.Downstream{
+			Scopes:    renderScopes(e.Scopes),
 			Route:     inventory.FlatID(e.Route),
 			Instance:  inventory.LocalName(e.To.Instance),
 			Port:      e.To.Port,
-			Published: m.Data.Derived.PublishedName(e.To.Instance, e.To.Port),
+			Published: m.Data.Derived.RoutePublishedName(e.Route, e.From, e.To),
+			Aliases:   m.Data.Derived.RouteDispatchAliases(e.Route, e.From, e.To),
 			Address:   e.Address,
 			Number:    e.Port,
 			Entry:     e.From.Port,
@@ -409,10 +411,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 		if to := m.programByID(e.To.Instance); to != nil {
 			port := to.Ports[e.To.Port]
 			d.Title, d.Description = port.Title, port.Description
-			proxy := map[string]any{}
-			maps.Copy(proxy, m.Data.Manifests[to.Service].Proxy)
-			maps.Copy(proxy, port.Proxy)
-			d.Proxy = proxy
+			d.Proxy = m.Data.Derived.ProxyOptions(e.To)
 		}
 		out = append(out, d)
 	}
@@ -430,8 +429,8 @@ func (m Renderer) publishedFor(instance string) map[string]string {
 	}
 	out := map[string]string{}
 	for name := range inst.Ports {
-		if published := m.Data.Derived.PublishedName(instance, name); published != "" {
-			out[name] = published
+		if nameAt := m.Data.Derived.PublicName(instance, name); nameAt != "" {
+			out[name] = nameAt
 		}
 	}
 	if len(out) == 0 {
@@ -552,10 +551,8 @@ func (m Renderer) publishedNamesFor(instance string) map[string][]string {
 	}
 	out := map[string][]string{}
 	for name := range inst.Ports {
-		for _, entry := range m.Data.Derived.Entrances(instance, name) {
-			if entry.Name != "" {
-				out[name] = append(out[name], entry.Name)
-			}
+		if names := m.Data.Derived.PublicNames(instance, name); len(names) > 0 {
+			out[name] = names
 		}
 	}
 	return out

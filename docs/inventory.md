@@ -1480,11 +1480,15 @@ flags, provider credentials, zone ownership and synchronization policy belong
 to that tool; rhumb neither calls providers nor performs DNS lookups.
 
 **A container network has a table too, on its own node.** A name enters it
-when the instance answering to the name — the proxy in front of the port, or
-the port's own instance when nothing fronts it — joins that container network
-at a [fixed address](#container-networks). An address the
-runtime assigns is not a record a resolver can hold, so a network joined
-without one contributes nothing. A resolver on a node reads its own node's
+when a route enters on that bridge and its ingress instance has a fixed address
+there. A dynamically assigned address contributes no record. Routes select
+their [ingress names](#route-scopes), including a proxied site's dispatch name.
+**Behavior change:** `names` and `flatnames` on a container network no longer
+include names without a route entering on that network. Physical network
+tables are unchanged. To keep a name in a bridge's table, add the bridge to
+the `also` of the route that publishes it, for example
+`also: [edge]` on a `lan` route whose entry joins `edge` with a fixed
+address. A resolver on a node reads its own node's
 container tables with the same `names "<container network>"`; another node's
 are not visible to it, since two nodes may each list a network of one name.
 A resolver answering clients that reach a node through a router on one of its
@@ -1508,7 +1512,7 @@ port behind it publishes. They are written as the proxy's own entrance port's
 A port's `published` is a string or a list of strings. `published "<port>"`
 still returns one name, the first, since the templates reading it — a
 service's own absolute URL — want one; `publishedNames "<port>"` returns
-the whole list, and the names table takes all of them. What a static site
+the whole list, and the physical network names table takes all of them. What a static site
 serves, its root and its log, stays in the proxy's `values`, keyed by the
 same name, because it is that service's configuration and not a network
 fact; a name with no entry there takes the proxy's defaults.
@@ -1823,11 +1827,34 @@ full name is `<scope>/<name>` — `home/samba` — and that is what `users.yaml`
 grants and what `--route` renames. Where a name is shown to a person or used as
 part of a derived id, `/` becomes `-`: `home-samba`.
 
-The scope is a choice, and it narrows where the entry is published: a route
-scoped to a network publishes its entry only on the entry node's address
-there, a route scoped to a node only on loopback, and a route scoped to a
-container network of its entry's node on no host address at all. A top-level
-route publishes on every network the node answers on.
+Use `also` to give a route additional ingress scopes while retaining its
+primary identity and existing grants:
+
+```yaml
+routes:
+  lan:
+    blog:
+      hops: [node-a/proxy-01:https, node-a/blog-01:web]
+      also: [edge, tunnel]
+    home:
+      hops: [node-a/proxy-01:https]
+      name: home.example.com
+      also: [edge]
+```
+
+`name` selects one name published by the ingress port. Without it, a direct
+route covers all names published by its ingress port. An unnamed route
+through a name-dispatching proxy covers its next hop's published names.
+The proxy's own sites use direct routes or an explicit `name`. The proxy
+receives the primary dispatch name in `.Published` and the other match names in
+`.Aliases`. An explicit name selects the matching name at the proxy and is
+visible to its backend through `publishedNames`; `published` returns the first
+explicit name in route order when several routes select different names.
+
+Each scope contributes its usual publication: a physical network publishes
+on the entry node's address there, a node publishes on loopback, and a bridge
+adds no host address. The port publishes on the union of those addresses.
+A top-level route still publishes on every network the node answers on.
 
 A container network scope says the clients reach the entry on that bridge.
 If they come through an instance on the bridge, the network can name it with
@@ -1839,9 +1866,12 @@ address as the source of those clients. A template reads it through
 
 The entry is reached at its address on the bridge and publishes nothing,
 which lets it listen on a port number the host already publishes. No
-credential reaches a container network, so no credential opens such a route.
+credential reaches a container network, so no credential opens a route whose
+primary scope is one. A container network under `also` only adds a way in:
+a credential still arrives through the primary scope, and a route may list
+one there while a credential opens it.
 
-Rule 33 checks it: the scope names a network, a node or a container network
+Rule 33 checks every primary and additional scope: each scope names a network, a node or a container network
 of the entry's node, and no name two of those use; the entry has an address
 on the network, runs on the node or joins the container network; a
 credential opening a route scoped to a non-universal network reaches that
@@ -1849,6 +1879,12 @@ network, through its own `reaches` or a device carrying it; and no credential
 opens a route scoped to a container network.
 
 Renaming a node renames its scope key and every grant naming a route in it.
+Renaming a network moves routes in its primary scope and updates its references
+in `also`; for a container network,
+this applies only to routes entering on the network's node. Changing the
+ingress port's published name with `--published` updates any route selecting
+that name. The flag defaults to the primary name. Use `from=<hostname>` to
+select an alias.
 
 ### Naming
 
@@ -2526,7 +2562,11 @@ If Alice has access to `push` and the backend authenticates each principal,
 her credential lives at `host-b/gate-01/web/alice/default`. Her export uses
 the backend's format, and the proxy uses the published name
 `push.example.com` to dispatch the request. The route must end at a hop
-that uses its own identity.
+that uses its own identity. One exception: a route whose only hop after its
+origin is the proxy and whose `name` selects one of the proxy's own
+published names serves a
+site the proxy answers itself. While no credential opens it, nothing needs
+to authenticate, so it may end there.
 
 Templates read the entrance and the credential endpoint through
 [`Reach`](#reach-and-exit).
@@ -2833,14 +2873,16 @@ instance:    id, service, ports (each with its number — the transport is the
              has one, and the self values it hands out, in the order written),
              bind, the container networks it joins in its node's order —
              each with name, subnet, gateway when written and address when
-             fixed — and the instance's own values
+             fixed — and the instance's own values. published maps port keys
+             to entries with name and scopes, one per published name
 upstream:    the next hop as Reach, or nil for a terminal instance. Use
              upstream "<route>" when the instance has multiple routes.
 upstreams:   a Reach per route when one program serves several routes
 downstreams: for an instance whose service declares downstreams: many, the hop
              that follows it in each route through it, resolved: address, port,
              the published name that route arrived at, and the port of this
-             instance it arrived on, as entry and its number. Ordered by
+             instance it arrived on, as entry and its number. Scopes gives
+             the route's ingress scopes. Ordered by
              route name, so a rendered file does not change because a route
              was added above another. Absent for every other instance
 principals:  for a port with auth: per-principal, the account name and secret of
@@ -2860,7 +2902,7 @@ links:       the links the instance ends, each with its Peer as Reach
 names:       for a network, DNS records with Name, Type, Value and Source:
              ports' published names at their entrance node, and hosts'
              names; for a container network of the rendering node, the names
-             whose answering instance holds a fixed address on it. Read with
+             whose route enters on it at a fixed address. Read with
              names "<network>", in name order. flatnames "<network>" reads
              the engine-provided table with CNAMEs resolved to IP records
 publishedNames: every name one of the instance's own ports is published at,
@@ -2871,6 +2913,24 @@ self:        the instance's own secrets, by name: a value, a map of fields, a
              declares
 target:      service and instance names
 ```
+
+Each scope entry in `(instance).published` and `downstreams` gives `name`
+and `subnets`. A physical or container scope uses its declared subnet; a
+node scope uses `127.0.0.0/8` and `::1/128`. The top-level scope has an empty
+name and supplies no CIDRs. Physical scopes without a declared subnet also
+supply no CIDRs. A published name with no entering route has an empty scope
+list. For example, a downstream template can render the source matchers:
+
+```gotemplate
+{{ range .Scopes }}{{ range .subnets }}remote_ip {{ . }} {{ end }}{{ end }}
+```
+
+A downstream port may omit `proxy.remote_ip_allow` and use the route scopes
+in its proxy template. If the port keeps that list, every forwarding rule to the port
+must derive the same CIDR set. Repeated explicit selections of the same
+site and destination share a forwarding rule with combined scopes. A nonempty list requires known source CIDRs
+for all of the route's scopes.
+
 
 Read a physical network's data with `index (node).networks "lan"`.
 Each value has an `address`. The `subnet` and `gateway` keys are present
@@ -3073,12 +3133,12 @@ deploy build` reads an export, not the root, and checks only that.
     runtime owner participates once per node, container network and address.
     A container network's optional `router` names an instance on the same node
     which joins the network and holds a fixed address on it.
-33. A route's scope names a network, a node, or a container network of its
+33. Each of a route's primary and additional scopes names a network, a node, or a container network of its
     entry's node, and no container network, network or node shares a name
     with another; its entry has an address on that network, runs on that
     node or joins that container network; every credential opening a route
     scoped to a non-universal network reaches it; and no credential opens a
-    route scoped to a container network.
+    route whose primary scope is a container network.
 34. Every route a set names exists, and every `@<set>` in an access list names
     a set.
 35. Every dial a service declares resolves, for each instance of it that does

@@ -86,6 +86,9 @@ func containerDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[s
 				Containers: map[string]string{"example-net": "192.0.2.3"},
 				Ports:      inventory.Ports{"web": {Number: 82, Names: []string{"same.example.com"}}}},
 		}},
+	}, Routes: map[string]inventory.Route{
+		"example-net/b": {Scope: "example-net", Hops: []string{"host-a/example-b:web"}},
+		"example-net/c": {Scope: "example-net", Hops: []string{"host-a/example-c:web"}},
 	}}, map[string]confgen.Manifest{"example-server": {}}, nil
 }
 

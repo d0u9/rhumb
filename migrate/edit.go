@@ -183,28 +183,33 @@ func (m *migrationYAML) patchInstance(source, target inventory.Program) error {
 	_, ports := migrationMap(instance, inventory.YAMLKey("Program.Ports"))
 	for portName, sourcePort := range source.Ports {
 		targetPort := target.Ports[portName]
-		if sourcePort.Published == targetPort.Published {
+		if slices.Equal(sourcePort.Names, targetPort.Names) {
 			continue
 		}
 		_, port := migrationMap(ports, portName)
-		// published is a name or a list; the first entry is Published.
 		_, published := migrationMap(port, inventory.YAMLKey("portYAML.Published"))
-		where := source.Path + ": ports." + portName + ".published"
-		if published != nil && published.Kind == yaml.SequenceNode && len(published.Content) > 0 {
-			published, where = published.Content[0], where+"[0]"
+		for i, before := range sourcePort.Names {
+			if before == targetPort.Names[i] {
+				continue
+			}
+			value := published
+			where := source.Path + ": ports." + portName + ".published"
+			if published != nil && published.Kind == yaml.SequenceNode && i < len(published.Content) {
+				value, where = published.Content[i], fmt.Sprintf("%s[%d]", where, i)
+			}
+			changed, err := migrationScalar(value, before, targetPort.Names[i], where)
+			if err != nil {
+				return err
+			}
+			file.changed = file.changed || changed
 		}
-		changed, err = migrationScalar(published, sourcePort.Published, targetPort.Published, where)
-		if err != nil {
-			return err
-		}
-		file.changed = file.changed || changed
 	}
 	return nil
 }
 
 func migrationPublishedEqual(old, next inventory.Ports) bool {
 	for name, port := range old {
-		if port.Published != next[name].Published {
+		if !slices.Equal(port.Names, next[name].Names) {
 			return false
 		}
 	}

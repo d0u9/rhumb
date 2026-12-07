@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -479,10 +480,10 @@ func hostChangesApplied(l engine.Loaded, node inventory.Node, hostChanges []Host
 func networkChangesApplied(l engine.Loaded, node inventory.Node, networks []Rename) bool {
 	for _, change := range networks {
 		name := cmp.Or(change.To, change.From)
-		if !migrationNodeNetworks(l.Inv, node)[name] {
+		if !migrationNodeNetworks(l.Inv, node)[name] && !slices.Contains(node.ContainerNames(), name) {
 			return false
 		}
-		if change.From != name && slices.Contains(l.Inv.Networks, change.From) {
+		if change.From != name && (slices.Contains(l.Inv.Networks, change.From) || slices.Contains(node.ContainerNames(), change.From)) {
 			return false
 		}
 	}
@@ -499,12 +500,16 @@ func instanceChangesApplied(l engine.Loaded, node inventory.Node, instances []Re
 }
 
 func routeChangesApplied(l engine.Loaded, o Options) bool {
-	nodeRename := o.nodeRenames()
+	scopeRenames := map[string]string{}
+	maps.Copy(scopeRenames, o.nodeRenames())
+	for _, change := range o.Networks {
+		scopeRenames[change.From] = change.To
+	}
 	for _, change := range o.Routes {
 		if _, old := l.Inv.Routes[change.From]; old {
 			return false
 		}
-		if _, present := l.Inv.Routes[routeDestination(change.From, change.To, nodeRename)]; !present {
+		if _, present := l.Inv.Routes[routeDestination(change.From, change.To, scopeRenames)]; !present {
 			return false
 		}
 	}
@@ -527,13 +532,21 @@ func publishedChangesApplied(l engine.Loaded, node inventory.Node, published []P
 
 func migrationPublishedApplied(g *resolve.Graph, id string, change PublishedChange) bool {
 	if i, _, ok := g.Instance(id, resolve.IncludeBroken); ok {
-		return i.Ports[change.Port].Published == change.To
+		return publishedChangeApplied(i.Ports[change.Port], change)
 	}
 	if o, _, ok := g.Override(id, resolve.IncludeBroken); ok {
-		return o.Ports[change.Port].Published == change.To
+		return publishedChangeApplied(o.Ports[change.Port], change)
 	}
 	if p, _, ok := g.Process(id, resolve.IncludeBroken); ok {
-		return p.Ports[change.Port].Published == change.To
+		return publishedChangeApplied(p.Ports[change.Port], change)
 	}
 	return false
+}
+
+func publishedChangeApplied(port inventory.Port, change PublishedChange) bool {
+	if change.From == "" {
+		return port.Published == change.To
+	}
+	return slices.Contains(port.Names, change.To) &&
+		(change.From == change.To || !slices.Contains(port.Names, change.From))
 }

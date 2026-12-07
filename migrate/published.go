@@ -1,13 +1,15 @@
 package migrate
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
 
-type PublishedChange struct{ Instance, Port, To string }
+type PublishedChange struct{ Instance, Port, To, From string }
 
 func (c PublishedChange) key() string { return c.Instance + ":" + c.Port }
 
@@ -32,11 +34,31 @@ func renameMigrationPublished(inv *inventory.Root, g *resolve.Graph, nodeIndex i
 		if !ok || port.Published == "" {
 			return nil, fmt.Errorf("instance %q has no published name on port %q", change.Instance, change.Port)
 		}
-		oldNames[change.key()] = port.Published
-		// Published is Names[0]; a change renames that first name only.
-		port.Published = change.To
-		port.Names[0] = change.To
+		old := cmp.Or(change.From, port.Published)
+		at := slices.Index(port.Names, old)
+		if at < 0 {
+			return nil, fmt.Errorf("instance %q port %q does not publish %q", change.Instance, change.Port, old)
+		}
+		if old != change.To && slices.Contains(port.Names, change.To) {
+			return nil, fmt.Errorf("instance %q port %q already publishes %q", change.Instance, change.Port, change.To)
+		}
+		oldNames[change.key()] = old
+		port.Names[at] = change.To
+		port.Published = port.Names[0]
 		inst.Ports[change.Port] = port
 	}
 	return oldNames, nil
+}
+
+func renameRouteEntryNames(inv *inventory.Root, g *resolve.Graph, node string, edits []PublishedChange, oldNames map[string]string) []resolve.Change {
+	names := map[string]string{}
+	for route := range inv.Routes {
+		entry, _ := g.Entry(route)
+		for _, edit := range edits {
+			if entry.Instance == inventory.QualifiedID(node, edit.Instance) && entry.Port == edit.Port {
+				names[inventory.QualifiedID(route, oldNames[edit.key()])] = edit.To
+			}
+		}
+	}
+	return resolve.Rename(inv, resolve.TargetRouteName, names)
 }

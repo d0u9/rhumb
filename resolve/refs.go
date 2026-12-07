@@ -14,6 +14,7 @@ import (
 type TargetKind string
 
 const (
+	TargetRouteName        TargetKind = "route entrance name"
 	TargetRouteScope       TargetKind = "route scope"
 	TargetInstance         TargetKind = "instance"
 	TargetNetwork          TargetKind = "network"
@@ -42,6 +43,8 @@ type Ref struct {
 	Path []string
 	// Key says the value is the last mapping key of Path, not a scalar.
 	Key bool
+	// Defaulted allows a missing source field for a normalized default.
+	Defaulted bool
 	// Where is how a migration report names the occurrence; empty for a
 	// written form whose expanded twin is reported instead.
 	Where string
@@ -87,6 +90,8 @@ func ReferenceKinds() []ReferenceKind { return slices.Clone(referenceKinds) }
 var referenceKinds = []ReferenceKind{
 	{"Route.Hops", TargetInstance, eachHop, true},
 	{"Route.Scope", TargetRouteScope, eachRouteScope, false},
+	{"Route.Also", TargetRouteScope, eachRouteAlso, true},
+	{"Route.Name", TargetRouteName, eachRouteName, true},
 	{"Link.From", TargetInstance, eachLinkEnd("From"), true},
 	{"Link.To", TargetInstance, eachLinkEnd("To"), true},
 	{"Program.Dials", TargetInstance, eachDial, true},
@@ -106,7 +111,7 @@ var referenceKinds = []ReferenceKind{
 	{"Profile.AccessWritten", TargetRouteOrSet, eachProfileAccessWritten, true},
 	{"Instance.Process", TargetProcess, eachInstanceProcess, true},
 	{"Instance.Principal", TargetUser, eachInstancePrincipal, false},
-	{"Program.Containers", TargetContainerNetwork, eachProgramContainers, false},
+	{"Program.Containers", TargetContainerNetwork, eachProgramContainers, true},
 	{"ContainerNetwork.Router", TargetInstance, eachContainerRouter, true},
 	{"Program.Service", TargetService, eachProgramService, false},
 	{"ProcessDecl.Service", TargetService, eachProcessDeclService, false},
@@ -128,7 +133,7 @@ var referenceKinds = []ReferenceKind{
 // covers lists, for a target kind whose names include another kind's, the
 // kinds a rename of it also rewrites: renaming a route renames it where a
 // route alone is named as well as where a route or a set may be.
-var covers = map[TargetKind][]TargetKind{TargetRouteOrSet: {TargetRoute}}
+var covers = map[TargetKind][]TargetKind{TargetRouteOrSet: {TargetRoute}, TargetNetwork: {TargetRouteScope}}
 
 // targetCovers is kind and every kind a rename of it also rewrites.
 func targetCovers(kind TargetKind) []TargetKind { return append([]TargetKind{kind}, covers[kind]...) }
@@ -516,8 +521,13 @@ func eachProgramContainers(inv *inventory.Root, visit func(*Ref)) {
 	key := inventory.YAMLKey("Program.Containers")
 	eachInstance(inv, func(n *inventory.Node, inst *inventory.Instance, at []string, where, owner string) {
 		for _, name := range slices.Sorted(maps.Keys(inst.Containers)) {
-			visit(&Ref{File: inst.Path, Path: append(slices.Clone(at), key, name), Key: true,
-				Where: where + key + "." + name, Value: name, Owner: owner, Scope: n.ID})
+			visit(&Ref{File: inst.Path, Path: append(slices.Clone(at), key, name), Key: true, Defaulted: len(n.Containers) > 0 && n.Containers[0].Name == name && inst.Containers[name] == "",
+				Where: where + key + "." + name, Value: name, Owner: owner, Scope: n.ID,
+				set: func(next string) {
+					address := inst.Containers[name]
+					delete(inst.Containers, name)
+					inst.Containers[next] = address
+				}})
 		}
 	})
 }
@@ -681,6 +691,42 @@ func eachRouteScope(inv *inventory.Root, visit func(*Ref)) {
 			visit(&Ref{ownerID: name, Value: scope, File: inventory.RoutesFilename,
 				Path: path(inventory.YAMLKey("routesFile.Routes"), scope), Key: true, Owner: name})
 		}
+	}
+}
+
+func routePath(name string) []string {
+	scope, local := inventory.RouteScope(name)
+	root := inventory.YAMLKey("routesFile.Routes")
+	if scope != "" {
+		return path(root, scope, local)
+	}
+	return path(root, local)
+}
+
+func eachRouteAlso(inv *inventory.Root, visit func(*Ref)) {
+	key := inventory.YAMLKey("Route.Also")
+	for _, name := range slices.Sorted(maps.Keys(inv.Routes)) {
+		eachIn(inv.Routes[name].Also, inventory.RoutesFilename, append(routePath(name), key), "route "+name+"."+key, func(r *Ref) {
+			r.Owner, r.ownerID = name, name
+			visit(r)
+		})
+	}
+}
+
+func eachRouteName(inv *inventory.Root, visit func(*Ref)) {
+	key := inventory.YAMLKey("Route.Name")
+	for _, name := range slices.Sorted(maps.Keys(inv.Routes)) {
+		route := inv.Routes[name]
+		if route.Name == "" {
+			continue
+		}
+		r := scalar(inventory.RoutesFilename, append(routePath(name), key), "route "+name+"."+key, name, name, &route.Name)
+		r.set = func(value string) {
+			r := inv.Routes[name]
+			r.Name = value
+			inv.Routes[name] = r
+		}
+		visit(r)
 	}
 }
 

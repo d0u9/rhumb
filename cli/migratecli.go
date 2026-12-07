@@ -69,11 +69,11 @@ func migrationPlan(flags Flags) (migrate.Options, error) {
 		return o, err
 	}
 	for _, spec := range flags.List("published") {
-		f, err := parseSpec("published", spec, "instance", "port", "to")
+		f, err := parseSpec("published", spec, "instance", "port", "from", "to")
 		if err != nil {
 			return o, err
 		}
-		o.Published = append(o.Published, migrate.PublishedChange{Instance: f["instance"], Port: f["port"], To: f["to"]})
+		o.Published = append(o.Published, migrate.PublishedChange{Instance: f["instance"], Port: f["port"], To: f["to"], From: f["from"]})
 	}
 	o.Hosts, err = parseHostChanges(flags.String("host-edit"))
 	return o, err

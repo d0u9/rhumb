@@ -1167,6 +1167,20 @@ func TestValidate_CredentialOpeningAContainerScopedRoute(t *testing.T) {
 	}
 }
 
+// A container network under also opens one more way in; the credential still
+// arrives through the primary scope.
+func TestValidate_CredentialOpeningARouteAlsoOnAContainerNetwork(t *testing.T) {
+	inv := containerScopeInventory()
+	delete(inv.Routes, "br/dns")
+	inv.Routes["internet/dns"] = inventory.Route{Hops: []string{"ss-srv:alt"}, Scope: "internet", Also: []string{"br"}}
+	inv.Users["dana"] = inventory.User{Username: "dana", Access: []string{"sea", "internet/dns"}}
+	manifests := validManifests()
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	if len(got) != 0 {
+		t.Fatalf("Validate = %v, want no issue", messages(got))
+	}
+}
+
 func TestValidate_ContainerNetworkNamedLikeANetwork(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Containers = []inventory.ContainerNetwork{{Name: "home", Subnet: "172.29.250.0/24"}}

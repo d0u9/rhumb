@@ -110,6 +110,7 @@ func renameMigrationNode(inv *inventory.Root, nodeIndex int, newID string) []res
 		ids[id] = requalify(id)
 	}
 	renamed := resolve.Rename(inv, resolve.TargetInstance, ids)
+	renamed = append(renamed, resolve.Rename(inv, resolve.TargetRouteScope, map[string]string{node.ID: newID})...)
 	node.ID = newID
 	for i := range node.Instances {
 		node.Instances[i].ID = ids[node.Instances[i].ID]

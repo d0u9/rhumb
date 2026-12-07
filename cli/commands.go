@@ -144,7 +144,7 @@ var migrationOptions = []Option{
 	{Name: "network", Help: "a network rename, from=<old>,to=<new>; repeatable", Kind: KindList},
 	{Name: "instance", Help: "an instance rename, from=<old>,to=<new>; repeatable", Kind: KindList},
 	{Name: "route", Help: "a route rename, from=<old>,to=<new>; repeatable", Kind: KindList},
-	{Name: "published", Help: "a published name change, instance=<id>,port=<name>,to=<hostname>; repeatable", Kind: KindList},
+	{Name: "published", Help: "a published name change, instance=<id>,port=<name>,[from=<hostname>,]to=<hostname>; repeatable", Kind: KindList},
 	{Name: "host-edit", Help: "host edits, as one JSON array"},
 	{Name: "scenario", Help: "relocate or replace"},
 	{Name: "apply", Help: "write the plan into the root", Kind: KindBool},

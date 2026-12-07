@@ -1,0 +1,82 @@
+package derive
+
+import (
+	"maps"
+	"net/netip"
+	"slices"
+
+	"github.com/d0u9/rhumb/resolve"
+)
+
+// ProxyOptions returns the service defaults overridden by the target port.
+func (m *Model) ProxyOptions(hop resolve.Hop) map[string]any {
+	options := map[string]any{}
+	manifest, _ := m.ManifestOf(hop.Instance)
+	maps.Copy(options, manifest.Proxy)
+	ports, _, _ := m.portOwner(hop.Instance)
+	maps.Copy(options, ports[hop.Port].Proxy)
+	return options
+}
+
+// RouteScopesOverlap reports whether two routes can match the same client.
+func (m *Model) RouteScopesOverlap(first, second string) bool {
+	for _, a := range m.g.RouteSourceScopes(first) {
+		for _, b := range m.g.RouteSourceScopes(second) {
+			if a.Name == b.Name || a.Kind == resolve.Unscoped || b.Kind == resolve.Unscoped {
+				return true
+			}
+			for _, x := range a.Subnets {
+				for _, y := range b.Subnets {
+					p, ep := netip.ParsePrefix(x)
+					q, eq := netip.ParsePrefix(y)
+					if ep == nil && eq == nil && p.Overlaps(q) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// ProxyDownstream is a forwarding rule and the clients it accepts.
+type ProxyDownstream struct {
+	Edge
+	Scopes []resolve.Scope
+}
+
+// ProxyDownstreams combines repeated explicit selections of the same
+// site and destination. The first route names the combined rule.
+func (m *Model) ProxyDownstreams(instance string) []ProxyDownstream {
+	type selection struct {
+		from, to            resolve.Hop
+		name, address, link string
+		port                int
+	}
+	var rules []ProxyDownstream
+	index := map[selection]int{}
+	for edge := range m.HopEdgesFrom(instance) {
+		scopes := m.g.RouteSourceScopes(edge.Route)
+		entry, _ := m.g.Entry(edge.Route)
+		name := m.g.RouteName(edge.Route)
+		if name != "" && edge.From == entry && m.DispatchesByName(instance) {
+			key := selection{edge.From, edge.To, name, edge.Address, edge.Link, edge.Port}
+			if i, found := index[key]; found {
+				rules[i].Scopes = unionRouteScopes(rules[i].Scopes, scopes)
+				continue
+			}
+			index[key] = len(rules)
+		}
+		rules = append(rules, ProxyDownstream{Edge: edge, Scopes: scopes})
+	}
+	return rules
+}
+
+func unionRouteScopes(first, second []resolve.Scope) []resolve.Scope {
+	for _, scope := range second {
+		if !slices.ContainsFunc(first, func(existing resolve.Scope) bool { return existing.Name == scope.Name }) {
+			first = append(first, scope)
+		}
+	}
+	return first
+}

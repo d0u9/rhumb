@@ -3,6 +3,7 @@ package derive
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -139,21 +140,23 @@ func (m *Model) names() (map[string][]Name, []string) {
 // A container network is a scope inside its node, so the tables are the
 // node's own: two nodes may each list a network of one name.
 func (m *Model) containerNames(nodeID string) (map[string][]Name, []string) {
-	node, _ := m.g.Node(nodeID, resolve.SkipBroken)
 	tables := newNameTables("container network")
-	for inst := range m.g.Programs(node) {
-		for port := range inst.Ports {
-			for _, entry := range m.Entrances(inst.ID, port) {
-				if entry.Name == "" || entry.Node != nodeID {
-					continue
-				}
-				answering, _, ok := m.g.Program(entry.Hop.Instance, resolve.SkipBroken)
-				if !ok {
-					continue
-				}
-				for _, c := range node.JoinedContainers(*answering) {
-					if record, ok := addressName(entry.Name, answering.Containers[c.Name], inst.ID+":"+port); ok {
-						tables.addPublished(c.Name, record)
+	for _, route := range slices.Sorted(maps.Keys(m.g.Inventory().Routes)) {
+		entry, _ := m.g.Entry(route)
+		answering, owner, ok := m.g.Program(entry.Instance, resolve.SkipBroken)
+		if !ok || owner.ID != nodeID {
+			continue
+		}
+		for _, scope := range m.g.RouteSourceScopes(route) {
+			if scope.Kind != resolve.ContainerScope {
+				continue
+			}
+			network := scope.Name
+			address := answering.Containers[network]
+			for _, name := range m.RouteDNSNames(route) {
+				if record, ok := addressName(name, address, entry.Instance+":"+entry.Port); ok {
+					if previous, present := tables.byKey[network][canonicalName(name)]; !present || previous.Value != record.Value {
+						tables.add(network, record)
 					}
 				}
 			}

@@ -36,7 +36,7 @@ users:
     credentials:
       default: {access: [r1], reaches: [net-1]}
 `,
-		"routes.yaml": "routes:\n  r1:\n    hops: [node-a/app:main]\n",
+		"routes.yaml": "routes:\n  r1:\n    hops: [node-a/app:main]\n    also: [net-1]\n    name: app.example.net\n",
 		"links.yaml":  "links:\n  l1: {from: node-a/app, to: node-a/app:main}\n",
 		"nodes/node-a.yaml": `id: node-a
 host: host-a
@@ -49,6 +49,7 @@ processes:
 instances:
   - id: app
     service: svc
+    containers: {edge: ""}
     process: proc-1
     ports: {main: 1}
     dials: {loop: app:main}
@@ -71,7 +72,8 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv := loaded.Clone()
-	var changes []resolve.Change
+	changes := resolve.Rename(inv, resolve.TargetContainerNetwork, map[string]string{"node-a/edge": "node-a/other"})
+	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteName, map[string]string{"r1/app.example.net": "new.example.net"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetInstance, map[string]string{"node-a/app": "node-a/app2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetNetwork, map[string]string{"net-1": "net-2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteOrSet, map[string]string{"r1": "r2"})...)

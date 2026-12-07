@@ -75,7 +75,8 @@ func (m *Model) routeTerminals() map[string][]resolve.Hop {
 }
 
 // deriveRouteIdentityErrors records each route whose last hop passes its
-// caller's identity, so no hop of it authenticates the caller.
+// caller's identity, so no hop of it authenticates the caller. A route to a
+// proxy's own site that no credential opens has no caller to authenticate.
 func (m *Model) deriveRouteIdentityErrors() {
 	m.routeIdentityErrors = make(map[string]error)
 	for name := range m.g.Inventory().Routes {
@@ -89,6 +90,7 @@ func (m *Model) deriveRouteIdentityErrors() {
 		case !ok || !manifest.PassesIdentity():
 		case manifest.Forwards:
 			m.routeIdentityErrors[name] = fmt.Errorf("route %q ends on %q, which forwards: a relay terminates nothing, so the route needs a hop after it", name, last)
+		case m.g.RouteEndsAtOwnName(name) && !m.g.Inventory().RouteOpened(name):
 		default:
 			m.routeIdentityErrors[name] = fmt.Errorf("route %q ends on %q, which passes its caller's identity: the route needs a hop that authenticates", name, last)
 		}

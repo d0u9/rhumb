@@ -713,6 +713,8 @@ func (u User) UsernameOr(key string) string {
 // Route is one entry of routes.yaml: an ordered list of hops.
 type Route struct {
 	Hops []string `yaml:"hops"`
+	Also []string `yaml:"also,omitempty"`
+	Name string   `yaml:"name,omitempty"`
 	// Scope is the group the route is written under in routes.yaml: a
 	// network name or a node id, the place a client must be to use it.
 	// Empty is a route written at the top level, reachable wherever its

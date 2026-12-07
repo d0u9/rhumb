@@ -10,7 +10,7 @@ Usage of rhumb migrate node:
   -node string
     	the node whose workload moves: from=<old>,to=<new>
   -published value
-    	a published name change, instance=<id>,port=<name>,to=<hostname>; repeatable
+    	a published name change, instance=<id>,port=<name>,[from=<hostname>,]to=<hostname>; repeatable
   -route value
     	a route rename, from=<old>,to=<new>; repeatable
   -scenario string

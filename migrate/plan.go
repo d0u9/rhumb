@@ -136,8 +136,24 @@ func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
 	if err := applyHostChanges(inv, index, o.Hosts); err != nil {
 		return edit, err
 	}
+	edit.routes = combinedRouteRenames(inv, o)
 	for _, change := range o.Networks {
-		if change.From != change.To {
+		if change.From == change.To {
+			continue
+		}
+		var scopeRoutes []string
+		if slices.Contains(inv.Nodes[index].ContainerNames(), change.From) {
+			refs, routes, err := resolve.RenameContainerNetwork(inv, l.Resolved, index, change.From, change.To)
+			if err != nil {
+				return edit, err
+			}
+			for _, ref := range refs {
+				edit.networkRefs[change.From] = append(edit.networkRefs[change.From], ref.Where)
+			}
+			edit.changes = append(edit.changes, refs...)
+			scopeRoutes = routes
+		} else {
+			scopeRoutes = resolve.RoutesInScope(inv, change.From)
 			var renamed []resolve.Change
 			edit.networkRefs[change.From], renamed, err = renameInventoryNetwork(inv, change.From, change.To)
 			if err != nil {
@@ -145,13 +161,21 @@ func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
 			}
 			edit.changes = append(edit.changes, renamed...)
 		}
+		for _, route := range scopeRoutes {
+			_, local := inventory.RouteScope(route)
+			if i := slices.IndexFunc(edit.routes, func(c Rename) bool { return c.From == route }); i >= 0 {
+				edit.routes[i].To = routeDestination(route, edit.routes[i].To, map[string]string{change.From: change.To})
+			} else {
+				edit.routes = append(edit.routes, Rename{From: route, To: inventory.QualifiedID(change.To, local)})
+			}
+		}
 	}
-	edit.routes = combinedRouteRenames(inv, o)
 	edit.changes = append(edit.changes, renameMigrationNode(inv, index, newID)...)
 	moveMigrationNodeFile(inv, index, oldID, newID)
 	if edit.publishedRefs, err = renameMigrationPublished(inv, l.Resolved, index, oldID, o.Published); err != nil {
 		return edit, err
 	}
+	edit.changes = append(edit.changes, renameRouteEntryNames(inv, l.Resolved, oldID, o.Published, edit.publishedRefs)...)
 	var renamed []resolve.Change
 	if edit.instanceRefs, renamed, err = renameMigrationInstances(inv, l.Resolved, index, oldID, o.Instances); err != nil {
 		return edit, err
@@ -187,7 +211,7 @@ func findMigrationNode(inv *inventory.Root, oldID, newID string) (int, error) {
 // B -> C.
 func checkNetworkChanges(original, inv *inventory.Root, before inventory.Node, oldID string, changes []Rename) error {
 	for _, change := range changes {
-		if !migrationNodeNetworks(inv, before)[change.From] {
+		if !migrationNodeNetworks(inv, before)[change.From] && !slices.Contains(before.ContainerNames(), change.From) {
 			return fmt.Errorf("node %q has no address on network %q", oldID, change.From)
 		}
 		if change.From != change.To && slices.Contains(original.Networks, change.To) {

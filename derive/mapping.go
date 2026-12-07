@@ -167,6 +167,7 @@ func outsideAddresses(inv *inventory.Root, inst inventory.Program, node inventor
 	// there, and never reach the host. Otherwise every network this
 	// node answers on.
 	outside := 0
+	hostAddresses := 0
 	if scopes[node.ID] {
 		addresses = append(addresses, PublishLoopback)
 		outside++
@@ -182,10 +183,11 @@ func outsideAddresses(inv *inventory.Root, inst inventory.Program, node inventor
 		}
 		if address, ok := node.Networks[network]; ok {
 			addresses = append(addresses, bindable(address))
+			hostAddresses++
 			outside++
 		}
 	}
-	if outside == 0 {
+	if outside == 0 || scopes[""] && hostAddresses == 0 {
 		// A node written at no address at all, reached from
 		// outside: there is no interface to name, and publishing
 		// nothing would render a container nobody can reach.
@@ -243,10 +245,12 @@ func networkOrder(inv *inventory.Root) []string {
 func entranceScopes(g *resolve.Graph, instance, port string) (map[string]bool, bool) {
 	want := resolve.Hop{Instance: instance, Port: port}
 	scopes := map[string]bool{}
-	for name, r := range g.Inventory().Routes {
+	for name := range g.Inventory().Routes {
 		entry, _ := g.Entry(name)
 		if entry == want {
-			scopes[r.Scope] = true
+			for _, scope := range g.RouteScopes(name) {
+				scopes[scope] = true
+			}
 		}
 	}
 	return scopes, len(scopes) > 0

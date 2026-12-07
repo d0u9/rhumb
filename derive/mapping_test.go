@@ -1,6 +1,8 @@
 package derive
 
 import (
+	"slices"
+
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -332,18 +334,26 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	inv := containerInventory()
 	inv.Nodes[0].Containers = append(inv.Nodes[0].Containers, inventory.ContainerNetwork{Name: "tailnet", Subnet: "172.29.250.0/24"})
 	inv.Nodes[0].Instances[0].Containers = map[string]string{"web": "", "tailnet": "172.29.250.10"}
-	web := inv.Nodes[0].Instances[1].Ports["web"]
-	web.Names = []string{"paste.example.org"}
-	inv.Nodes[0].Instances[1].Ports["web"] = web
+	web := inv.Nodes[0].Instances[0].Ports["https"]
+	r := inv.Routes["paste"]
+	r.Also = []string{"tailnet"}
+	inv.Routes["paste"] = r
+	backend := inv.Nodes[0].Instances[1].Ports["web"]
+	backend.Published = "paste.example.org"
+	inv.Nodes[0].Instances[1].Ports["web"] = backend
+	web.Names = []string{"proxy.example.org"}
+	inv.Nodes[0].Instances[0].Ports["https"] = web
 	model := Empty(testGraph(inv), map[string]confgen.Manifest{inv.Nodes[0].Instances[0].Service: {Downstreams: confgen.DownstreamsMany}})
 
 	got, conflicts := model.ContainerNames("sea1")
 	if len(conflicts) != 0 {
 		t.Fatalf("conflicts = %v, want none", conflicts)
 	}
-	want := []Name{{Name: "paste.example.org", Type: "A", Value: "172.29.250.10", Source: "bin-sea01:web"}}
-	if len(got) != 1 || len(got["tailnet"]) != 1 || got["tailnet"][0] != want[0] {
-		t.Fatalf("ContainerNames = %+v, want tailnet holding %+v alone", got, want)
+	want := []Name{
+		{Name: "paste.example.org", Type: "A", Value: "172.29.250.10", Source: "caddy-sea01:https"},
+	}
+	if len(got) != 1 || !slices.Equal(got["tailnet"], want) {
+		t.Fatalf("ContainerNames = %+v, want tailnet holding %+v", got, want)
 	}
 	if other, _ := model.ContainerNames("hel1"); len(other) != 0 {
 		t.Fatalf("ContainerNames on another node = %+v, want none", other)

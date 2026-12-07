@@ -107,6 +107,9 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 	data["id"], data["bind"] = name, bind
 	if len(ports) > 0 {
 		data["ports"] = ports.Numbers()
+		if published := m.entryPublished(id, ports); len(published) != 0 {
+			data["published"] = published
+		}
 	}
 	if len(values) > 0 {
 		data["values"] = values

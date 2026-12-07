@@ -116,3 +116,113 @@ func (m *Model) RouteEntrances(instance, port string) iter.Seq2[string, Entrance
 		}
 	}
 }
+
+// RouteEntryNames returns the names selected by a route at its ingress.
+func (m *Model) RouteEntryNames(route string) []string {
+	if name := m.g.RouteName(route); name != "" {
+		return []string{name}
+	}
+	hop, _ := m.g.Entry(route)
+	return m.portNames(hop)
+}
+
+// RouteDNSNames returns the names served by a route. An unnamed route
+// through a name-dispatching proxy serves its backend's names. The proxy's
+// own names belong to routes serving them directly or selecting them explicitly.
+func (m *Model) RouteDNSNames(route string) []string {
+	hops := m.g.Hops(route)
+	entry, at := m.g.Entry(route)
+	if m.g.RouteName(route) == "" && at+1 < len(hops) && m.DispatchesByName(entry.Instance) {
+		return m.portNames(hops[at+1])
+	}
+	return m.RouteEntryNames(route)
+}
+
+func (m *Model) portNames(hop resolve.Hop) []string {
+	var names []string
+	for _, item := range m.Entrances(hop.Instance, hop.Port) {
+		if item.Name != "" {
+			names = append(names, item.Name)
+		}
+	}
+	return names
+}
+
+// PublishedScopes lists the scopes for a name declared on an entrance port.
+func (m *Model) PublishedScopes(instance, port, name string) []resolve.Scope {
+	var result []resolve.Scope
+	for route := range m.RoutesEntering(instance, port) {
+		if slices.Contains(m.RouteDNSNames(route), name) {
+			result = unionRouteScopes(result, m.g.RouteSourceScopes(route))
+		}
+	}
+	return result
+}
+
+// PublicNames gives a backend the explicit public route names used by its
+// ingress proxy, falling back to the names it declares itself.
+func (m *Model) routePublicNames(instance, port string) []string {
+	hop := resolve.Hop{Instance: instance, Port: port}
+	var names []string
+	for _, ingress := range m.routeEntrances[hop] {
+		hops := m.g.Hops(ingress.route)
+		_, at := m.g.Entry(ingress.route)
+		if name := m.g.RouteName(ingress.route); name != "" && at+1 < len(hops) &&
+			hops[at+1] == hop && m.DispatchesByName(ingress.hop.Instance) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (m *Model) PublicName(instance, port string) string {
+	if names := m.routePublicNames(instance, port); len(names) > 0 {
+		return names[0]
+	}
+	return m.PublishedName(instance, port)
+}
+
+func (m *Model) PublicNames(instance, port string) []string {
+	names := m.routePublicNames(instance, port)
+	for _, entry := range m.Entrances(instance, port) {
+		if entry.Name != "" && !slices.Contains(names, entry.Name) {
+			names = append(names, entry.Name)
+		}
+	}
+	return names
+}
+
+// RoutesEntering reports the routes that enter this port.
+func (m *Model) RoutesEntering(instance, port string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		hop := resolve.Hop{Instance: instance, Port: port}
+		for _, entry := range m.routeEntrances[hop] {
+			if entry.hop == hop && !yield(entry.route) {
+				return
+			}
+		}
+	}
+}
+
+// RoutePublishedName is the dispatch name selected for a route's next hop.
+func (m *Model) RoutePublishedName(route string, from, hop resolve.Hop) string {
+	entry, _ := m.g.Entry(route)
+	if name := m.g.RouteName(route); name != "" && entry == from {
+		return name
+	}
+	return m.PublishedName(hop.Instance, hop.Port)
+}
+
+// RouteDispatchAliases lists the other names a proxy can match on this hop.
+func (m *Model) RouteDispatchAliases(route string, from, to resolve.Hop) []string {
+	if !m.DispatchesByName(from.Instance) {
+		return nil
+	}
+	entry, _ := m.g.Entry(route)
+	names := m.portNames(to)
+	if entry == from {
+		names = m.RouteDNSNames(route)
+	}
+	primary := m.RoutePublishedName(route, from, to)
+	return slices.DeleteFunc(names, func(name string) bool { return name == primary })
+}
