@@ -141,6 +141,9 @@ type Program struct {
 	// by name, and an edge between them publishes nothing on the host. See
 	// docs/inventory.md#container-networks.
 	Containers map[string]string `yaml:"containers"`
+	// ContainersDefaulted says Load filled Containers with the node's first
+	// network because the instance wrote none: no file holds that entry.
+	ContainersDefaulted bool `yaml:"-"`
 	// Self says which of its service's own secrets this instance holds,
 	// and the keys of each one that is a set. Unwritten means every name
 	// the service declares, which is the ordinary case; written, it is the
@@ -1350,6 +1353,7 @@ func qualifyInstances(node *Node) {
 		if inst.Containerised() {
 			if len(inst.Containers) == 0 && len(node.Containers) > 0 {
 				inst.Containers = map[string]string{node.Containers[0].Name: ""}
+				inst.ContainersDefaulted = true
 			}
 			if inst.Bind == "" {
 				inst.Bind = ContainerBind

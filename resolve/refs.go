@@ -43,7 +43,8 @@ type Ref struct {
 	Path []string
 	// Key says the value is the last mapping key of Path, not a scalar.
 	Key bool
-	// Defaulted allows a missing source field for a normalized default.
+	// Defaulted says inventory.Load supplied the value and no file holds it,
+	// so a migration has nothing to rewrite there.
 	Defaulted bool
 	// Where is how a migration report names the occurrence; empty for a
 	// written form whose expanded twin is reported instead.
@@ -521,7 +522,7 @@ func eachProgramContainers(inv *inventory.Root, visit func(*Ref)) {
 	key := inventory.YAMLKey("Program.Containers")
 	eachInstance(inv, func(n *inventory.Node, inst *inventory.Instance, at []string, where, owner string) {
 		for _, name := range slices.Sorted(maps.Keys(inst.Containers)) {
-			visit(&Ref{File: inst.Path, Path: append(slices.Clone(at), key, name), Key: true, Defaulted: len(n.Containers) > 0 && n.Containers[0].Name == name && inst.Containers[name] == "",
+			visit(&Ref{File: inst.Path, Path: append(slices.Clone(at), key, name), Key: true, Defaulted: inst.ContainersDefaulted,
 				Where: where + key + "." + name, Value: name, Owner: owner, Scope: n.ID,
 				set: func(next string) {
 					address := inst.Containers[name]

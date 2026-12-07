@@ -30,7 +30,7 @@ var plainData = map[string]bool{
 	"Node.Overrides": true, "Node.Path": true, "Node.Platform": true,
 	"Endpoint.From": true, "Node.Profiles": true, "Node.Reaches": true, "Node.Runtime": true,
 	"Override.Bind": true, "Override.ID": true, "Override.Name": true, "Override.Path": true,
-	"Override.Ports": true, "Override.Unpinned": true, "Override.Values": true,
+	"Override.Ports": true, "Override.Unpinned": true, "Program.ContainersDefaulted": true, "Override.Values": true,
 	"Port.Description": true, "Port.Names": true, "Port.Number": true, "Port.Protocol": true,
 	"Port.Proxy": true, "Port.Published": true, "Port.Title": true,
 	"ProcessDecl.Deploy": true, "ProcessDecl.Self": true, "ProcessDecl.Values": true,
