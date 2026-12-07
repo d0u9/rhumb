@@ -107,6 +107,7 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	delete(svc, "container_name")
 	svc["network_mode"] = "none"
 	svc["entrypoint"] = c.Check[:1]
+	delete(svc, "command")
 	if len(c.Check) > 1 {
 		svc["command"] = c.Check[1:]
 	}
@@ -168,6 +169,13 @@ func composeService(c *bundle.Container) map[string]any {
 		"container_name": c.Name,
 		"hostname":       c.Hostname,
 		"image":          c.Image,
+	}
+	if c.Command != nil {
+		args := make([]string, len(*c.Command))
+		for i, arg := range *c.Command {
+			args[i] = strings.ReplaceAll(arg, "$", "$$")
+		}
+		svc["command"] = args
 	}
 	if c.Restart != "" {
 		svc["restart"] = c.Restart

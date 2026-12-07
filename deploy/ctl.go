@@ -335,6 +335,7 @@ stage() {
 # directory: replace one, or remove one from a read-only mount or one the
 # last install placed and this one does not.
 pending() {
+	cmp -s "$HERE/compose.yaml" "$DIR/compose.yaml" || return 0
 {{- range .Staged}}
 	cmp -s "$HERE/files/"{{q .From}} "$DIR/"{{q .Rel}} || return 0
 {{- end}}

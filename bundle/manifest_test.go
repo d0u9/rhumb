@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"github.com/d0u9/rhumb/internal/argv"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,13 +26,15 @@ func TestManifestContract_AllFields(t *testing.T) {
 			DNS: []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
 			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, Mode: "0700", Owner: "1001:1002"}},
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
-			Reload: []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
+			Command: new(argv.List{"example", "run"}),
+			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 			Compose: "custom.yaml", OneShot: true, Teardown: "teardown.sh",
 		},
 	}
 	// Adding a writer field requires giving it a value here, so a new field
 	// cannot quietly escape the contract check behind omitempty.
 	assertManifestFieldsSet(t, reflect.ValueOf(want))
+	want.Container.Compose = ""
 	data, err := Encode(want)
 	if err != nil {
 		t.Fatal(err)
@@ -124,5 +127,14 @@ func TestReadAndLooseParse(t *testing.T) {
 	got, err = Parse(append(frozen, []byte("future_field: ignored\n")...))
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("loose Parse = %#v, %v; want %#v", got, err, want)
+	}
+}
+
+func TestParseRejectsInvalidCommands(t *testing.T) {
+	const base = "schema: 1\nnode: node-a\ninstance: app\nservice: example\ncontainer:\n"
+	for _, body := range []string{"  command: [run, 4]\n", "  command: null\n", "  command: [run, null]\n", "  command: [run]\n  compose: app.yaml\n", `  command: ["bad\0arg"]` + "\n"} {
+		if _, err := Parse([]byte(base + body)); err == nil {
+			t.Errorf("accepted invalid command %q", body)
+		}
 	}
 }

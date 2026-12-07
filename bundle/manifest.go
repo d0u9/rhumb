@@ -1,7 +1,5 @@
 // Package bundle defines the manifest schema shared by export and
-// deployment: plain values and their YAML encoding. It imports no other
-// rhumb package, so neither side can make the schema depend on the
-// inventory.
+// deployment: plain values and their YAML encoding. The schema is independent of the inventory.
 package bundle
 
 import (
@@ -11,6 +9,8 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/internal/argv"
 )
 
 // ManifestFile is the file an exported instance describes itself in.
@@ -89,6 +89,8 @@ type Account struct {
 // deployment tool needs to write the compose file and install the files,
 // with no expression left in it.
 type Container struct {
+	// Command is nil to inherit the image command. An empty list clears it.
+	Command *argv.List `yaml:"command,omitempty" json:"Command,omitempty"`
 	// Dir is the instance's directory on the machine, and the compose
 	// project's: its name is the project's name.
 	Dir         string            `yaml:"dir"`
@@ -114,6 +116,21 @@ type Container struct {
 	Compose  string `yaml:"compose,omitempty"`
 	OneShot  bool   `yaml:"oneshot,omitempty"`
 	Teardown string `yaml:"teardown,omitempty"`
+}
+
+// UnmarshalYAML enforces the same command rules on a standalone manifest.
+func (c *Container) UnmarshalYAML(decode func(any) error) error {
+	type fields Container
+	if err := decode((*fields)(c)); err != nil {
+		return err
+	}
+	if c.Command == nil {
+		return argv.RejectNull(decode)
+	}
+	if c.Compose != "" {
+		return fmt.Errorf("command cannot appear beside compose")
+	}
+	return nil
 }
 
 // Mount is one bind mount. Create marks a directory of the

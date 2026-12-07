@@ -3,10 +3,13 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // treeRoot is one containerised instance of a service whose files are a
@@ -135,5 +138,32 @@ func TestRenderAll_RefusesWhatPlacementCannotDo(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestRenderAll_CarriesDockerCommand(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want []string
+	}{
+		{"[run, 'two words', '']", []string{"run", "two words", ""}},
+		{"[]", []string{}},
+	} {
+		r := treeRoot(t, treeDocker+"command: "+tc.yaml+"\n")
+		files, err := r.RenderAll([]string{"srv/app-01"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(files, func(f File) bool { return filepath.Base(f.Path) == bundle.ManifestFile })
+		if i < 0 {
+			t.Fatal("missing manifest")
+		}
+		m, err := bundle.Parse(files[i].Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Container.Command == nil || !slices.Equal([]string(*m.Container.Command), tc.want) {
+			t.Fatalf("command %s did not round-trip: %v", tc.yaml, m.Container.Command)
+		}
 	}
 }

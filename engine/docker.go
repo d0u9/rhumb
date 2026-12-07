@@ -327,6 +327,10 @@ func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Do
 		}
 	}
 	c.RestartOn = docker.RestartOn
+	if docker.Command != nil {
+		args := slices.Clone(docker.Command)
+		c.Command = &args
+	}
 	c.Check = docker.Check
 	if docker.Setup != "" {
 		if !hasFile(man.Files, docker.Setup) {

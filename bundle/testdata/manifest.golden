@@ -36,6 +36,9 @@ accounts:
 deploy:
   image: example:1
 container:
+  command:
+    - example
+    - run
   dir: /srv/example
   name: example-01
   hostname: host-a
@@ -71,6 +74,5 @@ container:
     - example
     - check
   setup: setup.sh
-  compose: custom.yaml
   oneshot: true
   teardown: teardown.sh

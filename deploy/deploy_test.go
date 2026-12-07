@@ -13,14 +13,14 @@ import (
 // The bundle manifest is the whole contract: deploy may import bundle,
 // but cannot come to depend on the inventory or any other rhumb package.
 // The list is transitive, so it also holds bundle to importing no other
-// rhumb package.
+// rhumb domain package. Both sides may use the standalone argument codec.
 func TestDeploy_ImportsNothingElseOfRhumb(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
 			t.Errorf("deploy depends on %s", dep)
 		}
 	}

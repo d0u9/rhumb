@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/argv"
 )
 
 const checkManifest = `schema: 1
@@ -154,6 +155,16 @@ func TestCtl_CheckBeforeInstall(t *testing.T) {
 		t.Errorf("checked with nothing to change:\n%s", out)
 	}
 
+	commandBundle := checkBundle(t, dir, "good 1\n")
+	composePath := filepath.Join(commandBundle, "compose.yaml")
+	compose := readString(t, composePath)
+	if err := os.WriteFile(composePath, []byte(strings.Replace(compose, "    image:", "    command: [run]\n    image:", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(commandBundle, false, "install"); !strings.Contains(out, "run --rm") {
+		t.Errorf("command-only install skipped check:\n%s", out)
+	}
+
 	out := run(checkBundle(t, dir, "bad\n"), true, "install")
 	if !strings.Contains(out, "the check failed; nothing was installed") {
 		t.Errorf("output:\n%s", out)
@@ -226,5 +237,18 @@ exit 0
 	}
 	if got := readString(t, vols); got != "other_db\napp_db\napp_db\n" {
 		t.Errorf("a volume that existed before the check is gone: %q", got)
+	}
+}
+
+func TestCommandIsIndependentOfCheck(t *testing.T) {
+	args := argv.List{"run", "two words", "$ARG", ""}
+	m := bundle.Manifest{Container: &bundle.Container{Name: "example", Dir: "/srv/example", Image: "example:1", Command: &args, Check: []string{"validate"}}}
+	run, err := Compose(m)
+	if err != nil || !strings.Contains(string(run), "two words") || !strings.Contains(string(run), "$$ARG") {
+		t.Fatalf("compose = %s, err = %v", run, err)
+	}
+	check, err := CheckCompose(m, "/srv/example/stage")
+	if err != nil || strings.Contains(string(check), "command:") || !strings.Contains(string(check), "validate") {
+		t.Fatalf("check compose = %s, err = %v", check, err)
 	}
 }

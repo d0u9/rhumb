@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/internal/argv"
 )
 
 // DockerFilename is a service's description of how its program runs in a
@@ -39,6 +41,8 @@ var Privileges = []string{"devices", "cap_add", "cap_drop", "sysctls", "read_onl
 
 // Docker is a service's DockerFilename.
 type Docker struct {
+	// Command replaces the image's default arguments.
+	Command argv.List `yaml:"command"`
 	// Ports gives each port the service listens on its transport. A port
 	// the instance declares and this does not name is refused at render.
 	Ports map[string]string `yaml:"ports"`
@@ -158,6 +162,18 @@ func (s *DockerState) UnmarshalYAML(n *yaml.Node) error {
 	}
 	type plain DockerState
 	return n.Decode((*plain)(s))
+}
+
+// UnmarshalYAML distinguishes an omitted command from a YAML null.
+func (d *Docker) UnmarshalYAML(decode func(any) error) error {
+	type fields Docker
+	if err := decode((*fields)(d)); err != nil {
+		return err
+	}
+	if d.Command == nil {
+		return argv.RejectNull(decode)
+	}
+	return nil
 }
 
 func loadDocker(path string) (*Docker, error) {
@@ -304,7 +320,7 @@ func (d Docker) checkCompose() error {
 		"ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
-		"restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
+		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
 	} {
 		if on {
 			set = append(set, key)

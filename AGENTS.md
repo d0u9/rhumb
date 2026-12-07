@@ -70,6 +70,8 @@ named where one exists; a missing guard is not permission.
   `inventory/clone_test.go` checks it shares nothing.
 - `confgen` reads service manifests, including a hop’s `identity` policy and a
   dial’s `credential`, and lists a service's `partials/`.
+- `internal/argv` owns literal command argument decoding for `confgen` and
+  `bundle`. It depends on no rhumb package.
 - `bundle` defines the export-to-deploy manifest schema once.
 - `publish` writes a file atomically and verified; `ntlm` computes the NT
   hash.
