@@ -22,21 +22,41 @@ func (m *Model) ProxyOptions(hop resolve.Hop) map[string]any {
 func (m *Model) RouteScopesOverlap(first, second string) bool {
 	for _, a := range m.g.RouteSourceScopes(first) {
 		for _, b := range m.g.RouteSourceScopes(second) {
-			if a.Name == b.Name || a.Kind == resolve.Unscoped || b.Kind == resolve.Unscoped {
+			if scopesOverlap(a, b) {
 				return true
-			}
-			for _, x := range a.Subnets {
-				for _, y := range b.Subnets {
-					p, ep := netip.ParsePrefix(x)
-					q, eq := netip.ParsePrefix(y)
-					if ep == nil && eq == nil && p.Overlaps(q) {
-						return true
-					}
-				}
 			}
 		}
 	}
 	return false
+}
+
+// scopesOverlap reports whether one client can be in both scopes. A node's
+// loopback is that node's alone, whatever prefix another node's shares.
+func scopesOverlap(a, b resolve.Scope) bool {
+	switch {
+	case a.Name == b.Name || a.Kind == resolve.Unscoped || b.Kind == resolve.Unscoped:
+		return true
+	case a.Kind == resolve.NodeScope || b.Kind == resolve.NodeScope:
+		return false
+	}
+	for _, p := range scopePrefixes(a) {
+		for _, q := range scopePrefixes(b) {
+			if p.Overlaps(q) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scopePrefixes(scope resolve.Scope) []netip.Prefix {
+	var out []netip.Prefix
+	for _, subnet := range scope.Subnets {
+		if prefix, err := netip.ParsePrefix(subnet); err == nil {
+			out = append(out, prefix)
+		}
+	}
+	return out
 }
 
 // ProxyDownstream is a forwarding rule and the clients it accepts.
