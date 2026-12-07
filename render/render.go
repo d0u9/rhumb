@@ -66,12 +66,29 @@ type Grantee struct {
 	Accounts []string
 }
 
+// Scope is one place a route's clients come from: its name, empty for a
+// top-level route, and the source prefixes it stands for, none when it
+// declares none.
+type Scope struct {
+	Name    string   `json:"name"`
+	Subnets []string `json:"subnets"`
+}
+
+// PublishedName is one name a port is reached at and the scopes of the
+// routes reaching it there.
+type PublishedName struct {
+	Name   string  `json:"name"`
+	Scopes []Scope `json:"scopes"`
+}
+
 // Downstream is one hop that follows a fan-out instance: the far end of one
 // route through it, resolved the same way an upstream is. A reverse proxy
 // renders one site block per Downstream, matching on Published and
 // forwarding to Address and Port.
 type Downstream struct {
-	Scopes []map[string]any
+	// Scopes is where the route's clients come from, the primary scope
+	// first.
+	Scopes []Scope
 	// Route is the route this hop belongs to. Downstreams are ordered by
 	// it, so a rendered file does not change because a route was added
 	// above another.

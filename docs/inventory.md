@@ -2916,15 +2916,15 @@ self:        the instance's own secrets, by name: a value, a map of fields, a
 target:      service and instance names
 ```
 
-Each scope entry in `(instance).published` and `downstreams` gives `name`
-and `subnets`. A physical or container scope uses its declared subnet; a
+Each entry of `(instance).published` gives `Name` and `Scopes`, and each
+scope there and in a downstream's `Scopes` gives `Name` and `Subnets`. A physical or container scope uses its declared subnet; a
 node scope uses `127.0.0.0/8` and `::1/128`. The top-level scope has an empty
 name and supplies no CIDRs. Physical scopes without a declared subnet also
 supply no CIDRs. A published name with no entering route has an empty scope
 list. For example, a downstream template can render the source matchers:
 
 ```gotemplate
-{{ range .Scopes }}{{ range .subnets }}remote_ip {{ . }} {{ end }}{{ end }}
+{{ range .Scopes }}{{ range .Subnets }}remote_ip {{ . }} {{ end }}{{ end }}
 ```
 
 A proxy template renders its source matchers from these scopes. Keys under a
