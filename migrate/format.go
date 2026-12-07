@@ -38,6 +38,7 @@ func encodeMigrationYAML(original []byte, doc *yaml.Node) ([]byte, error) {
 type scalarChange struct {
 	line, column int
 	from, to     string
+	plain        bool
 }
 
 // sameYAMLShape reports whether a and b differ only in scalar values,
@@ -47,7 +48,10 @@ func sameYAMLShape(a, b *yaml.Node, changes *[]scalarChange) bool {
 		return false
 	}
 	if a.Kind == yaml.ScalarNode && a.Value != b.Value {
-		*changes = append(*changes, scalarChange{line: a.Line, column: a.Column, from: a.Value, to: b.Value})
+		if a.Tag != b.Tag || a.Style != b.Style {
+			return false
+		}
+		*changes = append(*changes, scalarChange{line: a.Line, column: a.Column, from: a.Value, to: b.Value, plain: a.ShortTag() == "!!str" && a.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0})
 	}
 	for i := range a.Content {
 		if !sameYAMLShape(a.Content[i], b.Content[i], changes) {
@@ -82,27 +86,46 @@ func patchYAMLScalars(original []byte, changes []scalarChange) ([]byte, bool) {
 				return nil, false
 			}
 		}
+		if c.plain {
+			var scalar yaml.Node
+			if yaml.Unmarshal([]byte(c.to), &scalar) != nil || len(scalar.Content) != 1 ||
+				scalar.Content[0].ShortTag() != "!!str" || scalar.Content[0].Value != c.to {
+				return nil, false
+			}
+		}
 		line := lines[c.line-1]
-		off := 0
-		for n := 1; n < c.column; n++ {
-			if off >= len(line) {
-				return nil, false
-			}
-			_, size := utf8.DecodeRuneInString(line[off:])
-			off += size
-		}
-		rest := line[off:]
-		if rest != "" && (rest[0] == '"' || rest[0] == '\'') {
-			if strings.ContainsRune(c.from, rune(rest[0])) || strings.ContainsRune(c.to, rune(rest[0])) {
-				return nil, false
-			}
-			off++
-			rest = rest[1:]
-		}
-		if !strings.HasPrefix(rest, c.from) {
+		off, ok := scalarTextOffset(line, c)
+		if !ok {
 			return nil, false
 		}
-		lines[c.line-1] = line[:off] + c.to + rest[len(c.from):]
+		lines[c.line-1] = line[:off] + c.to + line[off+len(c.from):]
 	}
 	return []byte(strings.Join(lines, "")), true
+}
+
+func scalarTextOffset(line string, c scalarChange) (int, bool) {
+	off := 0
+	for n := 1; n < c.column; n++ {
+		if off >= len(line) {
+			return 0, false
+		}
+		_, size := utf8.DecodeRuneInString(line[off:])
+		off += size
+	}
+	// A scalar's position can start at an explicit tag or an anchor.
+	for off < len(line) && (line[off] == '!' || line[off] == '&') {
+		end := strings.IndexAny(line[off:], " \t")
+		if end < 0 {
+			return 0, false
+		}
+		rest := line[off+end:]
+		off = len(line) - len(strings.TrimLeft(rest, " \t"))
+	}
+	if off < len(line) && (line[off] == '"' || line[off] == '\'') {
+		if strings.ContainsRune(c.from, rune(line[off])) || strings.ContainsRune(c.to, rune(line[off])) {
+			return 0, false
+		}
+		off++
+	}
+	return off, strings.HasPrefix(line[off:], c.from)
 }

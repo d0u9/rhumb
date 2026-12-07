@@ -127,8 +127,6 @@ Typed fields in this list are already covered by the inventory changes above. Ch
 | File | Kind | Found | Line |
 |---|---|---|---|
 | `nodes/node-1.yaml:6` | 配置/模板内容 | `example-server` | `service: example-server` |
-| `nodes/node-2.yaml:6` | 配置/模板内容 | `example-server` | `dials: {backend: node-1/example-server:main}` |
-| `nodes/node-2.yaml:6` | 配置/模板内容 | `node-1` | `dials: {backend: node-1/example-server:main}` |
 
 
 ## 3. Procedure

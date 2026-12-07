@@ -1,2 +1,2 @@
-{"downstreams":null,"instance":{"bind":"","id":"xs-nce","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"nce","networks":{"internet":"nce.example.net"}},"upstream":null,"upstreams":null}
+{"downstreams":null,"instance":{"bind":"","id":"xs-nce","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"nce","networks":{"internet":{"address":"nce.example.net"}}},"upstream":null,"upstreams":null}
 {"port":"users","principals":[{"Name":"alice-default","Secret":"nce/xs-nce/users/alice/default","User":"alice","Credential":"default"}]}

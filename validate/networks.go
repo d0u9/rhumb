@@ -15,6 +15,9 @@ import (
 func ruleContainerNetworks(c *checkContext) {
 	checkContainerDeclarations(c)
 	checkContainerMembership(c)
+	for _, problem := range c.g.ContainerRouterProblems() {
+		c.add("%s", problem.Message)
+	}
 }
 
 func checkContainerDeclarations(c *checkContext) {
@@ -88,22 +91,22 @@ func checkContainerMembership(c *checkContext) {
 			if address == "" {
 				continue
 			}
-			a, err := netip.ParseAddr(address)
-			if err != nil {
+			fixed := network.FixedAddress(address)
+			if !fixed.IP.IsValid() {
 				c.add("instance %q: address %q on container network %q is not an IP address", id, address, name)
 				continue
 			}
-			if prefix, err := netip.ParsePrefix(network.Subnet); err == nil && !prefix.Contains(a) {
+			if fixed.Outside() {
 				c.add("instance %q: address %s on container network %q is outside its subnet %s", id, address, name, network.Subnet)
 			}
-			if network.Gateway != "" && canonicalAddress(network.Gateway) == canonicalAddress(address) {
+			if fixed.Gateway {
 				c.add("instance %q: address %s on container network %q is the network's gateway", id, address, name)
 			}
 			owner := id
 			if node.HasProcess(inst.Process) {
 				owner = inventory.QualifiedID(instanceNode.ID, inst.Process)
 			}
-			key := [3]string{instanceNode.ID, name, canonicalAddress(address)}
+			key := [3]string{instanceNode.ID, name, fixed.IP.Unmap().String()}
 			owners := held[key]
 			if slices.Contains(owners, owner) {
 				continue
@@ -119,23 +122,12 @@ func checkContainerMembership(c *checkContext) {
 func (c *checkContext) checkNetworkPrefixes() map[string]netip.Prefix {
 	prefixes := map[string]netip.Prefix{}
 	for _, name := range c.inv.Networks {
-		n := c.inv.NetworkInfo[name]
-		if n.Subnet == "" {
-			if n.Gateway != "" {
-				c.add("network %q has a gateway but no subnet", name)
-			}
-			continue
-		}
-		prefix, err := netip.ParsePrefix(n.Subnet)
+		prefix, err := c.inv.Network(name).Prefix()
 		if err != nil {
-			c.add("network %q: subnet %q is not a CIDR prefix", name, n.Subnet)
-			continue
+			c.add("%s", err)
 		}
-		prefixes[name] = prefix
-		if n.Gateway != "" {
-			if gw, err := netip.ParseAddr(n.Gateway); err != nil || !prefix.Contains(gw) {
-				c.add("network %q: gateway %q is not an address inside %s", name, n.Gateway, n.Subnet)
-			}
+		if prefix.IsValid() {
+			prefixes[name] = prefix
 		}
 	}
 

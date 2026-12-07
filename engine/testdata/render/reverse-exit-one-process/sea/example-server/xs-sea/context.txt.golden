@@ -1,2 +1,2 @@
-{"downstreams":null,"instance":{"bind":"127.0.0.1","id":"xs-sea","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"sea","networks":{"internet":"sea.example.net"}},"upstream":null,"upstreams":null}
+{"downstreams":null,"instance":{"bind":"127.0.0.1","id":"xs-sea","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"sea","networks":{"internet":{"address":"sea.example.net"}}},"upstream":null,"upstreams":null}
 {"port":"users","principals":[{"Name":"alice-default","Secret":"sea/xs-sea/users/alice/default","User":"alice","Credential":"default"}]}

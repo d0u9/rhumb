@@ -208,6 +208,8 @@ type Input struct {
 	// Node is the node this instance runs on: id, networks. Nil for an
 	// unmanaged user's derived instance, who has no node.
 	Node map[string]any
+	// NodeError is reported only when a template reads node.
+	NodeError error
 	// Names is every network's name table, by network, read with
 	// names "<network>".
 	Names map[string][]Name

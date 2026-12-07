@@ -55,7 +55,7 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 	out := map[string]any{
 		"secret":   secretFunc(in.Self),
 		"defaults": func() map[string]any { return defaults },
-		"node":     func() map[string]any { return in.Node },
+		"node":     func() (map[string]any, error) { return in.Node, in.NodeError },
 		"instance": func() map[string]any { return in.Instance },
 		"item": func() (map[string]any, error) {
 			if in.Item == nil {

@@ -195,6 +195,27 @@ type ContainerNetwork struct {
 	Name    string `yaml:"name"`
 	Subnet  string `yaml:"subnet"`
 	Gateway string `yaml:"gateway"`
+	// Router is the local ID of an instance with a fixed address on this network.
+	Router string `yaml:"router,omitempty"`
+}
+
+// UnmarshalYAML checks the optional router using the strict network decoder.
+func (c *ContainerNetwork) UnmarshalYAML(decode func(any) error) error {
+	type fields ContainerNetwork
+	if err := decode((*fields)(c)); err != nil {
+		return err
+	}
+	if c.Router != "" {
+		return nil
+	}
+	var keys map[string]yaml.Node
+	if err := decode(&keys); err != nil {
+		return err
+	}
+	if node, ok := keys[YAMLKey("ContainerNetwork.Router")]; ok {
+		return fmt.Errorf("line %d: router must name a nonempty local instance id", node.Line)
+	}
+	return nil
 }
 
 // ContainerNames is the names of this node's container networks, in its

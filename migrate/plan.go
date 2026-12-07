@@ -58,6 +58,15 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 		return nil
 	}
 
+	if !applying {
+		edits, err := buildMigrationEdits(root, l, newLoaded, edit.changes, edit.routes)
+		if err != nil {
+			return err
+		}
+		if err := validateStagedMigration(root, edits, newLoaded); err != nil {
+			return err
+		}
+	}
 	if _, err := parseMigrationScenario(o.Scenario); err != nil {
 		return err
 	}
@@ -67,7 +76,7 @@ func plan(out io.Writer, o Options, applying bool, snapshot func(before, after e
 	rep.Work = compareMigrationTargets(rep, l, newLoaded, o)
 	compareMigrationSecrets(rep, l, newLoaded)
 	migrationDNSReview(rep, l, newLoaded, oldID, newID, oldID != newID || len(o.Networks) != 0 || len(o.Hosts) != 0, o.Instances)
-	if err := reportServiceReferences(rep, root, oldID, before, l.Resolved.Processes(oldID), o.Networks, o.Instances, o.Routes, o.Hosts); err != nil {
+	if err := reportServiceReferences(rep, root, oldID, before, l.Resolved.Processes(oldID), o.Networks, o.Instances, o.Routes, o.Hosts, edit.changes, migrationNodeFileMoves(l.Inv, newLoaded.Inv)); err != nil {
 		return err
 	}
 	renames := map[string]string{}

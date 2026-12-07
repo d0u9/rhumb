@@ -80,14 +80,15 @@ func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte)
 		}
 	}
 
+	node, nodeErr := m.nodeMap(spec, programTemplate)
 	input := render.Input{
 		Target:          render.Target{Service: context.Service, Instance: context.Name},
 		Defaults:        defaults,
 		DefaultsKind:    spec.defaults,
 		InstanceContext: context,
-		Node:            spec.nodeMap(programTemplate),
-		Members:         members,
-		Partials:        spec.partials,
+		Node:            node, NodeError: nodeErr,
+		Members:  members,
+		Partials: spec.partials,
 	}
 	m.setNames(&input, spec.node.ID)
 	return input, nil
@@ -187,16 +188,25 @@ type targetRef struct {
 	Export  string
 }
 
-func nodeValues(n inventory.Node) map[string]any {
+func (m Renderer) nodeValues(n inventory.Node) (map[string]any, error) {
 	networks := map[string]any{}
-	for name, addr := range n.Networks {
-		networks[name] = addr
+	for _, name := range slices.Sorted(maps.Keys(n.Networks)) {
+		addr := n.Networks[name]
+		network := m.Data.Inv.Network(name)
+		if _, err := network.Prefix(); err != nil {
+			return nil, err
+		}
+		networks[name] = networkValues(network.Subnet, network.Gateway, addr)
 	}
 	out := map[string]any{"id": n.ID, "networks": networks}
 	if len(n.Containers) > 0 {
 		containers := make([]any, 0, len(n.Containers))
 		for _, c := range n.Containers {
-			containers = append(containers, containerValues(c, ""))
+			values := containerValues(c, "")
+			if router, ok := m.Data.Resolved.ContainerRouter(n.ID, c.Name); ok {
+				values["router"] = map[string]any{"id": router.ID, "address": router.Address}
+			}
+			containers = append(containers, values)
 		}
 		out["containers"] = containers
 	}
@@ -214,15 +224,24 @@ func nodeValues(n inventory.Node) map[string]any {
 		}
 		out["accounts"] = accounts
 	}
-	return out
+	return out, nil
 }
 
 // containerValues is one container network as a template reads it: its
 // name and range, and address when the instance holds a fixed one there.
 func containerValues(c inventory.ContainerNetwork, address string) map[string]any {
-	v := map[string]any{"name": c.Name, "subnet": c.Subnet}
-	if c.Gateway != "" {
-		v["gateway"] = c.Gateway
+	v := networkValues(c.Subnet, c.Gateway, address)
+	v["name"] = c.Name
+	return v
+}
+
+func networkValues(subnet, gateway, address string) map[string]any {
+	v := map[string]any{}
+	if subnet != "" {
+		v["subnet"] = subnet
+	}
+	if gateway != "" {
+		v["gateway"] = gateway
 	}
 	if address != "" {
 		v["address"] = address

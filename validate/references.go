@@ -55,7 +55,7 @@ var targetResolvers = map[resolve.TargetKind]func(c *checkContext, r resolve.Ref
 var resolvedElsewhere = map[resolve.TargetKind]string{
 	resolve.TargetHost:       "resolve.Graph.HostProblems reports it, for validation and DNS rendering",
 	resolve.TargetRouteScope: "validate checks how a route can enter or be carried in its scope",
-	resolve.TargetInstance:   "resolve.Resolve reports hops, links and dials naming no instance or port",
+	resolve.TargetInstance:   "resolve.Resolve checks hops, links, dials and container routers",
 	resolve.TargetExport:     "an export is checked against the services a device reaches, by ruleExportsAndProfiles",
 	resolve.TargetSelf:       "a self secret is checked against its service's declarations, by ruleServicesSecretsAndPrincipals",
 	resolve.TargetInterface:  "inventory.Load reports hosts.yaml interfaces that do not exist",

@@ -651,3 +651,28 @@ func TestBrokenNodeNamesItsFileOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeNode_RejectsEmptyOrMultipleContainerRouters(t *testing.T) {
+	for _, router := range []string{"''", "null", "[router-01, router-02]"} {
+		data := []byte("id: node-a\ncontainers:\n  - {name: edge, subnet: 10.0.5.0/24, router: " + router + "}\n")
+		var node Node
+		if _, err := decodeNode(data, &node); err == nil {
+			t.Errorf("router %s: decode error = %v", router, err)
+		}
+	}
+}
+
+func TestLoad_BrokenContainerKeepsInstanceDirectory(t *testing.T) {
+	for _, containers := range []string{"invalid", "[{name: edge, router: null}]"} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "nodes/node-a.yaml"), "id: node-a\ncontainers: "+containers+"\ninstances: {directory: parts}\n")
+		writeFile(t, filepath.Join(root, "nodes/parts/router.yaml"), "id: router-01\nservice: example\n")
+		l, err := Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(l.Nodes) != 1 || l.Nodes[0].Broken == "" {
+			t.Fatalf("nodes = %+v, want only the broken node", l.Nodes)
+		}
+	}
+}

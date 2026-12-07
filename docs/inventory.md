@@ -105,7 +105,7 @@ data.
 | --- | --- |
 | Files | `services/`, `services/<service>/exports/`, `services/<service>/deploy/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
 | Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `platform`, `download`, `containers`, `accounts`, `processes`, `instances` |
-| Container network keys | `name`, `subnet`, `gateway`, per entry of a node's `containers` |
+| Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports` |
 | Process keys | `service`, `values`, `deploy`, per entry of a node's `processes` |
 | Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `self`, `values`, `deploy`, `dials` |
@@ -1210,6 +1210,20 @@ may be the gateway interface of that same container bridge. The inventory does
 not identify that relationship, so overlapping prefixes alone cannot establish
 an error. Checks between these scopes remain undecided.
 
+A network can declare one optional `router` as the local ID of an instance.
+The instance must run on this node, join this container network and hold a
+fixed address on it. A runtime-assigned address is insufficient. For
+example, a bridge can declare its router this way:
+
+```yaml
+containers:
+  - {name: edge, subnet: 10.0.5.0/24, router: router-01}
+instances:
+  - id: router-01
+    service: example-router
+    containers: {edge: 10.0.5.10}
+```
+
 A containerised instance joins the first unless it writes `containers`, a
 mapping from each network it joins to the address it holds there:
 
@@ -1815,12 +1829,17 @@ there, a route scoped to a node only on loopback, and a route scoped to a
 container network of its entry's node on no host address at all. A top-level
 route publishes on every network the node answers on.
 
-A container network scope says the clients are on that bridge: behind a
-router joined to it — a Tailscale subnet router, say — that the model does not
-carry. The entry is reached at its address on the bridge and publishes
-nothing, which is how a second listener on a port number the host already
-publishes stays off the host. No credential reaches a container network, so
-no credential opens such a route.
+A container network scope says the clients reach the entry on that bridge.
+If they come through an instance on the bridge, the network can name it with
+[`router`](#container-networks). Each network names at most one router. It
+must be an instance of the same node with a fixed address on that network.
+When the router applies SNAT to its bridge address, the entry sees that
+address as the source of those clients. A template reads it through
+[`node`](#the-render-context).
+
+The entry is reached at its address on the bridge and publishes nothing,
+which lets it listen on a port number the host already publishes. No
+credential reaches a container network, so no credential opens such a route.
 
 Rule 33 checks it: the scope names a network, a node or a container network
 of the entry's node, and no name two of those use; the entry has an address
@@ -2803,9 +2822,12 @@ own. Each element has `Name`, `Service`, `Instance`, `Upstream`, `Upstreams`,
 `Downstreams`, `Published`, `PublishedNames`, `Dials`, `Links`, `Principals`
 and `Self` (the member's own secrets).
 ```yaml
-node:        the node this instance runs on: id, networks, and its
+node:        the node this instance runs on: id, networks by name, each
+             giving address and any declared subnet and gateway, and its
              container networks in order, each with name, subnet and
-             gateway when written
+             gateway when written, and router with id and address when
+             declared. The router id is local to the node and address is
+             its fixed address on this container network
 instance:    id, service, ports (each with its number — the transport is the
              model's, not a template's — the name it is published at, when it
              has one, and the self values it hands out, in the order written),
@@ -2848,6 +2870,22 @@ self:        the instance's own secrets, by name: a value, a map of fields, a
              map of keys, or a map of keys of maps of fields, as the service
              declares
 target:      service and instance names
+```
+
+Read a physical network's data with `index (node).networks "lan"`.
+Each value has an `address`. The `subnet` and `gateway` keys are present
+when declared in `networks.yaml`. Templates that used the value as an
+address string now read its `.address` field.
+
+A template can use the router of a named network to match client source
+addresses:
+
+```gotemplate
+{{- range (node).containers }}
+  {{- if eq .name "edge" }}
+    {{- with .router }}{{ .address }}{{ end }}
+  {{- end }}
+{{- end }}
 ```
 
 A deploy template is given this context with `mapping` added and `principals`,
@@ -3033,6 +3071,8 @@ deploy build` reads an export, not the root, and checks only that.
     gateway, and is held by one runtime process. Members of the same declared
     process share its claim. Address equality normalizes IP spellings, and each
     runtime owner participates once per node, container network and address.
+    A container network's optional `router` names an instance on the same node
+    which joins the network and holds a fixed address on it.
 33. A route's scope names a network, a node, or a container network of its
     entry's node, and no container network, network or node shares a name
     with another; its entry has an address on that network, runs on that

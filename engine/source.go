@@ -74,9 +74,12 @@ func (m Renderer) deploymentSpec(inst inventory.Program, node inventory.Node, de
 	}
 }
 
-func (s renderSpec) nodeMap(view contextView) map[string]any {
-	if s.node.ID == "" && !view.node {
-		return nil
+func (m Renderer) nodeMap(spec renderSpec, view contextView) (map[string]any, error) {
+	if spec.node.ID == "" && !view.node {
+		return nil, nil
 	}
-	return nodeValues(s.node)
+	if err := m.Data.Resolved.ContainerRouterError(spec.node.ID); err != nil {
+		return nil, err
+	}
+	return m.nodeValues(spec.node)
 }

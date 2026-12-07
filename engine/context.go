@@ -131,10 +131,11 @@ func (m Renderer) deploymentInput(spec renderSpec, view contextView, defaults []
 	for port, hm := range m.Data.Derived.Mappings(id) {
 		mapping[port] = render.Mapping{Addresses: hm.Addresses, Number: hm.Number}
 	}
+	node, nodeErr := m.nodeMap(spec, view)
 	input := render.Input{
 		Target:   render.Target{Service: context.Service, Instance: context.Name},
 		Defaults: defaults, DefaultsKind: spec.defaults,
-		InstanceContext: context, Node: spec.nodeMap(view),
+		InstanceContext: context, Node: node, NodeError: nodeErr,
 		Overlay: overlay, Mapping: mapping,
 	}
 	m.setNames(&input, spec.node.ID)

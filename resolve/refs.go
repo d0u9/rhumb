@@ -107,6 +107,7 @@ var referenceKinds = []ReferenceKind{
 	{"Instance.Process", TargetProcess, eachInstanceProcess, true},
 	{"Instance.Principal", TargetUser, eachInstancePrincipal, false},
 	{"Program.Containers", TargetContainerNetwork, eachProgramContainers, false},
+	{"ContainerNetwork.Router", TargetInstance, eachContainerRouter, true},
 	{"Program.Service", TargetService, eachProgramService, false},
 	{"ProcessDecl.Service", TargetService, eachProcessDeclService, false},
 	{"Profile.Runs", TargetService, eachProfileRuns, false},
@@ -157,6 +158,9 @@ func Rename(inv *inventory.Root, kind TargetKind, names map[string]string) []Cha
 				to = inventory.LocalName(to)
 			}
 			next := to + rest
+			if next == r.Value {
+				return
+			}
 			r.set(next)
 			out = append(out, Change{Ref: *r, Old: r.Value, New: next})
 		})

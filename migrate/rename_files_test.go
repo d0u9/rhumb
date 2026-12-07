@@ -40,6 +40,8 @@ users:
 		"links.yaml":  "links:\n  l1: {from: node-a/app, to: node-a/app:main}\n",
 		"nodes/node-a.yaml": `id: node-a
 host: host-a
+containers:
+  - {name: edge, subnet: 10.0.5.0/24, router: app}
 profiles:
   p1: {access: [r1]}
 processes:

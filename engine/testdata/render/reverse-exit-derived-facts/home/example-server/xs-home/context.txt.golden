@@ -1,2 +1,2 @@
-{"downstreams":null,"instance":{"bind":"127.0.0.1","id":"xs-home","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"home","networks":{"lan":"10.0.0.20"}},"upstream":null,"upstreams":null}
+{"downstreams":null,"instance":{"bind":"127.0.0.1","id":"xs-home","ports":{"users":8388},"service":"example-server"},"links":null,"members":null,"node":{"id":"home","networks":{"lan":{"address":"10.0.0.20","gateway":"10.0.0.1","subnet":"10.0.0.0/8"}}},"upstream":null,"upstreams":null}
 {"port":"users","principals":[{"Name":"alice-default","Secret":"home/xs-home/users/alice/default","User":"alice","Credential":"default"},{"Name":"home-client-home","Secret":"home/xs-home/users/home-client-home/default","User":"","Credential":""}]}

@@ -87,20 +87,22 @@ type dial struct {
 // graph impossible to derive at all: a reference to nothing, overrides
 // included. They use different lookups and different wording on purpose.
 type Graph struct {
-	inv           *inventory.Root
-	instances     map[string]recordEntry[inventory.Instance]
-	overrides     map[string]recordEntry[inventory.Override]
-	processes     map[string]recordEntry[Process]
-	nodeProcesses map[string][]Process
-	nodes         map[string]nodeEntry
-	routes        map[string]route
-	origins       map[string][]string
-	links         map[string]link
-	dials         map[dialKey]dial
-	indexError    error
-	problems      []diag.Problem
-	routeProblems int
-	hostProblems  []diag.Problem
+	inv                     *inventory.Root
+	instances               map[string]recordEntry[inventory.Instance]
+	overrides               map[string]recordEntry[inventory.Override]
+	processes               map[string]recordEntry[Process]
+	nodeProcesses           map[string][]Process
+	nodes                   map[string]nodeEntry
+	routes                  map[string]route
+	origins                 map[string][]string
+	links                   map[string]link
+	dials                   map[dialKey]dial
+	indexError              error
+	problems                []diag.Problem
+	routeProblems           int
+	hostProblems            []diag.Problem
+	containerRouters        map[containerRouterKey]ContainerRouter
+	containerRouterProblems map[string][]diag.Problem
 }
 
 type nodeEntry struct{ first, healthy *inventory.Node }
@@ -146,6 +148,7 @@ func Resolve(inv *inventory.Root) *Graph {
 	})
 	g.problems = problems
 	g.hostProblems = hostProblems(inv)
+	g.resolveContainerRouters()
 	return g
 }
 

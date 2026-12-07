@@ -14,16 +14,11 @@ import (
 
 // applyChange writes one rewritten reference into its file. moved maps a
 // node file a rename moves to the path it is read from.
-func (m *migrationYAML) applyChange(c resolve.Change, moved map[string]string) error {
+func (m *migrationYAML) applyChange(c resolve.Change, moved migrationFileMoves) error {
 	if c.File == "" {
 		return nil
 	}
-	path := c.File
-	for from, to := range moved {
-		if to == path {
-			path = from
-		}
-	}
+	path := moved.source(c.File)
 	file, err := m.file(path)
 	if err != nil {
 		return err
@@ -32,16 +27,26 @@ func (m *migrationYAML) applyChange(c resolve.Change, moved map[string]string) e
 	node := migrationRoot(&file.doc)
 	last := len(c.Path) - 1
 	for _, segment := range c.Path[:last] {
-		if node = migrationStep(node, segment); node == nil {
+		var err error
+		node, err = file.editableStep(node, segment)
+		if err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
+		if node == nil {
 			return fmt.Errorf("%s was not found", where)
 		}
 	}
-	target := migrationStep(node, c.Path[last])
+	var target *yaml.Node
 	if c.Key {
 		target, _ = migrationMap(node, c.Path[last])
 		if target == nil {
 			// The host writer may have renamed the key already.
 			target, _ = migrationMap(node, c.New)
+		}
+	} else {
+		target, err = file.editableStep(node, c.Path[last])
+		if err != nil {
+			return fmt.Errorf("%s: %w", where, err)
 		}
 	}
 	if target != nil && target.Anchor != "" && target.Kind == yaml.ScalarNode && target.Value == c.Old {
@@ -50,6 +55,38 @@ func (m *migrationYAML) applyChange(c resolve.Change, moved map[string]string) e
 	changed, err := migrationReference(target, c.Old, c.New, where)
 	file.changed = file.changed || changed
 	return err
+}
+
+// editableStep creates a local override for an inherited field so an
+// edit cannot change other users of the same YAML mapping.
+func (file *migrationYAMLFile) editableStep(node *yaml.Node, segment string) (*yaml.Node, error) {
+	if node.Kind == yaml.AliasNode {
+		local, err := cloneMigrationYAML(node, map[*yaml.Node]bool{})
+		if err != nil {
+			return nil, err
+		}
+		*node = *local
+		file.changed = true
+	}
+	if v := migrationStep(node, segment); v != nil || node.Kind != yaml.MappingNode {
+		return v, nil
+	}
+	var effective map[string]yaml.Node
+	if err := node.Decode(&effective); err != nil {
+		return nil, err
+	}
+	inherited, ok := effective[segment]
+	if !ok {
+		return nil, nil
+	}
+	value, err := cloneMigrationYAML(&inherited, map[*yaml.Node]bool{})
+	if err != nil {
+		return nil, err
+	}
+	key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: segment}
+	node.Content = append(node.Content, key, value)
+	file.changed = true
+	return value, nil
 }
 
 // checkAnchoredRewrites refuses a file in which a rewritten reference was an
@@ -134,5 +171,6 @@ func migrationReference(node *yaml.Node, old, next, where string) (bool, error) 
 		}
 		node.Value = nextLocal
 	}
+	node.Tag = "!!str"
 	return true, nil
 }

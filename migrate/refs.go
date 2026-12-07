@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	yaml "gopkg.in/yaml.v3"
+
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -18,7 +20,7 @@ import (
 // reportServiceReferences finds literal old facts in authored service and
 // node files. These are review candidates: the same string may be a comment,
 // a historical example, or a hostname which intentionally stays unchanged.
-func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, processes []resolve.Process, changes []Rename, instances []Rename, routes []Rename, hostChanges []HostChange) error {
+func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode inventory.Node, processes []resolve.Process, changes []Rename, instances []Rename, routes []Rename, hostChanges []HostChange, typed []resolve.Change, moves migrationFileMoves) error {
 	terms := map[string]bool{oldID: true}
 	for _, change := range changes {
 		if change.From != change.To {
@@ -32,7 +34,7 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 		}
 	}
 	delete(terms, "")
-	matches, err := scanMigrationText(root, "services", terms)
+	matches, err := scanMigrationText(root, "services", terms, nil, nil)
 	if err != nil {
 		return fmt.Errorf("scanning service references: %w", err)
 	}
@@ -48,7 +50,7 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 	for _, change := range routes {
 		ids[change.From] = true
 	}
-	matches, err = scanMigrationText(root, "nodes", ids)
+	matches, err = scanMigrationText(root, "nodes", ids, typed, moves)
 	if err != nil {
 		return fmt.Errorf("scanning node references: %w", err)
 	}
@@ -84,7 +86,12 @@ func reportServiceReferences(rep *migrationReport, root, oldID string, oldNode i
 	return nil
 }
 
-func scanMigrationText(root, subtree string, terms map[string]bool) ([]migrationTextMatch, error) {
+func scanMigrationText(root, subtree string, terms map[string]bool, typed []resolve.Change, moves migrationFileMoves) ([]migrationTextMatch, error) {
+	byFile := map[string][]resolve.Change{}
+	for _, ref := range typed {
+		path := moves.source(ref.File)
+		byFile[path] = append(byFile[path], ref)
+	}
 	var matches []migrationTextMatch
 	err := filepath.WalkDir(filepath.Join(root, subtree), func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -104,15 +111,21 @@ func scanMigrationText(root, subtree string, terms map[string]bool) ([]migration
 		if err != nil {
 			return err
 		}
+		scalars, err := migrationReferenceScalars(data, byFile[filepath.ToSlash(rel)])
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
 		scanner := bufio.NewScanner(strings.NewReader(string(data)))
 		for line := 1; scanner.Scan(); line++ {
-			text := strings.TrimSpace(scanner.Text())
+			raw := scanner.Text()
+			text := strings.TrimSpace(raw)
+			review := maskReferenceScalars(raw, scalars[line])
 			kind := "配置/模板内容"
 			if strings.HasPrefix(text, "#") {
 				kind = "注释"
 			}
 			for _, term := range slices.Sorted(maps.Keys(terms)) {
-				if strings.Contains(text, term) {
+				if strings.Contains(review, term) {
 					matches = append(matches, migrationTextMatch{Path: filepath.ToSlash(rel), Line: line, Kind: kind, Term: term, Text: text})
 				}
 			}
@@ -129,6 +142,45 @@ func scanMigrationText(root, subtree string, terms map[string]bool) ([]migration
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
 	return matches, nil
+}
+
+// Read the positions of rewritten scalars from the same YAML paths the
+// writer uses. A line may also contain opaque values or a comment.
+func migrationReferenceScalars(data []byte, refs []resolve.Change) (map[int][]scalarChange, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	scalars := map[int][]scalarChange{}
+	for _, ref := range refs {
+		node := migrationRoot(&doc)
+		for _, part := range ref.Path[:len(ref.Path)-1] {
+			node = migrationStep(node, part)
+		}
+		last := ref.Path[len(ref.Path)-1]
+		var scalar *yaml.Node
+		if ref.Key {
+			scalar, _ = migrationMap(node, last)
+		} else {
+			scalar = migrationStep(node, last)
+		}
+		if scalar != nil && scalar.Kind == yaml.ScalarNode {
+			scalars[scalar.Line] = append(scalars[scalar.Line], scalarChange{column: scalar.Column, from: scalar.Value})
+		}
+	}
+	return scalars, nil
+}
+
+func maskReferenceScalars(line string, scalars []scalarChange) string {
+	for _, scalar := range scalars {
+		if offset, ok := scalarTextOffset(line, scalar); ok {
+			line = line[:offset] + strings.Repeat(" ", len(scalar.from)) + line[offset+len(scalar.from):]
+		}
+	}
+	return line
 }
 
 // migrationTypedLine reports a node-file line whose match is a typed field

@@ -332,7 +332,7 @@ func (m *migrationYAML) patchHosts(old, next *inventory.Root) error {
 // Alias expansion preserves each host's current values during scoped edits.
 func detachHostAliases(node *yaml.Node) error {
 	if node.Kind == yaml.AliasNode {
-		expanded, err := cloneHostYAML(node, map[*yaml.Node]bool{})
+		expanded, err := cloneMigrationYAML(node, map[*yaml.Node]bool{})
 		if err != nil {
 			return err
 		}
@@ -396,14 +396,14 @@ func flattenHostMerges(node *yaml.Node) error {
 	return nil
 }
 
-func cloneHostYAML(node *yaml.Node, active map[*yaml.Node]bool) (*yaml.Node, error) {
+func cloneMigrationYAML(node *yaml.Node, active map[*yaml.Node]bool) (*yaml.Node, error) {
 	if node == nil || active[node] {
-		return nil, errors.New("invalid or cyclic host YAML alias")
+		return nil, errors.New("invalid or cyclic YAML alias")
 	}
 	active[node] = true
 	defer delete(active, node)
 	if node.Kind == yaml.AliasNode {
-		copy, err := cloneHostYAML(node.Alias, active)
+		copy, err := cloneMigrationYAML(node.Alias, active)
 		if err != nil {
 			return nil, err
 		}
@@ -423,7 +423,7 @@ func cloneHostYAML(node *yaml.Node, active map[*yaml.Node]bool) (*yaml.Node, err
 	copy.Anchor, copy.Alias = "", nil
 	copy.Content = nil
 	for _, child := range node.Content {
-		next, err := cloneHostYAML(child, active)
+		next, err := cloneMigrationYAML(child, active)
 		if err != nil {
 			return nil, err
 		}
@@ -631,15 +631,31 @@ func migrationScopeNode(routes *yaml.Node, scope string) *yaml.Node {
 	return v
 }
 
-func buildMigrationEdits(root string, before, after engine.Loaded, changes []resolve.Change, routes []Rename) ([]migrationEdit, error) {
-	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
+type migrationFileMoves map[string]string
+
+func migrationNodeFileMoves(before, after *inventory.Root) migrationFileMoves {
 	// A node whose file is named after it moves with a rename.
-	afterPath := map[string]string{}
-	for i, n := range before.Inv.Nodes {
-		if i < len(after.Inv.Nodes) && after.Inv.Nodes[i].Path != n.Path {
-			afterPath[n.Path] = after.Inv.Nodes[i].Path
+	afterPath := migrationFileMoves{}
+	for i, n := range before.Nodes {
+		if i < len(after.Nodes) && after.Nodes[i].Path != n.Path {
+			afterPath[n.Path] = after.Nodes[i].Path
 		}
 	}
+	return afterPath
+}
+
+func (moved migrationFileMoves) source(path string) string {
+	for from, to := range moved {
+		if to == path {
+			return from
+		}
+	}
+	return path
+}
+
+func buildMigrationEdits(root string, before, after engine.Loaded, changes []resolve.Change, routes []Rename) ([]migrationEdit, error) {
+	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
+	afterPath := migrationNodeFileMoves(before.Inv, after.Inv)
 	// References first, while every key on their paths is as written. The
 	// host writer flattens merged hosts, so references in hosts.yaml follow
 	// it, finding the values it already wrote.

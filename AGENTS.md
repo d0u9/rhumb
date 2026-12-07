@@ -85,6 +85,9 @@ named where one exists; a missing guard is not permission.
   `validate` reads occurrences through it and resolves each target kind in
   one table, `validate/references.go`; `validate/references_test.go`
   requires every target kind to be resolved there or by one named stage.
+  `Graph.ContainerRouter` supplies the resolved local instance and fixed
+  address for a container network. `Graph.ContainerRouterProblems` supplies
+  its reference failures to validation.
 - `derive` computes graph facts from a resolved inventory and its
   manifests: edges, addresses, access, principals, names, dials.
   `Entrances` owns published names and where they receive connections.

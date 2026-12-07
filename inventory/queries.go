@@ -30,7 +30,11 @@ func (r *Root) UserNames() iter.Seq[string] { return maps.Keys(r.Users) }
 // NetworkNames lists networks in preference order.
 func (r *Root) NetworkNames() iter.Seq[string] { return slices.Values(r.Networks) }
 
-func (r *Root) Network(name string) Network { return r.NetworkInfo[name] }
+func (r *Root) Network(name string) Network {
+	network := r.NetworkInfo[name]
+	network.Name = name
+	return network
+}
 
 // UsableNodes lists parsed nodes whose optional host can be found.
 func (r *Root) UsableNodes() []Node {
