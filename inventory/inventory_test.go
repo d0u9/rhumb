@@ -676,3 +676,18 @@ func TestLoad_BrokenContainerKeepsInstanceDirectory(t *testing.T) {
 		}
 	}
 }
+
+// A directory named after a user groups the file and nothing more: the
+// owner is only ever what the file writes.
+func TestLoad_GroupNeverSuppliesOwner(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, NodesDir, "dana", "phone.yaml"), "id: phone\n")
+	writeFile(t, filepath.Join(root, UsersFilename), "users:\n  dana:\n    access: []\n")
+	got, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if n := got.Nodes[0]; n.Group != "dana" || n.Owner != "" {
+		t.Fatalf("node = group %q owner %q, want group dana and no owner", n.Group, n.Owner)
+	}
+}

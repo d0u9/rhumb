@@ -221,10 +221,9 @@ nodes/
 └── dana/phone.yaml
 ```
 
-The directory is the **group**. A group naming a user in `users.yaml` is that
-person's devices, and fills `owner` for every file in it, so the owner is not
-repeated in each one. A group naming no user is whoever the machines belong to
-— a provider, a household, a company — and rhumb reads nothing further into it.
+The directory is the **group**: it sorts files, and rhumb reads nothing
+further into it. A group named after a user does not make that user the owner;
+a device names its `owner` in its own file.
 Only one level is read: a directory is a group, never a path. A file written
 straight into `nodes/` has no group, which is a group of one rather than a
 special case.
@@ -359,12 +358,12 @@ hosts:
 
 # nodes/<group>/dana-macbook.yaml
 id: dana-macbook
+owner: dana
 host: dana-macbook
 ```
 
-`owner` is the group, so it is not written. A node kept somewhere else may name
-one anyway, and an `owner` written wins over the directory. A node that hosts
-services has no owner either way.
+`owner` is always written; the directory never supplies it. A node that hosts
+services has none.
 
 `credential` names which of its owner's credentials this device authenticates
 with, and defaults to `default` — see [Users](#users). Two devices naming the
@@ -1570,12 +1569,14 @@ the person, and a device names which one it uses:
 ```yaml
 # nodes/dana/phone.yaml
 id: dana-phone
+owner: dana
 # credential: default, so it is not written
 ```
 
 ```yaml
 # nodes/dana/work-laptop.yaml
 id: dana-work-laptop
+owner: dana
 credential: work
 ```
 
@@ -1606,6 +1607,7 @@ themselves, onto whatever machine is at hand:
 ```yaml
 # nodes/dana/mbp.yaml
 id: mbp
+owner: dana
 credential: mbp
 ```
 

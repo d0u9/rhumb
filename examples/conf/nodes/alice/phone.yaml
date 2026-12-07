@@ -6,5 +6,6 @@
 # so it takes the link and not the JSON configuration.
 
 id: phone
+owner: alice
 
 export: link

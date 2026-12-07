@@ -499,10 +499,8 @@ type Node struct {
 	// Group is the directory this node's file sits in under nodes/, and is
 	// not written in the file: nodes/dana/phone.yaml is grouped under
 	// "dana", nodes/cloud/sea1.yaml under "cloud". A file
-	// directly in nodes/ has none. A group naming a user in users.yaml is
-	// that user's devices, and fills Owner for every node in it; a group
-	// naming no user is whoever the machines belong to — a provider, a
-	// household, a company — and rhumb reads nothing more into it.
+	// directly in nodes/ has none. A group only sorts files: rhumb reads
+	// nothing more into it, and never an owner — Owner is always written.
 	Group string `yaml:"-"`
 	// Networks says where others can reach this node: network name to
 	// address. It is computed from Host, never authored here.
@@ -805,18 +803,6 @@ func Load(root string) (*Root, error) {
 	}
 	rt.Users, rt.Sets = users, sets
 	expandSets(rt)
-
-	// A group naming a user is that user's devices, so the owner is the
-	// directory and does not have to be repeated in every file in it. An
-	// `owner` written anyway wins, for a device kept somewhere else.
-	for i, n := range rt.Nodes {
-		if n.Owner != "" || n.Group == "" {
-			continue
-		}
-		if _, ok := rt.Users[n.Group]; ok {
-			rt.Nodes[i].Owner = n.Group
-		}
-	}
 
 	routes, brokenRoutes, err := loadRoutes(root)
 	if err != nil {

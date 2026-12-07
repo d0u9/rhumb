@@ -8,6 +8,7 @@
 # `default`, and two devices naming the same one share a password.
 
 id: laptop
+owner: alice
 
 # This laptop keeps a credential of its own rather than sharing the default:
 # losing it revokes this one value, and the other devices are untouched.
