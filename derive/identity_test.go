@@ -69,13 +69,7 @@ func TestCallerIdentityRouteToOwnSite(t *testing.T) {
 		{"", "", true},
 	} {
 		inv := l.Inv.Clone()
-		inst, _, ok := resolve.Resolve(inv).Instance("host-b/proxy-01", resolve.SkipBroken)
-		if !ok {
-			t.Fatal("fixture has no proxy")
-		}
-		port := inst.Ports["https"]
-		port.Published, port.Names = "home.example.com", []string{"home.example.com"}
-		inst.Ports["https"] = port
+		publishOwnSite(t, inv, "host-b/proxy-01", "https", "home.example.com")
 		inv.Routes["home"] = inventory.Route{Hops: []string{"host-b/proxy-01:https"}, Name: tc.name}
 		alice := inv.Users["alice"]
 		if tc.access != "" {
@@ -90,4 +84,20 @@ func TestCallerIdentityRouteToOwnSite(t *testing.T) {
 			t.Errorf("name %q access %q: error = %v, want error %t", tc.name, tc.access, model.RouteIdentityError("home"), tc.wantErr)
 		}
 	}
+}
+
+// publishOwnSite gives an instance's port one name it answers to itself.
+func publishOwnSite(t *testing.T, inv *inventory.Root, id, port, name string) {
+	t.Helper()
+	for i := range inv.Nodes {
+		for j := range inv.Nodes[i].Instances {
+			if inst := &inv.Nodes[i].Instances[j]; inst.ID == id {
+				p := inst.Ports[port]
+				p.Published, p.Names = name, []string{name}
+				inst.Ports[port] = p
+				return
+			}
+		}
+	}
+	t.Fatalf("no instance %q", id)
 }

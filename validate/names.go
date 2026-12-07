@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -22,13 +22,11 @@ func ruleNamedDispatch(c *checkContext) {
 			if name == "" {
 				c.add("instance %q reaches %s:%s in route %q, which declares no published name to tell it apart from the other downstreams",
 					id, d.hop.Instance, d.hop.Port, d.route)
-			}
-			if name == "" {
 				continue
 			}
 			names := append([]string{name}, c.model.RouteDispatchAliases(d.route, resolve.Hop{Instance: id, Port: d.entry}, d.hop)...)
 			for _, dispatch := range names {
-				key := [2]string{d.entry, strings.ToLower(strings.TrimSuffix(dispatch, "."))}
+				key := [2]string{d.entry, inventory.CanonicalName(dispatch)}
 				for _, previous := range byName[key] {
 					if previous.hop != d.hop && c.model.RouteScopesOverlap(previous.route, d.route) {
 						c.add("instance %q port %q dispatches %q to different successors in routes %q and %q with overlapping ingress scopes",

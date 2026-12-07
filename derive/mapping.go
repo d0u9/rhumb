@@ -165,7 +165,8 @@ func outsideAddresses(inv *inventory.Root, inst inventory.Program, node inventor
 	// loopback, and a container network this instance joins on
 	// nothing: its clients are on that bridge, behind a router
 	// there, and never reach the host. Otherwise every network this
-	// node answers on.
+	// node answers on. A top-level route among them still needs a host
+	// address: with none on any network, the port publishes everywhere.
 	outside := 0
 	hostAddresses := 0
 	if scopes[node.ID] {

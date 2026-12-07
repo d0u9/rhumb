@@ -59,6 +59,7 @@ func (g *Graph) resolveRouteSelections(problems []diag.Problem) []diag.Problem {
 	return problems
 }
 
+// RouteName is the entrance name a route selects, empty when it selects none.
 func (g *Graph) RouteName(route string) string { return g.routes[route].name }
 
 // RouteEndsAtOwnName reports a route whose entry is its last hop and whose

@@ -80,7 +80,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 					at, _ := g.Node(entry.Node, resolve.SkipBroken)
 					for network, addr := range at.Networks {
 						// The canonical domain endpoint is already maintained externally.
-						if inventory.ValidDNSName(addr) && canonicalName(name) == canonicalName(addr) {
+						if inventory.ValidDNSName(addr) && inventory.CanonicalName(name) == inventory.CanonicalName(addr) {
 							continue
 						}
 						record := Name{Name: name, Source: inst.ID + ":" + port}
@@ -90,7 +90,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 						for device, refs := range h.Names {
 							for _, ref := range refs {
 								if ref.Endpoint == network || (ref.Endpoint == "" && endpoint.From != nil && ref.Interface == endpoint.From.Interface && ref.Address == endpoint.From.Address) {
-									matches = append(matches, canonicalName(device))
+									matches = append(matches, inventory.CanonicalName(device))
 									break
 								}
 							}
@@ -155,9 +155,7 @@ func (m *Model) containerNames(nodeID string) (map[string][]Name, []string) {
 			address := answering.Containers[network]
 			for _, name := range m.RouteDNSNames(route) {
 				if record, ok := addressName(name, address, entry.Instance+":"+entry.Port); ok {
-					if previous, present := tables.byKey[network][canonicalName(name)]; !present || previous.Value != record.Value {
-						tables.add(network, record)
-					}
+					tables.addOnce(network, record)
 				}
 			}
 		}
@@ -184,16 +182,16 @@ func (t *nameTables) addPublished(key string, n Name) {
 	if t.publishedSeen == nil {
 		t.publishedSeen = map[[3]string]bool{}
 	}
-	declaration := [3]string{key, canonicalName(n.Name), n.Source}
+	declaration := [3]string{key, inventory.CanonicalName(n.Name), n.Source}
 	if t.publishedSeen[declaration] {
 		t.conflicts = append(t.conflicts, fmt.Sprintf("on %s %q, duplicate name %q at %s", t.kind, key, n.Name, n.Source))
 		return
 	}
 	t.publishedSeen[declaration] = true
-	prev, exists := t.byKey[key][canonicalName(n.Name)]
+	prev, exists := t.byKey[key][inventory.CanonicalName(n.Name)]
 	value := n.Value
 	if n.Type == "CNAME" {
-		value = canonicalName(value)
+		value = inventory.CanonicalName(value)
 	}
 	if exists && prev.Type == n.Type && prev.Value == value {
 		if n.Source < prev.Source {
@@ -205,14 +203,23 @@ func (t *nameTables) addPublished(key string, n Name) {
 	t.add(key, n)
 }
 
+// addOnce adds n unless the table already holds the same record: several
+// routes entering one port on one network each produce it.
+func (t *nameTables) addOnce(key string, n Name) {
+	if prev, ok := t.byKey[key][inventory.CanonicalName(n.Name)]; ok && prev.Type == n.Type && prev.Value == n.Value {
+		return
+	}
+	t.add(key, n)
+}
+
 func (t *nameTables) add(key string, n Name) {
-	n.Name = canonicalName(n.Name)
+	n.Name = inventory.CanonicalName(n.Name)
 	if !inventory.ValidDNSName(n.Name) {
 		t.conflicts = append(t.conflicts, fmt.Sprintf("%s: invalid DNS name %q", n.Source, n.Name))
 		return
 	}
 	if n.Type == "CNAME" {
-		n.Value = canonicalName(n.Value)
+		n.Value = inventory.CanonicalName(n.Value)
 	}
 	table := t.byKey[key]
 	if table == nil {

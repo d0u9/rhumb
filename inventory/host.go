@@ -202,6 +202,10 @@ func validEndpointLiteral(value string) bool {
 }
 
 // ValidDNSName accepts an ASCII DNS host name, with an optional final dot.
+// CanonicalName is the form two spellings of one DNS name share: lower
+// case, without a trailing dot.
+func CanonicalName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
+
 func ValidDNSName(value string) bool {
 	if _, err := netip.ParseAddr(value); err == nil {
 		return false

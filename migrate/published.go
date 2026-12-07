@@ -9,7 +9,7 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-type PublishedChange struct{ Instance, Port, To, From string }
+type PublishedChange struct{ Instance, Port, From, To string }
 
 func (c PublishedChange) key() string { return c.Instance + ":" + c.Port }
 

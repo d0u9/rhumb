@@ -5,15 +5,12 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
 )
 
 // MaxCNAMEHops bounds each resolution, including service and device aliases.
 const MaxCNAMEHops = 8
-
-func canonicalName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
 
 func addressName(name, address, source string) (Name, bool) {
 	ip, err := netip.ParseAddr(address)
@@ -62,8 +59,8 @@ func (t *nameTables) addAliases(input map[string]string) {
 	aliases := map[string]string{}
 	sources := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(input)) {
-		target := canonicalName(input[name])
-		key := canonicalName(name)
+		target := inventory.CanonicalName(input[name])
+		key := inventory.CanonicalName(name)
 		source := inventory.NamesFilename + ": names." + name
 		if !inventory.ValidDNSName(key) || !inventory.ValidDNSName(target) {
 			t.conflicts = append(t.conflicts, source+": alias and target must be DNS names")
@@ -126,7 +123,7 @@ func resolveNames(records []Name, flatten bool) ([]Name, []string) {
 	table := map[string]Name{}
 	var issues []string
 	for _, n := range records {
-		n.Name = canonicalName(n.Name)
+		n.Name = inventory.CanonicalName(n.Name)
 		if !inventory.ValidDNSName(n.Name) {
 			issues = append(issues, fmt.Sprintf("%s: invalid DNS name %q", n.Source, n.Name))
 		}
@@ -155,7 +152,7 @@ func resolveNames(records []Name, flatten bool) ([]Name, []string) {
 				break
 			}
 			hops++
-			target := canonicalName(at.Value)
+			target := inventory.CanonicalName(at.Value)
 			next, ok := table[target]
 			if !ok {
 				if at.External {

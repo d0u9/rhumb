@@ -222,8 +222,8 @@ func TestMigrationRefusesMalformedPublishedAndHostEdits(t *testing.T) {
 		o    migrate.Options
 		want string
 	}{
-		"published twice": {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "a.example.com", ""}, {"node-1/app", "web", "b.example.com", ""}}}, `published: port "node-1/app:web" given more than once`},
-		"published path":  {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "a.example.com/x", ""}}}, "published:"},
+		"published twice": {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "", "a.example.com"}, {"node-1/app", "web", "", "b.example.com"}}}, `published: port "node-1/app:web" given more than once`},
+		"published path":  {migrate.Options{Published: []migrate.PublishedChange{{"node-1/app", "web", "", "a.example.com/x"}}}, "published:"},
 		"host fields":     {migrate.Options{Hosts: []migrate.HostChange{{Kind: "mac", Interface: "lan", Address: "primary", From: "a", To: "b"}}}, "names the wrong fields"},
 		"host kind":       {migrate.Options{Hosts: []migrate.HostChange{{Kind: "gateway", Network: "lan", From: "a", To: "b"}}}, `unknown host edit kind "gateway"`},
 		"host twice": {migrate.Options{Hosts: []migrate.HostChange{
