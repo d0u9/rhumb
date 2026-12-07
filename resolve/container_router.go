@@ -66,13 +66,6 @@ func (g *Graph) resolveContainerRouter(r Ref) (ContainerRouter, error) {
 	}
 	inst, node, ok := g.Instance(inventory.QualifiedID(r.Scope, r.Value), SkipBroken)
 	if !ok {
-		// Direct inventory callers can supply an ID without qualifying it.
-		inst, node, ok = g.Instance(r.Value, SkipBroken)
-	}
-	if !ok || node.ID != r.Scope {
-		if ok || g.routerNameElsewhere(r.Scope, r.Value) {
-			return ContainerRouter{}, fmt.Errorf("names an instance on another node, not on %q", r.Scope)
-		}
 		return ContainerRouter{}, fmt.Errorf("names no instance on node %q", r.Scope)
 	}
 	address, joined := inst.Containers[r.key]
@@ -82,23 +75,12 @@ func (g *Graph) resolveContainerRouter(r Ref) (ContainerRouter, error) {
 	if address == "" {
 		return ContainerRouter{}, errors.New("must have a fixed address on this container network")
 	}
-	network, ok := g.Node(r.Scope, SkipBroken)
-	if ok {
-		i := slices.IndexFunc(network.Containers, func(c inventory.ContainerNetwork) bool { return c.Name == r.key })
-		if i >= 0 && network.Containers[i].FixedAddress(address).Usable() {
-			return ContainerRouter{ID: inventory.LocalName(inst.ID), Address: address}, nil
-		}
+	// The router is on r.Scope, and r.key is one of that node's networks.
+	i := slices.IndexFunc(node.Containers, func(c inventory.ContainerNetwork) bool { return c.Name == r.key })
+	if !node.Containers[i].FixedAddress(address).Usable() {
+		return ContainerRouter{}, errors.New("must hold a valid fixed address inside this container network's subnet")
 	}
-	return ContainerRouter{}, errors.New("must hold a valid fixed address inside this container network's subnet")
-}
-
-func (g *Graph) routerNameElsewhere(node, name string) bool {
-	for id, entry := range g.instances {
-		if ref := entry.healthy; ref.value != nil && ref.node.ID != node && inventory.LocalName(id) == name {
-			return true
-		}
-	}
-	return false
+	return ContainerRouter{ID: r.Value, Address: address}, nil
 }
 
 // ContainerRouter reports the resolved router of network on node, when set.

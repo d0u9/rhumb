@@ -61,7 +61,7 @@ func TestContainerRouterInNodeContext(t *testing.T) {
 func TestContainerRouterValidation(t *testing.T) {
 	for _, tc := range []struct{ name, old, next, want string }{
 		{"unknown", "router: router-01", "router: missing", `router "missing" names no instance on node "node-a"`},
-		{"another node", "router: router-01", "router: remote-router", `router "remote-router" names an instance on another node`},
+		{"another node", "router: router-01", "router: remote-router", `router "remote-router" names no instance on node "node-a"`},
 		{"qualified reference", "router: router-01", "router: node-b/remote-router", `router "node-b/remote-router" must use an instance id local to node "node-a"`},
 		{"not joined", "{edge: 10.0.5.10}", "{other: 10.0.6.10}", `router "router-01" does not join this container network`},
 		{"dynamic address", "{edge: 10.0.5.10}", "{edge: null}", `router "router-01" must have a fixed address`},

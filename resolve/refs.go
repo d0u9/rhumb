@@ -56,8 +56,10 @@ type Ref struct {
 	// Scope is the namespace a local Value is unique in: the node a process
 	// or container network belongs to, the user a credential belongs to,
 	// the host an interface belongs to. Empty for a value unique on its own.
-	Scope        string
-	set          func(string)
+	Scope string
+	set   func(string)
+	// ownerID is the object holding the reference; key names the entry of
+	// that owner it sits in: a dial's name, a container network's name.
 	ownerID, key string
 }
 

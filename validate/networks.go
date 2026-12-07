@@ -106,7 +106,7 @@ func checkContainerMembership(c *checkContext) {
 			if node.HasProcess(inst.Process) {
 				owner = inventory.QualifiedID(instanceNode.ID, inst.Process)
 			}
-			key := [3]string{instanceNode.ID, name, fixed.IP.Unmap().String()}
+			key := [3]string{instanceNode.ID, name, canonicalAddress(address)}
 			owners := held[key]
 			if slices.Contains(owners, owner) {
 				continue
