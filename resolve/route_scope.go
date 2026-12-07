@@ -9,17 +9,6 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
-// RouteScopes returns the route's ingress scopes in declaration order. The
-// empty scope means a top-level route.
-func (g *Graph) RouteScopes(route string) []string {
-	scopes := g.routes[route].scopes
-	out := make([]string, 0, len(scopes))
-	for _, scope := range scopes {
-		out = append(out, scope.Name)
-	}
-	return out
-}
-
 func (g *Graph) resolveRouteSelections(problems []diag.Problem) []diag.Problem {
 	names := make(map[string][]string, len(g.routes))
 	References(g.inv, "Route.Scope", func(r Ref) {
@@ -98,6 +87,18 @@ type Scope struct {
 	Kind    ScopeKind
 }
 
+// RoutePrimaryScope is the scope a route is written under: where its
+// clients, and any credential opening it, come from. Scopes under also add
+// ways in and nothing else.
+func (g *Graph) RoutePrimaryScope(route string) Scope {
+	if scopes := g.routes[route].scopes; len(scopes) > 0 {
+		return scopes[0]
+	}
+	return Scope{Kind: Unscoped}
+}
+
+// RouteSourceScopes is every scope of a route, the primary first, then each
+// one under also in the order written.
 func (g *Graph) RouteSourceScopes(route string) []Scope {
 	out := slices.Clone(g.routes[route].scopes)
 	for i := range out {

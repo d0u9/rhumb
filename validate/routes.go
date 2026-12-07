@@ -39,18 +39,12 @@ func ruleAccessSets(c *checkContext) {
 
 func ruleRouteScopes(c *checkContext) {
 	networks := c.scopeNetworks()
-	// Only the primary scope says where a route's clients come from. A
-	// container network under also opens one more way in; a credential
-	// still arrives through the primary scope.
-	containers := map[string]bool{}
 	for _, name := range c.routeNames {
-		for i, scope := range c.g.RouteSourceScopes(name) {
-			if c.checkScopeEntry(name, scope) && i == 0 {
-				containers[name] = true
-			}
+		for _, scope := range c.g.RouteSourceScopes(name) {
+			c.checkScopeEntry(name, scope)
 		}
 	}
-	c.checkScopeCredentials(networks, containers)
+	c.checkScopeCredentials(networks)
 	c.checkScopeAllowLists()
 }
 
@@ -75,19 +69,19 @@ func (c *checkContext) scopeNetworks() map[string]bool {
 	return networkNames
 }
 
-func (c *checkContext) checkScopeEntry(name string, source resolve.Scope) bool {
+func (c *checkContext) checkScopeEntry(name string, source resolve.Scope) {
 	r := c.inv.Routes[name]
 	scope := source.Name
 	if scope == "" || len(r.Hops) == 0 {
-		return false
+		return
 	}
 	entry, entryIndex := c.g.Entry(name)
 	if entry.Instance == "" {
-		return false
+		return
 	}
 	program, entryNode, ok := c.g.Program(entry.Instance, resolve.SkipBroken)
 	if !ok {
-		return false
+		return
 	}
 	switch source.Kind {
 	case resolve.NetworkScope:
@@ -105,19 +99,19 @@ func (c *checkContext) checkScopeEntry(name string, source resolve.Scope) bool {
 			c.add("route %q is scoped to container network %q, and its entry %s does not join it",
 				name, scope, r.Hops[entryIndex])
 		}
-		return true
 	default:
 		c.add("route %q is scoped to %q, which is neither a network, a node, nor a container network of node %q", name, scope, entryNode.ID)
 	}
-	return false
 }
 
-func (c *checkContext) checkScopeCredentials(networkNames, containerScope map[string]bool) {
+// checkScopeCredentials reads only a route's primary scope: a credential
+// arrives through it, and also adds no way in a credential must reach.
+func (c *checkContext) checkScopeCredentials(networkNames map[string]bool) {
 	for _, key := range c.userKeys {
 		user := c.inv.Users[key]
 		for _, credential := range user.CredentialNames() {
 			for _, name := range c.routeNames {
-				if containerScope[name] && user.OpensRoute(credential, name) {
+				if c.g.RoutePrimaryScope(name).Kind == resolve.ContainerScope && user.OpensRoute(credential, name) {
 					c.add("user %q: credential %q opens route %q, scoped to a container network, which no credential reaches",
 						key, credential, name)
 				}
@@ -128,27 +122,33 @@ func (c *checkContext) checkScopeCredentials(networkNames, containerScope map[st
 		user := c.inv.Users[key]
 		for _, credential := range user.CredentialNames() {
 			for _, name := range c.routeNames {
-				for _, scope := range c.g.RouteScopes(name) {
-					if scope == "" || !networkNames[scope] || scope == c.inv.Universal || !user.OpensRoute(credential, name) {
-						continue
-					}
-					reached := slices.Contains(user.Credentials[credential].Reaches, scope)
-					for _, id := range c.nodeIDsInOrder {
-						n := c.nodeByID[id]
-						if n.Owner != key || n.CredentialOr() != credential {
-							continue
-						}
-						if _, on := n.Networks[scope]; on || slices.Contains(n.Reaches, scope) {
-							reached = true
-						}
-					}
-					if !reached {
-						c.add("user %q: credential %q opens route %q, scoped to network %q, and neither it nor a device carrying it reaches %q: add it to `reaches`",
-							key, credential, name, scope, scope)
-					}
-				}
+				c.checkCredentialReaches(key, credential, name, networkNames)
 			}
 		}
+	}
+}
+
+// checkCredentialReaches reports a credential opening a route whose primary
+// scope is a network that neither it nor a device carrying it reaches.
+func (c *checkContext) checkCredentialReaches(key, credential, route string, networkNames map[string]bool) {
+	user := c.inv.Users[key]
+	scope := c.g.RoutePrimaryScope(route).Name
+	if scope == "" || !networkNames[scope] || scope == c.inv.Universal || !user.OpensRoute(credential, route) {
+		return
+	}
+	reached := slices.Contains(user.Credentials[credential].Reaches, scope)
+	for _, id := range c.nodeIDsInOrder {
+		n := c.nodeByID[id]
+		if n.Owner != key || n.CredentialOr() != credential {
+			continue
+		}
+		if _, on := n.Networks[scope]; on || slices.Contains(n.Reaches, scope) {
+			reached = true
+		}
+	}
+	if !reached {
+		c.add("user %q: credential %q opens route %q, scoped to network %q, and neither it nor a device carrying it reaches %q: add it to `reaches`",
+			key, credential, route, scope, scope)
 	}
 }
 

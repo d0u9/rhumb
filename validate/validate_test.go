@@ -1181,6 +1181,19 @@ func TestValidate_CredentialOpeningARouteAlsoOnAContainerNetwork(t *testing.T) {
 	}
 }
 
+// A network under also adds a way in; a credential opening the route need
+// not reach it.
+func TestValidate_CredentialNeedNotReachANetworkUnderAlso(t *testing.T) {
+	inv := validInventory()
+	inv.Routes["internet/web"] = inventory.Route{Hops: []string{"ss-srv:alt"}, Scope: "internet", Also: []string{"home"}}
+	inv.Users["dana"] = inventory.User{Username: "dana", Access: []string{"sea", "internet/web"}}
+	manifests := validManifests()
+	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+	if containsSubstring(got, "add it to `reaches`") {
+		t.Fatalf("Validate = %v, want no reaches issue for a scope under also", messages(got))
+	}
+}
+
 func TestValidate_ContainerNetworkNamedLikeANetwork(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Containers = []inventory.ContainerNetwork{{Name: "home", Subnet: "172.29.250.0/24"}}

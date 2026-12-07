@@ -8,6 +8,7 @@ import (
 	"github.com/d0u9/rhumb/cli"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestMigrateRouteScopeAndPublishedReferences(t *testing.T) {
@@ -29,10 +30,10 @@ func TestMigrateRouteScopeAndPublishedReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.Resolved.RouteScopes("site"); !slices.Equal(got, []string{"", "private", "bridge"}) {
+	if got := scopeNames(loaded.Resolved.RouteSourceScopes("site")); !slices.Equal(got, []string{"", "private", "bridge"}) {
 		t.Fatalf("scopes after reload = %v", got)
 	}
-	if got := loaded.Resolved.RouteScopes("private/house"); !slices.Equal(got, []string{"private"}) {
+	if got := scopeNames(loaded.Resolved.RouteSourceScopes("private/house")); !slices.Equal(got, []string{"private"}) {
 		t.Fatalf("primary scope after reload = %v", got)
 	}
 	if got := loaded.Resolved.RouteName("private/house"); got != "renamed.example.test" {
@@ -41,4 +42,12 @@ func TestMigrateRouteScopeAndPublishedReferences(t *testing.T) {
 	if err := engine.RefuseInvalid(loaded); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func scopeNames(scopes []resolve.Scope) []string {
+	var names []string
+	for _, scope := range scopes {
+		names = append(names, scope.Name)
+	}
+	return names
 }

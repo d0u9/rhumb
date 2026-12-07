@@ -248,8 +248,8 @@ func entranceScopes(g *resolve.Graph, instance, port string) (map[string]bool, b
 	for name := range g.Inventory().Routes {
 		entry, _ := g.Entry(name)
 		if entry == want {
-			for _, scope := range g.RouteScopes(name) {
-				scopes[scope] = true
+			for _, scope := range g.RouteSourceScopes(name) {
+				scopes[scope.Name] = true
 			}
 		}
 	}
