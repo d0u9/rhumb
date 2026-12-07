@@ -6,6 +6,7 @@ package migrate
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -36,6 +37,19 @@ func (o Options) nodeRenames() map[string]string {
 		return nil
 	}
 	return map[string]string{o.Node.From: o.Node.To}
+}
+
+// scopeRenames is every route scope the plan renames: the node, and each
+// network or container network that changes name.
+func (o Options) scopeRenames() map[string]string {
+	out := map[string]string{}
+	maps.Copy(out, o.nodeRenames())
+	for _, change := range o.Networks {
+		if change.From != change.To {
+			out[change.From] = change.To
+		}
+	}
+	return out
 }
 
 // normalizeRenames validates the set after applying an optional target transformation.

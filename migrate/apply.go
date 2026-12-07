@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -500,11 +499,7 @@ func instanceChangesApplied(l engine.Loaded, node inventory.Node, instances []Re
 }
 
 func routeChangesApplied(l engine.Loaded, o Options) bool {
-	scopeRenames := map[string]string{}
-	maps.Copy(scopeRenames, o.nodeRenames())
-	for _, change := range o.Networks {
-		scopeRenames[change.From] = change.To
-	}
+	scopeRenames := o.scopeRenames()
 	for _, change := range o.Routes {
 		if _, old := l.Inv.Routes[change.From]; old {
 			return false
