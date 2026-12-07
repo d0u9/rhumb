@@ -42,71 +42,71 @@ func TestLoadNamesOptionalAndStrict(t *testing.T) {
 	}
 }
 
-func TestLoadHostNamesRejectMalformedReferences(t *testing.T) {
-	for _, refs := range []string{"[null]", "[{interface: en, address: home-v4, unknown: true}]", "{interface: en, address: home-v4}", "[en]"} {
-		t.Run(refs, func(t *testing.T) {
-			root := t.TempDir()
-			writeFile(t, filepath.Join(root, HostsFilename), "hosts:\n  host-a:\n    names:\n      host-a.dev.example.com: "+refs+"\n")
-			got, err := Load(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if parseProblem(got, HostsFilename) == "" {
-				t.Fatal("expected malformed host references to report a hosts.yaml problem")
-			}
-		})
+// A removed field is refused: names are computed, never written.
+func TestLoadHostNamesFieldIsRefused(t *testing.T) {
+	for _, doc := range []string{
+		"hosts:\n  host-a:\n    names: {}\n",
+		"hosts:\n  host-a:\n    interfaces:\n      en:\n        addresses:\n          v4: {network: home, ip: 10.0.0.10, names: [x.example.test]}\n",
+	} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, HostsFilename), doc)
+		got, err := Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parseProblem(got, HostsFilename) == "" {
+			t.Fatalf("no problem for %q", doc)
+		}
 	}
 }
 
-func TestLoadHostNamesTwoNetworksRoundTrip(t *testing.T) {
+// naming.yaml, hosts and devices load, and Attached sees hosts and
+// devices alike: a device's alias is its key and its zone the device zone.
+func TestLoadNamingAndAttached(t *testing.T) {
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, NamingFilename), "domain: example.com\nzones: [dev, idev]\ndevice_zone: idev\ninterfaces: [en10g, en]\n")
 	writeFile(t, filepath.Join(root, HostsFilename), `hosts:
   host-a:
-    names:
-      host-a.dev.example.com:
-        - {interface: en, address: home-v4}
-        - {interface: en2, address: lab-v4}
+    alias: alpha
+    zone: dev
+    primary: en10g
+    interfaces:
+      en10g:
+        mac: "02:00:00:00:00:01"
+        addresses:
+          lan-v4: {network: lan, ip: 192.0.2.10, dhcp_reservation: true}
+devices:
+  switch-1:
+    primary: en
     interfaces:
       en:
+        mac: "02:00:00:00:00:AA"
         addresses:
-          home-v4: {network: home, ip: 10.0.0.10, names: [host-a-en.dev.example.com]}
-      en2:
-        addresses:
-          lab-v4: {network: lab, ip: 10.1.0.10, names: [host-a-en2.dev.example.com]}
+          lan-v4: {network: lan, ip: 192.0.2.20}
 `)
 	got, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || parseProblem(got, HostsFilename) != "" || parseProblem(got, NamingFilename) != "" {
+		t.Fatal(err, parseProblem(got, HostsFilename), parseProblem(got, NamingFilename))
 	}
-	if parseProblem(got, HostsFilename) != "" {
-		t.Fatal(parseProblem(got, HostsFilename))
+	if got.Naming.DeviceZone != "idev" || got.Naming.Domain != "example.com" {
+		t.Fatalf("naming = %+v", got.Naming)
 	}
-	want := []NameRef{{Interface: "en", Address: "home-v4"}, {Interface: "en2", Address: "lab-v4"}}
-	if !reflect.DeepEqual(got.Hosts["host-a"].Names["host-a.dev.example.com"], want) {
-		t.Fatalf("Names = %#v", got.Hosts["host-a"].Names)
+	all := got.Attached()
+	if len(all) != 2 || all[0].Alias != "alpha" || all[0].Zone != "dev" || all[0].Primary != "en10g" ||
+		all[1].Alias != "switch-1" || all[1].Zone != "idev" || all[1].Source != "hosts.yaml: devices.switch-1" {
+		t.Fatalf("attached = %+v", all)
+	}
+	members := got.NetworkMembers()
+	if len(members) != 2 || members[0].Owner != "host-a" || !members[0].Reservation ||
+		members[1].MAC != "02:00:00:00:00:aa" || members[1].Source != "hosts.yaml: devices.switch-1.interfaces.en.addresses.lan-v4.ip" {
+		t.Fatalf("members = %+v", members)
 	}
 	data, err := yaml.Marshal(got.Hosts["host-a"])
 	if err != nil {
 		t.Fatal(err)
 	}
 	var roundtrip Host
-	if err := yaml.Unmarshal(data, &roundtrip); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(roundtrip, got.Hosts["host-a"]) {
-		t.Fatalf("roundtrip = %#v", roundtrip)
-	}
-}
-
-func TestLoadEndpointNameReference(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, HostsFilename), "hosts:\n  host-a:\n    names:\n      host-a.example.test: [{endpoint: internet}]\n    endpoints:\n      internet: {address: origin.example.net}\n")
-	inv, err := Load(root)
-	if err != nil || parseProblem(inv, HostsFilename) != "" {
-		t.Fatal(err, parseProblem(inv, HostsFilename))
-	}
-	ref := inv.Hosts["host-a"].Names["host-a.example.test"][0]
-	if ref.Endpoint != "internet" || ref.Interface != "" || ref.Address != "" {
-		t.Fatal(ref)
+	if err := yaml.Unmarshal(data, &roundtrip); err != nil || !reflect.DeepEqual(roundtrip, got.Hosts["host-a"]) {
+		t.Fatalf("roundtrip = %#v %v", roundtrip, err)
 	}
 }

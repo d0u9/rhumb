@@ -31,6 +31,7 @@ const (
 	TargetInterface        TargetKind = "host interface"
 	TargetAddress          TargetKind = "host address"
 	TargetName             TargetKind = "DNS name"
+	TargetZone             TargetKind = "naming zone"
 )
 
 // Ref is one occurrence of a reference.
@@ -103,7 +104,6 @@ var referenceKinds = []ReferenceKind{
 	{"Credential.Reaches", TargetNetwork, eachCredentialReach, true},
 	{"Host.Reaches", TargetNetwork, eachHostReach, true},
 	{"Host.Endpoints", TargetNetwork, eachEndpointKey, true},
-	{"NameRef.Endpoint", TargetNetwork, eachNameEndpoint, true},
 	{"InterfaceAddress.Network", TargetNetwork, eachAddressNetwork, true},
 	{"Root.Sets", TargetRoute, eachSetMember, true},
 	{"User.Access", TargetRoute, eachUserAccess, true},
@@ -128,8 +128,8 @@ var referenceKinds = []ReferenceKind{
 	{"User.Export", TargetExport, eachUserExport, false},
 	{"AddressRef.Interface", TargetInterface, eachAddressRefInterface, false},
 	{"AddressRef.Address", TargetAddress, eachAddressRefAddress, false},
-	{"NameRef.Interface", TargetInterface, eachNameRefInterface, false},
-	{"NameRef.Address", TargetAddress, eachNameRefAddress, false},
+	{"Attachment.Primary", TargetInterface, eachPrimary, false},
+	{"Host.Zone", TargetZone, eachHostZone, false},
 	{"Root.Names", TargetName, eachRootNames, false},
 }
 
@@ -434,34 +434,16 @@ func eachEndpointKey(inv *inventory.Root, visit func(*Ref)) {
 	})
 }
 
-func eachNameEndpoint(inv *inventory.Root, visit func(*Ref)) {
-	eachHost(inv, func(key string, h inventory.Host, base []string) {
-		for _, name := range slices.Sorted(maps.Keys(h.Names)) {
-			refs := h.Names[name]
-			for i := range refs {
-				if refs[i].Endpoint == "" {
-					continue
-				}
-				visit(&Ref{
-					File: inventory.HostsFilename, Path: append(slices.Clone(base), inventory.YAMLKey("Host.Names"), name, index(i), inventory.YAMLKey("NameRef.Endpoint")),
-					Where: inventory.HostSource(key) + ".names." + name, Value: refs[i].Endpoint,
-					set: func(v string) { refs[i].Endpoint = v },
-				})
-			}
-		}
-	})
-}
-
 func eachAddressNetwork(inv *inventory.Root, visit func(*Ref)) {
-	eachHost(inv, func(key string, h inventory.Host, base []string) {
-		for _, iface := range slices.Sorted(maps.Keys(h.Interfaces)) {
-			addresses := h.Interfaces[iface].Addresses
+	for _, a := range inv.Attached() {
+		base := append(slices.Clone(a.Path), inventory.YAMLKey("Attachment.Interfaces"))
+		for _, iface := range slices.Sorted(maps.Keys(a.Interfaces)) {
+			addresses := a.Interfaces[iface].Addresses
 			for _, id := range slices.Sorted(maps.Keys(addresses)) {
 				visit(&Ref{
-					File: inventory.HostsFilename,
-					Path: append(slices.Clone(base), inventory.YAMLKey("Host.Interfaces"), iface,
-						inventory.YAMLKey("Interface.Addresses"), id, inventory.YAMLKey("InterfaceAddress.Network")),
-					Where: inventory.AddressSource(key, iface, id), Value: addresses[id].Network,
+					File:  inventory.HostsFilename,
+					Path:  append(slices.Clone(base), iface, inventory.YAMLKey("Interface.Addresses"), id, inventory.YAMLKey("InterfaceAddress.Network")),
+					Where: inventory.AddressSource(a.Source, iface, id), Value: addresses[id].Network,
 					set: func(v string) {
 						a := addresses[id]
 						a.Network = v
@@ -469,6 +451,24 @@ func eachAddressNetwork(inv *inventory.Root, visit func(*Ref)) {
 					},
 				})
 			}
+		}
+	}
+}
+
+// eachPrimary visits the interface each named host and device answers on.
+func eachPrimary(inv *inventory.Root, visit func(*Ref)) {
+	for _, a := range inv.Attached() {
+		if a.Primary != "" {
+			visit(&Ref{Where: a.Source + ".primary", Value: a.Primary, Owner: a.Source, Scope: a.Key})
+		}
+	}
+}
+
+// eachHostZone visits the naming zone each host names.
+func eachHostZone(inv *inventory.Root, visit func(*Ref)) {
+	eachHost(inv, func(key string, h inventory.Host, _ []string) {
+		if h.Zone != "" {
+			visit(&Ref{Where: inventory.HostSource(key) + ".zone", Value: h.Zone, Owner: inventory.HostSource(key)})
 		}
 	})
 }
@@ -636,32 +636,6 @@ func eachEndpointRef(value func(inventory.AddressRef) string) func(*inventory.Ro
 var eachAddressRefInterface = eachEndpointRef(func(a inventory.AddressRef) string { return a.Interface })
 
 var eachAddressRefAddress = eachEndpointRef(func(a inventory.AddressRef) string { return a.Interface + "." + a.Address })
-
-// eachNameRef visits what each of a host's DNS names takes its address
-// from, as value reads it.
-func eachNameRef(value func(inventory.NameRef) string) func(*inventory.Root, func(*Ref)) {
-	return func(inv *inventory.Root, visit func(*Ref)) {
-		eachHost(inv, func(key string, h inventory.Host, base []string) {
-			for _, name := range slices.Sorted(maps.Keys(h.Names)) {
-				for _, ref := range h.Names[name] {
-					if v := value(ref); v != "" {
-						visit(&Ref{Where: inventory.HostSource(key) + ".names." + name, Value: v,
-							Owner: inventory.HostSource(key), Scope: key})
-					}
-				}
-			}
-		})
-	}
-}
-
-var eachNameRefInterface = eachNameRef(func(r inventory.NameRef) string { return r.Interface })
-
-var eachNameRefAddress = eachNameRef(func(r inventory.NameRef) string {
-	if r.Address == "" {
-		return ""
-	}
-	return r.Interface + "." + r.Address
-})
 
 // eachRootNames visits each names.yaml alias's target.
 func eachRootNames(inv *inventory.Root, visit func(*Ref)) {

@@ -11,10 +11,10 @@ import (
 
 func TestHostIssuesMultipleAddresses(t *testing.T) {
 	inv := &inventory.Root{Networks: []string{"home"}, Hosts: map[string]inventory.Host{"host-a": {
-		Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{
+		Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{
 			"primary":   {Network: "home", IP: "10.0.0.10", DHCPReservation: true},
 			"secondary": {Network: "home", IP: "10.0.0.12"},
-		}}},
+		}}}},
 		Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "primary"}}},
 	}}}
 	before := inv.Hosts["host-a"].Interfaces["wired"].Addresses["secondary"]
@@ -38,14 +38,14 @@ func TestHostIssuesInvalidFacts(t *testing.T) {
 		host inventory.Host
 		want string
 	}{
-		{"mac-only", inventory.Host{Interfaces: map[string]inventory.Interface{"lan": {MAC: "bad"}}}, "invalid MAC"},
+		{"mac-only", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {MAC: "bad"}}}}, "invalid MAC"},
 		{"missing-network", inventory.Host{Reaches: []string{"missing"}}, "unknown network"},
 		{"missing-reference", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "missing", Address: "a"}}}}, "does not exist"},
 		{"ambiguous-endpoint", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {Address: "host-a.example.net", From: &inventory.AddressRef{Interface: "lan", Address: "a"}}}}, "exactly one"},
-		{"invalid-interface", inventory.Host{Interfaces: map[string]inventory.Interface{"../lan": {}}}, "invalid interface identifier"},
-		{"invalid-address", inventory.Host{Interfaces: map[string]inventory.Interface{"lan": {Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "host-a.example.net"}}}}}, "IP literal"},
-		{"reservation-without-mac", inventory.Host{Interfaces: map[string]inventory.Interface{"lan": {Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}}}}, "requires a valid MAC"},
-		{"ipv6-reservation", inventory.Host{Interfaces: map[string]inventory.Interface{"lan": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "2001:db8::1", DHCPReservation: true}}}}}, "requires a valid MAC"},
+		{"invalid-interface", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"../lan": {}}}}, "invalid interface identifier"},
+		{"invalid-address", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "host-a.example.net"}}}}}}, "IP literal"},
+		{"reservation-without-mac", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}}}}}, "requires a valid MAC"},
+		{"ipv6-reservation", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "2001:db8::1", DHCPReservation: true}}}}}}, "requires a valid MAC"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -21,12 +21,16 @@ func renameRoot(t *testing.T) string {
     reaches: [net-1]
     endpoints:
       net-1: {address: 192.0.2.1}
-    names:
-      a.example.test: [{endpoint: net-1}]
     interfaces:
       eth0:
         addresses:
           main: {network: net-1, ip: 10.0.0.2}
+devices:
+  switch-1:
+    interfaces:
+      eth0:
+        addresses:
+          main: {network: net-1, ip: 10.0.0.3}
 `,
 		"users.yaml": `sets:
   s1: [r1]

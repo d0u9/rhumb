@@ -1,10 +1,14 @@
 # Network facts are independent of deployment. The nas node references this
-# device; the printer and host-a need no deployment node.
+# host; host-a needs no deployment node, and the printer is a device: nothing
+# is ever deployed to it.
+#
+# Names are computed from naming.yaml, never written: nas is nas.home.test,
+# and nas-wired.home.test and nas-wifi.home.test.
 hosts:
   nas:
-    names:
-      nas.home.test:
-        - {interface: wired, address: home-v4}
+    alias: nas
+    zone: home
+    primary: wired
     interfaces:
       wired:
         mac: "02:00:00:00:00:11"
@@ -13,7 +17,6 @@ hosts:
             network: home
             ip: 10.0.0.10
             dhcp_reservation: true
-            names: [nas-wired.home.test]
       wifi:
         mac: "02:00:00:00:00:12"
         addresses:
@@ -21,24 +24,10 @@ hosts:
             network: home
             ip: 10.0.0.11
             dhcp_reservation: true
-            names: [nas-wifi.home.test]
     endpoints:
       home:
         from: {interface: wired, address: home-v4}
-  printer:
-    interfaces:
-      lan:
-        mac: "02:00:00:00:00:13"
-        addresses:
-          home-v4:
-            network: home
-            ip: 10.0.0.20
-            dhcp_reservation: true
-            names: [printer.home.test]
   host-a:
-    names:
-      host-a.dev.example.net:
-        - {endpoint: internet}
     endpoints:
       internet:
         address: host-a.example.net
@@ -51,3 +40,15 @@ hosts:
     endpoints:
       internet:
         address: sea1.example.net
+devices:
+  # printer.lan.test and printer-lan.lan.test.
+  printer:
+    primary: lan
+    interfaces:
+      lan:
+        mac: "02:00:00:00:00:13"
+        addresses:
+          home-v4:
+            network: home
+            ip: 10.0.0.20
+            dhcp_reservation: true

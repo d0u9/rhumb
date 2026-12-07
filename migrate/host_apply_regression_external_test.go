@@ -25,8 +25,6 @@ func hostApplyRoot(t *testing.T, hosts, bound string) string {
 func TestHostEndpointEditAndNetworkRenameApplyAndRetry(t *testing.T) {
 	root := hostApplyRoot(t, `hosts:
   host-a:
-    names:
-      host-a.example.test: [{endpoint: home}]
     endpoints:
       home: {address: origin.example.test}
 `, "host-a")
@@ -37,7 +35,7 @@ func TestHostEndpointEditAndNetworkRenameApplyAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := inv.Hosts["host-a"]
-	if h.Endpoints["lan"].Address != "new-origin.example.test" || h.Names["host-a.example.test"][0].Endpoint != "lan" {
+	if h.Endpoints["lan"].Address != "new-origin.example.test" {
 		t.Fatal(h)
 	}
 	if _, ok := h.Endpoints["home"]; ok {

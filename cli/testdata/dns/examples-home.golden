@@ -11,25 +11,31 @@
       "name": "nas-wifi.home.test",
       "type": "A",
       "value": "10.0.0.11",
-      "source": "hosts.yaml: hosts.nas.interfaces.wifi.addresses.home-v4.names"
+      "source": "hosts.yaml: hosts.nas.interfaces.wifi.addresses.home-v4"
     },
     {
       "name": "nas-wired.home.test",
       "type": "A",
       "value": "10.0.0.10",
-      "source": "hosts.yaml: hosts.nas.interfaces.wired.addresses.home-v4.names"
+      "source": "hosts.yaml: hosts.nas.interfaces.wired.addresses.home-v4"
     },
     {
       "name": "nas.home.test",
-      "type": "CNAME",
-      "value": "nas-wired.home.test",
-      "source": "hosts.yaml: hosts.nas.names.nas.home.test"
+      "type": "A",
+      "value": "10.0.0.10",
+      "source": "hosts.yaml: hosts.nas.interfaces.wired.addresses.home-v4"
     },
     {
-      "name": "printer.home.test",
+      "name": "printer-lan.lan.test",
       "type": "A",
       "value": "10.0.0.20",
-      "source": "hosts.yaml: hosts.printer.interfaces.lan.addresses.home-v4.names"
+      "source": "hosts.yaml: devices.printer.interfaces.lan.addresses.home-v4"
+    },
+    {
+      "name": "printer.lan.test",
+      "type": "A",
+      "value": "10.0.0.20",
+      "source": "hosts.yaml: devices.printer.interfaces.lan.addresses.home-v4"
     }
   ]
 }

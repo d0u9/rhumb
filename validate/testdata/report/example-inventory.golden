@@ -8,10 +8,11 @@ instance "host-a/example-unknown": port "self" is reserved
 instance "host-a/example-unknown": runtime "example-runtime" is not "host", "docker" or "podman"
 instance "host-a/example-unknown": service "example-undefined" is not defined
 names.yaml: names.example-alias.test: target example-missing.test is absent from every network
+naming.yaml: match.hosts: "host-b" does not match "host-a"
 network "example-lan": subnet "example-invalid" is not a CIDR prefix
 networks.yaml: universal "example-undefined" does not name a network in the list
 node "host-a": container network "example-containers" is listed twice
 node "host-b": instance "host-b/example-override" overrides nothing this node derives (check the route name)
 node "host-b": owner "bob" is not a user
 nodes/host-a.yaml: host "example-missing" does not exist
-on network "example-lan", address 192.0.2.10 is held by host "host-a" interface "example-lan" address "example-ip" and host "host-b" interface "example-lan" address "example-ip"
+on network "example-lan", address 192.0.2.10 is held by hosts.yaml: hosts.host-a.interfaces.example-lan.addresses.example-ip and hosts.yaml: hosts.host-b.interfaces.example-lan.addresses.example-ip

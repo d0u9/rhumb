@@ -82,7 +82,8 @@ func TestRenameInventoryNetworkUpdatesAllTypedReferencesWithoutMutatingSource(t 
 		Networks: []string{"network-4", "internet"},
 		Nodes: []inventory.Node{{ID: "server", Path: "nodes/home/server.yaml", Host: "host-a"},
 			{ID: "phone", Path: "nodes/alice/phone.yaml", Host: "host-b"}},
-		Hosts: map[string]inventory.Host{"host-a": {Names: map[string][]inventory.NameRef{"host-a.example.test": {{Endpoint: "network-4"}}}, Endpoints: map[string]inventory.Endpoint{"network-4": {Address: "10.0.1.4"}}}, "host-b": {Reaches: []string{"network-4"}}},
+		Devices: map[string]inventory.Device{"switch-1": {Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"en": {Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "network-4", IP: "10.0.1.9"}}}}}}},
+		Hosts:   map[string]inventory.Host{"host-a": {Endpoints: map[string]inventory.Endpoint{"network-4": {Address: "10.0.1.4"}}}, "host-b": {Reaches: []string{"network-4"}}},
 		Users: map[string]inventory.User{"alice": {Credentials: map[string]inventory.Credential{
 			"first": {Reaches: []string{"network-4"}}, "second": {Reaches: []string{"network-4"}},
 		}}},
@@ -92,10 +93,10 @@ func TestRenameInventoryNetworkUpdatesAllTypedReferencesWithoutMutatingSource(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(refs) != 6 || copyOf.Hosts["host-a"].Names["host-a.example.test"][0].Endpoint != "network-8" || copyOf.Networks[0] != "network-8" || copyOf.Hosts["host-a"].Endpoints["network-8"].Address != "10.0.1.4" || copyOf.Hosts["host-b"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["first"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["second"].Reaches[0] != "network-8" {
+	if len(refs) != 6 || copyOf.Devices["switch-1"].Interfaces["en"].Addresses["v4"].Network != "network-8" || copyOf.Networks[0] != "network-8" || copyOf.Hosts["host-a"].Endpoints["network-8"].Address != "10.0.1.4" || copyOf.Hosts["host-b"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["first"].Reaches[0] != "network-8" || copyOf.Users["alice"].Credentials["second"].Reaches[0] != "network-8" {
 		t.Fatalf("renamed snapshot = %+v, refs = %v", copyOf, refs)
 	}
-	if old.Hosts["host-a"].Names["host-a.example.test"][0].Endpoint != "network-4" || old.Networks[0] != "network-4" || old.Hosts["host-a"].Endpoints["network-4"].Address != "10.0.1.4" || old.Hosts["host-b"].Reaches[0] != "network-4" || old.Users["alice"].Credentials["first"].Reaches[0] != "network-4" {
+	if old.Devices["switch-1"].Interfaces["en"].Addresses["v4"].Network != "network-4" || old.Networks[0] != "network-4" || old.Hosts["host-a"].Endpoints["network-4"].Address != "10.0.1.4" || old.Hosts["host-b"].Reaches[0] != "network-4" || old.Users["alice"].Credentials["first"].Reaches[0] != "network-4" {
 		t.Fatal("source inventory was mutated")
 	}
 }

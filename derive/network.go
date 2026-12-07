@@ -46,6 +46,48 @@ func resolveEndpoint(from inventory.Program, fromNode inventory.Node, to invento
 }
 
 // Name is a backend-neutral DNS record. Source identifies its authored origin.
+// recordKey is where a table holds a record: a name holds a CNAME, or an
+// A and an AAAA side by side.
+type recordKey struct {
+	name string
+	v6   bool
+}
+
+func keyOf(name, kind string) recordKey { return recordKey{name, kind == "AAAA"} }
+
+// compare orders by name, an A or CNAME before the AAAA beside it.
+func (k recordKey) compare(o recordKey) int {
+	if c := cmp.Compare(k.name, o.name); c != 0 || k.v6 == o.v6 {
+		return c
+	}
+	if k.v6 {
+		return 1
+	}
+	return -1
+}
+
+// holds reports whether table has any record named name.
+func holds(table map[recordKey]Name, name string) bool {
+	_, a := table[recordKey{name, false}]
+	_, aaaa := table[recordKey{name, true}]
+	return a || aaaa
+}
+
+// clash is the record already in table that n may not sit beside: one of
+// its own kind, or any other when either is a CNAME.
+func clash(table map[recordKey]Name, n Name) (Name, bool) {
+	if prev, ok := table[keyOf(n.Name, n.Type)]; ok {
+		return prev, true
+	}
+	if prev, ok := table[recordKey{n.Name, false}]; ok && prev.Type == "CNAME" {
+		return prev, true
+	}
+	if prev, ok := table[recordKey{n.Name, true}]; ok && n.Type == "CNAME" {
+		return prev, true
+	}
+	return Name{}, false
+}
+
 type Name struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
@@ -64,7 +106,6 @@ func (m *Model) names() (map[string][]Name, []string) {
 	g := m.g
 	inv := g.Inventory()
 	tables := newNameTables("network")
-	add := tables.add
 
 	for _, n := range inv.Nodes {
 		if n.Broken != "" {
@@ -84,24 +125,8 @@ func (m *Model) names() (map[string][]Name, []string) {
 							continue
 						}
 						record := Name{Name: name, Source: inst.ID + ":" + port}
-						h := inv.Hosts[at.Host]
-						endpoint := h.Endpoints[network]
-						var matches []string
-						for device, refs := range h.Names {
-							for _, ref := range refs {
-								if ref.Endpoint == network || (ref.Endpoint == "" && endpoint.From != nil && ref.Interface == endpoint.From.Interface && ref.Address == endpoint.From.Address) {
-									matches = append(matches, inventory.CanonicalName(device))
-									break
-								}
-							}
-						}
-						slices.Sort(matches)
-						if len(matches) > 1 {
-							tables.conflicts = append(tables.conflicts, fmt.Sprintf("%s: endpoint on network %q matches multiple device names: %s", record.Source, network, strings.Join(matches, ", ")))
-							continue
-						}
-						if len(matches) == 1 {
-							record.Type, record.Value = "CNAME", matches[0]
+						if device := endpointName(inv, at.Host, network); device != "" {
+							record.Type, record.Value = "CNAME", inventory.CanonicalName(device)
 						} else {
 							var ok bool
 							record, ok = addressName(name, addr, record.Source)
@@ -118,14 +143,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 			}
 		}
 	}
-	for _, member := range inv.NetworkMembers() {
-		for _, name := range member.Names {
-			if record, ok := addressName(name, member.Address, strings.TrimSuffix(member.Source, ".ip")+".names"); ok {
-				add(member.Network, record)
-			}
-		}
-	}
-	tables.addDeviceNames(inv)
+	tables.addAttachedNames(inv)
 	tables.addAliases(inv.Names)
 	return tables.result()
 }
@@ -168,13 +186,13 @@ func (m *Model) containerNames(nodeID string) (map[string][]Name, []string) {
 // is how a conflict names the table's key.
 type nameTables struct {
 	kind          string
-	byKey         map[string]map[string]Name
+	byKey         map[string]map[recordKey]Name
 	conflicts     []string
 	publishedSeen map[[3]string]bool
 }
 
 func newNameTables(kind string) *nameTables {
-	return &nameTables{kind: kind, byKey: map[string]map[string]Name{}}
+	return &nameTables{kind: kind, byKey: map[string]map[recordKey]Name{}}
 }
 
 // Several published ports may describe the same DNS record, including process members.
@@ -188,7 +206,7 @@ func (t *nameTables) addPublished(key string, n Name) {
 		return
 	}
 	t.publishedSeen[declaration] = true
-	prev, exists := t.byKey[key][inventory.CanonicalName(n.Name)]
+	prev, exists := t.byKey[key][keyOf(inventory.CanonicalName(n.Name), n.Type)]
 	value := n.Value
 	if n.Type == "CNAME" {
 		value = inventory.CanonicalName(value)
@@ -196,7 +214,7 @@ func (t *nameTables) addPublished(key string, n Name) {
 	if exists && prev.Type == n.Type && prev.Value == value {
 		if n.Source < prev.Source {
 			prev.Source = n.Source
-			t.byKey[key][prev.Name] = prev
+			t.byKey[key][keyOf(prev.Name, prev.Type)] = prev
 		}
 		return
 	}
@@ -206,7 +224,7 @@ func (t *nameTables) addPublished(key string, n Name) {
 // addOnce adds n unless the table already holds the same record: several
 // routes entering one port on one network each produce it.
 func (t *nameTables) addOnce(key string, n Name) {
-	if prev, ok := t.byKey[key][inventory.CanonicalName(n.Name)]; ok && prev.Type == n.Type && prev.Value == n.Value {
+	if prev, ok := t.byKey[key][keyOf(inventory.CanonicalName(n.Name), n.Type)]; ok && prev.Type == n.Type && prev.Value == n.Value {
 		return
 	}
 	t.add(key, n)
@@ -223,15 +241,15 @@ func (t *nameTables) add(key string, n Name) {
 	}
 	table := t.byKey[key]
 	if table == nil {
-		table = map[string]Name{}
+		table = map[recordKey]Name{}
 		t.byKey[key] = table
 	}
-	if prev, ok := table[n.Name]; ok {
+	if prev, ok := clash(table, n); ok {
 		t.conflicts = append(t.conflicts, fmt.Sprintf("on %s %q, duplicate name %q resolves to %s (%s) and %s (%s)",
 			t.kind, key, n.Name, prev.Type+" "+prev.Value, prev.Source, n.Type+" "+n.Value, n.Source))
 		return
 	}
-	table[n.Name] = n
+	table[keyOf(n.Name, n.Type)] = n
 }
 
 func (t *nameTables) result() (map[string][]Name, []string) {
@@ -241,7 +259,7 @@ func (t *nameTables) result() (map[string][]Name, []string) {
 		for _, n := range table {
 			list = append(list, n)
 		}
-		slices.SortFunc(list, func(a, b Name) int { return cmp.Compare(a.Name, b.Name) })
+		slices.SortFunc(list, func(a, b Name) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Type, b.Type)) })
 		_, issues := resolveNames(list, false)
 		for _, issue := range issues {
 			t.conflicts = append(t.conflicts, fmt.Sprintf("on %s %q: %s", t.kind, key, issue))
@@ -269,7 +287,7 @@ func reservations(inv *inventory.Root, network string) []Reservation {
 		if m.Network != network || !m.Reservation {
 			continue
 		}
-		out = append(out, Reservation{ID: m.Host + "/" + m.Interface + "/" + m.AddressID, Address: m.Address, MAC: m.MAC, Host: m.Host, Interface: m.Interface, AddressID: m.AddressID})
+		out = append(out, Reservation{ID: m.Owner + "/" + m.Interface + "/" + m.AddressID, Address: m.Address, MAC: m.MAC, Host: m.Owner, Interface: m.Interface, AddressID: m.AddressID})
 	}
 
 	slices.SortFunc(out, func(a, b Reservation) int {

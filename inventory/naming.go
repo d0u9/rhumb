@@ -1,0 +1,101 @@
+package inventory
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// Attachment is what a host and a device both have: interfaces, and the
+// one that answers for their own name.
+type Attachment struct {
+	// Primary is the interface that answers for the owner's own name.
+	Primary    string               `yaml:"primary,omitempty"`
+	Interfaces map[string]Interface `yaml:"interfaces,omitempty"`
+}
+
+// Device is an appliance nothing is deployed to: a switch, a printer, a
+// board. Its key in hosts.yaml is its alias, and its zone is
+// Naming.DeviceZone.
+type Device struct {
+	Attachment `yaml:",inline"`
+}
+
+// Naming is naming.yaml: how DNS names are built and the patterns
+// identifiers follow. The user's rules, not rhumb's.
+type Naming struct {
+	Domain string `yaml:"domain"`
+	// Zones are the zones a host may name, one per kind of machine;
+	// DeviceZone is among them.
+	Zones []string `yaml:"zones,omitempty"`
+	// DeviceZone is the zone every device is in.
+	DeviceZone string `yaml:"device_zone,omitempty"`
+	// Interfaces are the interface keys a named host or device may use.
+	Interfaces []string `yaml:"interfaces,omitempty"`
+	// Match is the patterns identifiers must follow.
+	Match NamePatterns `yaml:"match,omitempty"`
+}
+
+// NamePatterns are regular expressions node IDs, host keys and device keys
+// must match, each whole; empty matches anything. A named group "group" in
+// Nodes is the directory under nodes/ the node's file must sit in.
+type NamePatterns struct {
+	Nodes   string `yaml:"nodes,omitempty"`
+	Hosts   string `yaml:"hosts,omitempty"`
+	Devices string `yaml:"devices,omitempty"`
+}
+
+// Attached is one host or device as everything that reads interfaces sees
+// it: its key, where it is written, the alias and zone its names are built
+// from, and its attachment. Hosts and devices stay in their own
+// collections; this is the one view over both.
+type Attached struct {
+	Key, Source string
+	// Path is where the record sits in hosts.yaml, as YAMLKey spells it.
+	Path        []string
+	Alias, Zone string
+	Attachment
+}
+
+// Attached lists every host and then every device, each in key order.
+func (r *Root) Attached() []Attached {
+	var out []Attached
+	for _, key := range slices.Sorted(maps.Keys(r.Hosts)) {
+		h := r.Hosts[key]
+		out = append(out, Attached{Key: key, Source: HostSource(key), Path: []string{YAMLKey("hostsFile.Hosts"), key},
+			Alias: h.Alias, Zone: h.Zone, Attachment: h.Attachment})
+	}
+	for _, key := range slices.Sorted(maps.Keys(r.Devices)) {
+		out = append(out, Attached{Key: key, Source: DeviceSource(key), Path: []string{YAMLKey("hostsFile.Devices"), key},
+			Alias: key, Zone: r.Naming.DeviceZone, Attachment: r.Devices[key].Attachment})
+	}
+	return out
+}
+
+// AttachedByKey is the host or device with key.
+func (r *Root) AttachedByKey(key string) (Attached, bool) {
+	all := r.Attached()
+	i := slices.IndexFunc(all, func(a Attached) bool { return a.Key == key })
+	if i < 0 {
+		return Attached{}, false
+	}
+	return all[i], true
+}
+
+func loadNaming(root string) (Naming, string, error) {
+	path := filepath.Join(root, NamingFilename)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return Naming{}, "", nil
+	}
+	if err != nil {
+		return Naming{}, "", fmt.Errorf("inventory: reading %s: %w", path, err)
+	}
+	var n Naming
+	if err := decodeStrict(data, &n); err != nil {
+		return Naming{}, err.Error(), nil
+	}
+	return n, "", nil
+}

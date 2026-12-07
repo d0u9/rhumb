@@ -10,17 +10,20 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
+// layeredDNSInventory is host-a on two networks: its primary interface en
+// on home, en2 on lab, each the endpoint there.
 func layeredDNSInventory() *inventory.Root {
 	ref := func(iface string) inventory.AddressRef { return inventory.AddressRef{Interface: iface, Address: "v4"} }
 	home, lab := ref("en"), ref("en2")
 	inv := &inventory.Root{
 		Networks: []string{"home", "lab"},
+		Naming:   inventory.Naming{Domain: "example.com", Zones: []string{"dev"}, Interfaces: []string{"en", "en2", "wifi"}},
 		Hosts: map[string]inventory.Host{"host-a": {
-			Names: map[string][]inventory.NameRef{"host-a.dev.example.com": {{Interface: home.Interface, Address: home.Address}, {Interface: lab.Interface, Address: lab.Address}}},
-			Interfaces: map[string]inventory.Interface{
-				"en":  {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "home", IP: "10.0.0.10", Names: []string{"host-a-en.dev.example.com"}}}},
-				"en2": {MAC: "02:00:00:00:00:12", Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "lab", IP: "10.1.0.10", Names: []string{"host-a-en2.dev.example.com"}}}},
-			},
+			Alias: "host-a", Zone: "dev", Attachment: inventory.Attachment{Primary: "en",
+				Interfaces: map[string]inventory.Interface{
+					"en":  {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "home", IP: "10.0.0.10"}}},
+					"en2": {MAC: "02:00:00:00:00:12", Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "lab", IP: "10.1.0.10"}}},
+				}},
 			Endpoints: map[string]inventory.Endpoint{"home": {From: &home}, "lab": {From: &lab}},
 		}},
 		Nodes: []inventory.Node{{ID: "node-a", Host: "host-a", Instances: []inventory.Instance{{ID: "service-a", Service: "web", Ports: map[string]inventory.Port{"web": {Names: []string{"server.example.com"}}}}}}},
@@ -46,14 +49,16 @@ func dnsValues(records []Name) map[string]string {
 	return out
 }
 
+// The primary interface carries the host's own name; every interface its
+// own; a published name follows the endpoint's interface.
 func TestNamesLayeredNetworksAndFlatten(t *testing.T) {
 	tables := dnsRecords(t, layeredDNSInventory())
-	for network, address := range map[string]string{"home": "10.0.0.10", "lab": "10.1.0.10"} {
-		iface := "host-a-en.dev.example.com"
-		if network == "lab" {
-			iface = "host-a-en2.dev.example.com"
-		}
-		want := map[string]string{iface: "A " + address, "host-a.dev.example.com": "CNAME " + iface, "server.example.com": "CNAME host-a.dev.example.com", "nas.example.com": "CNAME host-a.dev.example.com", "files.example.com": "CNAME nas.example.com"}
+	wants := map[string]map[string]string{
+		"home": {"host-a-en.dev.example.com": "A 10.0.0.10", "host-a.dev.example.com": "A 10.0.0.10", "server.example.com": "CNAME host-a.dev.example.com",
+			"nas.example.com": "CNAME host-a.dev.example.com", "files.example.com": "CNAME nas.example.com"},
+		"lab": {"host-a-en2.dev.example.com": "A 10.1.0.10", "server.example.com": "CNAME host-a-en2.dev.example.com"},
+	}
+	for network, want := range wants {
 		if got := dnsValues(tables[network]); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %v, want %v", network, got, want)
 		}
@@ -61,38 +66,55 @@ func TestNamesLayeredNetworksAndFlatten(t *testing.T) {
 		if len(issues) > 0 || len(flat) != len(want) {
 			t.Fatalf("flatten %s: %v %v", network, flat, issues)
 		}
-		for _, r := range flat {
-			if r.Type != "A" || r.Value != address || r.Source == "" {
-				t.Errorf("flatten %s: %+v", network, r)
-			}
-		}
 	}
 }
 
-func TestNamesDeviceReferenceSwitch(t *testing.T) {
+// Moving an endpoint to another interface moves only what follows it.
+func TestNamesEndpointSwitch(t *testing.T) {
 	inv := layeredDNSInventory()
 	h := inv.Hosts["host-a"]
-	h.Interfaces["wifi"] = inventory.Interface{Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "home", IP: "10.0.0.11", Names: []string{"host-a-wifi.dev.example.com"}}}}
-	inv.Hosts["host-a"] = h
-	// Establish ownership before switching only the device and endpoint references.
+	h.Interfaces["wifi"] = inventory.Interface{Addresses: map[string]inventory.InterfaceAddress{"v4": {Network: "home", IP: "10.0.0.11"}}}
 	before := dnsRecords(t, inv)
-	members := inv.NetworkMembers()
 	ref := inventory.AddressRef{Interface: "wifi", Address: "v4"}
-	h.Names["host-a.dev.example.com"][0] = inventory.NameRef{Interface: ref.Interface, Address: ref.Address}
 	h.Endpoints["home"] = inventory.Endpoint{From: &ref}
-	inv.Hosts["host-a"] = h
 	inv = inv.Normalized()
 	after := dnsRecords(t, inv)
-	if !reflect.DeepEqual(members, inv.NetworkMembers()) {
-		t.Fatal("reference switch changed address ownership")
-	}
 	if !reflect.DeepEqual(before["lab"], after["lab"]) {
-		t.Fatal("reference switch changed lab records")
+		t.Fatal("switch changed lab records")
 	}
 	old, new := dnsValues(before["home"]), dnsValues(after["home"])
-	old["host-a.dev.example.com"] = "CNAME host-a-wifi.dev.example.com"
+	old["server.example.com"] = "CNAME host-a-wifi.dev.example.com"
 	if !reflect.DeepEqual(old, new) {
-		t.Fatalf("switch changed other DNS layers: %v -> %v", old, new)
+		t.Fatalf("switch changed other names: %v -> %v", old, new)
+	}
+}
+
+// An interface with an IPv4 and an IPv6 address on one network publishes
+// its one name as both, and a CNAME to it flattens to both.
+func TestNamesDualStackInterface(t *testing.T) {
+	inv := layeredDNSInventory()
+	inv.Hosts["host-a"].Interfaces["en"].Addresses["v6"] = inventory.InterfaceAddress{Network: "home", IP: "2001:db8::10"}
+	home := dnsRecords(t, inv)["home"]
+	var got []string
+	for _, n := range home {
+		if n.Name == "host-a.dev.example.com" || n.Name == "host-a-en.dev.example.com" {
+			got = append(got, n.Name+" "+n.Type+" "+n.Value)
+		}
+	}
+	want := []string{"host-a-en.dev.example.com A 10.0.0.10", "host-a-en.dev.example.com AAAA 2001:db8::10",
+		"host-a.dev.example.com A 10.0.0.10", "host-a.dev.example.com AAAA 2001:db8::10"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("records = %v, want %v", got, want)
+	}
+	flat, issues := FlattenNames(home)
+	var server []string
+	for _, n := range flat {
+		if n.Name == "server.example.com" {
+			server = append(server, n.Type+" "+n.Value)
+		}
+	}
+	if len(issues) > 0 || !reflect.DeepEqual(server, []string{"A 10.0.0.10", "AAAA 2001:db8::10"}) {
+		t.Fatalf("flattened server = %v %v", server, issues)
 	}
 }
 
@@ -104,8 +126,8 @@ func TestNamesProxyUsesFrontHostDevice(t *testing.T) {
 	if len(issues) > 0 {
 		t.Fatal(issues)
 	}
-	for _, network := range []string{"home", "lab"} {
-		if got := dnsValues(tables[network])["backend.example.com"]; got != "CNAME host-a.dev.example.com" {
+	for network, device := range map[string]string{"home": "host-a.dev.example.com", "lab": "host-a-en2.dev.example.com"} {
+		if got := dnsValues(tables[network])["backend.example.com"]; got != "CNAME "+device {
 			t.Errorf("%s proxy DNS = %s", network, got)
 		}
 	}
@@ -116,40 +138,14 @@ func TestNamesRejectInvalidLayers(t *testing.T) {
 		name, issue string
 		change      func(*inventory.Root)
 	}{
-		{"duplicate interface name", "duplicate name", func(inv *inventory.Root) {
-			h := inv.Hosts["host-a"]
-			i := h.Interfaces["en"]
-			a := i.Addresses["v4"]
-			a.Names = append(a.Names, "HOST-A-EN.DEV.EXAMPLE.COM.")
-			i.Addresses["v4"] = a
+		{"two IPv4 addresses on one interface", "duplicate name", func(inv *inventory.Root) {
+			inv.Hosts["host-a"].Interfaces["en"].Addresses["extra"] = inventory.InterfaceAddress{Network: "home", IP: "10.0.0.12"}
 		}},
 		{"duplicate published name", "duplicate name", func(inv *inventory.Root) {
 			p := inv.Nodes[0].Instances[0].Ports["web"]
 			p.Published = p.Names[0]
 			p.Names = append(p.Names, p.Published)
 			inv.Nodes[0].Instances[0].Ports["web"] = p
-		}},
-		{"duplicate network ref", "multiple references", func(inv *inventory.Root) {
-			h := inv.Hosts["host-a"]
-			h.Names["host-a.dev.example.com"] = append(h.Names["host-a.dev.example.com"], h.Names["host-a.dev.example.com"][0])
-		}},
-		{"missing interface", "does not exist", func(inv *inventory.Root) {
-			inv.Hosts["host-a"].Names["host-a.dev.example.com"][0].Interface = "missing"
-		}},
-		{"missing address", "does not exist", func(inv *inventory.Root) { inv.Hosts["host-a"].Names["host-a.dev.example.com"][0].Address = "missing" }},
-		{"unnamed interface", "no names", func(inv *inventory.Root) {
-			h := inv.Hosts["host-a"]
-			i := h.Interfaces["en"]
-			a := i.Addresses["v4"]
-			a.Names = nil
-			i.Addresses["v4"] = a
-		}},
-		{"A CNAME collision", "name", func(inv *inventory.Root) {
-			h := inv.Hosts["host-a"]
-			i := h.Interfaces["en"]
-			a := i.Addresses["v4"]
-			a.Names = append(a.Names, "host-a.dev.example.com")
-			i.Addresses["v4"] = a
 		}},
 		{"absent alias", "absent", func(inv *inventory.Root) { inv.Names["missing.example.com"] = "absent.example.com" }},
 		{"published alias collision", "name", func(inv *inventory.Root) { inv.Names["server.example.com"] = "host-a.dev.example.com" }},
@@ -160,9 +156,6 @@ func TestNamesRejectInvalidLayers(t *testing.T) {
 			inv.Names["y.example.com"] = "x.example.com"
 		}},
 		{"case trailing dot collision", "name", func(inv *inventory.Root) { inv.Names["HOST-A.DEV.EXAMPLE.COM."] = "host-a-en.dev.example.com" }},
-		{"ambiguous endpoint", "multiple device names", func(inv *inventory.Root) {
-			inv.Hosts["host-a"].Names["other.dev.example.com"] = []inventory.NameRef{{Interface: "en", Address: "v4"}}
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,12 +208,11 @@ func TestNamesCNAMEHopLimit(t *testing.T) {
 	}
 }
 
-func TestNamesIPFallbackAndIPv6(t *testing.T) {
+func TestNamesIPFallbackAndDomainEndpoint(t *testing.T) {
 	inv := layeredDNSInventory()
 	h := inv.Hosts["host-a"]
-	h.Names = nil
+	h.Alias, h.Zone, h.Primary = "", "", ""
 	h.Endpoints["lab"] = inventory.Endpoint{Address: "host-a.example.net"}
-	h.Interfaces["v6"] = inventory.Interface{Addresses: map[string]inventory.InterfaceAddress{"main": {Network: "home", IP: "2001:db8::10", Names: []string{"ipv6.example.test"}}}}
 	inv.Hosts["host-a"] = h
 	inv.Names = nil
 	inv = inv.Normalized()
@@ -230,9 +222,6 @@ func TestNamesIPFallbackAndIPv6(t *testing.T) {
 	}
 	if got := dnsValues(tables["lab"])["server.example.com"]; got != "CNAME host-a.example.net" {
 		t.Fatalf("domain endpoint CNAME: %s", got)
-	}
-	if got := dnsValues(tables["home"])["ipv6.example.test"]; got != "AAAA 2001:db8::10" {
-		t.Fatalf("IPv6: %s", got)
 	}
 	if _, issues := FlattenNames(tables["home"]); len(issues) > 0 {
 		t.Fatal(issues)

@@ -115,7 +115,7 @@ data.
 | Route keys | `hops` |
 | Network keys | `networks`, `universal`; per network `name`, `subnet`, `gateway` |
 | Host keys | `hosts`; per host `interfaces`, `endpoints`, `reaches` |
-| Interface keys | `mac`, `addresses`; named address `network`, `ip`, `dhcp_reservation`, `names` |
+| Interface keys | `mac`, `addresses`; named address `network`, `ip`, `dhcp_reservation` |
 | Endpoint keys | exactly one of `address` or `from`; `from` has `interface`, `address` |
 | Service manifest keys | `secret`, `auth`, `template`, `defaults`, `output`, `rotation`, `self`, `upstream` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
@@ -161,7 +161,8 @@ so.
 ├── routes.yaml               chains
 ├── links.yaml                sessions between two instances that routes ride
 ├── networks.yaml             networks, their preference order and address ranges
-├── hosts.yaml                device interfaces, IPs, names, reservations and endpoints
+├── hosts.yaml                hosts and devices: interfaces, IPs, reservations, endpoints
+├── naming.yaml               optional naming rules: DNS domain, zones, interface keys, identifier patterns
 └── names.yaml                optional DNS aliases
 
 ~/confgen-secrets/            the secrets root
@@ -503,9 +504,13 @@ numbers: a file on a volume keeps the number, so it is written once.
 
 ## Hosts
 
-`hosts.yaml` owns device interfaces, named IPs, DHCP reservation intent, device
-names and connection endpoints. Deployment nodes reference hosts explicitly;
-non-deployed devices use the same model. There is one format and no conversion
+`hosts.yaml` owns interfaces, named IPs, DHCP reservation intent, the rules
+names are computed by, and connection endpoints. Deployment nodes reference
+hosts explicitly. Appliances nothing is deployed to — switches, printers,
+boards — are `devices`, a collection of their own keyed by alias: they have
+interfaces of the same shape, a `primary`, and no endpoints or `reaches`, and
+take part in DNS tables and reservations as hosts do. A device and a host
+never share a key. There is one format and no conversion
 or historical-compatibility reader.
 
 ## Device network inventory
@@ -525,7 +530,6 @@ hosts:
             network: home
             ip: 10.0.0.10
             dhcp_reservation: true
-            names: [host-a.home.test]
           extra-v4:
             network: home
             ip: 10.0.0.12
@@ -557,8 +561,9 @@ Runtime, ownership, accounts, containers, profiles and instances stay on the nod
 | `addresses.<id>.network` | Required declared network scope |
 | `addresses.<id>.ip` | Required unscoped literal IP; not a domain |
 | `addresses.<id>.dhcp_reservation` | Explicit MAC–IPv4 reservation; false by default |
-| `addresses.<id>.names` | Interface DNS names for this IP; first name is the device CNAME target; empty by default |
-| `names` | Device DNS name → local `{interface, address}` or `{endpoint}` references; empty by default |
+| `alias` | DNS label the host's names are built from; empty publishes no name |
+| `zone` | One of `zones` in `naming.yaml`; required with `alias` |
+| `primary` | Interface carrying the host's own name; required with `alias` and interfaces |
 | `endpoints` | One explicit connection target per network scope; empty by default |
 | `endpoints.<network>.from` | Reference to this host's `interface` and named `address` |
 | `endpoints.<network>.address` | Literal unscoped IP or bare ASCII DNS hostname, including an optional trailing dot |
@@ -577,23 +582,23 @@ participating interface/network, regardless of the number of its IPs. Different
 interfaces claiming the same MAC in that scope conflict. One MAC/network can
 reserve at most one IPv4; additional static IPs remain valid. A MAC-only interface
 creates no reservation. Reservation rows always identify `host/interface/address`,
-independently of node identity or the number of interfaces. IPv6 literals do not enable DHCPv6, and existing subnet
-and DNS conflict behavior is retained rather than promising full dual stack.
+independently of node identity or the number of interfaces. IPv6 literals do not enable DHCPv6.
 
-A referenced IP change affects its endpoint, device DNS and reservation. Switching
+A referenced IP change affects its endpoint, host DNS and reservation. Switching
 an endpoint reference leaves both interface IPs unchanged. Interfaces do not
 publish endpoints or add outbound scopes implicitly. Effective connectivity
 continues to use endpoints, explicit `reaches`, `universal` and network priority.
 Public endpoints are not local IP ownership claims or proof of a local bind IP.
 Existing listener/container-publication behavior is unchanged.
 
-Interface names generate IP records; device names reference those names. No host identifier becomes
-a DNS name automatically. Service `ports.published` remains with services and
+Names are computed from `alias`, `zone` and `primary`; see
+[names on a network](#names-on-a-network). No host identifier becomes a DNS
+name by itself. Service `ports.published` remains with services and
 retains proxy-ingress derivation. Domain endpoints are used for dialing and as
 external CNAME targets for published service names; they are never resolved
 during loading. An endpoint alone generates no DNS record.
-The existing DNS table still rejects one name reaching different addresses in
-one scope; no DNS balancing, PTR or general RRsets are added.
+A name holds at most one A and one AAAA record in one scope; no DNS
+balancing, PTR or general RRsets are added.
 
 ### Existing machine moves
 
@@ -1324,50 +1329,85 @@ it writing `deploy` is an error rather than a mapping nothing reads.
 
 ### Names on a network
 
-DNS has three authored layers. Interface names belong to an address; device
-names reference those addresses; service names remain on `ports.published`.
-No name is inferred from a host or node identifier.
+Host and device names are computed, never written. `naming.yaml` declares
+how they are built; a host writes an `alias`, a `zone` and its `primary`
+interface; a device's key is its alias and its zone is `device_zone`, one of
+`zones`. Service names remain on `ports.published`. A host without
+an alias publishes no name.
 
 ```yaml
+# naming.yaml
+domain: example.com
+zones: [dev, vdev, cdev, idev]
+device_zone: idev
+interfaces: [en, en2, wl]
+---
 # hosts.yaml (networks home and lab declared in networks.yaml)
 hosts:
   host-a:
-    names:
-      host-a.dev.example.com:
-        - {interface: en, address: home-v4}
-        - {interface: en2, address: lab-v4}
+    alias: host-a
+    zone: dev
+    primary: en
     interfaces:
       en:
         addresses:
-          home-v4: {network: home, ip: 10.0.0.10, names: [host-a-en.dev.example.com]}
+          home-v4: {network: home, ip: 10.0.0.10}
+          home-v6: {network: home, ip: "2001:db8::10"}
       en2:
         addresses:
-          lab-v4: {network: lab, ip: 10.1.0.10, names: [host-a-en2.dev.example.com]}
+          lab-v4: {network: lab, ip: 10.1.0.10}
     endpoints:
       home: {from: {interface: en, address: home-v4}}
       lab: {from: {interface: en2, address: lab-v4}}
+devices:
+  switch-1:
+    primary: en
+    interfaces:
+      en:
+        addresses:
+          home-v4: {network: home, ip: 10.0.0.2}
 ```
 
-A device name has at least one reference, all inside this host, with at most
-one reference per network. A reference selects either `{interface, address}`
-or `{endpoint: <network>}`, never both. An interface reference has the **first** name on that
-address as its CNAME target; a missing reference or an address without names is an error. The
-network comes from the address, not another field.
+Each interface `i` of alias `a` in zone `z` is `a-i.z.<domain>` on each of
+its addresses, and the primary interface also carries `a.z.<domain>`. An
+interface with an IPv4 and an IPv6 address on one network publishes its
+name as an A and an AAAA record; two addresses of one family on one network
+are a duplicate name. Interface keys of a named host or device must be in
+`interfaces`, a zone in `zones`, and every part a DNS label.
 
-A service name becomes a CNAME to the device name whose reference selects
-that network endpoint, or equals its node's `endpoint.from` in that network. More than one matching device name is
-an error. Without a match it points directly to the endpoint: A/AAAA for an IP, CNAME
-for a domain. A name fronted
-by a route's first hop uses that proxy's host instead; existing proxy selection
-is unchanged. A hostname endpoint makes published names CNAMEs to that external hostname.
-The hostname is an explicitly declared terminal; rhumb never queries it.
+`match` in `naming.yaml` holds the user's own identifier rules, as regular
+expressions each identifier must match whole: `nodes` for node IDs, `hosts`
+and `devices` for their keys. A named group `group` in `nodes` is the
+directory under `nodes/` the node's file must sit in. `rhumb check` reports
+every identifier off its pattern, a pattern that does not compile, and a node
+in another directory than its ID names. An empty pattern matches anything.
 
-The resulting home table can be:
+```yaml
+# naming.yaml
+match:
+  nodes: '(?P<group>[a-z]+)-[a-z0-9-]+'
+  hosts: '[a-z]+-[0-9]+'
+  devices: 'sw-[0-9]+|ap-[0-9]+'
+```
+
+A service name becomes a CNAME to the name of the interface its node's
+`endpoint.from` selects in that network: the host's own name when that is the
+primary interface. Without one it points directly to the endpoint: A/AAAA
+for an IP, CNAME for a domain. A name fronted by a route's first hop uses
+that proxy's host instead; existing proxy selection is unchanged. A hostname
+endpoint makes published names CNAMEs to that external hostname, an
+explicitly declared terminal rhumb never queries.
+
+The resulting home table is:
 
 ```text
-server.example.com          CNAME host-a.dev.example.com
-host-a.dev.example.com      CNAME host-a-en.dev.example.com
 host-a-en.dev.example.com   A     10.0.0.10
+host-a-en.dev.example.com   AAAA  2001:db8::10
+host-a.dev.example.com      A     10.0.0.10
+host-a.dev.example.com      AAAA  2001:db8::10
+server.example.com          CNAME host-a.dev.example.com
+switch-1-en.idev.example.com A    10.0.0.2
+switch-1.idev.example.com   A     10.0.0.2
 ```
 
 Optional generator-root `names.yaml` adds aliases without network fields:
@@ -1393,32 +1433,13 @@ DNS parse and derivation errors before any rendered bytes are returned.
 Templates that do not read DNS tables can still render independently.
 
 Rule 30 rejects duplicate names on a network (including A/CNAME conflicts and
-hand aliases colliding with interface, device or published names), missing
-same-network targets (except explicitly authored external endpoints), cycles, and chains exceeding **8 CNAME hops**. Names are
-ASCII host names, compared case-insensitively with a final dot ignored. Sources
-identify the authored fields in diagnostics. A device-name edit changes its
-CNAME without changing interface IP ownership or DHCP reservations.
-
-A public device can have a stable device name without inventing a local interface:
-
-```yaml
-hosts:
-  host-a:
-    names:
-      host-a.dev.example.com:
-        - {endpoint: internet}
-    endpoints:
-      internet: {address: origin.example.net}
-```
-
-Published service names select this device name on `internet`, giving
-`service.example.com → host-a.dev.example.com → origin.example.net`.
-The endpoint is still the one authored access address. A literal IPv4/IPv6
-endpoint gives the device name an A/AAAA record instead. An endpoint referencing
-a local named address retains that address's interface-name CNAME; without an
-interface name it uses the resolved IP. Missing endpoints, mixed reference
-forms and multiple references in one scope are errors. Network renames update
-these endpoint references along with endpoint keys.
+hand aliases colliding with interface, host or published names), missing
+same-network targets (except explicitly authored external endpoints), cycles,
+and chains exceeding **8 CNAME hops**. A name may hold one A and one AAAA
+record, never a CNAME beside either. Names are ASCII host names, compared
+case-insensitively with a final dot ignored. Sources identify the authored
+address each record comes from. Changing an alias or zone renames a host's
+records without changing IP ownership or DHCP reservations.
 
 ### Exporting records for an external DNS tool
 
@@ -3106,19 +3127,18 @@ deploy build` reads an export, not the root, and checks only that.
     by two host interfaces. Multiple IPs on one interface share its MAC.
     A MAC is six colon-separated octets; explicit DHCP reservations require
     a MAC and at most one IPv4 per MAC/network.
-29. Host addresses, endpoints and reaches name declared networks. Device
-    bindings and local interface/address references must exist; one host binds
-    at most one node. Inventory identifiers never infer DNS names.
+29. Host and device addresses, endpoints and reaches name declared
+    networks. Node bindings and local interface/address references must
+    exist; one host binds at most one node.
 30. On one network, and on one node's container network, a DNS name has one
-    record. Identical records requested by different published ports merge;
-    repeating a name within one port is an error. On physical networks,
-    interface names, device references, published names and optional
-    aliases form a same-network graph with explicit external endpoint terminals:
-    no missing internal targets, cycles or chains
-    beyond 8 CNAME hops. Device names reference at most one address per network;
-    references must exist and the address must have names. Conflicts name both
-    sources. Container tables contain only published records derived from fixed
-    container IPs; physical interface/device names and aliases do not enter them.
+    CNAME, or at most one A and one AAAA record. Identical records requested
+    by different published ports merge; repeating a name within one port is
+    an error. On physical networks, computed host and device names,
+    published names and optional aliases form a same-network graph with
+    explicit external endpoint terminals: no missing internal targets, cycles
+    or chains beyond 8 CNAME hops. Conflicts name both sources. Container
+    tables contain only published records derived from fixed container IPs;
+    host and device names and aliases do not enter them.
     The separate global restriction of rule 18 still applies to primary published
     names. See [names on a network](#names-on-a-network).
 31. Every `dials` value names an existing instance and an existing port on
@@ -3172,6 +3192,13 @@ deploy build` reads an export, not the root, and checks only that.
     `image`, `restart`, `dir`, `container_name`, `hostname`, `account`,
     `dns`, and `volumes`.
 46. A service declares at least one file to render.
+47. `naming.yaml`'s domain is a DNS name, and its zones and interface keys
+    DNS labels; `device_zone` is one of `zones`. A named host or device has
+    an alias that is a DNS label, a zone in `zones`, a `primary` among its
+    interfaces and only interface keys `interfaces` declares; without an
+    alias it writes no zone or primary. Hosts and devices share no key.
+    Node IDs, host keys and device keys match `match`, and a node's
+    directory is the group its ID names.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

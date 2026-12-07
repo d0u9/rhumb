@@ -24,37 +24,6 @@ func addressName(name, address, source string) (Name, bool) {
 	return Name{Name: name, Type: kind, Value: ip.Unmap().String(), Source: source}, true
 }
 
-func (t *nameTables) addDeviceNames(inv *inventory.Root) {
-	for _, id := range slices.Sorted(maps.Keys(inv.Hosts)) {
-		h := inv.Hosts[id]
-		for _, name := range slices.Sorted(maps.Keys(h.Names)) {
-			source := inventory.HostSource(id) + ".names." + name
-			refs := h.Names[name]
-			if len(refs) == 0 {
-				t.conflicts = append(t.conflicts, source+": needs at least one address reference")
-			}
-			networks := map[string]bool{}
-			for _, ref := range refs {
-				network, target, external, err := h.NameTarget(ref)
-				if err != nil {
-					t.conflicts = append(t.conflicts, source+": "+err.Error())
-					continue
-				}
-				if networks[network] {
-					t.conflicts = append(t.conflicts, fmt.Sprintf("%s: multiple references on network %q", source, network))
-					continue
-				}
-				networks[network] = true
-				record, ip := addressName(name, target, source)
-				if !ip {
-					record = Name{Name: name, Type: "CNAME", Value: target, Source: source, External: external}
-				}
-				t.add(network, record)
-			}
-		}
-	}
-}
-
 func (t *nameTables) addAliases(input map[string]string) {
 	aliases := map[string]string{}
 	sources := map[string]string{}
@@ -84,8 +53,8 @@ func (t *nameTables) addAliases(input map[string]string) {
 				if added[key] {
 					continue
 				}
-				_, targetExists := t.byKey[network][aliases[name]]
-				_, collides := t.byKey[network][name]
+				targetExists := holds(t.byKey[network], aliases[name])
+				collides := holds(t.byKey[network], name)
 				if !targetExists && !collides {
 					continue
 				}
@@ -120,7 +89,7 @@ func (t *nameTables) addAliases(input map[string]string) {
 func FlattenNames(records []Name) ([]Name, []string) { return resolveNames(records, true) }
 
 func resolveNames(records []Name, flatten bool) ([]Name, []string) {
-	table := map[string]Name{}
+	table := map[recordKey]Name{}
 	var issues []string
 	for _, n := range records {
 		n.Name = inventory.CanonicalName(n.Name)
@@ -130,51 +99,27 @@ func resolveNames(records []Name, flatten bool) ([]Name, []string) {
 		if n.Type == "CNAME" && !inventory.ValidDNSName(n.Value) {
 			issues = append(issues, fmt.Sprintf("%s: invalid CNAME target %q", n.Source, n.Value))
 		}
-		if prev, exists := table[n.Name]; exists {
+		if prev, exists := clash(table, n); exists {
 			issues = append(issues, fmt.Sprintf("duplicate DNS name %q (%s and %s)", n.Name, prev.Source, n.Source))
 		}
-		table[n.Name] = n
+		table[keyOf(n.Name, n.Type)] = n
 	}
 	var out []Name
-	for _, name := range slices.Sorted(maps.Keys(table)) {
-		record := table[name]
-		at := record
-		seen := map[string]bool{}
-		hops := 0
-		for at.Type == "CNAME" {
-			if seen[at.Name] {
-				issues = append(issues, fmt.Sprintf("%s: CNAME cycle resolving %q", record.Source, name))
-				break
-			}
-			seen[at.Name] = true
-			if hops == MaxCNAMEHops {
-				issues = append(issues, fmt.Sprintf("%s: %q exceeds %d CNAME hops", record.Source, name, MaxCNAMEHops))
-				break
-			}
-			hops++
-			target := inventory.CanonicalName(at.Value)
-			next, ok := table[target]
-			if !ok {
-				if at.External {
-					if !flatten {
-						break
-					}
-					issues = append(issues, fmt.Sprintf("%s: cannot flatten external CNAME target %q without a DNS lookup", at.Source, target))
-					break
-				}
-				issues = append(issues, fmt.Sprintf("%s: CNAME %q target %q is absent from this network", at.Source, at.Name, target))
-				break
-			}
-			at = next
+	for _, key := range slices.SortedFunc(maps.Keys(table), recordKey.compare) {
+		record := table[key]
+		ends, ok := followCNAMEs(table, record, flatten, &issues)
+		if !ok {
+			continue
 		}
-		if at.Type != "CNAME" {
+		for _, at := range ends {
 			ip, err := netip.ParseAddr(at.Value)
 			if err != nil || ip.Zone() != "" || (at.Type != "A" && at.Type != "AAAA") || (at.Type == "A") != ip.Is4() {
 				issues = append(issues, fmt.Sprintf("%s: invalid %s record %q", at.Source, at.Type, at.Name))
 				continue
 			}
-			record.Type, record.Value, record.External = at.Type, at.Value, false
-			out = append(out, record)
+			resolved := record
+			resolved.Type, resolved.Value, resolved.External = at.Type, at.Value, false
+			out = append(out, resolved)
 		}
 	}
 	if len(issues) > 0 {
@@ -182,4 +127,44 @@ func resolveNames(records []Name, flatten bool) ([]Name, []string) {
 		return nil, issues
 	}
 	return out, nil
+}
+
+// followCNAMEs is the address records record resolves to in table: itself,
+// or what its CNAME chain ends at — an A, an AAAA, or both. Not ok when
+// the chain is broken, cyclic, too long, or leaves the table.
+func followCNAMEs(table map[recordKey]Name, record Name, flatten bool, issues *[]string) ([]Name, bool) {
+	at := record
+	seen := map[string]bool{}
+	for hops := 0; at.Type == "CNAME"; hops++ {
+		if seen[at.Name] {
+			*issues = append(*issues, fmt.Sprintf("%s: CNAME cycle resolving %q", record.Source, record.Name))
+			return nil, false
+		}
+		seen[at.Name] = true
+		if hops == MaxCNAMEHops {
+			*issues = append(*issues, fmt.Sprintf("%s: %q exceeds %d CNAME hops", record.Source, record.Name, MaxCNAMEHops))
+			return nil, false
+		}
+		target := inventory.CanonicalName(at.Value)
+		next, ok := table[recordKey{target, false}]
+		if !ok {
+			next, ok = table[recordKey{target, true}]
+		}
+		if !ok {
+			if !at.External {
+				*issues = append(*issues, fmt.Sprintf("%s: CNAME %q target %q is absent from this network", at.Source, at.Name, target))
+			} else if flatten {
+				*issues = append(*issues, fmt.Sprintf("%s: cannot flatten external CNAME target %q without a DNS lookup", at.Source, target))
+			}
+			return nil, false
+		}
+		at = next
+	}
+	ends := []Name{at}
+	if at.Name != record.Name && at.Type == "A" {
+		if aaaa, ok := table[recordKey{at.Name, true}]; ok {
+			ends = append(ends, aaaa)
+		}
+	}
+	return ends, true
 }

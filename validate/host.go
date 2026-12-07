@@ -35,7 +35,10 @@ func checkHosts(c *checkContext) {
 	}
 	reserved := map[string]map[string]bool{}
 	for id, h := range c.inv.Hosts {
-		checkHost(add, id, h, networks, reserved)
+		checkHost(add, id, h, networks)
+	}
+	for _, a := range c.inv.Attached() {
+		checkInterfaces(add, a.Source, a.Interfaces, networks, reserved)
 	}
 	for key, ips := range reserved {
 		if len(ips) > 1 {
@@ -46,7 +49,7 @@ func checkHosts(c *checkContext) {
 	sortIssues(c.issues[start:])
 }
 
-func checkHost(add func(string, string, ...any), id string, h inventory.Host, networks map[string]bool, reserved map[string]map[string]bool) {
+func checkHost(add func(string, string, ...any), id string, h inventory.Host, networks map[string]bool) {
 	source := inventory.HostSource(id)
 	if !hostLocalID(id) {
 		add(source, "invalid host identifier %q", id)
@@ -64,8 +67,12 @@ func checkHost(add func(string, string, ...any), id string, h inventory.Host, ne
 			add(source+".endpoints", "%s", err)
 		}
 	}
-	for name, iface := range h.Interfaces {
-		loc := source + ".interfaces." + name
+}
+
+// checkInterfaces checks the interfaces of the host or device at source.
+func checkInterfaces(add func(string, string, ...any), source string, interfaces map[string]inventory.Interface, networks map[string]bool, reserved map[string]map[string]bool) {
+	for name, iface := range interfaces {
+		loc := inventory.InterfaceSource(source, name)
 		if !hostLocalID(name) {
 			add(loc, "invalid interface identifier %q", name)
 		}

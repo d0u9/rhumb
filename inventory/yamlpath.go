@@ -20,7 +20,8 @@ type (
 		Links map[string]Link `yaml:"links"`
 	}
 	hostsFile struct {
-		Hosts map[string]Host `yaml:"hosts"`
+		Hosts   map[string]Host   `yaml:"hosts"`
+		Devices map[string]Device `yaml:"devices"`
 	}
 	networksFile struct {
 		Networks  []Network `yaml:"networks"`
@@ -40,7 +41,7 @@ func init() {
 		reflect.TypeFor[Override](), reflect.TypeFor[Profile](), reflect.TypeFor[User](),
 		reflect.TypeFor[Credential](), reflect.TypeFor[Route](), reflect.TypeFor[Link](),
 		reflect.TypeFor[Host](), reflect.TypeFor[Interface](), reflect.TypeFor[InterfaceAddress](),
-		reflect.TypeFor[NameRef](), reflect.TypeFor[Endpoint](), reflect.TypeFor[AddressRef](),
+		reflect.TypeFor[Device](), reflect.TypeFor[Attachment](), reflect.TypeFor[Naming](), reflect.TypeFor[Endpoint](), reflect.TypeFor[AddressRef](),
 		reflect.TypeFor[nodeFile](), reflect.TypeFor[usersFile](), reflect.TypeFor[routesFile](),
 		reflect.TypeFor[linksFile](), reflect.TypeFor[hostsFile](), reflect.TypeFor[networksFile](),
 		reflect.TypeFor[Network](), reflect.TypeFor[ContainerNetwork](), reflect.TypeFor[portYAML](), reflect.TypeFor[ProcessDecl](),

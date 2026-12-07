@@ -13,7 +13,7 @@ import (
 func TestDNSJSONUsesAccessEndpoint(t *testing.T) {
 	root := t.TempDir()
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
-	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    names:\n      host-a.dev.example.test: [{endpoint: internet}]\n    endpoints:\n      internet: {address: origin.example.net}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    endpoints:\n      internet: {address: origin.example.net}\n")
 	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
 host: host-a
 instances:
@@ -35,15 +35,11 @@ instances:
 	if err := json.Unmarshal(out.Bytes(), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.Network != "internet" || len(data.Records) != 3 {
+	if data.Network != "internet" || len(data.Records) != 2 {
 		t.Fatal(data)
 	}
 	for _, r := range data.Records {
-		expectedValue, expectedSource := "host-a.dev.example.test", "node-1/web:main"
-		if r["name"] == "host-a.dev.example.test" {
-			expectedValue = "origin.example.net"
-			expectedSource = "hosts.yaml: hosts.host-a.names.host-a.dev.example.test"
-		}
+		expectedValue, expectedSource := "origin.example.net", "node-1/web:main"
 		if len(r) != 4 || r["type"] != "CNAME" || r["value"] != expectedValue || r["source"] != expectedSource {
 			t.Fatal(r)
 		}

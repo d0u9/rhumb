@@ -8,12 +8,6 @@
       "source": "sea1/eq-sea01:users"
     },
     {
-      "name": "host-a.dev.example.net",
-      "type": "CNAME",
-      "value": "host-a.example.net",
-      "source": "hosts.yaml: hosts.host-a.names.host-a.dev.example.net"
-    },
-    {
       "name": "paste.example.com",
       "type": "CNAME",
       "value": "sea1.example.net",

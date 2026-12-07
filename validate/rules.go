@@ -51,6 +51,7 @@ var modelRules = []rule{
 	{[]int{16}, "Previous secret age", rulePreviousAge},
 	{[]int{27, 28, 29, 30}, "Networks, hosts and DNS", ruleNetworksHostsAndDNS},
 	{[]int{31}, "Dial targets", ruleDialTargets},
+	{[]int{47}, "Naming", ruleNaming},
 }
 
 // storeRules compare the secrets directory with what the model implies.

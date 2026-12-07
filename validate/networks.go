@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -139,15 +138,15 @@ type member struct{ id, owner, network, address, mac string }
 func (c *checkContext) checkNetworkMembers(prefixes map[string]netip.Prefix) {
 	var members []member
 	for _, m := range c.inv.NetworkMembers() {
-		id := "host " + strconv.Quote(m.Host) + " interface " + strconv.Quote(m.Interface) + " address " + strconv.Quote(m.AddressID)
-		owner := m.Host + "/" + m.Interface
+		id := strings.TrimSuffix(m.Source, ".ip")
+		owner := m.Owner + "/" + m.Interface
 		if !slices.Contains(c.inv.Networks, m.Network) && m.Network != c.inv.Universal {
 			c.add("%s names network %q, which networks.yaml does not declare", id, m.Network)
 		}
 		addr := m.Address
 		if a, err := netip.ParseAddr(addr); err == nil {
 			addr = a.Unmap().String()
-		} else if m.Host != "" {
+		} else {
 			c.add("%s: address %q is not an IP address", id, addr)
 		}
 		members = append(members, member{id, owner, m.Network, addr, inventory.NormalizeMAC(m.MAC)})

@@ -10,7 +10,7 @@ import (
 func TestHostDerivedNetworkValues(t *testing.T) {
 	inst := inventory.Instance{ID: "node-1/service", Service: "example", Ports: inventory.Ports{"main": {Names: []string{"service.home.test"}}}}
 	inv := &inventory.Root{Networks: []string{"home"}, Nodes: []inventory.Node{{ID: "node-1", Host: "host-a", Instances: []inventory.Instance{inst}}}, Hosts: map[string]inventory.Host{"host-a": {
-		Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}}},
+		Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}}}},
 		Endpoints:  map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "primary"}}},
 	}}}
 	inv = inv.Normalized()
@@ -30,11 +30,13 @@ func TestHostDerivedNetworkValues(t *testing.T) {
 }
 
 func TestHostEndpointSwitchPreservesAddressOwners(t *testing.T) {
-	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1", Host: "host-a"}}, Hosts: map[string]inventory.Host{"host-a": {
-		Interfaces: map[string]inventory.Interface{
-			"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.10", DHCPReservation: true, Names: []string{"wired.home.test"}}}},
-			"wifi":  {MAC: "02:00:00:00:00:12", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.11", DHCPReservation: true, Names: []string{"wifi.home.test"}}}},
-		}, Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "a"}}},
+	naming := inventory.Naming{Domain: "test", Zones: []string{"home"}, Interfaces: []string{"wired", "wifi"}}
+	inv := &inventory.Root{Naming: naming, Nodes: []inventory.Node{{ID: "node-1", Host: "host-a"}}, Hosts: map[string]inventory.Host{"host-a": {
+		Alias: "host-a", Zone: "home", Attachment: inventory.Attachment{Primary: "wired",
+			Interfaces: map[string]inventory.Interface{
+				"wired": {MAC: "02:00:00:00:00:11", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.10", DHCPReservation: true}}},
+				"wifi":  {MAC: "02:00:00:00:00:12", Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "10.0.0.11", DHCPReservation: true}}},
+			}}, Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "a"}}},
 	}}}
 	inv = inv.Normalized()
 	before := reservations(inv, "home")
@@ -42,7 +44,7 @@ func TestHostEndpointSwitchPreservesAddressOwners(t *testing.T) {
 		t.Fatalf("interface reservation labels = %+v", before)
 	}
 	tables, conflicts := Empty(testGraph(inv), nil).Names()
-	if len(conflicts) != 0 || len(tables["home"]) != 2 {
+	if len(conflicts) != 0 || len(tables["home"]) != 3 {
 		t.Fatalf("device names = %v %v", tables, conflicts)
 	}
 	h := inv.Hosts["host-a"]

@@ -59,22 +59,36 @@ func (r *Root) UsableNodes() []Node {
 	return nodes
 }
 
-// StandaloneHosts lists hosts without any authored node referring to them.
-func (r *Root) StandaloneHosts() []string {
-	bound := make(map[string]bool)
+// Standalone lists every host no authored node refers to, then every
+// device: what stands on its own, outside any node.
+func (r *Root) Standalone() []Attached {
+	bound := map[string]bool{}
 	for _, node := range r.Nodes {
-		if node.Host != "" {
-			bound[node.Host] = true
+		bound[node.Host] = true
+	}
+	return slices.DeleteFunc(r.Attached(), func(a Attached) bool { return bound[a.Key] })
+}
+
+// NetworksOf is every network the host or device key has an address, an
+// endpoint or a reach on, sorted.
+func (r *Root) NetworksOf(key string) []string {
+	names := map[string]bool{}
+	if a, ok := r.AttachedByKey(key); ok {
+		for _, i := range a.Interfaces {
+			for _, address := range i.Addresses {
+				names[address.Network] = true
+			}
 		}
 	}
-	var names []string
-	for name := range r.Hosts {
-		if !bound[name] {
-			names = append(names, name)
-		}
+	h := r.Hosts[key]
+	for network := range h.Endpoints {
+		names[network] = true
 	}
-	slices.Sort(names)
-	return names
+	for _, network := range h.Reaches {
+		names[network] = true
+	}
+	delete(names, "")
+	return slices.Sorted(maps.Keys(names))
 }
 
 // NodeByID returns the first authored record with the given identifier.

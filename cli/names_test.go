@@ -25,22 +25,22 @@ instances:
 `)
 	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), `hosts:
   host-a:
-    names:
-      device.example.test:
-        - {interface: en, address: home-v4}
-        - {interface: en2, address: lab-v4}
+    alias: device
+    zone: dev
+    primary: en
     interfaces:
       en:
         addresses:
-          home-v4: {network: home, ip: 10.0.0.10, names: [wired.example.test]}
+          home-v4: {network: home, ip: 10.0.0.10}
       en2:
         addresses:
-          lab-v4: {network: lab, ip: 10.1.0.10, names: [lab.example.test]}
+          lab-v4: {network: lab, ip: 10.1.0.10}
     endpoints:
       home: {from: {interface: en, address: home-v4}}
       lab: {from: {interface: en2, address: lab-v4}}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: device.example.test}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "naming.yaml"), "domain: example.test\nzones: [dev]\ninterfaces: [en, en2]\n")
+	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: device.dev.example.test}\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "templates", "dns.tmpl"), `{{ range names "home" }}{{ .Name }} {{ .Type }} {{ .Value }}
 {{ end }}{{ range flatnames "lab" }}{{ .Name }} {{ .Type }} {{ .Value }}
@@ -58,7 +58,7 @@ instances:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "alias.example.test CNAME device.example.test\ndevice.example.test CNAME wired.example.test\nservice.example.test CNAME device.example.test\nwired.example.test A 10.0.0.10\nalias.example.test A 10.1.0.10\ndevice.example.test A 10.1.0.10\nlab.example.test A 10.1.0.10\nservice.example.test A 10.1.0.10\n"
+	want := "alias.example.test CNAME device.dev.example.test\ndevice-en.dev.example.test A 10.0.0.10\ndevice.dev.example.test A 10.0.0.10\nservice.example.test CNAME device.dev.example.test\ndevice-en2.dev.example.test A 10.1.0.10\nservice.example.test A 10.1.0.10\n"
 	if len(files) != 1 || string(files[0].Bytes) != want {
 		t.Fatalf("rendered %v, want %q", files, want)
 	}

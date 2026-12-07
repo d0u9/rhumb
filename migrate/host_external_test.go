@@ -53,7 +53,7 @@ func TestHostTypedEditsAndNetworkRename(t *testing.T) {
       wired:
         mac: "02:00:00:00:00:11"
         addresses:
-          primary: {network: internet, ip: 203.0.113.10, dhcp_reservation: true, names: [host-a.example.test]}
+          primary: {network: internet, ip: 203.0.113.10, dhcp_reservation: true}
           secondary: {network: internet, ip: 203.0.113.12}
     endpoints:
       internet:

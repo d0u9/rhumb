@@ -218,9 +218,9 @@ func TestValidateContainerBridgeInterface(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			inv := &inventory.Root{Networks: []string{"bridge-lan"}, NetworkInfo: map[string]inventory.Network{"bridge-lan": {Subnet: tc.subnet, Gateway: tc.gateway}},
 				Hosts: map[string]inventory.Host{"host-a": {
-					Interfaces: map[string]inventory.Interface{"bridge": {Addresses: map[string]inventory.InterfaceAddress{
+					Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"bridge": {Addresses: map[string]inventory.InterfaceAddress{
 						"gateway": {Network: "bridge-lan", IP: tc.gateway},
-					}}},
+					}}}},
 				}},
 				Nodes: []inventory.Node{{ID: "node-1", Host: "host-a", Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: tc.subnet, Gateway: tc.gateway}}}},
 			}

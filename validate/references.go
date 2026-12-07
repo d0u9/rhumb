@@ -59,9 +59,10 @@ var resolvedElsewhere = map[resolve.TargetKind]string{
 	resolve.TargetInstance:   "resolve.Resolve checks hops, links, dials and container routers",
 	resolve.TargetExport:     "an export is checked against the services a device reaches, by ruleExportsAndProfiles",
 	resolve.TargetSelf:       "a self secret is checked against its service's declarations, by ruleServicesSecretsAndPrincipals",
-	resolve.TargetInterface:  "inventory.Load reports hosts.yaml interfaces that do not exist",
+	resolve.TargetInterface:  "inventory.Load reports endpoint interfaces that do not exist, ruleNaming a primary one",
 	resolve.TargetAddress:    "inventory.Load reports hosts.yaml addresses that do not exist",
 	resolve.TargetName:       "names.yaml targets are checked against every network's names, by ruleNetworksHostsAndDNS",
+	resolve.TargetZone:       "ruleNaming reports a host zone naming.zones does not declare",
 }
 
 // reportUnresolved adds message(r) for every occurrence r of fields whose

@@ -20,51 +20,14 @@ type Interface struct {
 }
 
 type InterfaceAddress struct {
-	Network         string   `yaml:"network"`
-	IP              string   `yaml:"ip"`
-	DHCPReservation bool     `yaml:"dhcp_reservation,omitempty"`
-	Names           []string `yaml:"names,omitempty"`
+	Network         string `yaml:"network"`
+	IP              string `yaml:"ip"`
+	DHCPReservation bool   `yaml:"dhcp_reservation,omitempty"`
 }
 
 type AddressRef struct {
 	Interface string `yaml:"interface"`
 	Address   string `yaml:"address"`
-}
-
-// NameRef selects a local interface address or an explicit connection endpoint.
-type NameRef struct {
-	Interface string `yaml:"interface,omitempty"`
-	Address   string `yaml:"address,omitempty"`
-	Endpoint  string `yaml:"endpoint,omitempty"`
-}
-
-// NameTarget returns the DNS target and scope, without looking up external DNS.
-func (h Host) NameTarget(ref NameRef) (network, target string, external bool, err error) {
-	if ref.Endpoint != "" {
-		if ref.Interface != "" || ref.Address != "" {
-			return "", "", false, errors.New("choose endpoint or interface/address, not both")
-		}
-		target, err = h.EndpointAddress(ref.Endpoint)
-		if err != nil {
-			return "", "", false, err
-		}
-		if from := h.Endpoints[ref.Endpoint].From; from != nil {
-			address, _ := h.ReferencedAddress(*from)
-			if len(address.Names) > 0 {
-				return ref.Endpoint, address.Names[0], false, nil
-			}
-		}
-		_, ipErr := netip.ParseAddr(target)
-		return ref.Endpoint, target, ipErr != nil, nil
-	}
-	address, err := h.ReferencedAddress(AddressRef{Interface: ref.Interface, Address: ref.Address})
-	if err != nil {
-		return "", "", false, err
-	}
-	if len(address.Names) == 0 {
-		return "", "", false, errors.New("referenced address has no names")
-	}
-	return address.Network, address.Names[0], false, nil
 }
 
 type Endpoint struct {
@@ -116,9 +79,17 @@ func (h Host) ReferencedAddress(ref AddressRef) (InterfaceAddress, error) {
 // HostSource is an inventory-relative location suitable for diagnostics and edits.
 func HostSource(host string) string { return HostsFilename + ": hosts." + host }
 
-func AddressSource(host, iface, address string) string {
-	return HostSource(host) + ".interfaces." + iface + ".addresses." + address + ".ip"
+// AddressSource is where an address's IP is written, below the host or
+// device at owner, a HostSource or DeviceSource.
+func AddressSource(owner, iface, address string) string {
+	return InterfaceSource(owner, iface) + ".addresses." + address + ".ip"
 }
+
+// InterfaceSource is where an interface is written below owner.
+func InterfaceSource(owner, iface string) string { return owner + ".interfaces." + iface }
+
+// DeviceSource is a device's location, as HostSource is a host's.
+func DeviceSource(device string) string { return HostsFilename + ": devices." + device }
 
 // resolveHosts computes each node's networks and reaches from hosts.yaml,
 // and the problems it finds there, replacing any computed before. A host
@@ -172,22 +143,23 @@ func (r *Root) resolveHosts() {
 }
 
 // NetworkMember is an authored address owner, never an endpoint reference.
+// Owner is the key of the host or device holding the address.
 type NetworkMember struct {
-	Host, Interface, AddressID, Network, Address, MAC, Source string
-	Names                                                     []string
-	Reservation                                               bool
+	Owner, Interface, AddressID, Network, Address, MAC, Source string
+	Reservation                                                bool
 }
 
-// NetworkMembers lists each authored interface address once.
+// NetworkMembers lists each authored interface address once, of hosts
+// and then of devices.
 func (r *Root) NetworkMembers() []NetworkMember {
 	var out []NetworkMember
-	for _, id := range slices.Sorted(maps.Keys(r.Hosts)) {
-		h := r.Hosts[id]
-		for _, iface := range slices.Sorted(maps.Keys(h.Interfaces)) {
-			i := h.Interfaces[iface]
+	for _, a := range r.Attached() {
+		for _, iface := range slices.Sorted(maps.Keys(a.Interfaces)) {
+			i := a.Interfaces[iface]
 			for _, aid := range slices.Sorted(maps.Keys(i.Addresses)) {
-				a := i.Addresses[aid]
-				out = append(out, NetworkMember{Host: id, Interface: iface, AddressID: aid, Network: a.Network, Address: a.IP, MAC: i.MAC, Names: a.Names, Reservation: a.DHCPReservation, Source: AddressSource(id, iface, aid)})
+				ad := i.Addresses[aid]
+				out = append(out, NetworkMember{Owner: a.Key, Interface: iface, AddressID: aid, Network: ad.Network, Address: ad.IP, MAC: i.MAC,
+					Reservation: ad.DHCPReservation, Source: AddressSource(a.Source, iface, aid)})
 			}
 		}
 	}
@@ -248,17 +220,6 @@ func walkHostMappings(node *yaml.Node, level int, active, merging map[*yaml.Node
 	}
 	active[node] = true
 	defer delete(active, node)
-	if level == 10 {
-		if node.Kind != yaml.SequenceNode {
-			return fmt.Errorf("host names references must be a sequence (line %d)", node.Line)
-		}
-		for _, ref := range node.Content {
-			if err := walkHostMappings(ref, 11, active, merging); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	fields, err := hostMappingEntries(node, merging)
 	if err != nil {
 		return err
@@ -266,23 +227,21 @@ func walkHostMappings(node *yaml.Node, level int, active, merging map[*yaml.Node
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		value := fields[key]
 		if level == -1 {
-			if key == "hosts" {
+			// A device record has a host record's shape.
+			if key == "hosts" || key == "devices" {
 				if err := walkHostMappings(value, 0, active, merging); err != nil {
 					return err
 				}
 			}
 			continue
 		}
-		if level == 0 || level == 2 || level == 4 || level == 6 || level == 9 {
+		if level == 0 || level == 2 || level == 4 || level == 6 {
 			if err := walkHostMappings(value, level+1, active, merging); err != nil {
 				return err
 			}
 			continue
 		}
 		next := -1
-		if level == 1 && key == "names" {
-			next = 9
-		}
 		if level == 1 && key == "interfaces" {
 			next = 2
 		}

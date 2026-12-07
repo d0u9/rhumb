@@ -134,13 +134,13 @@ func networkDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 		},
 		Hosts: map[string]inventory.Host{"host-a": {
 			Endpoints: map[string]inventory.Endpoint{"example-unknown": {Address: "192.0.2.20"}},
-			Interfaces: map[string]inventory.Interface{"example-if": {
+			Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"example-if": {
 				MAC: "example-invalid",
 				Addresses: map[string]inventory.InterfaceAddress{
 					"example out": {Network: "example-net", IP: "198.51.100.20"},
 					"example-ip":  {Network: "example-unknown", IP: "example.invalid"},
 				},
-			}},
+			}}},
 		}},
 	}, nil, nil
 }

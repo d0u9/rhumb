@@ -36,6 +36,12 @@ func networkIssues(g *resolve.Graph, model *derive.Model, nodeByID map[string]in
 	return messages(c.issues)
 }
 
+func namingIssues(inv *inventory.Root) []string {
+	c := &checkContext{inv: inv, g: resolve.Resolve(inv)}
+	ruleNaming(c)
+	return messages(c.issues)
+}
+
 func hostIssues(inv *inventory.Root) []string {
 	c := &checkContext{inv: inv, g: resolve.Resolve(inv)}
 	checkHosts(c)

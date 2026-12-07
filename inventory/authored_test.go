@@ -44,7 +44,7 @@ var rootFields = map[string]bool{
 	"Nodes": true, "Users": true, "Sets": true,
 	"Routes": true, "Links": true,
 	"Networks": true, "Universal": true,
-	"NetworkInfo": true, "Hosts": true,
+	"NetworkInfo": true, "Hosts": true, "Devices": true, "Naming": true,
 	"Names": true, "Problems": true,
 }
 

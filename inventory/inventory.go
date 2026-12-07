@@ -36,12 +36,13 @@ const (
 	NetworksFilename = "networks.yaml"
 	HostsFilename    = "hosts.yaml"
 	NamesFilename    = "names.yaml"
+	NamingFilename   = "naming.yaml"
 )
 
 // TableFiles are the top-level inventory files, each one table every stage
 // may read from. Unlike a node file, none of them can be set aside on its
 // own when it will not parse.
-var TableFiles = []string{UsersFilename, RoutesFilename, NetworksFilename, HostsFilename, NamesFilename, LinksFilename}
+var TableFiles = []string{UsersFilename, RoutesFilename, NetworksFilename, HostsFilename, NamesFilename, NamingFilename, LinksFilename}
 
 // DevicesNone is the one value a user's `devices` key may take: this person
 // has no node file in this inventory, and that is deliberate. It says only
@@ -91,11 +92,15 @@ type Network struct {
 }
 
 // Host contains device network facts, optionally bound to a deployment node.
+// Alias, Zone and Attachment.Primary name it in DNS; see Naming.
 type Host struct {
-	Names      map[string][]NameRef `yaml:"names,omitempty"`
-	Interfaces map[string]Interface `yaml:"interfaces,omitempty"`
-	Endpoints  map[string]Endpoint  `yaml:"endpoints,omitempty"`
-	Reaches    []string             `yaml:"reaches,omitempty"`
+	// Alias is the host's DNS label. Empty publishes no name.
+	Alias string `yaml:"alias,omitempty"`
+	// Zone is one of Naming.Zones: the kind of machine the host is.
+	Zone       string `yaml:"zone,omitempty"`
+	Attachment `yaml:",inline"`
+	Endpoints  map[string]Endpoint `yaml:"endpoints,omitempty"`
+	Reaches    []string            `yaml:"reaches,omitempty"`
 }
 
 // Instance is one service running on a node, and one rendered configuration file.
@@ -773,6 +778,13 @@ type Root struct {
 	// Hosts is hosts.yaml's `hosts` map, keyed by host identifier.
 	Hosts map[string]Host
 
+	// Devices is hosts.yaml's `devices` map, keyed by alias: appliances
+	// nothing is deployed to.
+	Devices map[string]Device
+
+	// Naming is naming.yaml: how names are built and identifiers match.
+	Naming Naming
+
 	// Names is names.yaml's optional alias-to-target map.
 	Names map[string]string
 
@@ -831,12 +843,18 @@ func Load(root string) (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt.Hosts = hosts
+	rt.Hosts, rt.Devices = hosts.Hosts, hosts.Devices
 	names, brokenNames, err := loadNames(root)
 	if err != nil {
 		return nil, err
 	}
 	rt.Names = names
+	naming, brokenNaming, err := loadNaming(root)
+	if err != nil {
+		return nil, err
+	}
+	rt.Naming = naming
+	rt.addFileProblem(NamingFilename, brokenNaming)
 
 	// Hosts before names: names resolve against hosts.
 	rt.addFileProblem(HostsFilename, brokenHosts)
@@ -1124,30 +1142,36 @@ func loadLinks(root string) (map[string]Link, string, error) {
 	return doc.Links, "", nil
 }
 
-func loadHosts(root string) (map[string]Host, string, error) {
+func loadHosts(root string) (hostsFile, string, error) {
 	path := filepath.Join(root, HostsFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, "", nil
+			return hostsFile{}, "", nil
 		}
-		return nil, "", fmt.Errorf("inventory: reading %s: %w", path, err)
+		return hostsFile{}, "", fmt.Errorf("inventory: reading %s: %w", path, err)
 	}
 	if err := checkHostMappings(data); err != nil {
-		return nil, err.Error(), nil
+		return hostsFile{}, err.Error(), nil
 	}
 	var doc hostsFile
 	if err := decodeStrict(data, &doc); err != nil {
-		return nil, err.Error(), nil
+		return hostsFile{}, err.Error(), nil
 	}
-	for id, h := range doc.Hosts {
-		for key, iface := range h.Interfaces {
-			iface.MAC = NormalizeMAC(iface.MAC)
-			h.Interfaces[key] = iface
-		}
-		doc.Hosts[id] = h
+	for _, h := range doc.Hosts {
+		normalizeMACs(h.Interfaces)
 	}
-	return doc.Hosts, "", nil
+	for _, d := range doc.Devices {
+		normalizeMACs(d.Interfaces)
+	}
+	return doc, "", nil
+}
+
+func normalizeMACs(interfaces map[string]Interface) {
+	for key, iface := range interfaces {
+		iface.MAC = NormalizeMAC(iface.MAC)
+		interfaces[key] = iface
+	}
 }
 
 func loadNetworks(root string) (networks []Network, universal string, broken string, err error) {

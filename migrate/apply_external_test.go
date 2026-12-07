@@ -211,7 +211,7 @@ ports:
 func TestMigrationApplyRenamesNetworkAcrossNodesAndCredentials(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
 	testfixture.WriteTestHost(t, root, "host-a", inventory.Host{
-		Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:04", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.4", DHCPReservation: true}}}},
+		Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"wired": {MAC: "02:00:00:00:00:04", Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.4", DHCPReservation: true}}}}},
 		Endpoints:  map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "wired", Address: "primary"}}, "internet": {Address: "203.0.113.10"}},
 	})
 	testfixture.WriteFile(t, filepath.Join(root, "nodes", "guest.yaml"), `id: guest
@@ -219,7 +219,7 @@ host: host-guest
 `)
 	testfixture.WriteTestHost(t, root, "host-guest", inventory.Host{Reaches: []string{"home"}})
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks:\n  - name: home\n    subnet: 10.0.1.0/24\n    gateway: 10.0.1.1\n  - name: internet\nuniversal: internet\n")
-	testfixture.WriteTestHost(t, root, "printer", inventory.Host{Interfaces: map[string]inventory.Interface{"wired": {Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.9", Names: []string{"printer.home.test"}}}}}})
+	testfixture.WriteTestHost(t, root, "printer", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"wired": {Addresses: map[string]inventory.InterfaceAddress{"primary": {Network: "home", IP: "10.0.1.9"}}}}}})
 	testfixture.WriteFile(t, filepath.Join(root, "users.yaml"), `users:
   friend-a:
     username: yak

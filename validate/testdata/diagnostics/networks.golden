@@ -5,8 +5,8 @@ hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example out: invalid ad
 hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example-ip.ip: expected an unscoped IP literal
 hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example-ip: unknown network "example-unknown"
 hosts.yaml: hosts.host-a.interfaces.example-if.mac: invalid MAC "example-invalid"
-host "host-a" interface "example-if" address "example-ip" names network "example-unknown", which networks.yaml does not declare
-host "host-a" interface "example-if" address "example-ip": address "example.invalid" is not an IP address
-host "host-a" interface "example-if" address "example out": address 198.51.100.20 on network "example-net" is outside 192.0.2.0/24
-host "host-a" interface "example-if" address "example out": mac "example:invalid" on network "example-net" is not six colon-separated octets
-host "host-a" interface "example-if" address "example-ip": mac "example:invalid" on network "example-unknown" is not six colon-separated octets
+hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example-ip names network "example-unknown", which networks.yaml does not declare
+hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example-ip: address "example.invalid" is not an IP address
+hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example out: address 198.51.100.20 on network "example-net" is outside 192.0.2.0/24
+hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example out: mac "example:invalid" on network "example-net" is not six colon-separated octets
+hosts.yaml: hosts.host-a.interfaces.example-if.addresses.example-ip: mac "example:invalid" on network "example-unknown" is not six colon-separated octets
