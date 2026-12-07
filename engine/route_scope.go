@@ -16,11 +16,9 @@ func renderScopes(source []resolve.Scope) []map[string]any {
 func (m Renderer) entryPublished(instance string, ports inventory.Ports) map[string][]map[string]any {
 	out := map[string][]map[string]any{}
 	for port := range ports {
-		for _, entry := range m.Data.Derived.Entrances(instance, port) {
-			if entry.Name != "" {
-				scopes := renderScopes(m.Data.Derived.PublishedScopes(instance, port, entry.Name))
-				out[port] = append(out[port], map[string]any{"name": entry.Name, "scopes": scopes})
-			}
+		for _, name := range m.Data.Derived.PublicNames(instance, port) {
+			scopes := renderScopes(m.Data.Derived.PublishedScopes(instance, port, name))
+			out[port] = append(out[port], map[string]any{"name": name, "scopes": scopes})
 		}
 	}
 	return out

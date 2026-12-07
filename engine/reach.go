@@ -70,7 +70,7 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 		out.Exit = &render.Exit{Instance: spec.terminal.Instance, Port: spec.terminal.Port}
 		if to != nil {
 			out.Exit.Number = to.Ports[spec.terminal.Port].Number
-			out.Exit.Published = m.Data.Derived.PublishedName(spec.terminal.Instance, spec.terminal.Port)
+			out.Exit.Published = m.Data.Derived.RouteNameAt(spec.route, spec.terminal)
 		}
 	}
 	return out, nil
@@ -112,7 +112,7 @@ func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.
 	hop := edge.Terminal
 	spec := reachSpec{
 		hop: edge.To, terminal: hop, address: edge.Address, number: edge.Port,
-		published: m.Data.Derived.PublishedOn(edge.To, edge.Network),
+		published: m.Data.Derived.PublishedOn(edge.Route, edge.To, edge.Network),
 		route:     edge.Route, link: edge.Link, wants: wants,
 		suppressShared: m.Data.Derived.PassesIdentityOn(*edge),
 		context:        hop.Instance + ": " + instance,

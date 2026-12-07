@@ -398,7 +398,7 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 			Route:     inventory.FlatID(e.Route),
 			Instance:  inventory.LocalName(e.To.Instance),
 			Port:      e.To.Port,
-			Published: m.Data.Derived.RoutePublishedName(e.Route, e.From, e.To),
+			Published: m.Data.Derived.RouteNameAt(e.Route, e.To),
 			Aliases:   m.Data.Derived.RouteDispatchAliases(e.Route, e.From, e.To),
 			Address:   e.Address,
 			Number:    e.Port,

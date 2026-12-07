@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"os"
-
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/internal/testfixture"
+	"github.com/d0u9/rhumb/resolve"
 )
 
 func TestRouteScopesRenderAndPublish(t *testing.T) {
@@ -189,5 +189,33 @@ func TestRepeatedExplicitSiteSharesForwardingRule(t *testing.T) {
 	rules := loaded.Derived.ProxyDownstreams("node-a/proxy-01")
 	if len(rules) != 1 || len(rules[0].Scopes) != 3 {
 		t.Fatalf("forwarding rules = %+v", rules)
+	}
+}
+
+// A client of a route reaches its entry at the name the route selects, the
+// name the proxy dispatches on and DNS answers, not the port's first name.
+func TestClientUsesTheRouteSelectedName(t *testing.T) {
+	root := testfixture.RouteScopesRoot(t, testfixture.ScopedRoutes, "")
+	loaded, err := engine.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := resolve.Hop{Instance: "node-a/proxy-01", Port: "https"}
+	site := resolve.Hop{Instance: "node-a/site-01", Port: "web"}
+	for _, tc := range []struct {
+		route string
+		hop   resolve.Hop
+		want  string
+	}{
+		{"lan/home", proxy, "home.example.test"},
+		{"lan/site", site, "site.example.test"},
+		{"", proxy, "site.example.test"},
+	} {
+		if got := loaded.Derived.RouteNameAt(tc.route, tc.hop); got != tc.want {
+			t.Errorf("RouteNameAt(%q, %v) = %q, want %q", tc.route, tc.hop, got, tc.want)
+		}
+	}
+	if got := loaded.Derived.PublishedOn("lan/home", proxy, "internet"); got != "home.example.test" {
+		t.Errorf("PublishedOn = %q, want the selected name", got)
 	}
 }

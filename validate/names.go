@@ -18,7 +18,7 @@ func ruleNamedDispatch(c *checkContext) {
 		}
 		byName := map[[2]string][]downstream{}
 		for _, d := range downstreamsOf[id] {
-			name := c.model.RoutePublishedName(d.route, resolve.Hop{Instance: id, Port: d.entry}, d.hop)
+			name := c.model.RouteNameAt(d.route, d.hop)
 			if name == "" {
 				c.add("instance %q reaches %s:%s in route %q, which declares no published name to tell it apart from the other downstreams",
 					id, d.hop.Instance, d.hop.Port, d.route)

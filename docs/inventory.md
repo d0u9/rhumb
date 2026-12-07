@@ -1850,6 +1850,8 @@ receives the primary dispatch name in `.Published` and the other match names in
 `.Aliases`. An explicit name selects the matching name at the proxy and is
 visible to its backend through `publishedNames`; `published` returns the first
 explicit name in route order when several routes select different names.
+A client of the route reads the same name: its upstream's `Published` at the
+entry, and `Exit.Published` behind the proxy.
 
 Each scope contributes its usual publication: a physical network publishes
 on the entry node's address there, a node publishes on loopback, and a bridge

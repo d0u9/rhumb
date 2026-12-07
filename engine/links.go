@@ -34,7 +34,7 @@ func (m Renderer) linkReach(l derive.Link, end string) (render.Reach, error) {
 	}
 	spec := reachSpec{
 		hop: l.To, terminal: l.To, address: l.Address, number: l.Port,
-		published: m.Data.Derived.PublishedOn(l.To, l.Network),
+		published: m.Data.Derived.PublishedOn("", l.To, l.Network),
 		context:   "link " + l.Name,
 	}
 	if access, ok := m.Data.Derived.LinkAccess(l); ok {
