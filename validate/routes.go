@@ -45,7 +45,6 @@ func ruleRouteScopes(c *checkContext) {
 		}
 	}
 	c.checkScopeCredentials(networks)
-	c.checkScopeAllowLists()
 }
 
 func (c *checkContext) scopeNetworks() map[string]bool {

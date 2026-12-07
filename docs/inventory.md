@@ -2927,11 +2927,10 @@ list. For example, a downstream template can render the source matchers:
 {{ range .Scopes }}{{ range .subnets }}remote_ip {{ . }} {{ end }}{{ end }}
 ```
 
-A downstream port may omit `proxy.remote_ip_allow` and use the route scopes
-in its proxy template. If the port keeps that list, every forwarding rule to the port
-must derive the same CIDR set. Repeated explicit selections of the same
-site and destination share a forwarding rule with combined scopes. A nonempty list requires known source CIDRs
-for all of the route's scopes.
+A proxy template renders its source matchers from these scopes. Keys under a
+port's `proxy` are the service's own: rhumb passes them to the template and
+checks none of them. Repeated explicit selections of the same site and
+destination share a forwarding rule with combined scopes.
 
 
 Read a physical network's data with `index (node).networks "lan"`.

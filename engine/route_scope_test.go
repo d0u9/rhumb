@@ -47,8 +47,6 @@ func TestRouteScopeValidation(t *testing.T) {
 		{"edge, node-a", "missing, node-a", "", `scoped to "missing"`},
 		{"edge, node-a", "spare, node-a", "", "which has no address there"},
 		{"name: site.example.test", "name: missing.example.test", "", "is not published by entry"},
-		{"", "", ", proxy: {remote_ip_allow: [192.0.2.0/24]}", "proxy.remote_ip_allow does not match"},
-		{"", "", ", proxy: {remote_ip_allow: ['::1/128', 10.0.5.0/24, 192.0.2.0/24, 127.0.0.0/8]}", ""},
 	} {
 		t.Run(tc.next+tc.options, func(t *testing.T) {
 			root := testfixture.RouteScopesRoot(t, strings.Replace(testfixture.ScopedRoutes, tc.old, tc.next, 1), tc.options)
@@ -90,8 +88,6 @@ func TestRouteScopeRejectsConflictingProxyRules(t *testing.T) {
 		{"nodes/node-a.yaml", "  - id: alt-01\n    service: example-site\n    ports: {web: 8081}\n",
 			testfixture.ScopedRoutes + "    alt:\n      hops: [node-a/proxy-01:https, node-a/alt-01:web]\n      name: site.example.test\n      also: [edge]\n",
 			"with overlapping ingress scopes"},
-		{"services/example-site/confgen.yaml", "proxy: {remote_ip_allow: [192.0.2.0/24]}\n",
-			testfixture.ScopedRoutes, "proxy.remote_ip_allow does not match"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			root := testfixture.RouteScopesRoot(t, tc.routes, "")
@@ -178,7 +174,7 @@ func TestUnnamedProxyRoutesKeepOnlyTheirBackendNames(t *testing.T) {
 func TestRepeatedExplicitSiteSharesForwardingRule(t *testing.T) {
 	routes := strings.Replace(testfixture.ScopedRoutes, "      also: [edge, node-a]", "      also: [edge]", 1) +
 		"  node-a:\n    local:\n      hops: [node-a/proxy-01:https, node-a/site-01:web]\n      name: site.example.test\n"
-	root := testfixture.RouteScopesRoot(t, routes, ", proxy: {remote_ip_allow: [192.0.2.0/24, 10.0.5.0/24, 127.0.0.0/8, '::1/128']}")
+	root := testfixture.RouteScopesRoot(t, routes, "")
 	loaded, err := engine.Load(root)
 	if err != nil {
 		t.Fatal(err)
