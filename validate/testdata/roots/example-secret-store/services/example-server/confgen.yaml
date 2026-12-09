@@ -1,3 +1,4 @@
 auth: per-principal
+defaults: document
 template: example.txt.tmpl
 output: example.txt

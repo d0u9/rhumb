@@ -772,6 +772,9 @@ func loadExport(path string) (*Export, error) {
 	if err := dec.Decode(&e); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if err := checkDefaultsKind(path, e.Defaults); err != nil {
+		return nil, err
+	}
 	if err := checkEach(File{Output: e.Output}, false); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
@@ -779,6 +782,15 @@ func loadExport(path string) (*Export, error) {
 		return nil, err
 	}
 	return &e, nil
+}
+
+// checkDefaultsKind rejects a defaults kind the renderer cannot apply, so
+// check refuses the file that export would refuse at render time.
+func checkDefaultsKind(path, kind string) error {
+	if kind == DefaultsDocument || kind == DefaultsElement {
+		return nil
+	}
+	return fmt.Errorf("parsing %s: defaults %q is not %q or %q", path, kind, DefaultsDocument, DefaultsElement)
 }
 
 // checkLink rejects a `link` that names neither end, and checks each end as
@@ -839,6 +851,9 @@ func loadDeploy(path string) (*Deploy, error) {
 	// instance, rather than here where the file is.
 	if len(d.Files) == 0 {
 		return nil, fmt.Errorf("parsing %s: files is empty: a deployment writes at least one file", path)
+	}
+	if err := checkDefaultsKind(path, d.Defaults); err != nil {
+		return nil, err
 	}
 	if err := checkFiles(path, d.Files, false); err != nil {
 		return nil, err
@@ -922,6 +937,12 @@ func loadManifest(path string) (*Manifest, error) {
 	// One file is template and output; more than one is files.
 	if len(m.Files) > 0 && (m.Template != "" || m.Output != "") {
 		return nil, fmt.Errorf("parsing %s: files together with template or output: a service declares one or the other", path)
+	}
+	// A service that renders nothing needs no kind, but one written is checked.
+	if m.Defaults != "" || len(m.Renders()) > 0 {
+		if err := checkDefaultsKind(path, m.Defaults); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkEach(File{Output: m.Output}, false); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)

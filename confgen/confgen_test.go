@@ -269,7 +269,7 @@ func TestLoad_Downstreams(t *testing.T) {
 		return false
 	}
 
-	if !fansOut(t, "caddy", "auth: none\ndownstreams: many\ntemplate: t\noutput: Caddyfile\n") {
+	if !fansOut(t, "caddy", "auth: none\ndownstreams: many\ndefaults: document\ntemplate: t\noutput: Caddyfile\n") {
 		t.Fatalf("FansOut = false, want true")
 	}
 	if fansOut(t, "plain", "auth: none\ntemplate: t\noutput: c\n") {
@@ -403,7 +403,7 @@ files:
 // the one rule 24 reads.
 func TestLoad_ServiceWithoutADeployDirectoryHasNone(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "template: t\noutput: server.env\n")
+	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
 
 	got, err := Load(root)
 	if err != nil {
@@ -419,7 +419,7 @@ func TestLoad_ServiceWithoutADeployDirectoryHasNone(t *testing.T) {
 // nobody wrote.
 func TestLoad_BrokenDeployManifestIsReportedNotFatal(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "template: t\noutput: server.env\n")
+	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
 	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), "files:\n  - {template: t, output: o}\nauth: none\n")
 
 	got, err := Load(root)
@@ -439,8 +439,9 @@ func TestLoad_BrokenDeployManifestIsReportedNotFatal(t *testing.T) {
 // which survived would depend on the writer rather than on the manifest.
 func TestLoad_DeployManifestWritingOneOutputTwiceIsBroken(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "template: t\noutput: server.env\n")
+	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
 	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), `
+defaults: document
 files:
   - {template: a.tmpl, output: compose.yaml}
   - {template: b.tmpl, output: compose.yaml}
@@ -460,7 +461,7 @@ files:
 // render time.
 func TestLoad_DeployManifestWritingNoFileIsBroken(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "template: t\noutput: server.env\n")
+	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
 	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), "defaults: document\n")
 
 	got, err := Load(root)
@@ -507,7 +508,7 @@ files:
 // which of the two a manifest used.
 func TestLoad_OneFileServiceRendersThroughTheSameList(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "template: t.tmpl\noutput: server.env\n")
+	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t.tmpl\noutput: server.env\n")
 
 	got, err := Load(root)
 	if err != nil {
@@ -546,6 +547,7 @@ files:
 func TestLoad_ServiceWritingOneOutputTwiceIsBroken(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ServicesDir, "samba", ManifestFilename), `
+defaults: document
 files:
   - {template: a.tmpl, output: smb.conf}
   - {template: b.tmpl, output: smb.conf}
@@ -565,7 +567,7 @@ files:
 func TestLoad_AccountsByPersonIsRead(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ServicesDir, "samba", ManifestFilename),
-		"auth: per-principal\naccounts: person\ntemplate: t\noutput: smb.conf\n")
+		"auth: per-principal\naccounts: person\ndefaults: document\ntemplate: t\noutput: smb.conf\n")
 
 	got, err := Load(root)
 	if err != nil {
@@ -678,4 +680,48 @@ func problemMessage(root *Root, path ...string) string {
 		}
 	}
 	return ""
+}
+
+// TestLoad_DefaultsKind: a missing or unknown defaults kind only fails at
+// render time otherwise, so check would pass a root that export refuses. A
+// service that renders nothing may leave the kind out; one it writes is
+// still checked. Each file is named in want, empty when it must load.
+func TestLoad_DefaultsKind(t *testing.T) {
+	const (
+		service = "auth: none\n"
+		renders = "template: t\noutput: app.conf\n"
+		deploy  = "files: [{template: c.tmpl, output: compose.yaml}]\n"
+		export  = "template: t\noutput: client.conf\n"
+	)
+	for _, tc := range []struct {
+		name, defaults, body string
+		extras, broken       bool
+	}{
+		{"missing", "", renders, true, true},
+		{"unknown", "defaults: overlay\n", renders, true, true},
+		{"rendering nothing, omitted", "", "", false, false},
+		{"rendering nothing, unknown", "defaults: overlay\n", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, ServicesDir, "app")
+			files := [][]string{{ManifestFilename}}
+			writeFile(t, filepath.Join(dir, ManifestFilename), service+tc.defaults+tc.body)
+			if tc.extras {
+				writeFile(t, filepath.Join(dir, DeployDir, ManifestFilename), tc.defaults+deploy)
+				writeFile(t, filepath.Join(dir, ExportsDir, "client", ManifestFilename), tc.defaults+export)
+				files = append(files, []string{DeployDir, ManifestFilename}, []string{ExportsDir, "client", ManifestFilename})
+			}
+			got, err := Load(root)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			for _, parts := range files {
+				msg := problemMessage(got, append([]string{got.Services[0].Dir}, parts...)...)
+				if tc.broken != strings.Contains(msg, "defaults") || (!tc.broken && msg != "") {
+					t.Errorf("%s problem = %q, broken %t", filepath.Join(parts...), msg, tc.broken)
+				}
+			}
+		})
+	}
 }
