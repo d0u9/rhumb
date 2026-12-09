@@ -43,7 +43,7 @@ func processOf(node inventory.Node, name string) Process {
 	decl := node.ProcessDecls[name]
 	proc := Process{Program: inventory.Program{
 		Name: name, ID: inventory.QualifiedID(node.ID, name), Service: decl.Service,
-		Values: decl.Values, Deploy: decl.Deploy, Self: decl.Self, Path: node.Path, Ports: inventory.Ports{},
+		Upstream: decl.Upstream, Values: decl.Values, Deploy: decl.Deploy, Self: decl.Self, Path: node.Path, Ports: inventory.Ports{},
 	}, service: decl.HasService()}
 	for _, inst := range node.Instances {
 		if inst.Process != name {

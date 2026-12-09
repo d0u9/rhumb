@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
@@ -77,6 +78,9 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 	var ports inventory.Ports
 	var values map[string]any
 	data := map[string]any{}
+	if provided := m.Data.provided[id]; len(provided) != 0 {
+		data["provides"] = maps.Clone(provided)
+	}
 	if inst := spec.program; inst != nil {
 		name, bind, ports, values = inventory.LocalName(inst.ID), inst.Bind, inst.Ports, inst.Values
 		data["service"] = inst.Service

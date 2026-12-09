@@ -5,6 +5,7 @@ import (
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -23,10 +24,12 @@ type Loaded struct {
 	DeployDirs map[string]string
 	// Dockers holds the docker.yaml of the services that declare one: how
 	// the deployment tool starts their containers.
-	Dockers  map[string]confgen.Docker
-	Problems []diag.Problem
-	Derived  *derive.Model
-	Resolved *resolve.Graph
+	Dockers        map[string]confgen.Docker
+	Problems       []diag.Problem
+	Derived        *derive.Model
+	Resolved       *resolve.Graph
+	provided       map[string]map[string]string
+	valueUpstreams map[string]render.Reach
 	// templates is each valid service's templates, read once here for
 	// every render of the service.
 	templates map[string]serviceTemplates
@@ -85,6 +88,7 @@ func Load(rootPath string) (Loaded, error) {
 		return l, err
 	}
 	l.Derived = model
+	l.ResolveProvidedValues()
 	// Expanding each needs the derivation; what an instance cannot write is
 	// a problem of the root as much as a template that will not parse.
 	l.Problems = append(l.Problems, Renderer{Data: l, RootPath: rootPath}.outputProblems()...)

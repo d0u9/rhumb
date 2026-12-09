@@ -25,6 +25,9 @@ func ruleOverrides(c *checkContext) {
 		for _, p := range c.g.Processes(nodeID) {
 			if !p.HasService() {
 				checkOverride(nodeID, p.ID)
+				if p.Upstream != nil {
+					c.add("node %q: override %q sets upstream; an override may only set bind, ports and values", nodeID, p.ID)
+				}
 			}
 		}
 	}

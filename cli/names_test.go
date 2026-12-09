@@ -39,7 +39,7 @@ instances:
       home: {from: {interface: en, address: home-v4}}
       lab: {from: {interface: en2, address: lab-v4}}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "naming.yaml"), "domain: example.test\nzones: [dev]\ninterfaces: [en, en2]\n")
+	testfixture.WriteFile(t, filepath.Join(root, "naming.yaml"), "domain: example.test\nzones: {dev: {}}\ninterfaces: [en, en2]\n")
 	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {alias.example.test: device.dev.example.test}\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "templates", "dns.tmpl"), `{{ range names "home" }}{{ .Name }} {{ .Type }} {{ .Value }}

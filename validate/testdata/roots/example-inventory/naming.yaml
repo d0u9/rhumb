@@ -1,5 +1,5 @@
 domain: example.test
-zones: [example-zone]
+zones: {example-zone: {}}
 interfaces: [example-lan]
 match:
   hosts: host-a

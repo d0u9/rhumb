@@ -2,6 +2,6 @@
 # zone z is a.z.<domain> on its primary interface, and each interface i is
 # a-i.z.<domain>. Devices are in device_zone.
 domain: test
-zones: [home, lan]
+zones: {home: {}, lan: {}}
 device_zone: lan
 interfaces: [wired, wifi, lan]

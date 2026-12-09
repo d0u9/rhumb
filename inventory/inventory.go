@@ -121,10 +121,17 @@ type Instance struct {
 	Process string `yaml:"process"`
 }
 
+// ValueUpstream names the values an instance reads from another instance.
+type ValueUpstream struct {
+	Instance string   `yaml:"instance"`
+	Values   []string `yaml:"values"`
+}
+
 // Program is what an authored instance and a process both are: a
 // service running on a node, with its ports, runtime, secrets and
 // parameters.
 type Program struct {
+	Upstream *ValueUpstream `yaml:"upstream,omitempty"`
 	// Name is the instance's id as written: unique within its node, which
 	// already says where it runs.
 	Name string `yaml:"id"`
@@ -1253,10 +1260,11 @@ func (d ProcessDecl) HasService() bool { return d.Service != "" }
 
 // ProcessDecl is the authored configuration for a program shared by members.
 type ProcessDecl struct {
-	Service string              `yaml:"service"`
-	Values  map[string]any      `yaml:"values"`
-	Deploy  map[string]any      `yaml:"deploy"`
-	Self    map[string][]string `yaml:"self"`
+	Upstream *ValueUpstream      `yaml:"upstream,omitempty"`
+	Service  string              `yaml:"service"`
+	Values   map[string]any      `yaml:"values"`
+	Deploy   map[string]any      `yaml:"deploy"`
+	Self     map[string][]string `yaml:"self"`
 }
 
 // ProcessName reports the declared membership, when present.
@@ -1294,6 +1302,7 @@ func unpinned(inst Instance) []string {
 	var keys []string
 	for field, set := range map[Field]bool{
 		"Instance.Role": inst.Role != "", "Instance.Principal": inst.Principal != "",
+		"Program.Upstream": inst.Upstream != nil,
 		"Instance.Process": inst.Process != "", "Program.Dials": len(inst.Dials) > 0,
 		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,
 		"Program.Self": inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,

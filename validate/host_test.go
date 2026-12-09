@@ -41,6 +41,8 @@ func TestHostIssuesInvalidFacts(t *testing.T) {
 		{"mac-only", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {MAC: "bad"}}}}, "invalid MAC"},
 		{"missing-network", inventory.Host{Reaches: []string{"missing"}}, "unknown network"},
 		{"missing-reference", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {From: &inventory.AddressRef{Interface: "missing", Address: "a"}}}}, "does not exist"},
+		{"self-without-name", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {Self: new(true)}}}, "needs an alias and zone"},
+		{"self-with-address", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {Self: new(true), Address: "host-a.example.net"}}}, "exactly one"},
 		{"ambiguous-endpoint", inventory.Host{Endpoints: map[string]inventory.Endpoint{"home": {Address: "host-a.example.net", From: &inventory.AddressRef{Interface: "lan", Address: "a"}}}}, "exactly one"},
 		{"invalid-interface", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"../lan": {}}}}, "invalid interface identifier"},
 		{"invalid-address", inventory.Host{Attachment: inventory.Attachment{Interfaces: map[string]inventory.Interface{"lan": {Addresses: map[string]inventory.InterfaceAddress{"a": {Network: "home", IP: "host-a.example.net"}}}}}}, "IP literal"},

@@ -95,6 +95,9 @@ func (m Renderer) renderInput(instance string, spec renderSpec, defaults []byte)
 }
 
 func (m Renderer) renderUpstreams(instance string, spec renderSpec) (*render.Reach, []render.Reach, error) {
+	if reach, ok := m.Data.valueUpstreams[instance]; ok {
+		return &reach, nil, nil
+	}
 	// A fan-out instance has one successor per route, so there is no single
 	// upstream to resolve: picking one of them would be arbitrary, and the
 	// template reads downstreams instead.
@@ -199,6 +202,11 @@ func (m Renderer) nodeValues(n inventory.Node) (map[string]any, error) {
 		networks[name] = networkValues(network.Subnet, network.Gateway, addr)
 	}
 	out := map[string]any{"id": n.ID, "networks": networks}
+	if n.Host != "" {
+		if host, ok := m.Data.Inv.Host(n.Host); ok && host.Alias != "" {
+			out["alias"] = host.Alias
+		}
+	}
 	if len(n.Containers) > 0 {
 		containers := make([]any, 0, len(n.Containers))
 		for _, c := range n.Containers {

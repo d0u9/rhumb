@@ -30,7 +30,7 @@ func TestHostDerivedNetworkValues(t *testing.T) {
 }
 
 func TestHostEndpointSwitchPreservesAddressOwners(t *testing.T) {
-	naming := inventory.Naming{Domain: "test", Zones: []string{"home"}, Interfaces: []string{"wired", "wifi"}}
+	naming := inventory.Naming{Domain: "test", Zones: map[string]inventory.Zone{"home": {}}, Interfaces: []string{"wired", "wifi"}}
 	inv := &inventory.Root{Naming: naming, Nodes: []inventory.Node{{ID: "node-1", Host: "host-a"}}, Hosts: map[string]inventory.Host{"host-a": {
 		Alias: "host-a", Zone: "home", Attachment: inventory.Attachment{Primary: "wired",
 			Interfaces: map[string]inventory.Interface{

@@ -128,7 +128,7 @@ var Commands = []Command{
 	}},
 	{Name: "init", Usage: "  init [dir] [--gitignore]     write the scaffold a generator root starts from", run: initCommand,
 		Options: []Option{{Name: "gitignore", Help: "also write a .gitignore into the secrets root", Kind: KindBool}}},
-	{Name: "dns", Usage: "  dns <network>                print backend-neutral DNS records as JSON", run: dnsCommand},
+	{Name: "dns", Usage: "  dns <network>                print backend-neutral DNS records as JSON", run: dnsCommand, Options: []Option{{Name: "domain", Help: "export only records owned by this DNS domain"}}},
 	{Name: "reservations", Usage: "  reservations <network>       print the address reservations a router should hold", run: reservationsCommand},
 	{Name: "migrate", Usage: `  migrate node --node from=<old>,to=<new> [--network ...] [--apply --yes]
                                report, or apply, moving a node's workload to another node`, subcommands: []Command{

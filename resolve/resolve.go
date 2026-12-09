@@ -293,6 +293,19 @@ func (g *Graph) Program(id string, policy BrokenPolicy) (*inventory.Program, inv
 	return nil, inventory.Node{}, false
 }
 
+// ValueProvider resolves a portless instance reference using route-origin syntax.
+func (g *Graph) ValueProvider(raw string) (*inventory.Program, inventory.Node, error) {
+	hop, err := parseHop(raw, true)
+	if err != nil || hop.Port != "" {
+		return nil, inventory.Node{}, fmt.Errorf("upstream %q: want <node>/<instance>", raw)
+	}
+	p, node, ok := g.Program(hop.Instance, SkipBroken)
+	if !ok {
+		return nil, inventory.Node{}, fmt.Errorf("upstream instance %q does not exist", raw)
+	}
+	return p, node, nil
+}
+
 func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
 	if p, _, ok := g.Program(id, SkipBroken); ok {
 		return p.Ports, true

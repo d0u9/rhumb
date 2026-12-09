@@ -31,18 +31,39 @@ type AddressRef struct {
 }
 
 type Endpoint struct {
+	Self    *bool       `yaml:"self,omitempty" json:"Self,omitempty"`
 	From    *AddressRef `yaml:"from,omitempty"`
 	Address string      `yaml:"address,omitempty"`
 }
 
 // EndpointAddress resolves only local, explicitly named addresses; never DNS.
-func (h Host) EndpointAddress(network string) (string, error) {
+func (h Host) EndpointAddress(network string, naming Naming) (string, error) {
 	e, ok := h.Endpoints[network]
 	if !ok {
 		return "", fmt.Errorf("endpoint %q does not exist", network)
 	}
-	if (e.From == nil) == (e.Address == "") {
-		return "", fmt.Errorf("endpoint %q needs exactly one of from and address", network)
+	sources := 0
+	if e.From != nil {
+		sources++
+	}
+	if e.Address != "" {
+		sources++
+	}
+	if e.Self != nil {
+		sources++
+	}
+	if sources != 1 {
+		return "", fmt.Errorf("endpoint %q needs exactly one of from, address and self", network)
+	}
+	if e.Self != nil {
+		if !*e.Self {
+			return "", fmt.Errorf("endpoint %q self must be true", network)
+		}
+		name, err := naming.Name(h.Alias, h.Zone)
+		if err != nil {
+			return "", fmt.Errorf("endpoint %q self: %w", network, err)
+		}
+		return name, nil
 	}
 	if e.From == nil {
 		if !validEndpointLiteral(e.Address) {
@@ -104,7 +125,7 @@ func (r *Root) resolveHosts() {
 		h := r.Hosts[id]
 
 		for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
-			if _, err := h.EndpointAddress(network); err != nil {
+			if _, err := h.EndpointAddress(network, r.Naming); err != nil {
 				add(HostsFilename, HostSource(id)+": "+err.Error())
 			}
 		}
@@ -126,7 +147,7 @@ func (r *Root) resolveHosts() {
 		networks := Networks{}
 		valid := true
 		for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
-			address, err := h.EndpointAddress(network)
+			address, err := h.EndpointAddress(network, r.Naming)
 			if err != nil {
 				valid = false
 				continue
@@ -223,6 +244,17 @@ func walkHostMappings(node *yaml.Node, level int, active, merging map[*yaml.Node
 	fields, err := hostMappingEntries(node, merging)
 	if err != nil {
 		return err
+	}
+	if level == 7 {
+		var sources int
+		for _, key := range []string{"from", "address", "self"} {
+			if _, present := fields[key]; present {
+				sources++
+			}
+		}
+		if sources > 1 {
+			return fmt.Errorf("endpoint at line %d needs exactly one of from, address and self", node.Line)
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		value := fields[key]

@@ -12,6 +12,7 @@ import (
 
 func TestDNSJSONUsesAccessEndpoint(t *testing.T) {
 	root := t.TempDir()
+	testfixture.WriteFile(t, filepath.Join(root, "naming.yaml"), "domain: example.test\nzones: {private: {domain: vpn.example.test}}\n")
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}, {name: home}]\nuniversal: internet\n")
 	testfixture.WriteFile(t, filepath.Join(root, "hosts.yaml"), "hosts:\n  host-a:\n    endpoints:\n      internet: {address: origin.example.net}\n")
 	testfixture.WriteFile(t, filepath.Join(root, "nodes", "node-1.yaml"), `id: node-1
@@ -20,7 +21,7 @@ instances:
   - id: web
     service: example
     ports:
-      main: {port: 443, published: [web.example.test, files.example.test]}
+      main: {port: 443, published: [web.example.test, files.example.test, device.vpn.example.test, web.notexample.test]}
 `)
 	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: example.tmpl\noutput: example.txt\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "example.tmpl"), "example configuration\n")
@@ -35,7 +36,7 @@ instances:
 	if err := json.Unmarshal(out.Bytes(), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.Network != "internet" || len(data.Records) != 2 {
+	if data.Network != "internet" || len(data.Records) != 4 {
 		t.Fatal(data)
 	}
 	for _, r := range data.Records {
@@ -45,6 +46,16 @@ instances:
 		}
 	}
 	before := out.String()
+	out.Reset()
+	if err := Call(nil, &out, []string{"dns", "internet"}, Values{"domain": {"EXAMPLE.TEST."}}, Settings{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Records) != 2 || data.Records[0]["name"] != "files.example.test" || data.Records[1]["name"] != "web.example.test" {
+		t.Fatalf("domain filter: %v", data.Records)
+	}
 	out.Reset()
 	if err := Call(nil, &out, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil || out.String() != before {
 		t.Fatal("nondeterministic JSON", err)

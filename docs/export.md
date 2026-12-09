@@ -449,6 +449,28 @@ export puts them in, not by the file name. Copying the right one to the right
 machine is done by hand and deliberately so: a name that varied per instance
 would mean editing a service unit to match every time.
 
+### Sharing a computed instance value
+
+The provider declares non-secret strings once in its service's
+`confgen.yaml`. Expressions use its deployment context.
+
+```yaml
+provides:
+  hostname: '{{ (node).alias }}-{{ (instance).id }}'
+```
+
+This expression requires the provider node's host to declare an `alias`.
+The provider's `docker.yaml` reads `{{ (instance).provides.hostname }}`.
+The consumer adds this to its instance or to its service declaration under `processes`:
+
+```yaml
+upstream: {instance: node-a/exit, values: [hostname]}
+```
+
+Its template reads `{{ (upstream).Values.hostname }}`. The reference
+needs no port. Check reports a missing instance, missing or empty
+selected value, or a conflicting route upstream.
+
 ### How a container is started: docker.yaml
 
 A service's configuration says how the program behaves; something else says how

@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"fmt"
+
 	"maps"
 	"slices"
 	"strconv"
@@ -129,7 +131,9 @@ var referenceKinds = []ReferenceKind{
 	{"AddressRef.Interface", TargetInterface, eachAddressRefInterface, false},
 	{"AddressRef.Address", TargetAddress, eachAddressRefAddress, false},
 	{"Attachment.Primary", TargetInterface, eachPrimary, false},
-	{"Host.Zone", TargetZone, eachHostZone, false},
+	{"Host.Zone", TargetZone, eachHostZone, true},
+	{"Naming.DeviceZone", TargetZone, eachDeviceZone, true},
+	{"ValueUpstream.Instance", TargetInstance, eachValueUpstream, true},
 	{"Root.Names", TargetName, eachRootNames, false},
 }
 
@@ -464,13 +468,61 @@ func eachPrimary(inv *inventory.Root, visit func(*Ref)) {
 	}
 }
 
-// eachHostZone visits the naming zone each host names.
 func eachHostZone(inv *inventory.Root, visit func(*Ref)) {
-	eachHost(inv, func(key string, h inventory.Host, _ []string) {
-		if h.Zone != "" {
-			visit(&Ref{Where: inventory.HostSource(key) + ".zone", Value: h.Zone, Owner: inventory.HostSource(key)})
+	eachHost(inv, func(key string, h inventory.Host, base []string) {
+		if h.Zone == "" {
+			return
 		}
+		source := inventory.HostSource(key)
+		ref := scalar(inventory.HostsFilename, append(base, "zone"), source+".zone", source, "", &h.Zone)
+		ref.set = func(value string) { h.Zone = value; inv.Hosts[key] = h }
+		visit(ref)
 	})
+}
+
+func eachDeviceZone(inv *inventory.Root, visit func(*Ref)) {
+	if inv.Naming.DeviceZone != "" {
+		visit(scalar(inventory.NamingFilename, path("device_zone"), inventory.NamingFilename+": device_zone", inventory.NamingFilename, "", &inv.Naming.DeviceZone))
+	}
+}
+
+func eachValueUpstream(inv *inventory.Root, visit func(*Ref)) {
+	add := func(p *inventory.ValueUpstream, id, file string, at []string, where string) {
+		if p == nil {
+			return
+		}
+		at = append(slices.Clone(at), "upstream", "instance")
+		ref := scalar(file, at, where+"upstream.instance", instanceOwner(id), "", &p.Instance)
+		ref.ownerID = id
+		visit(ref)
+	}
+	eachInstance(inv, func(_ *inventory.Node, inst *inventory.Instance, at []string, where, _ string) {
+		add(inst.Upstream, inst.ID, inst.Path, at, where)
+	})
+	field := inventory.YAMLKey("Node.ProcessDecls")
+	for _, n := range inv.Nodes {
+		for _, name := range slices.Sorted(maps.Keys(n.ProcessDecls)) {
+			add(n.ProcessDecls[name].Upstream, inventory.QualifiedID(n.ID, name), n.Path,
+				path(field, name), n.Path+": "+field+"."+name+".")
+		}
+	}
+}
+
+// RenameZone moves a zone declaration and rewrites references in the owned copy.
+func RenameZone(inv *inventory.Root, from, to string) ([]Change, error) {
+	zone, ok := inv.Naming.Zones[from]
+	if !ok {
+		return nil, fmt.Errorf("zone %q does not exist", from)
+	}
+	if from == to {
+		return nil, nil
+	}
+	if _, exists := inv.Naming.Zones[to]; exists {
+		return nil, fmt.Errorf("zone %q already exists", to)
+	}
+	inv.Naming.Zones[to] = zone
+	delete(inv.Naming.Zones, from)
+	return Rename(inv, TargetZone, map[string]string{from: to}), nil
 }
 
 // scalar is a Ref to one string field, written at path in file.

@@ -60,7 +60,7 @@ func TestHostRejectsNullRecordsAndInvalidEndpointLiterals(t *testing.T) {
 	}
 	for _, address := range []string{"alice@host-a.example.net", "host-a.example.net?x", "host-a.example.net\r", "https://host-a.example.net", "host-a.example.net:443", "fe80::1%lan"} {
 		h := Host{Endpoints: map[string]Endpoint{"home": {Address: address}}}
-		if _, err := h.EndpointAddress("home"); err == nil {
+		if _, err := h.EndpointAddress("home", Naming{}); err == nil {
 			t.Errorf("invalid endpoint accepted: %q", address)
 		}
 	}
@@ -158,4 +158,13 @@ func parseProblem(r *Root, file string) string {
 		}
 	}
 	return ""
+}
+
+func TestHostMappingCountsWrittenEndpointSources(t *testing.T) {
+	for _, address := range []string{`""`, "null"} {
+		data := []byte("hosts: {host-a: {endpoints: {internet: {self: true, address: " + address + "}}}}")
+		if err := checkHostMappings(data); err == nil {
+			t.Errorf("accepted self alongside address: %s", address)
+		}
+	}
 }

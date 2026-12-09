@@ -1338,7 +1338,7 @@ an alias publishes no name.
 ```yaml
 # naming.yaml
 domain: example.com
-zones: [dev, vdev, cdev, idev]
+zones: {dev: {}, vdev: {}, cdev: {domain: example.net}, idev: {}}
 device_zone: idev
 interfaces: [en, en2, wl]
 ---
@@ -1367,6 +1367,13 @@ devices:
         addresses:
           home-v4: {network: home, ip: 10.0.0.2}
 ```
+
+Each zone can set its own `domain`; otherwise it uses the top-level
+`domain`. Convert a former list entry such as `dev` to `dev: {}`.
+Each zone used by an alias needs a domain. An endpoint can use
+`{self: true}` to address its host by `<alias>.<zone>.<domain>`; this needs
+both an alias and a zone. Exactly one of `from`, `address` and `self` is
+allowed. Address records still come from the addresses on that network.
 
 Each interface `i` of alias `a` in zone `z` is `a-i.z.<domain>` on each of
 its addresses, and the primary interface also carries `a.z.<domain>`. An
@@ -1442,6 +1449,10 @@ address each record comes from. Changing an alias or zone renames a host's
 records without changing IP ownership or DHCP reservations.
 
 ### Exporting records for an external DNS tool
+
+Use `rhumb dns <network> --domain example.com` to select records by name.
+More specific domains declared in `naming.yaml` get their own records.
+The filter preserves record values, including CNAME targets.
 
 The machine's access address can be an IP or a domain; it does not imply control
 of that domain. Published names come from the services on the machine:
@@ -2887,7 +2898,8 @@ own. Each element has `Name`, `Service`, `Instance`, `Upstream`, `Upstreams`,
 `Downstreams`, `Published`, `PublishedNames`, `Dials`, `Links`, `Principals`
 and `Self` (the member's own secrets).
 ```yaml
-node:        the node this instance runs on: id, networks by name, each
+node:        the node this instance runs on: id, alias when its host declares
+             one in hosts.yaml, and networks by name, each
              giving address and any declared subnet and gateway, and its
              container networks in order, each with name, subnet and
              gateway when written, and router with id and address when
@@ -2955,6 +2967,10 @@ port's `proxy` are the service's own: rhumb passes them to the template and
 checks none of them. Repeated explicit selections of the same site and
 destination share a forwarding rule with combined scopes.
 
+
+Read the node's host alias with `(node).alias`. In an ordinary template,
+use `{{ required (node).alias "node.alias" }}` if the alias is mandatory.
+A `provides` expression that reads a missing alias fails during check.
 
 Read a physical network's data with `index (node).networks "lan"`.
 Each value has an `address`. The `subnet` and `gateway` keys are present

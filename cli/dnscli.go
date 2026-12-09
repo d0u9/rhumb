@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/inventory"
 )
 
 // dnsCommand exports one network's desired records without contacting a DNS provider.
@@ -21,8 +22,11 @@ func dnsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global 
 	if _, ok := l.Inv.NetworkInfo[args[0]]; !ok {
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])
 	}
-	tables, _ := l.Derived.Names()
-	records := tables[args[0]]
+	domain := flags.String("domain")
+	if _, given := flags.values["domain"]; given && !inventory.ValidDNSName(domain) {
+		return fmt.Errorf("invalid DNS domain %q", domain)
+	}
+	records := l.Derived.DNSRecords(args[0], domain)
 	if records == nil {
 		records = []derive.Name{}
 	}

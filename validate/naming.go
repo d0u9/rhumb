@@ -38,15 +38,17 @@ func checkNaming(add func(string, string, ...any), inv *inventory.Root) {
 	if naming.Domain != "" && !inventory.ValidDNSName(naming.Domain) {
 		add(source, "domain %q is not a DNS name", naming.Domain)
 	}
-	if naming.Domain == "" && slices.ContainsFunc(inv.Attached(), func(a inventory.Attached) bool { return a.Alias != "" }) {
-		add(source, "declares no domain, and a host or device is named")
+	for _, zone := range slices.Sorted(maps.Keys(naming.Zones)) {
+		if domain := naming.Zones[zone].Domain; domain != nil && !inventory.ValidDNSName(*domain) {
+			add(source, "zones.%s.domain %q is not a DNS name", zone, *domain)
+		}
 	}
-	for _, label := range slices.Concat(naming.Zones, naming.Interfaces) {
+	for _, label := range slices.Concat(slices.Sorted(maps.Keys(naming.Zones)), naming.Interfaces) {
 		if !dnsLabel(label) {
 			add(source, "%q is not a DNS label", label)
 		}
 	}
-	if naming.DeviceZone != "" && !slices.Contains(naming.Zones, naming.DeviceZone) {
+	if _, ok := naming.Zones[naming.DeviceZone]; naming.DeviceZone != "" && !ok {
 		add(source, "device_zone %q is not one of zones", naming.DeviceZone)
 	}
 }
@@ -63,8 +65,10 @@ func checkNamed(add func(string, string, ...any), naming inventory.Naming, a inv
 	if !dnsLabel(a.Alias) {
 		add(a.Source, "alias %q is not a DNS label", a.Alias)
 	}
-	if !slices.Contains(naming.Zones, a.Zone) {
+	if a.Zone == "" {
 		add(a.Source, "zone %q is not one of naming.zones", a.Zone)
+	} else if _, err := naming.Name(a.Alias, a.Zone); err != nil {
+		add(a.Source, "%s", err)
 	}
 	if _, ok := a.Interfaces[a.Primary]; !ok && len(a.Interfaces) > 0 {
 		add(a.Source+".primary", "names no interface of its own: %q", a.Primary)

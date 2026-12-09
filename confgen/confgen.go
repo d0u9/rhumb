@@ -135,6 +135,8 @@ type Secret struct {
 // Manifest is a service's confgen.yaml: everything about how one program
 // renders, and what reaching it implies.
 type Manifest struct {
+	// Provides declares non-secret instance values evaluated in deployment context.
+	Provides map[string]string `yaml:"provides,omitempty"`
 	// Secret is the shape of this service's generated secret values. The
 	// format is the protocol's: Shadowsocks 2022 needs base64 of exactly the
 	// key size, not an arbitrary password.

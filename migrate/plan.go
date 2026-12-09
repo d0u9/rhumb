@@ -253,7 +253,8 @@ func deriveMigrationTarget(l engine.Loaded, inv *inventory.Root) (engine.Loaded,
 	}
 	newLoaded := l
 	newLoaded.Inv, newLoaded.Derived, newLoaded.Resolved = inv, after, graph
-	newLoaded.Problems = inv.Problems
+	newLoaded.Problems = slices.Clone(inv.Problems)
+	newLoaded.ResolveProvidedValues()
 	if issues := validate.Check(engine.CheckInput(newLoaded)); len(issues) != 0 {
 		return engine.Loaded{}, fmt.Errorf("target inventory has %d validation problems: %s", len(issues), issues[0].Message)
 	}

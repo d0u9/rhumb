@@ -62,7 +62,7 @@ var hostFields = map[string]hostField{
 	"endpoint": {network: true,
 		read: func(h inventory.Host, c HostChange) (string, bool) {
 			e, ok := h.Endpoints[c.Network]
-			return e.Address, ok && e.From == nil
+			return e.Address, ok && e.From == nil && e.Self == nil
 		},
 		write: func(h *inventory.Host, c HostChange) error {
 			e := h.Endpoints[c.Network]

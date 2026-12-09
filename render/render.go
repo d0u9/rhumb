@@ -210,6 +210,8 @@ type Input struct {
 
 	// Template is the role's template text.
 	Template string
+	// RejectMissingKeys makes missing template map keys execution errors.
+	RejectMissingKeys bool
 	// Partials is the defines the service shares between its templates,
 	// added to Template before it runs. A deploy template and a docker.yaml
 	// expression are given none.
@@ -362,6 +364,9 @@ func render(in Input) ([]byte, error) {
 	}
 
 	tmpl := newTemplate(in.Target.String(), defaults, in)
+	if in.RejectMissingKeys {
+		tmpl.Option("missingkey=error")
+	}
 	if err := parseWith(tmpl, in.Template, in.Partials); err != nil {
 		return nil, fmt.Errorf("parsing template: %w", err)
 	}

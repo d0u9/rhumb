@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Attachment is what a host and a device both have: interfaces, and the
@@ -29,13 +30,63 @@ type Naming struct {
 	Domain string `yaml:"domain"`
 	// Zones are the zones a host may name, one per kind of machine;
 	// DeviceZone is among them.
-	Zones []string `yaml:"zones,omitempty"`
+	Zones map[string]Zone `yaml:"zones,omitempty"`
 	// DeviceZone is the zone every device is in.
 	DeviceZone string `yaml:"device_zone,omitempty"`
 	// Interfaces are the interface keys a named host or device may use.
 	Interfaces []string `yaml:"interfaces,omitempty"`
 	// Match is the patterns identifiers must follow.
 	Match NamePatterns `yaml:"match,omitempty"`
+}
+
+// Zone optionally overrides the default DNS domain.
+type Zone struct {
+	Domain *string `yaml:"domain,omitempty"`
+}
+
+// Name builds the DNS name for an alias in a declared zone.
+func (n Naming) Name(alias, zone string) (string, error) {
+	if alias == "" || zone == "" {
+		return "", fmt.Errorf("needs an alias and zone")
+	}
+	z, ok := n.Zones[zone]
+	if !ok {
+		return "", fmt.Errorf("zone %q is not one of naming.zones", zone)
+	}
+	domain := n.Domain
+	if z.Domain != nil {
+		domain = *z.Domain
+	}
+	if domain == "" {
+		return "", fmt.Errorf("zone %q declares no domain", zone)
+	}
+	name := alias + "." + zone + "." + domain
+	if !ValidDNSName(domain) || !ValidDNSName(name) {
+		return "", fmt.Errorf("%q is not a DNS name", name)
+	}
+	return name, nil
+}
+
+// InDomain reports whether name belongs to domain, excluding more specific
+// DNS domains declared in the naming configuration.
+func (n Naming) InDomain(name, domain string) bool {
+	name, domain = CanonicalName(name), CanonicalName(domain)
+	within := func(suffix string) bool {
+		return name == suffix || strings.HasSuffix(name, "."+suffix)
+	}
+	moreSpecific := func(candidate string) bool {
+		candidate = CanonicalName(candidate)
+		return strings.HasSuffix(candidate, "."+domain) && within(candidate)
+	}
+	if !within(domain) || moreSpecific(n.Domain) {
+		return false
+	}
+	for _, zone := range n.Zones {
+		if zone.Domain != nil && moreSpecific(*zone.Domain) {
+			return false
+		}
+	}
+	return true
 }
 
 // NamePatterns are regular expressions node IDs, host keys and device keys

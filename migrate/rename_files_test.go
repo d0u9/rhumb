@@ -16,8 +16,11 @@ func renameRoot(t *testing.T) string {
 	root := t.TempDir()
 	files := map[string]string{
 		"networks.yaml": "networks:\n  - {name: net-1, subnet: 10.0.0.0/24}\nuniversal: net-1\n",
+		"naming.yaml":   "domain: example.net\nzones: {dev: {}, lab: {}}\ndevice_zone: dev\n",
 		"hosts.yaml": `hosts:
   host-a:
+    alias: host-a
+    zone: dev
     reaches: [net-1]
     endpoints:
       net-1: {address: 192.0.2.1}
@@ -49,7 +52,7 @@ containers:
 profiles:
   p1: {access: [r1]}
 processes:
-  proc-1: {service: svc}
+  proc-1: {service: svc, upstream: {instance: node-a/app, values: [hostname]}}
 instances:
   - id: app
     service: svc
@@ -57,6 +60,8 @@ instances:
     process: proc-1
     ports: {main: 1}
     dials: {loop: app:main}
+    upstream: {instance: node-a/app, values: [hostname]}
+
   - id: pin
     dials: {up: node-a/app:main}
 `,
@@ -82,6 +87,7 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 	changes = append(changes, resolve.Rename(inv, resolve.TargetNetwork, map[string]string{"net-1": "net-2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteOrSet, map[string]string{"r1": "r2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetProcess, map[string]string{"node-a/proc-1": "node-a/proc-2"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetZone, map[string]string{"dev": "lab"})...)
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
 	for _, c := range changes {
 		if err := m.applyChange(c, nil); err != nil {
@@ -100,6 +106,10 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 	reread, err := inventory.Load(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	process := reread.Nodes[0].ProcessDecls["proc-2"]
+	if process.Upstream == nil || process.Upstream.Instance != "node-a/app2" {
+		t.Fatalf("process upstream after migration: %+v", process.Upstream)
 	}
 	for _, k := range resolve.ReferenceKinds() {
 		if !k.Renamed() {

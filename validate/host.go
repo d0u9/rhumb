@@ -35,7 +35,7 @@ func checkHosts(c *checkContext) {
 	}
 	reserved := map[string]map[string]bool{}
 	for id, h := range c.inv.Hosts {
-		checkHost(add, id, h, networks)
+		checkHost(add, id, h, networks, c.inv.Naming)
 	}
 	for _, a := range c.inv.Attached() {
 		checkInterfaces(add, a.Source, a.Interfaces, networks, reserved)
@@ -49,7 +49,7 @@ func checkHosts(c *checkContext) {
 	sortIssues(c.issues[start:])
 }
 
-func checkHost(add func(string, string, ...any), id string, h inventory.Host, networks map[string]bool) {
+func checkHost(add func(string, string, ...any), id string, h inventory.Host, networks map[string]bool, naming inventory.Naming) {
 	source := inventory.HostSource(id)
 	if !hostLocalID(id) {
 		add(source, "invalid host identifier %q", id)
@@ -63,7 +63,7 @@ func checkHost(add func(string, string, ...any), id string, h inventory.Host, ne
 		if !networks[network] {
 			add(source+".endpoints", "unknown network %q", network)
 		}
-		if _, err := h.EndpointAddress(network); err != nil {
+		if _, err := h.EndpointAddress(network, naming); err != nil {
 			add(source+".endpoints", "%s", err)
 		}
 	}

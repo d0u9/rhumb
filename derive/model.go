@@ -157,6 +157,19 @@ func (m *Model) ServiceDialProblems() []string { return m.serviceDialProblems }
 // See names.
 func (m *Model) Names() (map[string][]Name, []string) { return m.names() }
 
+// DNSRecords returns a network's records, optionally restricted to a DNS domain.
+func (m *Model) DNSRecords(network, domain string) []Name {
+	tables, _ := m.Names()
+	records := tables[network]
+	if domain == "" {
+		return records
+	}
+	naming := m.g.Inventory().Naming
+	return slices.DeleteFunc(records, func(record Name) bool {
+		return !naming.InDomain(record.Name, domain)
+	})
+}
+
 // ContainerNames is the name tables of each container network on node, and
 // the conflicts. See containerNames.
 func (m *Model) ContainerNames(node string) (map[string][]Name, []string) {

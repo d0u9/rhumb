@@ -1364,6 +1364,7 @@ func TestOverrideWritingMoreThanItPinsIsReported(t *testing.T) {
 instances:
   - id: example-pin
     dials: {example-target: 'host-b/example-missing:web'}
+    upstream: {instance: host-b/example-missing, values: [hostname]}
     process: example-missing
   - id: example-member
     service: example-service
@@ -1373,7 +1374,7 @@ instances:
     process: example-group
     ports: {web: 8080}
 processes:
-  example-group: {}
+  example-group: {upstream: {instance: host-b/example-missing, values: [hostname]}}
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1389,10 +1390,11 @@ processes:
 	want := []string{
 		`process "host-a/example-group" names no service`,
 		`node "host-a": instance "host-a/example-pin" overrides nothing this node derives (check the route name)`,
-		`node "host-a": override "host-a/example-pin" sets dials, process; an override may only set bind, ports and values`,
+		`node "host-a": override "host-a/example-pin" sets dials, process, upstream; an override may only set bind, ports and values`,
 		`node "host-a": instance "host-a/example-conflict" overrides nothing this node derives (check the route name)`,
 		`node "host-a": override "host-a/example-conflict" sets process; an override may only set bind, ports and values`,
 		`node "host-a": instance "host-a/example-group" overrides nothing this node derives (check the route name)`,
+		`node "host-a": override "host-a/example-group" sets upstream; an override may only set bind, ports and values`,
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)

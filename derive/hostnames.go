@@ -8,37 +8,30 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
-// named reports whether a publishes names: it has an alias and a zone.
-// One without a zone is what rule 47 reports, not a broken name.
-func named(a inventory.Attached) bool { return a.Alias != "" && a.Zone != "" }
-
-// interfaceName is <alias>-<iface>.<zone>.<domain>, what interface iface
-// of a publishes; empty when a is not named.
 func interfaceName(n inventory.Naming, a inventory.Attached, iface string) string {
-	if !named(a) {
+	if a.Alias == "" {
 		return ""
 	}
-	return a.Alias + "-" + iface + "." + a.Zone + "." + n.Domain
+	name, _ := n.Name(a.Alias+"-"+iface, a.Zone)
+	return name
 }
 
-// primaryName is <alias>.<zone>.<domain>, what a's primary interface also
-// publishes; empty when a is not named.
 func primaryName(n inventory.Naming, a inventory.Attached) string {
-	if !named(a) {
-		return ""
-	}
-	return a.Alias + "." + a.Zone + "." + n.Domain
+	name, _ := n.Name(a.Alias, a.Zone)
+	return name
 }
 
 // attachedNames is every name interface iface of a publishes: its own,
 // and a's when it is the primary interface.
 func attachedNames(n inventory.Naming, a inventory.Attached, iface string) []string {
-	if !named(a) {
-		return nil
+	var names []string
+	if name := interfaceName(n, a, iface); name != "" {
+		names = append(names, name)
 	}
-	names := []string{interfaceName(n, a, iface)}
 	if iface == a.Primary {
-		names = append(names, primaryName(n, a))
+		if name := primaryName(n, a); name != "" {
+			names = append(names, name)
+		}
 	}
 	return names
 }

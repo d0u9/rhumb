@@ -1,2 +1,4 @@
 Usage of rhumb dns:
+  -domain string
+    	export only records owned by this DNS domain
 rhumb: flag: help requested

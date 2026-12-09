@@ -17,7 +17,7 @@ func layeredDNSInventory() *inventory.Root {
 	home, lab := ref("en"), ref("en2")
 	inv := &inventory.Root{
 		Networks: []string{"home", "lab"},
-		Naming:   inventory.Naming{Domain: "example.com", Zones: []string{"dev"}, Interfaces: []string{"en", "en2", "wifi"}},
+		Naming:   inventory.Naming{Domain: "example.com", Zones: map[string]inventory.Zone{"dev": {}}, Interfaces: []string{"en", "en2", "wifi"}},
 		Hosts: map[string]inventory.Host{"host-a": {
 			Alias: "host-a", Zone: "dev", Attachment: inventory.Attachment{Primary: "en",
 				Interfaces: map[string]inventory.Interface{

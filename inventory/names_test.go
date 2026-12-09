@@ -64,7 +64,7 @@ func TestLoadHostNamesFieldIsRefused(t *testing.T) {
 // devices alike: a device's alias is its key and its zone the device zone.
 func TestLoadNamingAndAttached(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, NamingFilename), "domain: example.com\nzones: [dev, idev]\ndevice_zone: idev\ninterfaces: [en10g, en]\n")
+	writeFile(t, filepath.Join(root, NamingFilename), "domain: example.com\nzones: {dev: {}, idev: {}}\ndevice_zone: idev\ninterfaces: [en10g, en]\n")
 	writeFile(t, filepath.Join(root, HostsFilename), `hosts:
   host-a:
     alias: alpha
@@ -108,5 +108,24 @@ devices:
 	var roundtrip Host
 	if err := yaml.Unmarshal(data, &roundtrip); err != nil || !reflect.DeepEqual(roundtrip, got.Hosts["host-a"]) {
 		t.Fatalf("roundtrip = %#v %v", roundtrip, err)
+	}
+}
+
+func TestNamingZoneFormat(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, NamingFilename)
+	writeFile(t, path, "domain: example.com\nzones: {dev: {}, public: {domain: example.net}}\n")
+	naming, problem, err := loadNaming(root)
+	if err != nil || problem != "" {
+		t.Fatalf("loading naming: %v %s", err, problem)
+	}
+	for zone, want := range map[string]string{"dev": "host-a.dev.example.com", "public": "host-a.public.example.net"} {
+		if got, err := naming.Name("host-a", zone); err != nil || got != want {
+			t.Errorf("%s: %q, %v", zone, got, err)
+		}
+	}
+	writeFile(t, path, "zones: [dev]\n")
+	if _, problem, _ := loadNaming(root); problem == "" {
+		t.Fatal("accepted legacy sequence")
 	}
 }
