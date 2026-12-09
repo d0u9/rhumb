@@ -18,6 +18,8 @@ import (
 
 // Options are the choices Build leaves to its caller.
 type Options struct {
+	// GoToolchain is the explicitly selected Go SDK executable.
+	GoToolchain string
 	// Platform is the target's GOOS/GOARCH, this machine's when empty.
 	Platform string
 	// Services is the directory of service definitions; rhumb has none.

@@ -31,40 +31,88 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix
 	if err := mgr.check(svc, platform); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
-	download := downloadFor(m, opt)
-	source := svc.Source()
-	if source == SourceRelease && opt.Binary == "" && download == DownloadInstall {
-		source = sourceReleaseOnMachine
-		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
-			return err
-		}
+	source, err := hostBinarySource(m, svc, opt, platform)
+	if err != nil {
+		return err
 	}
 	label := Label(m, prefix)
 	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
 		return err
 	}
-
-	if err := stageHostFiles(m, src, dst, opt.Services); err != nil {
-		return err
-	}
-	bin := filepath.Join(dst, "bin", svc.Binary.Name)
-	switch {
-	case opt.Binary != "":
-		source = SourceRelease // carried in the bundle like a release
-		err = copyFile(opt.Binary, bin, 0o755)
-	case source == SourceRelease && download == DownloadBuild:
-		err = fetch(svc, platform, bin)
-	case source == SourceRelease:
-		err = fmt.Errorf("download %q is not %s or %s", download, DownloadBuild, DownloadInstall)
-	}
+	work, err := os.MkdirTemp("", "rhumb-host-binary-")
 	if err != nil {
 		return err
+	}
+	defer os.RemoveAll(work)
+	artifact, err := buildHostBinary(svc, source, platform, opt, work)
+	if err != nil {
+		return err
+	}
+	ships, err := shipped(m.Service, opt.Services)
+	if err != nil {
+		return err
+	}
+	if err := checkHostBinaryFiles(dst, svc, source, artifact, ships); err != nil {
+		return err
+	}
+	if err := stageHostFiles(m, src, dst, ships); err != nil {
+		return err
+	}
+	if artifact != "" {
+		if err := copyFile(artifact, filepath.Join(dst, "bin", filepath.Base(artifact)), 0o755); err != nil {
+			return err
+		}
 	}
 	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr))
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
+}
+
+// hostBinarySource is the deploy plan shared by Describe and Build.
+func hostBinarySource(m bundle.Manifest, svc Service, opt Options, platform string) (string, error) {
+	if opt.Binary != "" {
+		return SourceRelease, nil
+	}
+	source := svc.Source()
+	mode := downloadFor(m, opt)
+	if err := CheckDownload(mode); err != nil {
+		return "", err
+	}
+	if builder := sourceBuilders[source]; builder != nil {
+		if mode != DownloadBuild {
+			return "", fmt.Errorf("%s source needs --download build or a prebuilt binary", source)
+		}
+		return source, builder.check(svc.Binary.Sources, platform, opt)
+	}
+	if source == SourceRelease {
+		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
+			return "", err
+		}
+		if mode == DownloadInstall {
+			return sourceReleaseOnMachine, nil
+		}
+	}
+	return source, nil
+}
+
+func buildHostBinary(svc Service, source, platform string, opt Options, work string) (string, error) {
+	name := filepath.Join(work, svc.Binary.Name)
+	switch {
+	case opt.Binary != "":
+		return name, copyFile(opt.Binary, name, 0o755)
+	case source == SourceRelease:
+		return name, fetch(svc, platform, name)
+	}
+	if builder := sourceBuilders[source]; builder != nil {
+		binary, err := builder.build(svc.Binary.Sources, platform, opt, work)
+		if err != nil {
+			return "", err
+		}
+		return name + ".gz", gzipBinary(binary, name+".gz")
+	}
+	return "", nil
 }
 
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
@@ -79,7 +127,47 @@ func downloadFor(m bundle.Manifest, opt Options) string {
 	return cmp.Or(opt.Download, m.Download, DownloadInstall)
 }
 
-func stageHostFiles(m bundle.Manifest, src, dst, services string) error {
+func checkHostBinaryFiles(dst string, svc Service, source, artifact string, ships map[string][]byte) error {
+	if strings.HasSuffix(artifact, ".gz") {
+		for _, name := range []string{svc.Binary.Name, filepath.Base(artifact)} {
+			if _, exists := ships[name]; exists {
+				return fmt.Errorf("shipped file %q conflicts with the built executable", name)
+			}
+		}
+	}
+	if source == SourcePath {
+		bin, err := filepath.Abs(filepath.Join(dst, "bin"))
+		if err != nil {
+			return err
+		}
+		if physical := resolvedBinaryPath(bin); physical != "" {
+			bin = physical
+		}
+		for _, name := range []string{svc.Binary.Path, resolvedBinaryPath(svc.Binary.Path)} {
+			if name == "" {
+				continue
+			}
+			absolute, err := filepath.Abs(name)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(bin, absolute)
+			if err == nil && filepath.IsLocal(rel) {
+				if _, err := os.Lstat(name); err == nil {
+					return fmt.Errorf("rebuilding here would remove the installed executable %s; build into a separate directory", svc.Binary.Path)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func resolvedBinaryPath(name string) string {
+	resolved, _ := filepath.EvalSymlinks(name)
+	return resolved
+}
+
+func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
 	for _, d := range []string{"bin", "conf"} {
 		if err := os.RemoveAll(filepath.Join(dst, d)); err != nil {
 			return err
@@ -101,10 +189,6 @@ func stageHostFiles(m bundle.Manifest, src, dst, services string) error {
 		}
 	}
 	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
-		return err
-	}
-	ships, err := shipped(m.Service, services)
-	if err != nil {
 		return err
 	}
 	for name, data := range ships {
@@ -133,9 +217,16 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 	if err := mgr.check(svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
+	source, err := hostBinarySource(m, svc, opt, d.Platform)
+	if err != nil {
+		d.Err = err
+		return d
+	}
 	switch {
 	case opt.Binary != "":
 		d.Binary = "local " + opt.Binary
+	case sourceBuilders[source] != nil:
+		d.Binary = sourceBuilders[source].describe(svc.Binary.Sources) + " built into the bundle"
 	case svc.Binary.Release != nil:
 		r := svc.Binary.Release
 		d.Binary = svc.Binary.Name + " " + r.Version + " release, downloaded "
@@ -143,9 +234,6 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 			d.Binary += "on the machine"
 		} else {
 			d.Binary += "now"
-		}
-		if _, err := r.URLFor(d.Platform); err != nil && d.Err == nil {
-			d.Err = err
 		}
 	case svc.Binary.Apt != "":
 		d.Binary = "apt package " + svc.Binary.Apt
@@ -223,6 +311,7 @@ func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, t
 		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
 		"Notice": shellArgs(svc.Notice),
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": binDir(svc, source), "InstallBinary": installBinary(svc, source, platform),
+		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": binaryTarget(svc, source),
 		"Schedule": schedule,
 	}
 }
@@ -275,16 +364,35 @@ func binDir(svc Service, source string) string {
 	return `"$DIR/bin"`
 }
 
+// binaryTarget is the executable a host bundle must have before it can run.
+func binaryTarget(svc Service, source string) string {
+	switch source {
+	case SourceApt:
+		return "''"
+	case SourcePath:
+		return shQuote(svc.Binary.Path)
+	default:
+		return `"$DIR/bin/"` + shQuote(svc.Binary.Name)
+	}
+}
+
 // installBinary is the body of ctl's install_binary: what puts the program
 // on the machine when the bundle does not carry it.
 func installBinary(svc Service, source, platform string) string {
 	name := shQuote(svc.Binary.Name)
 	src := svc.Binary
 	switch source {
-	case SourcePath:
-		return fmt.Sprintf("[ -x %s ] || { echo \"%s is not on this machine\" >&2; exit 1; }", shQuote(src.Path), strings.ReplaceAll(src.Path, `"`, ""))
 	case SourceApt:
-		return fmt.Sprintf("command -v %s >/dev/null 2>&1 || { apt-get update && apt-get install -y %s; }\n\tBIN=%s", name, shQuote(src.Apt), binDir(svc, source))
+		return fmt.Sprintf(`if ! command -v %s >/dev/null 2>&1; then
+		apt-get update
+		apt-get install -y %s
+	fi
+	program=$(command -v %s) || program=
+	if [ ! -f "$program" ] || [ ! -x "$program" ]; then
+		printf 'Package did not provide executable %%s. Install it on PATH and run ./ctl install again.\n' %s >&2
+		exit 1
+	fi
+	BIN=$(dirname "$program")`, name, shQuote(src.Apt), name, name)
 	case sourceReleaseOnMachine:
 		return releaseOnMachine(svc, platform)
 	}
@@ -310,7 +418,8 @@ func releaseOnMachine(svc Service, platform string) string {
 	url = strings.ReplaceAll(shQuote(url), mark, `'"$VERSION"'`)
 	name := shQuote(svc.Binary.Name)
 	member := strings.ReplaceAll(shQuote(rel.MemberFor(platform, svc.Binary.Name)), mark, `'"$VERSION"'`)
-	unpack := `tar -xf "$tmp/archive" -C "$tmp" ` + member + ` && mv "$tmp/"` + member + ` "$tmp/"` + name
+	unpack := `tar -xf "$tmp/archive" -C "$tmp" ` + member + ` || exit 1
+	mv "$tmp/"` + member + ` "$tmp/"` + name
 	if rel.Member == "" {
 		unpack = `tar -xf "$tmp/archive" -C "$tmp" ` + name
 	}
@@ -318,16 +427,15 @@ func releaseOnMachine(svc Service, platform string) string {
 		unpack = `mv "$tmp/archive" "$tmp/"` + name
 	}
 	return strings.Join([]string{
-		`[ -x "$DIR/bin/"` + name + ` ] && return 0`,
+
 		`command -v curl >/dev/null 2>&1 || { echo "downloading the release needs curl" >&2; exit 1; }`,
 		`VERSION=` + version,
 		`[ -n "$VERSION" ] || { echo "could not look up the latest release" >&2; exit 1; }`,
-		`tmp=$(mktemp -d)`,
+		`tmp=$BINARY_TMP`,
 		`curl -fsSL ` + url + ` -o "$tmp/archive"`,
 		unpack,
-		`mkdir -p "$DIR/bin" && install -m 755 "$tmp/"` + name + ` "$DIR/bin/"` + name,
-		`rm -rf "$tmp"`,
-		`echo "installed ` + svc.Binary.Name + ` $VERSION"`,
+		`chmod 755 "$tmp/"` + name,
+		`PAYLOAD="$tmp/"` + name,
 	}, "\n\t")
 }
 
@@ -343,6 +451,91 @@ const hostShell = `{{define "requires"}}requires() {
 }{{end}}
 {{define "install_binary"}}install_binary() {
 	{{.InstallBinary}}
+}{{end}}
+{{define "prepare_binary"}}prepare_binary() {
+	TARGET={{.BinaryTarget}}
+	NAME={{.BinaryName}}
+	PAYLOAD=
+	BINARY_TMP=
+	PUBLISH_TMP=
+	KEEP=
+	RETAIN_TARGET=
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+	if [ -z "$TARGET" ]; then install_binary; return; fi
+	case "$TARGET" in
+		"$DIR/bin/"*) KEEP=${TARGET#"$DIR/bin/"}; KEEP=${KEEP%%/*};;
+	esac
+	if [ "$TARGET" = "$DIR/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$HERE/bin/$NAME" ]; then
+		PAYLOAD="$HERE/bin/$NAME"
+	elif [ "$TARGET" = "$DIR/bin/$NAME" ] && [ -f "$HERE/bin/$NAME.gz" ]; then
+		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
+		BINARY_TMP=$(mktemp -d)
+		gzip -dc "$HERE/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
+		chmod 755 "$BINARY_TMP/$NAME"
+		PAYLOAD="$BINARY_TMP/$NAME"
+	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
+		RETAIN_TARGET=$TARGET
+		return
+{{if eq .Source "install-time release"}}	else
+		BINARY_TMP=$(mktemp -d)
+		install_binary
+{{end}}	fi
+	if [ -d "$TARGET" ]; then
+		printf 'Executable path is a directory: %s\n' "$TARGET" >&2
+		exit 1
+	fi
+	[ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ] && [ -s "$PAYLOAD" ] && [ -x "$PAYLOAD" ] && return
+	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
+	exit 1
+}
+protected_bin_entry() {
+	[ "$1" = "$KEEP" ] && return 0
+	[ -n "$RETAIN_TARGET" ] || return 1
+	link=$RETAIN_TARGET
+	bin_root=$(cd "$DIR/bin" && pwd -P)
+	remaining=40
+	while [ "$remaining" -gt 0 ]; do
+		case "$link" in
+			"$DIR/bin/$1"|"$DIR/bin/$1/"*) return 0;;
+		esac
+		parent=$(cd "$(dirname "$link")" && pwd -P) || return 1
+		link="$parent/${link##*/}"
+		case "$link" in
+			"$bin_root/$1"|"$bin_root/$1/"*) return 0;;
+		esac
+		[ -L "$link" ] || return 1
+		next=$(readlink "$link") || return 1
+		case "$next" in /*) link=$next;; *) link="$parent/$next";; esac
+		remaining=$((remaining - 1))
+	done
+	return 1
+}
+copy_bin() {
+	mkdir -p "$DIR/bin"
+	for entry in "$DIR/bin/"* "$DIR/bin/".[!.]* "$DIR/bin/"..?*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		[ "$entry" = "$PUBLISH_TMP" ] || protected_bin_entry "${entry##*/}" || rm -rf "$entry"
+	done
+	for entry in "$HERE/bin/"* "$HERE/bin/".[!.]* "$HERE/bin/"..?*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		file=${entry##*/}
+		if protected_bin_entry "$file"; then continue; fi
+		[ "$file" != "$NAME.gz" ] || [ "$TARGET" != "$DIR/bin/$NAME" ] || continue
+{{if .SystemOwner}}		cp -a "$entry" "$DIR/bin/$file"
+		chown -R "$OWNER:$GROUP" "$DIR/bin/$file"
+{{else}}		cp -R "$entry" "$DIR/bin/$file"
+{{end}}	done
+}
+stage_binary() {
+	[ -n "$PAYLOAD" ] || return 0
+	mkdir -p "$DIR/bin"
+	PUBLISH_TMP=$(mktemp "$DIR/bin/.binary.XXXXXXXX")
+	install -m 755{{if .SystemOwner}} -o "$OWNER" -g "$GROUP"{{end}} "$PAYLOAD" "$PUBLISH_TMP"
+}
+publish_binary() {
+	[ -n "$PUBLISH_TMP" ] || return 0
+	mv -f "$PUBLISH_TMP" "$TARGET"
+	PUBLISH_TMP=
 }{{end}}
 {{define "self_signed"}}self_signed() {
 	{{.SelfSigned}}

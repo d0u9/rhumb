@@ -108,7 +108,9 @@ record() { printf '%s\n' "$*" >>"$DIR/calls"; }
 as_root() { record as_root; }
 requires() { record requires; }
 copy_in() { record copy_in; }
-install_binary() { record install_binary; }
+prepare_binary() { record prepare_binary; }
+stage_binary() { record stage_binary; }
+publish_binary() { record publish_binary; }
 self_signed() { record self_signed; }
 notice() { record notice; }
 unlink_shims() { record unlink_shims; }
@@ -152,7 +154,7 @@ systemctl() { record "systemctl $*"; }
 	}
 	writeGoldenInput(t, filepath.Join(wants, label+".service"), []byte("old resident unit"), 0o600)
 	calls, err := run("install", false)
-	wantCalls := "requires\nas_root\nvalidate calendar -- *:0/15\ncopy_in\ninstall_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	wantCalls := "requires\nas_root\nvalidate calendar -- *:0/15\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
 	if err != nil || calls != wantCalls {
 		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
 	}

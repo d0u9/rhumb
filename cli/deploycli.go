@@ -15,6 +15,7 @@ var deploySubcommands = []Command{
 	{Name: "build", run: deployBuild, Options: []Option{
 		{Name: "to", Help: "bundle directory to write"},
 		{Name: "platform", Help: "target os/arch", Default: "this machine's"},
+		{Name: "go-toolchain", Help: "absolute path to the Go SDK executable for source builds"},
 		{Name: "bin", Help: "bundle this program instead of what the source gives"},
 		{Name: "download", Help: "when a release is downloaded: install, by ctl on the machine, or build, into the bundle", Default: "the node's download, else install"},
 		{Name: "services", Help: "directory of service definitions"},
@@ -35,6 +36,7 @@ var deploySubcommands = []Command{
 func BundleOptions(flags Flags, base deploy.Options) deploy.Options {
 	opt := base
 	opt.Platform = cmp.Or(flags.String("platform"), opt.Platform)
+	opt.GoToolchain = cmp.Or(flags.Path("go-toolchain"), opt.GoToolchain)
 	opt.Binary = cmp.Or(flags.Path("bin"), opt.Binary)
 	opt.Download = cmp.Or(flags.String("download"), opt.Download)
 	opt.Services = cmp.Or(flags.Path("services"), opt.Services)

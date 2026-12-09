@@ -93,6 +93,7 @@ BIN={{.BinDir}}
 # notice tells what only the running program knows; it never fails ctl.
 {{template "notice" .}}
 {{template "install_binary" .}}
+{{template "prepare_binary" .}}
 {{template "self_signed" .}}
 OWNER=$(stat -c %U "$HERE")
 GROUP=$(stat -c %G "$HERE")
@@ -129,12 +130,12 @@ as_root() { [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"; }
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	install -d -o "$OWNER" -g "$GROUP" -m 755 "$DIR"
-	rm -rf "$DIR/bin" "$DIR/conf"
-	for f in ctl manifest.yaml bin conf; do
+	rm -rf "$DIR/conf"
+	for f in ctl manifest.yaml conf; do
 		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
 	done
-	mkdir -p "$DIR/bin"
-	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/bin" "$DIR/conf"
+	copy_bin
+	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/conf"
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
@@ -206,7 +207,7 @@ case "${1:-}" in
 {{if .Schedule}}install)
 	requires; as_root "$@"
 	validate_schedule
-	copy_in; install_binary; self_signed
+	prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
 	if [ -e "/etc/systemd/system/multi-user.target.wants/$LABEL.service" ]; then
@@ -231,7 +232,7 @@ stop) as_root "$@"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.servic
 reload) as_root "$@"; validate_schedule; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; systemctl start "$LABEL.service" ;;
-{{else}}install) requires; as_root "$@"; copy_in; install_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) requires; as_root "$@"; prepare_binary; stage_binary; copy_in; publish_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall)
 	as_root "$@"
 	if [ -f "$UNIT" ]; then systemctl disable --now "$LABEL"; fi

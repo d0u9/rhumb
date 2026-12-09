@@ -1273,7 +1273,17 @@ A service's deploy definition names where its program comes from under
   binary itself.
 - `apt` is the package `ctl install` installs with apt, when the program is
   not on the machine already.
-- `path` is where it already is on the machine; nothing installs it.
+- `path` names an executable already on the machine. If the bundle has no
+  executable to install, `ctl install` keeps the existing one. If it is
+  missing and no source can supply it, install reports the expected path
+  before changing configuration or service state.
+- `go: {package: example.test/tool, version: v1.0.0}` builds a Go main package
+  for the manifest platform. Select `--download build` and give the absolute
+  path to the Go SDK executable with `--go-toolchain` or `RHUMB_GO_TOOLCHAIN`.
+  The version can also be `latest`. The build disables cgo and uses
+  `-trimpath` and `-ldflags "-s -w"`. The bundle carries a gzip-compressed
+  executable, which `ctl install` stages before replacing the installed
+  files. The target needs gzip and installs without the Go SDK.
 
 Whatever runs on the machine is written out in full in `ctl`, so it can be
 read before it is run.

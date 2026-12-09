@@ -70,6 +70,7 @@ BIN={{.BinDir}}
 # requires fails install when a program the bundle runs with is missing.
 {{template "requires" .}}
 {{template "install_binary" .}}
+{{template "prepare_binary" .}}
 OWNER=$(id -un)
 GROUP=$(id -gn)
 {{template "self_signed" .}}
@@ -89,11 +90,11 @@ xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	mkdir -p "$DIR"
-	rm -rf "$DIR/bin" "$DIR/conf"
-	for f in ctl manifest.yaml bin conf; do
+	rm -rf "$DIR/conf"
+	for f in ctl manifest.yaml conf; do
 		[ ! -e "$HERE/$f" ] || cp -R "$HERE/$f" "$DIR/$f"
 	done
-	mkdir -p "$DIR/bin"
+	copy_bin
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
@@ -172,7 +173,7 @@ status() {
 
 case "${1:-}" in
 install)
-	requires; copy_in; install_binary; self_signed
+	requires; prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
 	;;

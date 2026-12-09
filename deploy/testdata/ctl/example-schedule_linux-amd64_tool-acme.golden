@@ -37,7 +37,88 @@ notice() {
 	"$@" || true
 }
 install_binary() {
-	[ -x '/bin/sh' ] || { echo "/bin/sh is not on this machine" >&2; exit 1; }
+	:
+}
+prepare_binary() {
+	TARGET='/bin/sh'
+	NAME='sh'
+	PAYLOAD=
+	BINARY_TMP=
+	PUBLISH_TMP=
+	KEEP=
+	RETAIN_TARGET=
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+	if [ -z "$TARGET" ]; then install_binary; return; fi
+	case "$TARGET" in
+		"$DIR/bin/"*) KEEP=${TARGET#"$DIR/bin/"}; KEEP=${KEEP%%/*};;
+	esac
+	if [ "$TARGET" = "$DIR/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$HERE/bin/$NAME" ]; then
+		PAYLOAD="$HERE/bin/$NAME"
+	elif [ "$TARGET" = "$DIR/bin/$NAME" ] && [ -f "$HERE/bin/$NAME.gz" ]; then
+		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
+		BINARY_TMP=$(mktemp -d)
+		gzip -dc "$HERE/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
+		chmod 755 "$BINARY_TMP/$NAME"
+		PAYLOAD="$BINARY_TMP/$NAME"
+	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
+		RETAIN_TARGET=$TARGET
+		return
+	fi
+	if [ -d "$TARGET" ]; then
+		printf 'Executable path is a directory: %s\n' "$TARGET" >&2
+		exit 1
+	fi
+	[ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ] && [ -s "$PAYLOAD" ] && [ -x "$PAYLOAD" ] && return
+	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
+	exit 1
+}
+protected_bin_entry() {
+	[ "$1" = "$KEEP" ] && return 0
+	[ -n "$RETAIN_TARGET" ] || return 1
+	link=$RETAIN_TARGET
+	bin_root=$(cd "$DIR/bin" && pwd -P)
+	remaining=40
+	while [ "$remaining" -gt 0 ]; do
+		case "$link" in
+			"$DIR/bin/$1"|"$DIR/bin/$1/"*) return 0;;
+		esac
+		parent=$(cd "$(dirname "$link")" && pwd -P) || return 1
+		link="$parent/${link##*/}"
+		case "$link" in
+			"$bin_root/$1"|"$bin_root/$1/"*) return 0;;
+		esac
+		[ -L "$link" ] || return 1
+		next=$(readlink "$link") || return 1
+		case "$next" in /*) link=$next;; *) link="$parent/$next";; esac
+		remaining=$((remaining - 1))
+	done
+	return 1
+}
+copy_bin() {
+	mkdir -p "$DIR/bin"
+	for entry in "$DIR/bin/"* "$DIR/bin/".[!.]* "$DIR/bin/"..?*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		[ "$entry" = "$PUBLISH_TMP" ] || protected_bin_entry "${entry##*/}" || rm -rf "$entry"
+	done
+	for entry in "$HERE/bin/"* "$HERE/bin/".[!.]* "$HERE/bin/"..?*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		file=${entry##*/}
+		if protected_bin_entry "$file"; then continue; fi
+		[ "$file" != "$NAME.gz" ] || [ "$TARGET" != "$DIR/bin/$NAME" ] || continue
+		cp -a "$entry" "$DIR/bin/$file"
+		chown -R "$OWNER:$GROUP" "$DIR/bin/$file"
+	done
+}
+stage_binary() {
+	[ -n "$PAYLOAD" ] || return 0
+	mkdir -p "$DIR/bin"
+	PUBLISH_TMP=$(mktemp "$DIR/bin/.binary.XXXXXXXX")
+	install -m 755 -o "$OWNER" -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
+}
+publish_binary() {
+	[ -n "$PUBLISH_TMP" ] || return 0
+	mv -f "$PUBLISH_TMP" "$TARGET"
+	PUBLISH_TMP=
 }
 self_signed() {
 	:
@@ -77,12 +158,12 @@ as_root() { [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"; }
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	install -d -o "$OWNER" -g "$GROUP" -m 755 "$DIR"
-	rm -rf "$DIR/bin" "$DIR/conf"
-	for f in ctl manifest.yaml bin conf; do
+	rm -rf "$DIR/conf"
+	for f in ctl manifest.yaml conf; do
 		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
 	done
-	mkdir -p "$DIR/bin"
-	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/bin" "$DIR/conf"
+	copy_bin
+	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/conf"
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
@@ -167,7 +248,7 @@ case "${1:-}" in
 install)
 	requires; as_root "$@"
 	validate_schedule
-	copy_in; install_binary; self_signed
+	prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
 	if [ -e "/etc/systemd/system/multi-user.target.wants/$LABEL.service" ]; then

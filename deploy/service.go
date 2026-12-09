@@ -72,7 +72,8 @@ type SelfSigned struct {
 type Sources struct {
 	// Release downloads a published archive when the bundle is built, so
 	// the bundle carries the program and the machine needs no network.
-	Release *Release `yaml:"release"`
+	Release *Release  `yaml:"release"`
+	Go      *GoSource `yaml:"go"`
 	// Apt is the package that apt installs when the bundle is installed.
 	Apt string `yaml:"apt"`
 	// Path is where the program already is on the machine; nothing
@@ -103,6 +104,7 @@ type Release struct {
 // Source names.
 const (
 	SourceRelease = "release"
+	SourceGo      = "go"
 	SourceApt     = "apt"
 	SourcePath    = "path"
 )
@@ -112,6 +114,9 @@ func (s Sources) Names() []string {
 	var out []string
 	if s.Release != nil {
 		out = append(out, SourceRelease)
+	}
+	if s.Go != nil {
+		out = append(out, SourceGo)
 	}
 	if s.Apt != "" {
 		out = append(out, SourceApt)
@@ -180,8 +185,18 @@ func LoadService(name, dir string) (Service, error) {
 	if c := s.SelfSigned; c != nil && (c.Cert == "" || c.Key == "" || filepath.IsAbs(c.Cert) || filepath.IsAbs(c.Key)) {
 		return s, fmt.Errorf("service %q: self_signed needs cert and key, both relative to var/", name)
 	}
+	if filepath.Base(s.Binary.Name) != s.Binary.Name || s.Binary.Name == "." || s.Binary.Name == ".." || strings.ContainsAny(s.Binary.Name, "/\\\x00") {
+		return s, fmt.Errorf("service %q: binary.name must be a filename", name)
+	}
+	if s.Binary.Go != nil {
+		g := s.Binary.Go
+		if g.Package == "" || strings.HasPrefix(g.Package, "-") || strings.ContainsAny(g.Package, "@ \t\r\n") ||
+			g.Version == "" || strings.ContainsAny(g.Version, "@ \t\r\n") {
+			return s, fmt.Errorf("service %q: go source needs a package path and version", name)
+		}
+	}
 	if names := s.Binary.Names(); len(names) != 1 {
-		return s, fmt.Errorf("service %q: binary writes %d of release, apt and path; it takes one", name, len(names))
+		return s, fmt.Errorf("service %q: binary writes %d of release, go, apt and path; it takes one", name, len(names))
 	}
 	return s, nil
 }

@@ -3,6 +3,8 @@ Usage of rhumb deploy build:
     	bundle this program instead of what the source gives
   -download string
     	when a release is downloaded: install, by ctl on the machine, or build, into the bundle; the node's download, else install by default
+  -go-toolchain string
+    	absolute path to the Go SDK executable for source builds
   -install-root string
     	where a Linux host bundle with no dir is installed, as <root>/<service>; /srv/rhumb by default
   -label-prefix string
