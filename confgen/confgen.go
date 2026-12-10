@@ -285,6 +285,8 @@ type LinkDecl struct {
 // enter. It is separate from the service's own Auth, which describes the
 // ports routes enter: a port is a route's or a link's, never both.
 type LinkTo struct {
+	// Wants can request the dialling program's authored values.
+	Wants UpstreamDecls `yaml:",inline"`
 	// Auth is AuthPerPrincipal or AuthNone, as the service's own Auth is,
 	// for the ports links enter.
 	Auth string `yaml:"auth"`
@@ -810,6 +812,11 @@ func checkLink(path string, l *LinkDecl) error {
 		}
 	}
 	if l.To != nil {
+		for _, name := range l.To.Wants.Names() {
+			if name != UpstreamValues {
+				return fmt.Errorf("parsing %s: unknown link.to field %q", path, name)
+			}
+		}
 		switch l.To.Auth {
 		case AuthPerPrincipal, AuthNone, "":
 		default:

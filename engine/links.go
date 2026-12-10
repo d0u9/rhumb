@@ -30,7 +30,12 @@ func (m Renderer) linksFor(instance string) ([]render.Link, error) {
 
 func (m Renderer) linkReach(l derive.Link, end string) (render.Reach, error) {
 	if end == "to" {
-		return m.reach(reachSpec{hop: resolve.Hop{Instance: l.From}, account: inventory.FlatID(l.From)})
+		peer := resolve.Hop{Instance: l.From}
+		spec := reachSpec{hop: peer, terminal: peer, account: inventory.FlatID(l.From)}
+		if role, ok := m.Data.Derived.ManifestOf(l.To.Instance); ok && role.LinkTo() {
+			spec.wants = role.Link.To.Wants
+		}
+		return m.reach(spec)
 	}
 	spec := reachSpec{
 		hop: l.To, terminal: l.To, address: l.Address, number: l.Port,

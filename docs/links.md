@@ -227,6 +227,7 @@ link:
     values: {}
   to:
     auth: per-principal
+    values: {}
 ```
 
 **`link.from`** says an instance of this service may be a link's `from`. Its map
@@ -237,7 +238,9 @@ consumer's. A REALITY tunnel needs the far end's public key and the server name
 it imitates. Both are values written on the far instance, and they reach the
 near one because the near one asks.
 
-**`link.to`** says an instance may be a link's `to`. Its `auth` takes the same
+**`link.to`** says an instance may be a link's `to`. Its optional `values`
+declaration uses the same form as `link.from.values` and requests the
+dialling instance's authored values. Its `auth` takes the same
 values as the service's own. With `per-principal`, each link's grant is an
 account with a secret, and the receiving end is told which account belongs to
 which link. The grant's identity is the `from` instance on the `to` port, not
@@ -289,6 +292,10 @@ links:       for an instance ending a link, each by name:
                                 number, protocol, address
                       routes:   the routes using this mapping, by name
 ```
+
+At the receiving end, `Peer.Values` carries the dialling instance's
+authored values when the receiving service declares `link.to.values`.
+The peer still has no dial address, port or shared secrets.
 
 A mapping is an entrance and a target, not a route edge. Two routes sharing a
 stretch share its mapping, so a template emitting one frp proxy per entry

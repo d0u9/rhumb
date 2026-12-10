@@ -3017,7 +3017,8 @@ reading `Secret` fails the render rather than writing an empty password.
 `Instance` is the instance's local name, as in `target`; `Exit.Instance`
 is the full ID. Asking for an
 undeclared dial is a render error. A link peer viewed from the receiving
-end supplies the caller's instance and account.
+end supplies the caller's instance and account, plus its authored values
+when the receiving service declares `link.to.values`.
 
 `Shared` and `Values` carry what the caller
 [declares it needs](#what-a-service-needs-from-its-upstream). `Exit` is

@@ -1,0 +1,7 @@
+schema: 1
+node: home
+instance: agent-home
+service: reverse-agent
+runtime: host
+files:
+  - path: context.txt

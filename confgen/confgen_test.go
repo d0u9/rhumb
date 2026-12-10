@@ -623,6 +623,7 @@ link:
     values: {}
   to:
     auth: per-principal
+    values: {optional: true}
 `)
 	got, err := Load(root)
 	if err != nil {
@@ -633,7 +634,7 @@ link:
 		t.Fatalf("Broken = %q", problemMessage(got, s.Dir, ManifestFilename))
 	}
 	m := s.Manifest
-	if !m.LinkFrom() || !m.LinkTo() || !m.Link.From.Wants(UpstreamValues) || m.Link.To.Auth != AuthPerPrincipal {
+	if !m.LinkFrom() || !m.LinkTo() || !m.Link.From.Wants(UpstreamValues) || m.Link.To.Auth != AuthPerPrincipal || !m.Link.To.Wants[UpstreamValues].Optional {
 		t.Fatalf("Link = %+v", m.Link)
 	}
 }
@@ -652,10 +653,12 @@ func TestLoad_NoLinkIsNeitherEnd(t *testing.T) {
 
 func TestLoad_BrokenLink(t *testing.T) {
 	for name, link := range map[string]string{
-		"unknown key":     "link:\n  via: x\n",
-		"unknown from":    "link:\n  from:\n    secret: {}\n",
-		"unknown to auth": "link:\n  to:\n    auth: maybe\n",
-		"empty link":      "link: {}\n",
+		"unknown key":           "link:\n  via: x\n",
+		"unknown from":          "link:\n  from:\n    secret: {}\n",
+		"unknown to key":        "link:\n  to:\n    shared: {}\n",
+		"unknown to values key": "link:\n  to:\n    values: {unknown: true}\n",
+		"unknown to auth":       "link:\n  to:\n    auth: maybe\n",
+		"empty link":            "link: {}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

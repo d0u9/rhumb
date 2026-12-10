@@ -1,0 +1,12 @@
+[edges]
+{"Route":"home-exit","From":{"Instance":"nce/relay-nce","Port":"home"},"FromInstance":"","To":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Network":"","Container":"","Port":8388,"Link":"home-nce","Dialer":"home/agent-home","Terminal":{"Instance":"home/xs-home","Port":"users"}}
+[accesses]
+{"Principal":{"Kind":"instance","ID":"home/agent-home","Name":"home-agent-home","Group":"home-agent-home","Slot":"default"},"Instance":"nce/relay-nce","Port":"agents","Sources":[{"Kind":"link","Name":"home-nce","From":"home/agent-home"}]}
+{"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"home/xs-home","Port":"users","Sources":[{"Kind":"route-user","Name":"home-exit","From":""}]}
+[export instances]
+[links]
+{"Name":"home-nce","From":"home/agent-home","To":{"Instance":"nce/relay-nce","Port":"agents"},"Address":"nce.example.net","Network":"internet","Port":40000}
+[link mappings]
+{"Link":"home-nce","Key":"relay-nce.home--xs-home.users","Entrance":{"Instance":"nce/relay-nce","Port":"home"},"Target":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Container":"","Port":8388,"Routes":["home-exit"]}
+[principals]
+[dials]
