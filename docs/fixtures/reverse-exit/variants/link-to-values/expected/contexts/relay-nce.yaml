@@ -7,15 +7,15 @@ links:
       account: home-agent-home
       values: {address: 198.51.100.2/32, public_key: example-key}
     carries:
-      - key: relay-nce.home--ss-home.users
+      - key: relay-nce.home--xs-home.users
         entrance: {instance: relay-nce, port: home, number: 40001, protocol: tcp}
-        target: {instance: ss-home, port: users, number: 8388, protocol: tcp, address: 127.0.0.1}
+        target: {instance: xs-home, port: users, number: 8388, protocol: tcp, address: 127.0.0.1}
         routes: [home-exit]
 
 downstreams:
   - route: home-exit
     link: home-nce
-    instance: ss-home
+    instance: xs-home
     port: users
     number: 8388
     address: 127.0.0.1             # as the far end dials it, not as nce would

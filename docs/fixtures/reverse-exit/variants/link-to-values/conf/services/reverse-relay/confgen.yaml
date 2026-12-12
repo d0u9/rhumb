@@ -7,7 +7,7 @@ dispatch: port
 link:
   to:
     auth: per-principal
-    values: # Added: the relay reads the agent's values.
+    values: {}
 secret:
   kind: base64
   bytes: 32
