@@ -1,8 +1,6 @@
 package resolve
 
 import (
-	"fmt"
-
 	"maps"
 	"slices"
 	"strconv"
@@ -506,23 +504,6 @@ func eachValueUpstream(inv *inventory.Root, visit func(*Ref)) {
 				path(field, name), n.Path+": "+field+"."+name+".")
 		}
 	}
-}
-
-// RenameZone moves a zone declaration and rewrites references in the owned copy.
-func RenameZone(inv *inventory.Root, from, to string) ([]Change, error) {
-	zone, ok := inv.Naming.Zones[from]
-	if !ok {
-		return nil, fmt.Errorf("zone %q does not exist", from)
-	}
-	if from == to {
-		return nil, nil
-	}
-	if _, exists := inv.Naming.Zones[to]; exists {
-		return nil, fmt.Errorf("zone %q already exists", to)
-	}
-	inv.Naming.Zones[to] = zone
-	delete(inv.Naming.Zones, from)
-	return Rename(inv, TargetZone, map[string]string{from: to}), nil
 }
 
 // scalar is a Ref to one string field, written at path in file.
