@@ -83,6 +83,13 @@ func (f Flags) List(name string) []string {
 	return f.values[name]
 }
 
+// Given reports whether name was given at all, even with an empty value.
+func (f Flags) Given(name string) bool {
+	f.declaredAs(name, func(Option) bool { return true })
+	_, ok := f.values[name]
+	return ok
+}
+
 func (f Flags) one(name string, k Kind) string {
 	f.declared(name, k)
 	if v := f.values[name]; len(v) > 0 {
@@ -92,7 +99,11 @@ func (f Flags) one(name string, k Kind) string {
 }
 
 func (f Flags) declared(name string, k Kind) {
-	if !slices.ContainsFunc(f.options, func(o Option) bool { return o.Name == name && o.Kind == k }) {
+	f.declaredAs(name, func(o Option) bool { return o.Kind == k })
+}
+
+func (f Flags) declaredAs(name string, kind func(Option) bool) {
+	if !slices.ContainsFunc(f.options, func(o Option) bool { return o.Name == name && kind(o) }) {
 		panic(fmt.Sprintf("flag --%s is read but not declared as that kind", name))
 	}
 }

@@ -23,7 +23,7 @@ func dnsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global 
 		return fmt.Errorf("network %q is not declared in networks.yaml", args[0])
 	}
 	domain := flags.String("domain")
-	if _, given := flags.values["domain"]; given && !inventory.ValidDNSName(domain) {
+	if flags.Given("domain") && !inventory.ValidDNSName(domain) {
 		return fmt.Errorf("invalid DNS domain %q", domain)
 	}
 	records := l.Derived.DNSRecords(args[0], domain)

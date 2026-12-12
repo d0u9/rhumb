@@ -57,6 +57,10 @@ instances:
 		t.Fatalf("domain filter: %v", data.Records)
 	}
 	out.Reset()
+	if err := Call(nil, &out, []string{"dns", "internet"}, Values{"domain": {""}}, Settings{Root: root}); err == nil || !strings.Contains(err.Error(), "invalid DNS domain") {
+		t.Fatalf("an empty --domain was accepted: %v", err)
+	}
+	out.Reset()
 	if err := Call(nil, &out, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil || out.String() != before {
 		t.Fatal("nondeterministic JSON", err)
 	}
