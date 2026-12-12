@@ -36,24 +36,39 @@ type Endpoint struct {
 	Address string      `yaml:"address,omitempty"`
 }
 
+// endpointSourceKeys are the ways an endpoint gives its address. It writes
+// exactly one; endpointSources is that rule.
+var endpointSourceKeys = []string{"from", "address", "self"}
+
+// endpointRecordLevel is walkHostMappings' level of one endpoint record:
+// hosts, a host, endpoints, then the record.
+const endpointRecordLevel = 7
+
+func endpointSources(where string, written int) error {
+	if written == 1 {
+		return nil
+	}
+	return fmt.Errorf("%s needs exactly one of from, address and self", where)
+}
+
+func (e Endpoint) sources() int {
+	n := 0
+	for _, given := range []bool{e.From != nil, e.Address != "", e.Self != nil} {
+		if given {
+			n++
+		}
+	}
+	return n
+}
+
 // EndpointAddress resolves only local, explicitly named addresses; never DNS.
 func (h Host) EndpointAddress(network string, naming Naming) (string, error) {
 	e, ok := h.Endpoints[network]
 	if !ok {
 		return "", fmt.Errorf("endpoint %q does not exist", network)
 	}
-	sources := 0
-	if e.From != nil {
-		sources++
-	}
-	if e.Address != "" {
-		sources++
-	}
-	if e.Self != nil {
-		sources++
-	}
-	if sources != 1 {
-		return "", fmt.Errorf("endpoint %q needs exactly one of from, address and self", network)
+	if err := endpointSources(fmt.Sprintf("endpoint %q", network), e.sources()); err != nil {
+		return "", err
 	}
 	if e.Self != nil {
 		if !*e.Self {
@@ -245,15 +260,17 @@ func walkHostMappings(node *yaml.Node, level int, active, merging map[*yaml.Node
 	if err != nil {
 		return err
 	}
-	if level == 7 {
-		var sources int
-		for _, key := range []string{"from", "address", "self"} {
+	if level == endpointRecordLevel {
+		var written int
+		for _, key := range endpointSourceKeys {
 			if _, present := fields[key]; present {
-				sources++
+				written++
 			}
 		}
-		if sources > 1 {
-			return fmt.Errorf("endpoint at line %d needs exactly one of from, address and self", node.Line)
+		// A missing source is reported after decoding; only a key written
+		// as null escapes the decoded check.
+		if written > 1 {
+			return endpointSources(fmt.Sprintf("endpoint at line %d", node.Line), written)
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
