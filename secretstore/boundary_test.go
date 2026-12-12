@@ -12,7 +12,7 @@ func TestSecretstore_ImportsOnlyConfgenPublishAndDiag(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/secretstore" && dep != "github.com/d0u9/rhumb/confgen" && dep != "github.com/d0u9/rhumb/publish" && dep != "github.com/d0u9/rhumb/diag" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/secretstore" && dep != "github.com/d0u9/rhumb/confgen" && dep != "github.com/d0u9/rhumb/publish" && dep != "github.com/d0u9/rhumb/diag" {
 			t.Errorf("secretstore depends on %s", dep)
 		}
 	}

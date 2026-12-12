@@ -1,16 +1,15 @@
 package confgen
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"iter"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/d0u9/rhumb/internal/relpath"
 )
 
 // TemplateSuffix marks a file of a Tree that is rendered rather than copied.
@@ -22,25 +21,13 @@ const TemplateSuffix = ".tmpl"
 // written the one way it could be, one holding a byte that would break a
 // list of paths, and one taking the name of the instance's manifest.
 func CheckOutput(p string) error {
-	switch {
-	case p == "":
-		return errors.New("output is empty")
-	case path.IsAbs(p) || strings.HasPrefix(p, "/"):
-		return fmt.Errorf("output %q is absolute; it is relative to the instance's directory", p)
-	case strings.Contains(p, `\`):
-		return fmt.Errorf("output %q holds a backslash; write directories with /", p)
-	case path.Clean(p) != p:
-		return fmt.Errorf("output %q is not clean: write %q", p, path.Clean(p))
-	case p == ".":
-		return fmt.Errorf("output %q is the instance's directory itself", p)
-	case p == ".." || strings.HasPrefix(p, "../"):
-		return fmt.Errorf("output %q leaves the instance's directory", p)
+	if err := relpath.CheckPath(p); err != nil {
+		return err
 	}
-	for _, r := range p {
-		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("output %q holds a control character", p)
-		}
-	}
+	return checkExportName(p)
+}
+
+func checkExportName(p string) error {
 	// An export holds one manifest per instance, found by its name; a
 	// second one deeper down would be read as another instance's.
 	if path.Base(p) == "manifest.yaml" {
@@ -195,41 +182,10 @@ func walkTree(svcDir string, f File) ([]File, error) {
 	return out, nil
 }
 
-// foldPath is p as a filesystem that ignores case sees it: the one way
-// outputs are compared for landing on one another.
-func foldPath(p string) string { return strings.ToLower(p) }
+// Encloses reports whether output is at or above dir.
+func Encloses(output, dir string) bool { return relpath.PathEncloses(output, dir) }
 
-// Encloses reports whether output is dir, or a directory above it, as a
-// filesystem that ignores case sees them: a file there leaves no room for
-// the directory.
-func Encloses(output, dir string) bool {
-	return strings.HasPrefix(foldPath(dir)+"/", foldPath(output)+"/")
-}
-
-// CheckOutputs refuses outputs that would land on one another: the same
-// path, the same path but for case on a filesystem that ignores it, or a
-// file where another output needs a directory.
+// CheckOutputs checks the paths and placement of a set of export files.
 func CheckOutputs(outputs iter.Seq[string]) error {
-	byFold := map[string]string{}
-	for output := range outputs {
-		if err := CheckOutput(output); err != nil {
-			return err
-		}
-		fold := foldPath(output)
-		if other, ok := byFold[fold]; ok {
-			if other == output {
-				return fmt.Errorf("output %q is written twice", output)
-			}
-			return fmt.Errorf("outputs %q and %q differ only in case", other, output)
-		}
-		byFold[fold] = output
-	}
-	for _, p := range slices.Sorted(maps.Keys(byFold)) {
-		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
-			if file, ok := byFold[dir]; ok {
-				return fmt.Errorf("output %q is a file, and %q needs it to be a directory", file, byFold[p])
-			}
-		}
-	}
-	return nil
+	return relpath.CheckFilePaths(outputs, CheckOutput)
 }
