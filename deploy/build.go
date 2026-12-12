@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -115,29 +114,8 @@ func CheckDownload(download string) error {
 // bundle replaces ctl, bin/, conf/ and manifest.yaml and keeps var/, where
 // the running program's state and logs are.
 func Build(src, dst string, opt Options) error {
-	if err := CheckDownload(opt.Download); err != nil {
-		return err
-	}
-	m, err := bundle.Read(src)
-	if err != nil {
-		return err
-	}
-	prefix, err := labelPrefix(opt.LabelPrefix)
-	if err != nil {
-		return err
-	}
-	tool, err := toolName(opt.Tool)
-	if err != nil {
-		return err
-	}
-	if opt.InstallRoot != "" && !path.IsAbs(opt.InstallRoot) {
-		return fmt.Errorf("install root %q is not absolute", opt.InstallRoot)
-	}
-	rt, err := runtimeFor(m)
-	if err != nil {
-		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
-	}
-	return rt.build(m, src, dst, opt, prefix, tool)
+	_, err := BuildAll([]BuildTarget{{Source: src, Destination: dst}}, opt)
+	return err
 }
 
 // checkReplace refuses to build into dst when its ctl is another bundle's.
@@ -145,8 +123,11 @@ func Build(src, dst string, opt Options) error {
 // prefix is the same bundle.
 func checkReplace(dst string, m bundle.Manifest, label string, relabel bool) error {
 	old, err := os.ReadFile(filepath.Join(dst, "ctl"))
-	if err != nil || bytes.Contains(old, []byte("LABEL="+label+"\n")) {
+	if errors.Is(err, os.ErrNotExist) || bytes.Contains(old, []byte("LABEL="+label+"\n")) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if relabel {
 		if found := oldLabel.FindSubmatch(old); found != nil && strings.HasSuffix(string(found[1]), "."+m.Node+"."+m.Instance) {
@@ -177,8 +158,8 @@ func copyFile(from, to string, mode os.FileMode) error {
 
 // fetch downloads the service's release for platform, once per machine, and
 // unpacks its binary to bin.
-func fetch(svc Service, platform, bin string) error {
-	rel, err := svc.Binary.Release.Resolve()
+func fetch(svc Service, platform, bin string, releases *releaseResolver) error {
+	rel, err := svc.Binary.Release.resolve(releases)
 	if err != nil {
 		return err
 	}
@@ -192,7 +173,7 @@ func fetch(svc Service, platform, bin string) error {
 	}
 	archive := filepath.Join(cache, "rhumb", "downloads", filepath.Base(url))
 	if _, err := os.Stat(archive); errors.Is(err, os.ErrNotExist) {
-		if err := download(url, archive); err != nil {
+		if err := download(releases.client, url, archive); err != nil {
 			return err
 		}
 	}
@@ -213,15 +194,7 @@ func fetch(svc Service, platform, bin string) error {
 	return copyFile(filepath.Join(tmp, filepath.FromSlash(member)), bin, 0o755)
 }
 
-func download(url, to string) error {
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
-	}
+func download(client *http.Client, url, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
@@ -230,7 +203,7 @@ func download(url, to string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if err := receiveDownload(client, url, f, 0); err != nil {
 		f.Close()
 		return err
 	}
@@ -238,6 +211,26 @@ func download(url, to string) error {
 		return err
 	}
 	return os.Rename(part, to)
+}
+
+func receiveDownload(client *http.Client, url string, writer io.Writer, limit int64) error {
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: %s", url, resp.Status)
+	}
+	var input io.Reader = resp.Body
+	if limit != 0 {
+		input = io.LimitReader(input, limit+1)
+	}
+	n, err := io.Copy(writer, input)
+	if err == nil && limit != 0 && n > limit {
+		return fmt.Errorf("download exceeds %d bytes", limit)
+	}
+	return err
 }
 
 // shellArg quotes a command argument for sh, turning {bin} and {conf} into

@@ -1,12 +1,10 @@
 package deploy
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +18,7 @@ import (
 // what the manifest does not say, because it is the same for every instance
 // of the service.
 type Service struct {
+	Assets []ReleaseAsset `yaml:"assets"`
 	Binary struct {
 		Name string `yaml:"name"`
 		// Exactly one of the sources is written.
@@ -198,43 +197,40 @@ func LoadService(name, dir string) (Service, error) {
 	if names := s.Binary.Names(); len(names) != 1 {
 		return s, fmt.Errorf("service %q: binary writes %d of release, go, apt and path; it takes one", name, len(names))
 	}
-	return s, nil
+	return s, checkAssetDeclarations(s.Assets)
 }
 
 // Source is the one source the definition writes.
 func (s Service) Source() string { return s.Binary.Names()[0] }
 
-// Resolve fills a "latest" version in from GitHub.
-func (r Release) Resolve() (Release, error) {
+// resolve fills a "latest" version in from GitHub.
+func (r Release) resolve(releases *releaseResolver) (Release, error) {
 	if r.Version != "latest" {
 		return r, nil
 	}
 	if r.GitHub == "" {
 		return r, errors.New("release: version latest needs github")
 	}
-	resp, err := http.Get("https://api.github.com/repos/" + r.GitHub + "/releases/latest")
+	rel, err := releases.get(r.GitHub, "latest")
 	if err != nil {
 		return r, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return r, fmt.Errorf("latest release of %s: %s", r.GitHub, resp.Status)
-	}
-	var rel struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	version, err := r.versionAtTag(rel.Tag)
+	if err != nil {
 		return r, err
 	}
-	if rel.Tag == "" {
-		return r, fmt.Errorf("latest release of %s has no tag", r.GitHub)
-	}
-	prefix, suffix, _ := strings.Cut(r.TagPattern(), "{version}")
-	if !strings.HasPrefix(rel.Tag, prefix) || !strings.HasSuffix(rel.Tag, suffix) {
-		return r, fmt.Errorf("latest release of %s is tagged %s, not %s", r.GitHub, rel.Tag, r.TagPattern())
-	}
-	r.Version = strings.TrimSuffix(strings.TrimPrefix(rel.Tag, prefix), suffix)
+	r.Version = version
 	return r, nil
+}
+
+func (r Release) versionAtTag(tag string) (string, error) {
+	prefix, suffix, _ := strings.Cut(r.TagPattern(), "{version}")
+	version, hasPrefix := strings.CutPrefix(tag, prefix)
+	version, hasSuffix := strings.CutSuffix(version, suffix)
+	if !hasPrefix || !hasSuffix || version == "" {
+		return "", fmt.Errorf("latest release of %s is tagged %s, not %s", r.GitHub, tag, r.TagPattern())
+	}
+	return version, nil
 }
 
 // TagPattern is the release's tag with {version} in it.

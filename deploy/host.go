@@ -18,7 +18,8 @@ type hostRuntime struct{}
 
 func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == "host" }
 
-func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error {
+func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, releases *releaseResolver) error {
+	dst := staged.payload
 	platform := platformFor(m, opt)
 	mgr, err := managerFor(platform)
 	if err != nil {
@@ -35,8 +36,11 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix
 	if err != nil {
 		return err
 	}
+	if err := checkAssetOutputs(svc.Assets, m); err != nil {
+		return err
+	}
 	label := Label(m, prefix)
-	if err := checkReplace(dst, m, label, opt.Relabel && mgr.relabel()); err != nil {
+	if err := checkReplace(staged.destination, m, label, opt.Relabel && mgr.relabel()); err != nil {
 		return err
 	}
 	work, err := os.MkdirTemp("", "rhumb-host-binary-")
@@ -44,7 +48,7 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix
 		return err
 	}
 	defer os.RemoveAll(work)
-	artifact, err := buildHostBinary(svc, source, platform, opt, work)
+	artifact, err := buildHostBinary(svc, source, platform, opt, work, releases)
 	if err != nil {
 		return err
 	}
@@ -52,7 +56,7 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix
 	if err != nil {
 		return err
 	}
-	if err := checkHostBinaryFiles(dst, svc, source, artifact, ships); err != nil {
+	if err := checkHostBinaryFiles(staged.destination, svc, source, artifact, ships); err != nil {
 		return err
 	}
 	if err := stageHostFiles(m, src, dst, ships); err != nil {
@@ -63,10 +67,22 @@ func (hostRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix
 			return err
 		}
 	}
-	ctl, err := mgr.ctl(newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr))
+	assets, err := stageAssets(svc.Assets, dst, releases)
 	if err != nil {
 		return err
 	}
+	indexDigest, count, err := writeAssetIndex(dst, assets)
+	if err != nil {
+		return err
+	}
+	h := newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr)
+	h["AssetIndex"], h["AssetDigest"], h["AssetCount"] = assetChecksums, indexDigest, count
+	ctl, err := mgr.ctl(h)
+	if err != nil {
+		return err
+	}
+	staged.assets = assets
+	staged.managed = []string{"bin", "conf", bundle.ManifestFile, "ctl"}
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
@@ -97,13 +113,13 @@ func hostBinarySource(m bundle.Manifest, svc Service, opt Options, platform stri
 	return source, nil
 }
 
-func buildHostBinary(svc Service, source, platform string, opt Options, work string) (string, error) {
+func buildHostBinary(svc Service, source, platform string, opt Options, work string, releases *releaseResolver) (string, error) {
 	name := filepath.Join(work, svc.Binary.Name)
 	switch {
 	case opt.Binary != "":
 		return name, copyFile(opt.Binary, name, 0o755)
 	case source == SourceRelease:
-		return name, fetch(svc, platform, name)
+		return name, fetch(svc, platform, name, releases)
 	}
 	if builder := sourceBuilders[source]; builder != nil {
 		binary, err := builder.build(svc.Binary.Sources, platform, opt, work)
@@ -168,11 +184,6 @@ func resolvedBinaryPath(name string) string {
 }
 
 func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
-	for _, d := range []string{"bin", "conf"} {
-		if err := os.RemoveAll(filepath.Join(dst, d)); err != nil {
-			return err
-		}
-	}
 	if err := os.MkdirAll(filepath.Join(dst, "conf"), 0o700); err != nil {
 		return err
 	}
@@ -216,6 +227,9 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 	d.Manager = mgr.name(svc)
 	if err := mgr.check(svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
+	}
+	if d.Err == nil {
+		d.Err = checkAssetOutputs(svc.Assets, m)
 	}
 	source, err := hostBinarySource(m, svc, opt, d.Platform)
 	if err != nil {
@@ -439,7 +453,7 @@ func releaseOnMachine(svc Service, platform string) string {
 	}, "\n\t")
 }
 
-const hostShell = `{{define "requires"}}requires() {
+const hostShell = assetShell + `{{define "requires"}}requires() {
 	for p in {{.Requires}}; do
 		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
 	done
@@ -460,7 +474,7 @@ const hostShell = `{{define "requires"}}requires() {
 	PUBLISH_TMP=
 	KEEP=
 	RETAIN_TARGET=
-	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; rm -rf "$ASSET_STAGE"{{end}}' EXIT
 	if [ -z "$TARGET" ]; then install_binary; return; fi
 	case "$TARGET" in
 		"$DIR/bin/"*) KEEP=${TARGET#"$DIR/bin/"}; KEEP=${KEEP%%/*};;

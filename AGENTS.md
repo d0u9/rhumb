@@ -139,8 +139,9 @@ named where one exists; a missing guard is not permission.
   by `engine/secret_source_test.go`.
   `engine.AccessPath` is the one place an access becomes a secret path. It
   writes no file itself and never decides a graph fact.
-- `deploy` builds a bundle from an export. It imports only `bundle`; the
-  manifest is the whole contract. Guarded.
+- `deploy` builds a bundle from an export. `bundle` is its sole domain
+  dependency; the manifest is the whole contract. It also uses the standalone
+  path primitive, `internal/relpath`. Guarded.
 - `migrate` plans, previews and applies inventory changes. Guarded against
   importing `cli`. It names every YAML key it edits through
   `inventory.YAMLKey`, guarded by `migrate/yamlkeys_test.go`.
@@ -250,7 +251,8 @@ The host runtime uses `managerFor` to read the `hostManagers` registry.
 
 - `deploy/host.go` holds the internal manager interface, `managerFor`,
   shared `hostCtl` data and shell template blocks: `requires`, `notice`,
-  `install_binary`, `self_signed`, `command_line`, `unlink_shims`, `link`.
+  `install_binary`, `prepare_binary`, `self_signed`, `command_line`,
+  `unlink_shims`, `link`, and, from `deploy/asset_ctl.go`, `asset_preflight`.
 - `deploy/systemd.go` owns systemd refusals, its ctl template, its unit
   files, and schedules and timers. `deploy/launchd.go` owns launchd
   refusals, its ctl template and plist, and discovery and bootout of its

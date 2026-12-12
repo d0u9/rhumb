@@ -39,7 +39,10 @@ func (launchdManager) relabel() bool { return false }
 
 // defaultDir keeps the bundle where it was unpacked.
 func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
-func (launchdManager) ctl(h hostCtl) ([]byte, error)             { return executeHost(launchdCtl, h) }
+func (launchdManager) ctl(h hostCtl) ([]byte, error) {
+	h["ChecksumTool"] = "shasum -a 256"
+	return executeHost(launchdCtl, h)
+}
 
 var launchdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell)).Parse(ctlDarwin))
 
@@ -70,7 +73,8 @@ BIN={{.BinDir}}
 # requires fails install when a program the bundle runs with is missing.
 {{template "requires" .}}
 {{template "install_binary" .}}
-{{template "prepare_binary" .}}
+{{template "prepare_binary" .}}{{if .AssetDigest}}
+{{template "asset_preflight" .}}{{end}}
 OWNER=$(id -un)
 GROUP=$(id -gn)
 {{template "self_signed" .}}
@@ -91,9 +95,12 @@ copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	mkdir -p "$DIR"
 	rm -rf "$DIR/conf"
-	for f in ctl manifest.yaml conf; do
-		[ ! -e "$HERE/$f" ] || cp -R "$HERE/$f" "$DIR/$f"
+	{{if .AssetDigest}}for f in ctl manifest.yaml; do
+		cp -R "$HERE/$f" "$DIR/$f"
 	done
+	cp -R "$ASSET_STAGE/conf" "$DIR/conf"{{else}}for f in ctl manifest.yaml conf; do
+		[ ! -e "$HERE/$f" ] || cp -R "$HERE/$f" "$DIR/$f"
+	done{{end}}
 	copy_bin
 	echo "installed into $DIR; $HERE may be deleted"
 }
@@ -173,7 +180,7 @@ status() {
 
 case "${1:-}" in
 install)
-	requires; prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	requires; {{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
 	;;

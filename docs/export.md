@@ -1194,6 +1194,53 @@ The new `unlink` and garbage collector ignore the old markers, and
 current tool, rebuild with the previous name and relink. On macOS,
 `ctl enable` or the next `ctl start` regenerates the plist as needed.
 
+### Host release assets
+
+A host deployment definition in `--services` can bring configuration files
+from a public GitHub release. List one archive per managed subtree:
+
+```yaml
+assets:
+  - github: example-org/dashboard
+    version: latest
+    name: dashboard.tar.gz
+    destination: conf/dashboard
+    overlay: {config.js: dashboard-settings.js}
+    required: [index.html, config.js]
+```
+
+`github`, `version`, and the optional `tag` follow the binary release
+convention. A fixed version fills the tag template. `latest` uses GitHub's
+latest full release at build time. `name` is the exact uploaded asset name.
+The archive must be a `.tar.gz` with a GitHub SHA-256 digest, regular files
+and directories. Its internal layout is preserved. The builder limits each
+archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
+
+Each destination owns an entire subtree below `conf/`. Destinations may
+share parents. They may not overlap one another or rendered files. Overlay
+keys are paths inside that subtree. Values are paths in the export, as listed
+in `manifest.yaml`. An overlay can replace the exact archive file or add one.
+The original rendered file is still carried at its rendered path. Required
+paths name regular files after overlays are applied.
+
+Build verifies the archive before extracting it and prepares the whole bundle
+before publishing it. A batch prepares every bundle before publishing any,
+then publishes each individually. `conf/.rhumb-release/assets.yaml` records
+the repository, resolved tag, asset ID, digest and destination. The adjacent
+index verifies the final configuration, including the overlaid files.
+`--download` chooses when the main binary is fetched. Installing a built
+bundle needs no network for its assets.
+
+On install the new ctl checks a private copy of the incoming `conf/` before
+preparing the binary or changing the installed files or service. The check
+uses `sha256sum` on Linux and `shasum` on macOS. Keep the old bundle to
+reinstall its recorded asset version. Install new bundles from a separate
+directory into the existing installation path. Where macOS currently uses
+an in-place bundle, set `deploy.dir` to that installation path to upgrade from
+a separate directory. A preflight failure leaves the previous install usable.
+A later filesystem or service-manager failure follows the manager's existing
+install behavior.
+
 ### Scheduled host programs
 
 A service's deploy definition can set `schedule` to a systemd `OnCalendar`

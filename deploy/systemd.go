@@ -46,6 +46,7 @@ func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
 }
 func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	h["SystemOwner"] = true
+	h["ChecksumTool"] = "sha256sum"
 	return executeHost(systemdCtl, h)
 }
 
@@ -93,7 +94,8 @@ BIN={{.BinDir}}
 # notice tells what only the running program knows; it never fails ctl.
 {{template "notice" .}}
 {{template "install_binary" .}}
-{{template "prepare_binary" .}}
+{{template "prepare_binary" .}}{{if .AssetDigest}}
+{{template "asset_preflight" .}}{{end}}
 {{template "self_signed" .}}
 OWNER=$(stat -c %U "$HERE")
 GROUP=$(stat -c %G "$HERE")
@@ -131,9 +133,12 @@ copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	install -d -o "$OWNER" -g "$GROUP" -m 755 "$DIR"
 	rm -rf "$DIR/conf"
-	for f in ctl manifest.yaml conf; do
-		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
+	{{if .AssetDigest}}for f in ctl manifest.yaml; do
+		cp -a "$HERE/$f" "$DIR/$f"
 	done
+	cp -a "$ASSET_STAGE/conf" "$DIR/conf"{{else}}for f in ctl manifest.yaml conf; do
+		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
+	done{{end}}
 	copy_bin
 	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/conf"
 	echo "installed into $DIR; $HERE may be deleted"
@@ -207,7 +212,7 @@ case "${1:-}" in
 {{if .Schedule}}install)
 	requires; as_root "$@"
 	validate_schedule
-	prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	{{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
 	if [ -e "/etc/systemd/system/multi-user.target.wants/$LABEL.service" ]; then
@@ -232,7 +237,7 @@ stop) as_root "$@"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.servic
 reload) as_root "$@"; validate_schedule; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; systemctl start "$LABEL.service" ;;
-{{else}}install) requires; as_root "$@"; prepare_binary; stage_binary; copy_in; publish_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) requires; as_root "$@"; {{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall)
 	as_root "$@"
 	if [ -f "$UNIT" ]; then systemctl disable --now "$LABEL"; fi

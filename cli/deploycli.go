@@ -54,11 +54,22 @@ func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Setti
 	if len(args) != 1 || to == "" {
 		return errors.New("usage: rhumb deploy build <export-dir> --to <bundle>")
 	}
-	if err := deploy.Build(args[0], to, opt); err != nil {
+	results, err := deploy.BuildAll([]deploy.BuildTarget{{Source: args[0], Destination: to}}, opt)
+	ReportBundleAssets(out, results)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "wrote %s; install with %s/ctl install\n", to, to)
 	return nil
+}
+
+// ReportBundleAssets reports the resolved releases of successfully written bundles.
+func ReportBundleAssets(out io.Writer, results []deploy.BuildResult) {
+	for _, result := range results {
+		for _, asset := range result.Assets {
+			fmt.Fprintf(out, "  %s: %s %s / %s\n", result.Destination, asset.GitHub, asset.Tag, asset.Name)
+		}
+	}
 }
 
 // deployGC runs `rhumb deploy gc`. Each flag given replaces what s.Deploy

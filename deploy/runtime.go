@@ -11,7 +11,7 @@ type bundleRuntime interface {
 	describe(m bundle.Manifest, opt Options) Description
 	// build reads prefix and tool, which Build checked, never the unchecked
 	// ones in opt.
-	build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error
+	build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, releases *releaseResolver) error
 }
 
 // Container bundles take precedence when a manifest has container data.

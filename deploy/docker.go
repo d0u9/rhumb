@@ -21,8 +21,12 @@ type containerRuntime struct{}
 
 func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
 
-func (containerRuntime) build(m bundle.Manifest, src, dst string, opt Options, prefix, tool string) error {
-	return buildDocker(m, src, dst, prefix, tool, opt.Relabel)
+func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, _ *releaseResolver) error {
+	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
+		return err
+	}
+	staged.managed = []string{"files", bundle.ManifestFile, "compose.yaml", "compose.check.yaml", "ctl"}
+	return buildDocker(m, src, staged.payload, prefix, tool)
 }
 
 func (containerRuntime) describe(bundle.Manifest, Options) Description {
@@ -261,7 +265,7 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 // compose file, and a ctl that installs them into the container's directory
 // and starts it. The bundle is only the carrier; what runs lives in that
 // directory, so the bundle can be rebuilt or deleted freely.
-func buildDocker(m bundle.Manifest, src, dst, prefix, tool string, relabel bool) error {
+func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 	var compose []byte
 	var err error
 	if m.Container != nil && m.Container.Compose != "" {
@@ -272,15 +276,12 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string, relabel bool)
 	if err != nil {
 		return err
 	}
-	if err := checkReplace(dst, m, Label(m, prefix), relabel); err != nil {
-		return err
-	}
 	for _, f := range m.Files {
 		if strings.HasPrefix(f.Path, "."+tool+"-") {
 			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(dst, "files")); err != nil {
+	if err := os.Mkdir(filepath.Join(dst, "files"), 0700); err != nil {
 		return err
 	}
 	for _, f := range m.Files {
@@ -294,7 +295,6 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string, relabel bool)
 	if err := os.WriteFile(filepath.Join(dst, "compose.yaml"), compose, 0o644); err != nil {
 		return err
 	}
-	os.Remove(filepath.Join(dst, "compose.check.yaml"))
 	if m.Container != nil && len(m.Container.Check) > 0 {
 		check, err := CheckCompose(m, path.Join(m.Container.Dir, "."+tool+"-next"))
 		if err != nil {

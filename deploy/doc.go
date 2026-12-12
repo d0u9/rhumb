@@ -7,8 +7,8 @@
 // Build, Describe and garbage collection compose these through generic
 // code. Add a manager = a new file + one line in managerFor.
 //
-// It reads the export's manifest.yaml through package bundle and nothing
-// else of rhumb's: the manifest is the whole contract between the generator
+// It reads the export's manifest.yaml through package bundle. The manifest
+// is the whole contract between the generator
 // and this package, so a deployment never interprets the inventory. A test
 // holds the import boundary.
 package deploy
