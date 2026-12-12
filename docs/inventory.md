@@ -567,6 +567,7 @@ Runtime, ownership, accounts, containers, profiles and instances stay on the nod
 | `endpoints` | One explicit connection target per network scope; empty by default |
 | `endpoints.<network>.from` | Reference to this host's `interface` and named `address` |
 | `endpoints.<network>.address` | Literal unscoped IP or bare ASCII DNS hostname, including an optional trailing dot |
+| `endpoints.<network>.self` | `true`: the host's own `<alias>.<zone>.<domain>`; needs `alias` and `zone` |
 | `reaches` | Additional outbound scopes; empty by default |
 
 Host, interface and address keys start with an ASCII letter/digit and continue
@@ -574,7 +575,7 @@ with letters, digits, hyphens or underscores. They are inventory identities, not
 OS names. Inventory YAML must contain exactly one mapping document; null roots,
 extra documents, unknown keys, removed fields and null record mappings are
 rejected. YAML merges are checked after applying explicit-key and first-merge
-precedence, including root-level merges. An endpoint has exactly one of `from` and literal `address`. A reference
+precedence, including root-level merges. An endpoint has exactly one of `from`, literal `address` and `self`. A reference
 must resolve in the same host and network. Endpoints cannot reference endpoints.
 
 Actual interface IPs are owned once per network. A MAC is counted once per
