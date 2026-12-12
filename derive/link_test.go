@@ -73,7 +73,7 @@ func TestDerive_LinkReverseExit(t *testing.T) {
 	for _, g := range m.accesses {
 		if g.Instance == "nce/relay-nce" && g.Port == "agents" {
 			linkGrant = g.Principal == Principal{Kind: PrincipalInstance, ID: "home/agent-home",
-				Name: "home-agent-home", Group: "home-agent-home", Slot: inventory.DefaultCredential}
+				Name: "home-agent-home", Group: "home/home/agent-home", Slot: inventory.DefaultCredential}
 		}
 	}
 	if !linkGrant {

@@ -146,7 +146,7 @@ func (dialAccess) grantAccess(m *Model, _ accessInput) {
 			if !m.PortAuthenticates(hop.Instance, hop.Port) || !manifest.Dials[name].CarriesCredential() {
 				continue
 			}
-			m.grant(instancePrincipal(from.ID), hop.Instance, hop.Port,
+			m.grant(InstancePrincipal(m.g, from.ID), hop.Instance, hop.Port,
 				Source{Kind: SourceDial, Name: name, From: from.ID})
 		}
 	}

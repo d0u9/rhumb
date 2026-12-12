@@ -2,8 +2,8 @@
 {"Route":"home-client","From":{"Instance":"home/client-home","Port":"socks"},"FromInstance":"","To":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Network":"","Container":"","Port":8388,"Link":"","Dialer":"","Terminal":{"Instance":"home/xs-home","Port":"users"}}
 {"Route":"home-exit","From":{"Instance":"nce/relay-nce","Port":"home"},"FromInstance":"","To":{"Instance":"home/xs-home","Port":"users"},"Address":"127.0.0.1","Network":"","Container":"","Port":8388,"Link":"home-nce","Dialer":"home/agent-home","Terminal":{"Instance":"home/xs-home","Port":"users"}}
 [accesses]
-{"Principal":{"Kind":"instance","ID":"home/agent-home","Name":"home-agent-home","Group":"home-agent-home","Slot":"default"},"Instance":"nce/relay-nce","Port":"agents","Sources":[{"Kind":"link","Name":"home-nce","From":"home/agent-home"}]}
-{"Principal":{"Kind":"instance","ID":"home/client-home","Name":"home-client-home","Group":"home-client-home","Slot":"default"},"Instance":"home/xs-home","Port":"users","Sources":[{"Kind":"dial","Name":"exit","From":"home/client-home"}]}
+{"Principal":{"Kind":"instance","ID":"home/agent-home","Name":"home-agent-home","Group":"home/home/agent-home","Slot":"default"},"Instance":"nce/relay-nce","Port":"agents","Sources":[{"Kind":"link","Name":"home-nce","From":"home/agent-home"}]}
+{"Principal":{"Kind":"instance","ID":"home/client-home","Name":"home-client-home","Group":"home/home/client-home","Slot":"default"},"Instance":"home/xs-home","Port":"users","Sources":[{"Kind":"dial","Name":"exit","From":"home/client-home"}]}
 {"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"home/client-home","Port":"socks","Sources":[{"Kind":"route-user","Name":"home-client","From":""}]}
 {"Principal":{"Kind":"user","ID":"alice/default","Name":"alice-default","Group":"alice","Slot":"default"},"Instance":"home/xs-home","Port":"users","Sources":[{"Kind":"route-hop","Name":"home-client","From":"home/client-home"},{"Kind":"route-user","Name":"home-exit","From":""}]}
 [export instances]

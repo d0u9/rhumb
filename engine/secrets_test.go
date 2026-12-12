@@ -240,7 +240,7 @@ func TestImpliedPaths_LinkPort(t *testing.T) {
 		}
 		return out
 	}
-	want := []string{"home/ss-home/users/alice/default", "nce/relay-nce/agents/home-agent-home/default"}
+	want := []string{"home/ss-home/users/alice/default", "nce/relay-nce/agents/home/home/agent-home/default"}
 	if got := paths(); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("paths = %v, want %v", got, want)
 	}

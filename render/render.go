@@ -48,6 +48,9 @@ type Principal struct {
 	// such as an instance relaying through.
 	User       string
 	Credential string
+	// OriginAlias and OriginService identify the source of an instance grant.
+	OriginAlias   string `json:"-"`
+	OriginService string `json:"-"`
 }
 
 // Grantee is one person holding grants on a port, with every account name

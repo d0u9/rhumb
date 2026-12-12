@@ -16,6 +16,7 @@ import (
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/publish"
+	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/secretstore"
 )
 
@@ -43,7 +44,7 @@ type SecretMove struct {
 func SecretMoves(before, after engine.Loaded, o Options) []SecretMove {
 	oldPaths := engine.ImpliedSecrets(before.Derived)
 	newPaths := engine.ImpliedSecrets(after.Derived)
-	rename := newMigrationSecretRename(before, o)
+	rename := newMigrationSecretRename(before, after, o)
 	paired := map[secretstore.Path]bool{}
 	var moves []SecretMove
 	for _, old := range oldPaths {
@@ -137,11 +138,12 @@ func planPreviousSecret(root, from, to string) (migrationSecretCopy, bool, error
 type migrationSecretRename struct {
 	node      Rename
 	instances map[string]string
-	callers   map[secretstore.Path]string
+	callers   map[secretstore.Path]derive.Access
+	after     *resolve.Graph
 }
 
-func newMigrationSecretRename(before engine.Loaded, o Options) migrationSecretRename {
-	r := migrationSecretRename{node: o.Node, instances: map[string]string{}, callers: migrationInstanceCredentials(before.Derived)}
+func newMigrationSecretRename(before, after engine.Loaded, o Options) migrationSecretRename {
+	r := migrationSecretRename{node: o.Node, instances: map[string]string{}, callers: migrationInstanceCredentials(before.Derived), after: after.Resolved}
 	for _, change := range o.Instances {
 		r.instances[change.From] = change.To
 	}
@@ -155,20 +157,22 @@ func (r migrationSecretRename) instance(id string) string {
 func (r migrationSecretRename) path(old secretstore.Path) secretstore.Path {
 	next := old
 	next.Instance = r.instance(old.Instance)
-	if caller := r.callers[old]; caller != "" {
-		next.Group = inventory.FlatID(r.instance(caller))
+	if access, ok := r.callers[old]; ok {
+		access.Instance = next.Instance
+		access.Principal = derive.InstancePrincipal(r.after, r.instance(access.Principal.ID))
+		return engine.AccessPath(access)
 	}
 	return next
 }
 
-// An instance principal's secret is filed under the caller's flat ID, so it
+// An instance principal's secret is filed under the caller's inventory origin, so it
 // follows the caller's rename even when the port it sits at stays put.
-func migrationInstanceCredentials(model *derive.Model) map[secretstore.Path]string {
-	callers := map[secretstore.Path]string{}
+func migrationInstanceCredentials(model *derive.Model) map[secretstore.Path]derive.Access {
+	callers := map[secretstore.Path]derive.Access{}
 	for a := range model.Accesses() {
 		p := a.Principal
 		if p.Kind == derive.PrincipalInstance {
-			callers[engine.AccessPath(a)] = p.ID
+			callers[engine.AccessPath(a)] = a
 		}
 	}
 	return callers

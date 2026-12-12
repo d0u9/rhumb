@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,41 +40,113 @@ func CheckPath(p string) error {
 	return nil
 }
 
-// foldPath is p as a filesystem that ignores case sees it: the one way
-// outputs are compared for landing on one another.
-func foldPath(p string) string { return strings.ToLower(p) }
+// Fold is p as a filesystem that ignores case sees it: the one way paths
+// are compared for landing on one another. Each rune becomes the smallest
+// rune of its simple case-folding orbit, so a tree checked on a
+// case-sensitive disk still fits a default macOS or Windows one.
+func Fold(p string) string {
+	return strings.Map(func(r rune) rune {
+		lowest := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			lowest = min(lowest, next)
+		}
+		return lowest
+	}, p)
+}
+
+// Parents yields each directory above the slash-separated path p, nearest
+// first, stopping before ".".
+func Parents(p string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if !yield(dir) {
+				return
+			}
+		}
+	}
+}
 
 // PathEncloses reports whether output is dir, or a directory above it, as a
 // filesystem that ignores case sees them: a file there leaves no room for
 // the directory.
 func PathEncloses(output, dir string) bool {
-	return strings.HasPrefix(foldPath(dir)+"/", foldPath(output)+"/")
+	return strings.HasPrefix(Fold(dir)+"/", Fold(output)+"/")
 }
 
-// CheckFilePaths refuses outputs that would land on one another: the same
-// path, the same path but for case on a filesystem that ignores it, or a
-// file where another output needs a directory.
+// CollisionKind is how two paths land on one another.
+type CollisionKind int
+
+const (
+	// Same is one path given twice.
+	Same CollisionKind = iota
+	// Case is two paths that differ only in case.
+	Case
+	// Blocks is a file where another path needs a directory.
+	Blocks
+)
+
+// Collision is paths[I] and paths[J] landing on one another. For Blocks,
+// paths[I] is the file and paths[J] needs it to be a directory.
+type Collision struct {
+	I, J int
+	A, B string
+	Kind CollisionKind
+}
+
+func (c Collision) Error() string {
+	switch c.Kind {
+	case Same:
+		return fmt.Sprintf("output %q is written twice", c.B)
+	case Case:
+		return fmt.Sprintf("outputs %q and %q differ only in case", c.A, c.B)
+	default:
+		return fmt.Sprintf("output %q is a file, and %q needs it to be a directory", c.A, c.B)
+	}
+}
+
+// Collisions lists every pair of slash-separated paths that would land on
+// one another: repeats and case-only differences in input order, then each
+// file blocking a directory, by folded path.
+func Collisions(paths []string) []Collision {
+	var out []Collision
+	first := map[string]int{}
+	for j, p := range paths {
+		fold := Fold(p)
+		i, ok := first[fold]
+		if !ok {
+			first[fold] = j
+			continue
+		}
+		kind := Case
+		if paths[i] == p {
+			kind = Same
+		}
+		out = append(out, Collision{I: i, J: j, A: paths[i], B: p, Kind: kind})
+	}
+	for _, fold := range slices.Sorted(maps.Keys(first)) {
+		for dir := range Parents(fold) {
+			if i, ok := first[dir]; ok {
+				j := first[fold]
+				out = append(out, Collision{I: i, J: j, A: paths[i], B: paths[j], Kind: Blocks})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// CheckFilePaths checks each output, then refuses outputs that would land
+// on one another; see Collisions.
 func CheckFilePaths(outputs iter.Seq[string], check func(string) error) error {
-	byFold := map[string]string{}
+	var paths []string
 	for output := range outputs {
 		if err := check(output); err != nil {
 			return err
 		}
-		fold := foldPath(output)
-		if other, ok := byFold[fold]; ok {
-			if other == output {
-				return fmt.Errorf("output %q is written twice", output)
-			}
-			return fmt.Errorf("outputs %q and %q differ only in case", other, output)
-		}
-		byFold[fold] = output
+		paths = append(paths, output)
 	}
-	for _, p := range slices.Sorted(maps.Keys(byFold)) {
-		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
-			if file, ok := byFold[dir]; ok {
-				return fmt.Errorf("output %q is a file, and %q needs it to be a directory", file, byFold[p])
-			}
-		}
+	if c := Collisions(paths); len(c) > 0 {
+		return c[0]
 	}
 	return nil
 }
@@ -90,7 +163,7 @@ type treePath struct {
 func (claims Tree) Add(name string, directory bool) error {
 	for name != "." {
 		entry := treePath{name, directory}
-		fold := foldPath(name)
+		fold := Fold(name)
 		if existing, ok := claims[fold]; ok {
 			if existing != entry {
 				return fmt.Errorf("paths conflict at %q and %q", existing.name, name)

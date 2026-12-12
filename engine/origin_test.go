@@ -13,7 +13,7 @@ import (
 
 const originRoot = "../derive/testdata/route-origin"
 const monitorOrigin = "host-a/monitor-01"
-const monitorCredential = "host-b/gate-01/web/host-a-monitor-01/default"
+const monitorCredential = "host-b/gate-01/web/host-a/monitor-01/default"
 
 func TestRouteOriginRender(t *testing.T) {
 	r, secrets := originRenderer(t, originRoot)
@@ -34,7 +34,7 @@ func TestRouteOriginRender(t *testing.T) {
 	}
 	r.Data, r.RootPath = after, root
 	for _, id := range []string{monitorOrigin, "host-b/gate-01"} {
-		if out := string(identityArtefact(t, r, id)); strings.Contains(out, "host-a-monitor-01") || strings.Contains(out, "synthetic-monitor-token") {
+		if out := string(identityArtefact(t, r, id)); strings.Contains(out, "host-a/monitor-01") || strings.Contains(out, "synthetic-monitor-token") {
 			t.Errorf("revoked credential still renders in %s", id)
 		}
 	}

@@ -38,6 +38,6 @@ routes:
     hops: [node-0/example-renamed:main]
 --- secrets
 node-0/example-renamed/main/alice/default
-node-0/example-renamed/main/node-2-example-client/default
+node-0/example-renamed/main/node-2/example-client/default
 node-1/example-server/main/alice/default
-node-1/example-server/main/node-2-example-client/default
+node-1/example-server/main/node-2/example-client/default

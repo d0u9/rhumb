@@ -18,9 +18,16 @@ func TestMigrationRenamesPortlessOrigin(t *testing.T) {
 	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
 		t.Fatal(err)
 	}
+	group := filepath.Join(root, "nodes", "example")
+	if err := os.Mkdir(group, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "nodes", "host-a.yaml"), filepath.Join(group, "host-a.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	secrets := t.TempDir()
 	const gate = "host-b/gate-01/web"
-	testfixture.WriteFile(t, filepath.Join(secrets, gate, "host-a-monitor-01", "default"), "synthetic-token")
+	testfixture.WriteFile(t, filepath.Join(secrets, gate, "example/host-a/monitor-01", "default"), "synthetic-token")
 	err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
 		"instance": {"from=monitor-01,to=watch-01"},
@@ -28,7 +35,7 @@ func TestMigrationRenamesPortlessOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, group := range []string{"host-a-monitor-01", "host-a-watch-01"} {
+	for _, group := range []string{"example/host-a/monitor-01", "example/host-a/watch-01"} {
 		data, err := os.ReadFile(filepath.Join(secrets, gate, group, "default"))
 		if err != nil || string(data) != "synthetic-token" {
 			t.Fatalf("missing credential for %s: %v", group, err)
@@ -75,7 +82,7 @@ instances:
 `)
 			secrets := t.TempDir()
 			const gate = "host-b/gate-01/web"
-			old := filepath.Join(secrets, gate, "host-a-pinger-01", "default")
+			old := filepath.Join(secrets, gate, "host-a/pinger-01", "default")
 			testfixture.WriteFile(t, old, "synthetic-pinger")
 			err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
 				"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
@@ -84,7 +91,7 @@ instances:
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile(filepath.Join(secrets, gate, "host-a-ping-01", "default"))
+			data, err := os.ReadFile(filepath.Join(secrets, gate, "host-a/ping-01", "default"))
 			if moved := err == nil && string(data) == "synthetic-pinger"; moved != (credential == "") {
 				t.Fatalf("moved = %v (%q, %v), want %v", moved, data, err, credential == "")
 			}
@@ -115,7 +122,7 @@ func TestMigrationApplyTwiceChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	secrets := t.TempDir()
-	testfixture.WriteFile(t, filepath.Join(secrets, "host-b/gate-01/web/host-a-monitor-01/default"), "synthetic-token")
+	testfixture.WriteFile(t, filepath.Join(secrets, "host-b/gate-01/web/host-a/monitor-01/default"), "synthetic-token")
 	flags := cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
 		"instance": {"from=monitor-01,to=watch-01"},

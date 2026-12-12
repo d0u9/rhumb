@@ -2305,7 +2305,7 @@ of credentials.
 generated. `secretstore` only stores and retrieves caller-supplied paths and
 values.
 
-One credential is one file. The path is the identity:
+One credential is one file. A person’s credential uses:
 
 ```text
 <node>/<instance>/<port>/<group>/<name>
@@ -2315,8 +2315,8 @@ One credential is one file. The path is the identity:
 | --- | --- |
 | `<node>/<instance>` | Which instance the credential opens: its key, two segments |
 | `<port>` | Which port of it — ports have separate account tables |
-| `<group>` | Whose it is: a person, or an instance relaying through |
-| `<name>` | Which of theirs: a credential, or `default` for a relay's single one |
+| `<group>` | The user key |
+| `<name>` | The user’s credential name |
 
 ```text
 ~/confgen-secrets/
@@ -2325,7 +2325,7 @@ One credential is one file. The path is the identity:
 │   │   ├── users/dana/default
 │   │   ├── users/dana/work
 │   │   ├── users/friend-a/default
-│   │   ├── relays/home-server-ss-home/default
+│   │   ├── relays/home/home-server/ss-home/default
 │   │   ├── self/psk/main
 │   │   └── self/psk/backup
 │   └── bin-sea01/
@@ -2338,13 +2338,19 @@ One credential is one file. The path is the identity:
         └── self/tls_key
 ```
 
-**Every credential under a port is a `<group>/<name>` pair**, whatever holds
-it. Sorting by the kind of holder instead — a `node/` beside a `user/` — draws
-a distinction a reader of the tree never needs, and leaves `node/phone` unable
-to say whose phone it is. Grouping by the holder answers that. A relaying
-instance is its own group, named `<node>-<instance>` so the path keeps its
-depth: what connects is the instance, not the machine under it and not whoever
-hosts that machine. When the connecting instance declares
+An instance using its own identity keeps its credential under
+`<target-node>/<target-instance>/<port>/<source-group>/<source-node>/<source-instance>/default`.
+The source group is the directory under `nodes/` that contains the source node
+file. A node without a group omits that segment. A file cannot also be a
+directory, so validation reports a conflict if a user's credential path is
+equal to, or blocks, an instance credential path. The same check reserves
+the `.previous` location for each account credential. Names that differ only
+by case are treated as equal so that a tree can move between case-sensitive
+and case-insensitive filesystems.
+
+For an existing flat tree, move each instance credential and its optional
+`.previous` sibling to the new layout before running `secret sync`. Base the
+move on the current grant and preserve the files. When the connecting instance declares
 `principal`, the named user is the group instead; for example an instance
 dialling as `cn-repeater` reads
 `u-node-group-09-01/ss-sea01/relays/cn-repeater/default`. This changes whose credential the
@@ -2367,13 +2373,10 @@ There is no index and no identifier to assign. A file's path is derived from the
 same facts the renderer derives everything else from, so the set of files that
 should exist is computable, which is what makes `secret sync` possible.
 
-Nothing groups an instance's files under its node. Node membership can change —
-an instance moving to a different machine is a rename, per
-[naming](#naming) — and a physical directory encoding it would have to move
-along, the same fragility a route name avoids by not naming a machine.
-Everything scoped to one physical machine — every instance it hosts — is a
-selector, `node:u-node-group-09-01`, answered by querying the inventory, not by
-where files sit.
+When a source node or instance is renamed, its credential moves with it.
+The inventory migration computes both paths using the same rule as rendering.
+To select every instance hosted on a machine, use an inventory selector such
+as `node:u-node-group-09-01`.
 
 ### Editing without rhumb
 

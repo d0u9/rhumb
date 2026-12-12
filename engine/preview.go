@@ -191,6 +191,13 @@ type targetRef struct {
 	Export  string
 }
 
+func (m Renderer) nodeAlias(n inventory.Node) string {
+	if host, ok := m.Data.Inv.Host(n.Host); ok {
+		return host.Alias
+	}
+	return ""
+}
+
 func (m Renderer) nodeValues(n inventory.Node) (map[string]any, error) {
 	networks := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(n.Networks)) {
@@ -202,10 +209,8 @@ func (m Renderer) nodeValues(n inventory.Node) (map[string]any, error) {
 		networks[name] = networkValues(network.Subnet, network.Gateway, addr)
 	}
 	out := map[string]any{"id": n.ID, "networks": networks}
-	if n.Host != "" {
-		if host, ok := m.Data.Inv.Host(n.Host); ok && host.Alias != "" {
-			out["alias"] = host.Alias
-		}
+	if alias := m.nodeAlias(n); alias != "" {
+		out["alias"] = alias
 	}
 	if len(n.Containers) > 0 {
 		containers := make([]any, 0, len(n.Containers))
@@ -302,6 +307,8 @@ func (m Renderer) portPrincipals(instance, port string, rotatesInPlace bool) ([]
 		// to nobody. A template grouping by User skips it.
 		if p.Kind == derive.PrincipalUser {
 			principal.User, principal.Credential = p.Group, p.Slot
+		} else if origin, node, ok := m.Data.Resolved.Program(p.ID, resolve.IncludeBroken); ok {
+			principal.OriginAlias, principal.OriginService = m.nodeAlias(node), origin.Service
 		}
 		if m.Secrets == nil {
 			out = append(out, principal)

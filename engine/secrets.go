@@ -16,14 +16,7 @@ import (
 // <instance>/self/<name> file for every name in its role's own list. A role's
 // shared names one of those, so it implies nothing on its own.
 func ImpliedSecrets(model *derive.Model) []secretstore.Path {
-	seen := map[secretstore.Path]bool{}
 	var out []secretstore.Path
-	add := func(p secretstore.Path) {
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
 
 	g := model.Resolved()
 	for _, n := range g.Inventory().Nodes {
@@ -36,7 +29,7 @@ func ImpliedSecrets(model *derive.Model) []secretstore.Path {
 				continue
 			}
 			for _, p := range SelfSecrets(manifest, inst.ID, *inst) {
-				add(p)
+				out = append(out, p)
 			}
 		}
 	}
@@ -45,11 +38,11 @@ func ImpliedSecrets(model *derive.Model) []secretstore.Path {
 		if !model.PortAuthenticates(a.Instance, a.Port) {
 			continue
 		}
-		add(AccessPath(a))
+		out = append(out, AccessPath(a))
 	}
 
 	slices.SortFunc(out, func(a, b secretstore.Path) int { return cmp.Compare(a.String(), b.String()) })
-	return out
+	return slices.Compact(out)
 }
 
 // SecretShape returns the shape one path's value takes, and whether rhumb

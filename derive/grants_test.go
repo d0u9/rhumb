@@ -14,10 +14,10 @@ func TestUpstreamAccessPrincipal(t *testing.T) {
 		forwards                         bool
 		want                             Principal
 	}{
-		{name: "ordinary", want: Principal{Kind: PrincipalInstance, ID: "node-1/client", Group: "node-1-client", Slot: "default", Name: "node-1-client"}},
+		{name: "ordinary", want: Principal{Kind: PrincipalInstance, ID: "node-1/client", Group: "node-1/client", Slot: "default", Name: "node-1-client"}},
 		{name: "bound", binding: "alice", want: Principal{Kind: PrincipalUser, ID: "alice/default", Group: "alice", Slot: "default", Name: "alice-login-default"}},
 		{name: "bound person account", binding: "alice", accounts: confgen.AccountsPerson, want: Principal{Kind: PrincipalUser, ID: "alice/default", Group: "alice", Slot: "default", Name: "alice-login"}},
-		{name: "unknown binding fallback", binding: "nobody", want: Principal{Kind: PrincipalInstance, ID: "node-1/client", Group: "node-1-client", Slot: "default", Name: "node-1-client"}},
+		{name: "unknown binding fallback", binding: "nobody", want: Principal{Kind: PrincipalInstance, ID: "node-1/client", Group: "node-1/client", Slot: "default", Name: "node-1-client"}},
 		{name: "managed derived", derived: "node-2", want: Principal{Kind: PrincipalUser, ID: "alice/laptop", Group: "alice", Slot: "laptop", Name: "alice-login-laptop"}},
 		{name: "unmanaged derived", derived: "alice", want: Principal{Kind: PrincipalUser, ID: "alice/default", Group: "alice", Slot: "default", Name: "alice-login-default"}},
 		{name: "forwarder B7", forwards: true},
@@ -110,7 +110,7 @@ func TestDialAccess(t *testing.T) {
 				}
 				return
 			}
-			want := Access{Instance: hop.Instance, Port: hop.Port, Principal: Principal{Kind: PrincipalInstance, ID: "node-1/client", Name: "node-1-client", Group: "node-1-client", Slot: "default"}}
+			want := Access{Instance: hop.Instance, Port: hop.Port, Principal: Principal{Kind: PrincipalInstance, ID: "node-1/client", Name: "node-1-client", Group: "node-1/client", Slot: "default"}}
 			if !ok || !sameAccess(got, want) {
 				t.Fatalf("DialAccess = %+v,%v; want %+v", got, ok, want)
 			}

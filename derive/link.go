@@ -125,7 +125,7 @@ type linkAccess struct{}
 
 func (linkAccess) grantAccess(m *Model, _ accessInput) {
 	for _, link := range m.links {
-		m.grant(instancePrincipal(link.From), link.To.Instance, link.To.Port,
+		m.grant(InstancePrincipal(m.g, link.From), link.To.Instance, link.To.Port,
 			Source{Kind: SourceLink, Name: link.Name, From: link.From})
 	}
 }

@@ -31,8 +31,8 @@ type migrationSecretSource struct {
 	instances map[string]string
 }
 
-func newMigrationSecretSource(source engine.SecretSource, before engine.Loaded, o Options) migrationSecretSource {
-	rename := newMigrationSecretRename(before, o)
+func newMigrationSecretSource(source engine.SecretSource, before, after engine.Loaded, o Options) migrationSecretSource {
+	rename := newMigrationSecretRename(before, after, o)
 	s := migrationSecretSource{source: source, paths: map[secretstore.Path]secretstore.Path{}, instances: map[string]string{}}
 	for _, old := range engine.ImpliedSecrets(before.Derived) {
 		s.paths[rename.path(old)] = old
@@ -85,7 +85,7 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 		secretProblem: missingMigrationSecret(before, after, secrets),
 	}
 	if source != nil {
-		c.new.Secrets = newMigrationSecretSource(source, before, o)
+		c.new.Secrets = newMigrationSecretSource(source, before, after, o)
 	}
 	workDetails := []migrationTargetWork{}
 	for _, key := range keys {

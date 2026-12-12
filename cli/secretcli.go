@@ -39,6 +39,10 @@ func secretSync(in io.Reader, out io.Writer, args []string, flags Flags, global 
 		return err
 	}
 
+	if err := res.Err(); err != nil {
+		return err
+	}
+
 	generated := reportSecretSync(out, l, res)
 
 	if len(generated) == 0 {

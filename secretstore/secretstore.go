@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/relpath"
 	"github.com/d0u9/rhumb/publish"
 )
 
@@ -41,8 +42,7 @@ const randomPrintableLength = 32
 type Path struct {
 	Instance string
 	Port     string
-	// Group is whose the credential is, and Name which of their identities
-	// holds it. An instance's own secret sits under SelfPort with no group.
+	// Group is the holder's path below the port, and Name is its slot. An instance's own secret sits under SelfPort with no group.
 	Group string
 	Name  string
 	// Key is which of a `set` secret's values this is, and Field which part
@@ -65,55 +65,168 @@ type Result struct {
 	// Orphaned are files on disk that nothing implies any more. Sync never
 	// deletes these; see docs/inventory.md#keeping-the-tree-in-step.
 	Orphaned []Path
+	// Conflicts are path reservations that overlap or are blocked on disk.
+	Conflicts []Conflict
 	// RenameHint is true when Missing and Orphaned are the same size and
 	// both non-empty — sync cannot tell a rename from an unrelated add and
 	// remove, so it only suggests `secret mv`, it never guesses which pairs.
 	RenameHint bool
 }
 
-// Sync compares the paths implied against the files already in root, a
-// the secrets root tree. It reads the filesystem but changes nothing.
+// Conflict identifies the two paths involved in a credential conflict.
+type Conflict struct {
+	Path, Other string
+	reason      string
+}
+
+func (c Conflict) Error() string {
+	if c.Other == "" {
+		return fmt.Sprintf("secret path conflict: %s %s", c.Path, c.reason)
+	}
+	return fmt.Sprintf("secret path conflict: %s and %s %s", c.Path, c.Other, c.reason)
+}
+
+// Err reports conflicts that prevent changing the store.
+func (r Result) Err() error {
+	var problems []error
+	for _, conflict := range r.Conflicts {
+		problems = append(problems, conflict)
+	}
+	return errors.Join(problems...)
+}
+
+// PathConflicts reports overlaps before any credential is written.
+func PathConflicts(paths []Path) error {
+	return (Result{Conflicts: pathConflicts(paths)}).Err()
+}
+
+type fileReservation struct {
+	path, owner string
+}
+
+func reservations(p Path) []fileReservation {
+	path := p.String()
+	files := []fileReservation{{path, path}}
+	if p.Port != SelfPort {
+		files = append(files, fileReservation{path + PreviousSuffix, path})
+	}
+	return files
+}
+
+func pathConflicts(paths []Path) []Conflict {
+	var files []fileReservation
+	for _, p := range paths {
+		files = append(files, reservations(p)...)
+	}
+	names := make([]string, len(files))
+	for i, file := range files {
+		names[i] = filepath.ToSlash(file.path)
+	}
+	var conflicts []Conflict
+	for _, c := range relpath.Collisions(names) {
+		a, b := files[c.I], files[c.J]
+		reason := fmt.Sprintf("both reserve the same location (%s, %s)", a.path, b.path)
+		if c.Kind == relpath.Blocks {
+			reason = fmt.Sprintf("require %s to be both a file and a directory for %s", a.path, b.path)
+		}
+		conflicts = append(conflicts, Conflict{a.owner, b.owner, reason})
+	}
+	return conflicts
+}
+
+// diskParent is the file on disk, if any, where path needs a directory.
+func diskParent(path string, disk map[string]string) (string, bool) {
+	for dir := range relpath.Parents(filepath.ToSlash(path)) {
+		if file, ok := disk[relpath.Fold(dir)]; ok {
+			return file, true
+		}
+	}
+	return "", false
+}
+
+// Sync compares the paths implied against the files already in root. Conflicts
+// are returned with the inventory comparison. Call Result.Err before writing.
 func Sync(root string, implied []Path) (Result, error) {
 	onDisk, err := walk(root)
 	if err != nil {
 		return Result{}, err
 	}
-
-	impliedSet := map[string]bool{}
-	for _, p := range implied {
-		impliedSet[p.String()] = true
-	}
-
-	var res Result
-	for _, p := range implied {
-		if !onDisk[p.String()] {
-			res.Missing = append(res.Missing, p)
-		}
-	}
+	res := Result{Conflicts: pathConflicts(implied)}
+	impliedSet := make(map[string]bool, len(implied))
 	diskPaths := slices.Sorted(maps.Keys(onDisk))
-	for _, rel := range diskPaths {
-		if strings.HasSuffix(rel, PreviousSuffix) {
-			continue // a rotation's previous value, not an implied path itself.
+	diskIndex := make(map[string]string, len(onDisk))
+	for _, path := range diskPaths {
+		diskIndex[relpath.Fold(filepath.ToSlash(path))] = path
+	}
+	for _, p := range implied {
+		path := p.String()
+		impliedSet[path] = true
+		if p.Port == SelfPort {
+			if !onDisk[path] {
+				res.Missing = append(res.Missing, p)
+			}
+			continue
 		}
-		if !impliedSet[rel] {
+		for _, file := range reservations(p) {
+			present, conflict, err := checkReservation(root, file, diskIndex)
+			if err != nil {
+				return Result{}, err
+			}
+			if conflict != nil {
+				res.Conflicts = append(res.Conflicts, *conflict)
+			}
+			if !present && file.path == path {
+				res.Missing = append(res.Missing, p)
+			}
+		}
+	}
+	for _, rel := range diskPaths {
+		if !strings.HasSuffix(rel, PreviousSuffix) && !impliedSet[rel] {
 			res.Orphaned = append(res.Orphaned, parsePath(rel))
 		}
 	}
-
-	res.RenameHint = len(res.Missing) > 0 && len(res.Missing) == len(res.Orphaned)
+	res.RenameHint = len(res.Conflicts) == 0 && len(res.Missing) > 0 && len(res.Missing) == len(res.Orphaned)
 	return res, nil
 }
 
+func checkReservation(root string, file fileReservation, disk map[string]string) (bool, *Conflict, error) {
+	if parent, ok := diskParent(file.path, disk); ok {
+		return false, &Conflict{file.owner, parent, fmt.Sprintf("overlap at directory required by %s", file.path)}, nil
+	}
+	if existing := disk[relpath.Fold(filepath.ToSlash(file.path))]; existing != "" && existing != file.path {
+		return false, &Conflict{file.owner, existing, fmt.Sprintf("overlap at %s", file.path)}, nil
+	}
+	info, err := os.Lstat(filepath.Join(root, file.path))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil, nil
+	case err != nil:
+		return false, nil, err
+	case !info.Mode().IsRegular():
+		return false, &Conflict{Path: file.owner, reason: fmt.Sprintf("requires a regular file at %s", file.path)}, nil
+	default:
+		return true, nil, nil
+	}
+}
+
+// A principal's credential is <instance>/<port>/<holder>/<name>. The
+// instance is instanceSegments long, as its ID is; the holder is a user key,
+// or up to maxHolderSegments for an instance:
+// <source-group>/<source-node>/<source-instance>.
+const (
+	instanceSegments  = 2
+	maxHolderSegments = 3
+)
+
 func parsePath(rel string) Path {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	// The instance is two segments, <node>/<name>, as its ID is.
-	if len(parts) < 2 {
+	if len(parts) < instanceSegments {
 		return Path{Instance: rel}
 	}
 	parts = append([]string{parts[0] + "/" + parts[1]}, parts[2:]...)
 	// An instance's own secret is <instance>/self/<name>, and one or two
 	// segments deeper when the name is a set, a record of fields, or both.
-	// Everything else is a principal's, and is always four.
+	// A principal's holder may span the source group, node and instance.
 	if len(parts) >= 3 && parts[1] == SelfPort {
 		p := Path{Instance: parts[0], Port: SelfPort, Name: parts[2]}
 		if len(parts) > 3 {
@@ -124,10 +237,10 @@ func parsePath(rel string) Path {
 		}
 		return p
 	}
-	if len(parts) != 4 {
+	if holder := len(parts) - 3; holder < 1 || holder > maxHolderSegments {
 		return Path{Instance: rel}
 	}
-	return Path{Instance: parts[0], Port: parts[1], Group: parts[2], Name: parts[3]}
+	return Path{Instance: parts[0], Port: parts[1], Group: strings.Join(parts[2:len(parts)-1], "/"), Name: parts[len(parts)-1]}
 }
 
 // walk returns every regular file under root, as paths relative to root
@@ -168,8 +281,8 @@ func walk(root string) (map[string]bool, error) {
 //   - A file at the root. Every credential sits under an instance, so a file
 //     beside the instance directories — a README saying what this tree is —
 //     is not one.
-//   - A dotfile, anywhere. A .gitignore, a .DS_Store and an editor's swap
-//     file are the tool's or the operating system's, not this store's.
+//   - A dotfile or hidden directory, except an instance credential's source
+//     group. The group is inventory data and may begin with a dot.
 //
 // Anything deeper that no path implies is still reported, because a stray
 // file inside an instance directory is a credential nothing generates and
@@ -178,8 +291,14 @@ func isCredentialFile(rel string) bool {
 	if !strings.Contains(rel, "/") {
 		return false
 	}
-	for _, segment := range strings.Split(rel, "/") {
-		if strings.HasPrefix(segment, ".") {
+	// The source group is the first holder segment, after the instance and
+	// the port, of a holder at its full depth.
+	sourceGroup := -1
+	if p := parsePath(rel); p.Port != SelfPort && strings.Count(p.Group, "/") == maxHolderSegments-1 {
+		sourceGroup = instanceSegments + 1
+	}
+	for i, segment := range strings.Split(rel, "/") {
+		if strings.HasPrefix(segment, ".") && i != sourceGroup {
 			return false
 		}
 	}
@@ -190,6 +309,9 @@ func isCredentialFile(rel string) bool {
 // true: base64 of Secret.Bytes, or a printable random string otherwise.
 // It skips paths whose callback returns false and never overwrites a file.
 func Generate(root string, missing []Path, shape func(Path) (confgen.Secret, bool)) error {
+	if err := PathConflicts(missing); err != nil {
+		return err
+	}
 	for _, p := range missing {
 		spec, generated := shape(p)
 		if !generated {

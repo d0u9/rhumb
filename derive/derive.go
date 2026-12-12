@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -45,12 +46,10 @@ type Principal struct {
 	// Name is the account name a server-side render sees, per
 	// docs/export.md#the-account-name.
 	Name string
-	// Group is whose this principal is: the node group for a device or for
-	// an instance relaying through, the user's own key for an unmanaged
-	// user. Slot is what it is called inside that group: the device, the
-	// relaying instance, or inventory.DefaultCredential for an unmanaged user,
-	// who has no device file. Together they are the credential's place in
-	// the secrets tree, and they are a pair for every kind of principal.
+	// Group is the holder's place in the secrets tree: the user key for a
+	// person, or <source-group>/<source-node>/<source-instance> for an
+	// instance, the group omitted for a node outside one. Slot names the
+	// credential; an instance has a single default slot.
 	Group string
 	Slot  string
 }
@@ -393,12 +392,16 @@ func upstreamPrincipal(g *resolve.Graph, m *Model, inst inventory.Program, termi
 			return credentialPrincipal(user, name, inventory.DefaultCredential, terminal)
 		}
 	}
-	return instancePrincipal(inst.ID)
+	return InstancePrincipal(g, inst.ID)
 }
 
-func instancePrincipal(id string) Principal {
-	flat := inventory.FlatID(id)
-	return Principal{Kind: PrincipalInstance, ID: id, Name: flat, Group: flat, Slot: inventory.DefaultCredential}
+// InstancePrincipal is the account an instance holds in its own name. Its
+// group is where its node file sits, so the secrets tree groups an
+// instance's credentials the way nodes/ groups its node.
+func InstancePrincipal(g *resolve.Graph, id string) Principal {
+	_, node, _ := g.Program(id, resolve.IncludeBroken)
+	return Principal{Kind: PrincipalInstance, ID: id, Name: inventory.FlatID(id),
+		Group: path.Join(node.Group, id), Slot: inventory.DefaultCredential}
 }
 
 // resolveAddress is docs/inventory.md's address rule: the same

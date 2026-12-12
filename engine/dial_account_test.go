@@ -77,7 +77,7 @@ instances:
 	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n")
 
 	secrets := t.TempDir()
-	for group, v := range map[string]string{"srv-app-01": "app-secret", "srv-hub-01": "hub-secret", "yak": "yak-secret"} {
+	for group, v := range map[string]string{"srv/app-01": "app-secret", "srv/hub-01": "hub-secret", "yak": "yak-secret"} {
 		p := filepath.Join(secrets, "srv", "broker-01", "mqtt", group, "default")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -130,14 +130,14 @@ func TestDial_AccountOnAuthenticatingPort(t *testing.T) {
 	for _, p := range ImpliedSecrets(l.Derived) {
 		implied[p.Instance+"/"+p.Port+"/"+p.Group] = true
 	}
-	for _, group := range []string{"srv-app-01", "srv-hub-01", "yak"} {
+	for _, group := range []string{"srv/app-01", "srv/hub-01", "yak"} {
 		if !implied["srv/broker-01/mqtt/"+group] {
 			t.Fatalf("implied paths lack %s: %v", group, implied)
 		}
 	}
 
 	// A missing account fails the render naming the dial.
-	if err := os.Remove(filepath.Join(secrets, "srv", "broker-01", "mqtt", "srv-hub-01", "default")); err != nil {
+	if err := os.Remove(filepath.Join(secrets, "srv", "broker-01", "mqtt", "srv", "hub-01", "default")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.RenderTarget("srv/hub-01"); err == nil || !strings.Contains(err.Error(), `dial "mqtt"`) {

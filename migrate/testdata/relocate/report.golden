@@ -84,9 +84,9 @@ Grouped by the machine each file is installed on or handed to.
 ### Secret paths
 
 - added: `node-0/example-renamed/main/alice/default`
-- added: `node-0/example-renamed/main/node-2-example-client/default`
+- added: `node-0/example-renamed/main/node-2/example-client/default`
 - removed: `node-1/example-server/main/alice/default`
-- removed: `node-1/example-server/main/node-2-example-client/default`
+- removed: `node-1/example-server/main/node-2/example-client/default`
 
 ## 2. Needs attention
 
@@ -99,9 +99,9 @@ Apply changes the `id` inside `nodes/node-1.yaml` but keeps the filename. Rename
 Apply copies each secret to its new path and verifies it; the old files stay for rollback. Until you retire them, `rhumb check` reports the old paths as orphaned and exits non-zero. Investigate every other problem it reports.
 
 - added: `node-0/example-renamed/main/alice/default`
-- added: `node-0/example-renamed/main/node-2-example-client/default`
+- added: `node-0/example-renamed/main/node-2/example-client/default`
 - removed: `node-1/example-server/main/alice/default`
-- removed: `node-1/example-server/main/node-2-example-client/default`
+- removed: `node-1/example-server/main/node-2/example-client/default`
 
 ### 2.3 Instance IDs still contain an old name
 
