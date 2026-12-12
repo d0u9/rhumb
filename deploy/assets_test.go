@@ -247,3 +247,14 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseAssetAcceptsTgz(t *testing.T) {
+	a := ReleaseAsset{GitHub: "example-org/dashboard", Version: "1", Name: "dashboard.tgz", Destination: "conf/dashboard"}
+	if err := a.check(); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	a.Name = "dashboard.zip"
+	if err := a.check(); err == nil {
+		t.Fatal("a .zip passed the check")
+	}
+}

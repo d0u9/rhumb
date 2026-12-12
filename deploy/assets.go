@@ -63,8 +63,8 @@ func (a ReleaseAsset) check() error {
 	if a.Tag != "" && strings.Count(a.Tag, "{version}") != 1 {
 		return fmt.Errorf("tag must contain one {version}")
 	}
-	if relpath.CheckPath(a.Name) != nil || path.Base(a.Name) != a.Name || !strings.HasSuffix(a.Name, ".tar.gz") {
-		return fmt.Errorf("name must be a GitHub release .tar.gz filename")
+	if relpath.CheckPath(a.Name) != nil || path.Base(a.Name) != a.Name || !(strings.HasSuffix(a.Name, ".tar.gz") || strings.HasSuffix(a.Name, ".tgz")) {
+		return fmt.Errorf("name must be a GitHub release .tar.gz or .tgz filename")
 	}
 	if relpath.CheckPath(a.Destination) != nil || !strings.HasPrefix(a.Destination, "conf/") ||
 		relpath.PathEncloses("conf/"+assetMetadataDir, a.Destination) {

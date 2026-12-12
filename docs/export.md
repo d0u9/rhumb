@@ -1212,7 +1212,7 @@ assets:
 `github`, `version`, and the optional `tag` follow the binary release
 convention. A fixed version fills the tag template. `latest` uses GitHub's
 latest full release at build time. `name` is the exact uploaded asset name.
-The archive must be a `.tar.gz` with a GitHub SHA-256 digest, regular files
+The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) with a GitHub SHA-256 digest, regular files
 and directories. Its internal layout is preserved. The builder limits each
 archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
 
