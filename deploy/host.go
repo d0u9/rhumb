@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -32,7 +31,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err := mgr.check(svc, platform); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
-	source, err := hostBinarySource(m, svc, opt, platform)
+	source, err := binarySourceFor(m, svc, opt, platform)
 	if err != nil {
 		return err
 	}
@@ -48,7 +47,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	defer os.RemoveAll(work)
-	artifact, err := buildHostBinary(svc, source, platform, opt, work, releases)
+	artifact, err := source.artifact(svc, platform, opt, work, releases)
 	if err != nil {
 		return err
 	}
@@ -86,51 +85,6 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-// hostBinarySource is the deploy plan shared by Describe and Build.
-func hostBinarySource(m bundle.Manifest, svc Service, opt Options, platform string) (string, error) {
-	if opt.Binary != "" {
-		return SourceRelease, nil
-	}
-	source := svc.Source()
-	mode := downloadFor(m, opt)
-	if err := CheckDownload(mode); err != nil {
-		return "", err
-	}
-	if builder := sourceBuilders[source]; builder != nil {
-		if mode != DownloadBuild {
-			return "", fmt.Errorf("%s source needs --download build or a prebuilt binary", source)
-		}
-		return source, builder.check(svc.Binary.Sources, platform, opt)
-	}
-	if source == SourceRelease {
-		if _, err := svc.Binary.Release.URLFor(platform); err != nil {
-			return "", err
-		}
-		if mode == DownloadInstall {
-			return sourceReleaseOnMachine, nil
-		}
-	}
-	return source, nil
-}
-
-func buildHostBinary(svc Service, source, platform string, opt Options, work string, releases *releaseResolver) (string, error) {
-	name := filepath.Join(work, svc.Binary.Name)
-	switch {
-	case opt.Binary != "":
-		return name, copyFile(opt.Binary, name, 0o755)
-	case source == SourceRelease:
-		return name, fetch(svc, platform, name, releases)
-	}
-	if builder := sourceBuilders[source]; builder != nil {
-		binary, err := builder.build(svc.Binary.Sources, platform, opt, work)
-		if err != nil {
-			return "", err
-		}
-		return name + ".gz", gzipBinary(binary, name+".gz")
-	}
-	return "", nil
-}
-
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
 // choice, else the node's, else the building machine's.
 func platformFor(m bundle.Manifest, opt Options) string {
@@ -143,7 +97,9 @@ func downloadFor(m bundle.Manifest, opt Options) string {
 	return cmp.Or(opt.Download, m.Download, DownloadInstall)
 }
 
-func checkHostBinaryFiles(dst string, svc Service, source, artifact string, ships map[string][]byte) error {
+// checkHostBinaryFiles refuses a shipped file that a compressed artifact
+// would overwrite, and what the source cannot rebuild into dst.
+func checkHostBinaryFiles(dst string, svc Service, source binarySource, artifact string, ships map[string][]byte) error {
 	if strings.HasSuffix(artifact, ".gz") {
 		for _, name := range []string{svc.Binary.Name, filepath.Base(artifact)} {
 			if _, exists := ships[name]; exists {
@@ -151,36 +107,7 @@ func checkHostBinaryFiles(dst string, svc Service, source, artifact string, ship
 			}
 		}
 	}
-	if source == SourcePath {
-		bin, err := filepath.Abs(filepath.Join(dst, "bin"))
-		if err != nil {
-			return err
-		}
-		if physical := resolvedBinaryPath(bin); physical != "" {
-			bin = physical
-		}
-		for _, name := range []string{svc.Binary.Path, resolvedBinaryPath(svc.Binary.Path)} {
-			if name == "" {
-				continue
-			}
-			absolute, err := filepath.Abs(name)
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(bin, absolute)
-			if err == nil && filepath.IsLocal(rel) {
-				if _, err := os.Lstat(name); err == nil {
-					return fmt.Errorf("rebuilding here would remove the installed executable %s; build into a separate directory", svc.Binary.Path)
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func resolvedBinaryPath(name string) string {
-	resolved, _ := filepath.EvalSymlinks(name)
-	return resolved
+	return source.checkBundle(dst, svc)
 }
 
 func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
@@ -231,29 +158,12 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 	if d.Err == nil {
 		d.Err = checkAssetOutputs(svc.Assets, m)
 	}
-	source, err := hostBinarySource(m, svc, opt, d.Platform)
+	source, err := binarySourceFor(m, svc, opt, d.Platform)
 	if err != nil {
 		d.Err = err
 		return d
 	}
-	switch {
-	case opt.Binary != "":
-		d.Binary = "local " + opt.Binary
-	case sourceBuilders[source] != nil:
-		d.Binary = sourceBuilders[source].describe(svc.Binary.Sources) + " built into the bundle"
-	case svc.Binary.Release != nil:
-		r := svc.Binary.Release
-		d.Binary = svc.Binary.Name + " " + r.Version + " release, downloaded "
-		if downloadFor(m, opt) != DownloadBuild {
-			d.Binary += "on the machine"
-		} else {
-			d.Binary += "now"
-		}
-	case svc.Binary.Apt != "":
-		d.Binary = "apt package " + svc.Binary.Apt
-	case svc.Binary.Path != "":
-		d.Binary = svc.Binary.Path + " on the machine"
-	}
+	d.Binary = source.describe(svc)
 	return d
 }
 
@@ -299,7 +209,7 @@ func executeHost(t *template.Template, h hostCtl) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, tool string, mgr manager) hostCtl {
+func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySource, platform, root, tool string, mgr manager) hostCtl {
 	args := make([]string, len(svc.Command))
 	for i, a := range svc.Command {
 		args[i] = shellArg(a)
@@ -319,13 +229,13 @@ func newHostCtl(m bundle.Manifest, svc Service, label, source, platform, root, t
 	return hostCtl{
 		"Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
 		"M": m, "Label": label, "Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
-		"EnvFiles": strings.Join(envFiles, " "), "Source": source,
+		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "InstallsOnMachine": source.installsOnMachine(),
 		"Capabilities": strings.Join(svc.Capabilities, " "),
 		"Requires":     strings.Join(svc.Requires, " "),
 		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
 		"Notice": shellArgs(svc.Notice),
-		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": binDir(svc, source), "InstallBinary": installBinary(svc, source, platform),
-		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": binaryTarget(svc, source),
+		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
+		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
 		"Schedule": schedule,
 	}
 }
@@ -365,56 +275,6 @@ func selfSigned(m bundle.Manifest, svc Service) string {
 		`openssl x509 -in ` + cert + ` -noout -fingerprint -sha256 | cut -d= -f2`,
 	}, "\n\t")
 }
-
-// binDir is the shell expression ctl sets BIN to: the directory the
-// program is in on the machine.
-func binDir(svc Service, source string) string {
-	switch source {
-	case SourcePath:
-		return shQuote(path.Dir(svc.Binary.Path))
-	case SourceApt:
-		return `$(dirname "$(command -v ` + shQuote(svc.Binary.Name) + ` || echo /nonexistent/x)")`
-	}
-	return `"$DIR/bin"`
-}
-
-// binaryTarget is the executable a host bundle must have before it can run.
-func binaryTarget(svc Service, source string) string {
-	switch source {
-	case SourceApt:
-		return "''"
-	case SourcePath:
-		return shQuote(svc.Binary.Path)
-	default:
-		return `"$DIR/bin/"` + shQuote(svc.Binary.Name)
-	}
-}
-
-// installBinary is the body of ctl's install_binary: what puts the program
-// on the machine when the bundle does not carry it.
-func installBinary(svc Service, source, platform string) string {
-	name := shQuote(svc.Binary.Name)
-	src := svc.Binary
-	switch source {
-	case SourceApt:
-		return fmt.Sprintf(`if ! command -v %s >/dev/null 2>&1; then
-		apt-get update
-		apt-get install -y %s
-	fi
-	program=$(command -v %s) || program=
-	if [ ! -f "$program" ] || [ ! -x "$program" ]; then
-		printf 'Package did not provide executable %%s. Install it on PATH and run ./ctl install again.\n' %s >&2
-		exit 1
-	fi
-	BIN=$(dirname "$program")`, name, shQuote(src.Apt), name, name)
-	case sourceReleaseOnMachine:
-		return releaseOnMachine(svc, platform)
-	}
-	return ":"
-}
-
-// sourceReleaseOnMachine is a release that ctl install downloads.
-const sourceReleaseOnMachine = "install-time release"
 
 // releaseOnMachine is the shell that downloads the release on the machine
 // and unpacks the binary into bin/. "latest" is looked up there, when
@@ -490,7 +350,7 @@ const hostShell = assetShell + `{{define "requires"}}requires() {
 	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
 		RETAIN_TARGET=$TARGET
 		return
-{{if eq .Source "install-time release"}}	else
+{{if .InstallsOnMachine}}	else
 		BINARY_TMP=$(mktemp -d)
 		install_binary
 {{end}}	fi

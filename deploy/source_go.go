@@ -1,8 +1,10 @@
 package deploy
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,9 +18,19 @@ type GoSource struct {
 	Version string `yaml:"version"`
 }
 
-type goBuilder struct{}
+// goSource is a Go main package built into the bundle.
+type goSource struct{ carried }
 
-func (goBuilder) check(s Sources, platform string, opt Options) error {
+func (goSource) name() string { return SourceGo }
+
+func (g goSource) forDownload(mode string) (binarySource, error) {
+	if mode != DownloadBuild {
+		return nil, fmt.Errorf("%s source needs --download build or a prebuilt binary", SourceGo)
+	}
+	return g, nil
+}
+
+func (goSource) check(_ Service, platform string, opt Options) error {
 	goos, goarch, _ := strings.Cut(platform, "/")
 	if !labelWord.MatchString(goos) || !labelWord.MatchString(goarch) {
 		return fmt.Errorf("Go build needs platform GOOS/GOARCH, got %q", platform)
@@ -29,21 +41,36 @@ func (goBuilder) check(s Sources, platform string, opt Options) error {
 	return nil
 }
 
-func (goBuilder) describe(s Sources) string { return s.Go.Package + "@" + s.Go.Version }
+func (goSource) describe(svc Service) string {
+	return goRef(svc.Binary.Sources) + " built into the bundle"
+}
 
-func (b goBuilder) build(s Sources, platform string, opt Options, work string) (string, error) {
+// artifact builds the program and carries it gzip-compressed; ctl install
+// unpacks it.
+func (goSource) artifact(svc Service, platform string, opt Options, work string, _ *releaseResolver) (string, error) {
+	binary, err := goBuild(svc.Binary.Sources, platform, opt, work)
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(work, svc.Binary.Name+".gz")
+	return name, gzipBinary(binary, name)
+}
+
+func goRef(s Sources) string { return s.Go.Package + "@" + s.Go.Version }
+
+func goBuild(s Sources, platform string, opt Options, work string) (string, error) {
 	goos, goarch, _ := strings.Cut(platform, "/")
 	tool := opt.GoToolchain
 	settings, err := goModuleEnv(tool, work)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(tool, "install", "-trimpath", "-ldflags=-s -w", b.describe(s))
+	cmd := exec.Command(tool, "install", "-trimpath", "-ldflags=-s -w", goRef(s))
 	cmd.Dir = work
 	cmd.Env = append(append(os.Environ(), settings...), "GOENV=off", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GO111MODULE=on",
 		"GOPATH="+work, "GOBIN=", "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("building %s for %s: %w\n%s", b.describe(s), platform, err, output)
+		return "", fmt.Errorf("building %s for %s: %w\n%s", goRef(s), platform, err, output)
 	}
 	bin := filepath.Join(work, "bin")
 	if goos != runtime.GOOS || goarch != runtime.GOARCH {
@@ -85,4 +112,27 @@ func goModuleEnv(tool, work string) ([]string, error) {
 		env = append(env, name+"="+value)
 	}
 	return env, nil
+}
+
+func gzipBinary(from, to string) error {
+	input, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	encoder := gzip.NewWriter(output)
+	_, copyErr := io.Copy(encoder, input)
+	closeErr := encoder.Close()
+	fileErr := output.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return fileErr
 }
