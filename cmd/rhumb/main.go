@@ -38,6 +38,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 	s := cli.Settings{}
 	global.StringVar(&s.Root, "root", os.Getenv("RHUMB_ROOT"), "generator root")
 	global.StringVar(&s.Secrets, "secrets", os.Getenv("RHUMB_SECRETS"), "secrets root")
+	s.Deploy.GoToolchain = os.Getenv("RHUMB_GO_TOOLCHAIN")
 	if err := global.Parse(args); err != nil {
 		return err
 	}

@@ -1349,8 +1349,12 @@ A service's deploy definition names where its program comes from under
 - `go: {package: example.test/tool, version: v1.0.0}` builds a Go main package
   for the manifest platform. Select `--download build` and give the absolute
   path to the Go SDK executable with `--go-toolchain` or `RHUMB_GO_TOOLCHAIN`.
-  The version can also be `latest`. The build disables cgo and uses
-  `-trimpath` and `-ldflags "-s -w"`. The bundle carries a gzip-compressed
+  `rhumb` reads `RHUMB_GO_TOOLCHAIN` when the flag is absent; a front end
+  passes the flag. The version can also be `latest`, which builds whatever
+  is newest at build time, so two builds may differ. The build disables
+  cgo, uses `-trimpath` and `-ldflags "-s -w"`, and shares the selected
+  SDK's module cache and proxy settings (`GOMODCACHE`, `GOPROXY`,
+  `GOSUMDB`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`). The bundle carries a gzip-compressed
   executable, which `ctl install` stages before replacing the installed
   files. The target needs gzip and installs without the Go SDK.
 

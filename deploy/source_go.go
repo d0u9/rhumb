@@ -23,24 +23,17 @@ func (goBuilder) check(s Sources, platform string, opt Options) error {
 	if !labelWord.MatchString(goos) || !labelWord.MatchString(goarch) {
 		return fmt.Errorf("Go build needs platform GOOS/GOARCH, got %q", platform)
 	}
-	if !filepath.IsAbs(goToolchain(opt)) {
-		return fmt.Errorf("Go build needs an absolute path to a Go SDK executable in --go-toolchain or RHUMB_GO_TOOLCHAIN")
+	if !filepath.IsAbs(opt.GoToolchain) {
+		return fmt.Errorf("Go build needs an absolute path to a Go SDK executable; give --go-toolchain")
 	}
 	return nil
 }
 
 func (goBuilder) describe(s Sources) string { return s.Go.Package + "@" + s.Go.Version }
 
-func goToolchain(opt Options) string {
-	if opt.GoToolchain != "" {
-		return opt.GoToolchain
-	}
-	return os.Getenv("RHUMB_GO_TOOLCHAIN")
-}
-
 func (b goBuilder) build(s Sources, platform string, opt Options, work string) (string, error) {
 	goos, goarch, _ := strings.Cut(platform, "/")
-	tool := goToolchain(opt)
+	tool := opt.GoToolchain
 	settings, err := goModuleEnv(tool, work)
 	if err != nil {
 		return "", err
