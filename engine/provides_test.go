@@ -149,3 +149,24 @@ func TestFailedProviderIsReportedOnce(t *testing.T) {
 		t.Errorf("provider failure not reported: %v", loaded.Problems)
 	}
 }
+
+func TestUpstreamOfServiceProvidingNothing(t *testing.T) {
+	root := treeRoot(t, treeDocker).RootPath
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}, host-b: {endpoints: {internet: {address: 203.0.113.11}}}}\n")
+	write("services/app/confgen.yaml", "auth: none\ndefaults: document\ntemplate: config.tmpl\noutput: config.txt\n")
+	write("services/app/config.tmpl", "x")
+	write("nodes/client.yaml", "id: client\nhost: host-b\nruntime: docker\nprocesses:\n  consumer: {service: app, upstream: {instance: srv/app-01, values: [hostname]}}\ninstances: [{id: member, service: app, process: consumer}]\n")
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RefuseInvalid(loaded); err == nil || !strings.Contains(err.Error(), `does not provide "hostname"`) {
+		t.Fatalf("check: %v", err)
+	}
+}

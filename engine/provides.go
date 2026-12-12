@@ -98,7 +98,7 @@ func (l Loaded) resolveValueUpstream(inst inventory.Program) (render.Reach, erro
 		return render.Reach{}, fmt.Errorf("needs at least one value")
 	}
 	provided, ok := l.provided[p.ID]
-	if !ok {
+	if !ok && len(l.Manifests[p.Service].Provides) > 0 {
 		return render.Reach{}, errProviderFailed
 	}
 	values := make(map[string]any)

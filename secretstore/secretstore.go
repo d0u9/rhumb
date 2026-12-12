@@ -105,7 +105,7 @@ type fileReservation struct {
 }
 
 func reservations(p Path) []fileReservation {
-	path := p.String()
+	path := filepath.ToSlash(p.String())
 	files := []fileReservation{{path, path}}
 	if p.Port != SelfPort {
 		files = append(files, fileReservation{path + PreviousSuffix, path})
@@ -159,7 +159,7 @@ func Sync(root string, implied []Path) (Result, error) {
 		diskIndex[relpath.Fold(filepath.ToSlash(path))] = path
 	}
 	for _, p := range implied {
-		path := p.String()
+		path := filepath.ToSlash(p.String())
 		impliedSet[path] = true
 		if p.Port == SelfPort {
 			if !onDisk[path] {

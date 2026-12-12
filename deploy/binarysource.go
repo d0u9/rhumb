@@ -55,7 +55,7 @@ func binarySourceFor(m bundle.Manifest, svc Service, opt Options, platform strin
 	}
 	s, ok := binarySources[svc.Source()]
 	if !ok {
-		return nil, fmt.Errorf("service %q: no binary source %q", svc.Binary.Name, svc.Source())
+		return nil, fmt.Errorf("binary %q: no source named %q", svc.Binary.Name, svc.Source())
 	}
 	s, err := s.forDownload(mode)
 	if err != nil {
