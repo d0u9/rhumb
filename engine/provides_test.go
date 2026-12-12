@@ -3,10 +3,12 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -119,5 +121,31 @@ func TestProcessValueUpstream(t *testing.T) {
 		if err != nil || len(files) != 1 || string(files[0].Bytes) != "srv" {
 			t.Fatalf("process render: %v, %v", files, err)
 		}
+	}
+}
+
+func TestFailedProviderIsReportedOnce(t *testing.T) {
+	root := treeRoot(t, treeDocker).RootPath
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}, host-b: {endpoints: {internet: {address: 203.0.113.11}}}}\n")
+	write("services/app/confgen.yaml", "auth: none\ndefaults: document\ntemplate: config.tmpl\noutput: config.txt\nprovides: {hostname: '{{ (node).missing }}'}\n")
+	write("services/app/config.tmpl", "x")
+	write("nodes/client.yaml", "id: client\nhost: host-b\nruntime: docker\nprocesses:\n  consumer: {service: app, upstream: {instance: srv/app-01, values: [hostname]}}\ninstances: [{id: member, service: app, process: consumer}]\n")
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range loaded.Problems {
+		if strings.Contains(p.Message, "client/consumer.upstream") {
+			t.Errorf("reader of a failed provider reported again: %s", p.Message)
+		}
+	}
+	if !slices.ContainsFunc(loaded.Problems, func(p diag.Problem) bool { return strings.Contains(p.Message, `srv/app-01 provides "hostname"`) }) {
+		t.Errorf("provider failure not reported: %v", loaded.Problems)
 	}
 }

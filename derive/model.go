@@ -54,6 +54,14 @@ func (m *Model) EdgesFrom(instance string) iter.Seq[Edge] {
 	}
 }
 
+// HasEdgesFrom reports whether any route edge leaves instance.
+func (m *Model) HasEdgesFrom(instance string) bool {
+	for range m.EdgesFrom(instance) {
+		return true
+	}
+	return false
+}
+
 // EdgeOn is the edge from starts on route.
 func (m *Model) EdgeOn(route, from string) (Edge, bool) {
 	i := slices.IndexFunc(m.edges, func(e Edge) bool { return e.Route == route && e.Source() == from })
