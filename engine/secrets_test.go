@@ -298,3 +298,25 @@ func TestSecretShapeSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestPrincipalAtInvertsAccessPath(t *testing.T) {
+	l, err := Load(filepath.Join("..", "docs", "fixtures", "reverse-exit", "conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Renderer{Data: l}
+	n := 0
+	for a := range m.Data.Derived.Accesses() {
+		n++
+		got, ok := PrincipalAt(m.Data.Derived, AccessPath(a))
+		if !ok || got.ID != a.Principal.ID {
+			t.Errorf("PrincipalAt(%s) = %v, %v; want %s", AccessPath(a), got, ok, a.Principal.ID)
+		}
+	}
+	if n == 0 {
+		t.Fatal("fixture grants nothing")
+	}
+	if _, ok := PrincipalAt(m.Data.Derived, secretstore.Path{Instance: "srv/none", Port: "x", Group: "g", Name: "default"}); ok {
+		t.Error("a path nothing grants has a principal")
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/inventory"
@@ -28,11 +30,14 @@ type hostField struct {
 	read                    func(h inventory.Host, c HostChange) (string, bool)
 	write                   func(h *inventory.Host, c HostChange) error
 	stored                  func(to string) string
+	// source is where the field is written, as diagnostics name it.
+	source func(host string, c HostChange) string
 }
 
 // hostFields is every kind of host edit: the only list.
 var hostFields = map[string]hostField{
 	"ip": {iface: true, address: true,
+		source: func(host string, c HostChange) string { return inventory.AddressSource(host, c.Interface, c.Address) },
 		read: func(h inventory.Host, c HostChange) (string, bool) {
 			a, ok := h.Interfaces[c.Interface].Addresses[c.Address]
 			return a.IP, ok
@@ -46,6 +51,9 @@ var hostFields = map[string]hostField{
 			return nil
 		}},
 	"mac": {iface: true,
+		source: func(host string, c HostChange) string {
+			return inventory.HostSource(host) + ".interfaces." + c.Interface + ".mac"
+		},
 		read: func(h inventory.Host, c HostChange) (string, bool) {
 			i, ok := h.Interfaces[c.Interface]
 			return cmp.Or(i.MAC, noMAC), ok
@@ -60,6 +68,9 @@ var hostFields = map[string]hostField{
 		},
 		stored: storedMAC},
 	"endpoint": {network: true,
+		source: func(host string, c HostChange) string {
+			return inventory.HostSource(host) + ".endpoints." + c.Network + ".address"
+		},
 		read: func(h inventory.Host, c HostChange) (string, bool) {
 			e, ok := h.Endpoints[c.Network]
 			return e.Address, ok && e.From == nil && e.Self == nil
@@ -71,6 +82,9 @@ var hostFields = map[string]hostField{
 			return nil
 		}},
 	"target": {network: true,
+		source: func(host string, c HostChange) string {
+			return inventory.HostSource(host) + ".endpoints." + c.Network + ".from"
+		},
 		read: func(h inventory.Host, c HostChange) (string, bool) {
 			e, ok := h.Endpoints[c.Network]
 			if !ok || e.From == nil {
@@ -122,6 +136,46 @@ func (c HostChange) storedTo() string {
 		return f.stored(c.To)
 	}
 	return c.To
+}
+
+// HostEdits is every authored field of h a host edit can change, each as
+// an unchanged HostChange whose From and To are its current value: per
+// interface its MAC then its addresses, then each endpoint, in name order.
+// An endpoint that names its own host has nothing to edit.
+func HostEdits(h inventory.Host) []HostChange {
+	var out []HostChange
+	try := func(at HostChange) {
+		for _, kind := range slices.Sorted(maps.Keys(hostFields)) {
+			f := hostFields[kind]
+			if f.iface != (at.Interface != "") || f.address != (at.Address != "") || f.network != (at.Network != "") {
+				continue
+			}
+			c := at
+			c.Kind = kind
+			if value, ok := f.read(h, c); ok {
+				c.From, c.To = value, value
+				out = append(out, c)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Interfaces)) {
+		try(HostChange{Interface: name})
+		for _, address := range slices.Sorted(maps.Keys(h.Interfaces[name].Addresses)) {
+			try(HostChange{Interface: name, Address: address})
+		}
+	}
+	for _, network := range slices.Sorted(maps.Keys(h.Endpoints)) {
+		try(HostChange{Network: network})
+	}
+	return out
+}
+
+// Source is where c's field is written in host's record.
+func (c HostChange) Source(host string) string {
+	if f, ok := hostFields[c.Kind]; ok {
+		return f.source(host, c)
+	}
+	return inventory.HostSource(host)
 }
 
 // HostValue is shared by planning, retry checks and callers.

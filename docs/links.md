@@ -294,7 +294,8 @@ links:       for an instance ending a link, each by name:
 ```
 
 At the receiving end, `Peer.Values` carries the dialling instance's
-authored values when the receiving service declares `link.to.values`.
+authored values when the receiving service declares `link.to.values`; a
+dialling instance that writes none gives an empty map, as an upstream does.
 The peer still has no dial address, port or shared secrets.
 
 A mapping is an entrance and a target, not a route edge. Two routes sharing a

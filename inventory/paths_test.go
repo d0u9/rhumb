@@ -16,3 +16,16 @@ func TestMovedProgramPath(t *testing.T) {
 		t.Errorf("same directory moved the instance file to %q", got)
 	}
 }
+
+func TestEndpointSource(t *testing.T) {
+	self := true
+	for want, e := range map[string]Endpoint{
+		"self":             {Self: &self},
+		"lan/v4":           {From: &AddressRef{Interface: "lan", Address: "v4"}},
+		"host.example.net": {Address: "host.example.net"},
+	} {
+		if got := e.Source(); got != want {
+			t.Errorf("Source = %q, want %q", got, want)
+		}
+	}
+}

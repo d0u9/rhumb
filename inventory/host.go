@@ -61,6 +61,18 @@ func (e Endpoint) sources() int {
 	return n
 }
 
+// Source is how e gives its address, as a reader is shown it: "self", the
+// interface/address it reads, or its literal address.
+func (e Endpoint) Source() string {
+	switch {
+	case e.Self != nil:
+		return "self"
+	case e.From != nil:
+		return e.From.Interface + "/" + e.From.Address
+	}
+	return e.Address
+}
+
 // EndpointAddress resolves only local, explicitly named addresses; never DNS.
 func (h Host) EndpointAddress(network string, naming Naming) (string, error) {
 	e, ok := h.Endpoints[network]

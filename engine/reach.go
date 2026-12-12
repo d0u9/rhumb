@@ -130,6 +130,17 @@ func AccessPath(a derive.Access) secretstore.Path {
 	return secretstore.Path{Instance: a.Instance, Port: a.Port, Group: a.Principal.Group, Name: a.Principal.Slot}
 }
 
+// PrincipalAt is the principal whose credential AccessPath files at p, if
+// any: the inverse of AccessPath over model's grants.
+func PrincipalAt(model *derive.Model, p secretstore.Path) (derive.Principal, bool) {
+	for _, principal := range model.Principals(p.Instance, p.Port) {
+		if AccessPath(derive.Access{Instance: p.Instance, Port: p.Port, Principal: principal}) == p {
+			return principal, true
+		}
+	}
+	return derive.Principal{}, false
+}
+
 func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 	from, fromNode, ok := m.Data.Resolved.Program(instance, resolve.IncludeBroken)
 	if problem := m.Data.Resolved.FirstDialProblem(instance); problem.Message != "" {
