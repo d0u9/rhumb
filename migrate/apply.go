@@ -300,6 +300,9 @@ func stageMigrationEdits(root, backupDir string, edits []migrationEdit, staged m
 		if err := publish.Create(backup, edit.original, edit.mode, 0o700); err != nil {
 			return fmt.Errorf("backing up %s: %w", edit.path, err)
 		}
+		if edit.moveTo != "" && filepath.Dir(edit.moveTo) != filepath.Dir(edit.path) {
+			continue // The destination is published exclusively by publish.Create.
+		}
 		original := filepath.Join(root, edit.path)
 		temp, err := os.CreateTemp(filepath.Dir(original), ".rhumb-migration-*.tmp")
 		if err != nil {
@@ -345,7 +348,11 @@ func (a *migrationApply) replaceEdit(edit migrationEdit, staged string, replace 
 			return fmt.Errorf("moving %s: %s already exists", edit.path, dest)
 		}
 	}
-	if err := replace(staged, filepath.Join(a.root, dest)); err != nil {
+	if filepath.Dir(dest) != filepath.Dir(edit.path) {
+		if err := publish.Create(filepath.Join(a.root, dest), edit.replaced, edit.mode, 0o700); err != nil {
+			return fmt.Errorf("moving %s: %w", edit.path, err)
+		}
+	} else if err := replace(staged, filepath.Join(a.root, dest)); err != nil {
 		return fmt.Errorf("replacing %s: %w", edit.path, err)
 	}
 	a.applied = append(a.applied, edit)

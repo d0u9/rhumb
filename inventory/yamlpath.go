@@ -42,7 +42,7 @@ func init() {
 		reflect.TypeFor[Credential](), reflect.TypeFor[Route](), reflect.TypeFor[Link](),
 		reflect.TypeFor[Host](), reflect.TypeFor[Interface](), reflect.TypeFor[InterfaceAddress](),
 		reflect.TypeFor[Device](), reflect.TypeFor[Attachment](), reflect.TypeFor[Naming](), reflect.TypeFor[Endpoint](), reflect.TypeFor[AddressRef](),
-		reflect.TypeFor[nodeFile](), reflect.TypeFor[usersFile](), reflect.TypeFor[routesFile](),
+		reflect.TypeFor[nodeFile](), reflect.TypeFor[instancesRef](), reflect.TypeFor[usersFile](), reflect.TypeFor[routesFile](),
 		reflect.TypeFor[linksFile](), reflect.TypeFor[hostsFile](), reflect.TypeFor[networksFile](),
 		reflect.TypeFor[Network](), reflect.TypeFor[ContainerNetwork](), reflect.TypeFor[portYAML](), reflect.TypeFor[ProcessDecl](),
 	} {

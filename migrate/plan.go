@@ -171,7 +171,9 @@ func editMigrationInventory(l engine.Loaded, o Options) (plannedEdit, error) {
 		}
 	}
 	edit.changes = append(edit.changes, renameMigrationNode(inv, index, newID)...)
-	moveMigrationNodeFile(inv, index, oldID, newID)
+	if err := moveMigrationNodeFile(inv, index, oldID, newID); err != nil {
+		return edit, err
+	}
 	if edit.publishedRefs, err = renameMigrationPublished(inv, l.Resolved, index, oldID, o.Published); err != nil {
 		return edit, err
 	}
@@ -223,22 +225,31 @@ func checkNetworkChanges(original, inv *inventory.Root, before inventory.Node, o
 
 // moveMigrationNodeFile points a renamed node, and everything authored in
 // its file, at the new file: a node's file is named after it.
-func moveMigrationNodeFile(inv *inventory.Root, index int, oldID, newID string) {
-	if oldPath := inv.Nodes[index].Path; oldID != newID && oldPath != "" {
-		newPath := filepath.Join(filepath.Dir(oldPath), newID+".yaml")
-		node := &inv.Nodes[index]
-		node.Path = newPath
-		for i := range node.Instances {
-			if node.Instances[i].Path == oldPath {
-				node.Instances[i].Path = newPath
-			}
-		}
-		for i := range node.Overrides {
-			if node.Overrides[i].Path == oldPath {
-				node.Overrides[i].Path = newPath
-			}
-		}
+func moveMigrationNodeFile(inv *inventory.Root, index int, oldID, newID string) error {
+	node := &inv.Nodes[index]
+	if oldID == newID || node.Path == "" {
+		return nil
 	}
+	oldPath := node.Path
+	pattern, err := inventory.CompileNamePattern(inv.Naming.Match.Nodes)
+	if err != nil {
+		return err
+	}
+	group, _, grouped := inventory.MatchNodeGroup(pattern, newID)
+	if grouped {
+		if group != "" && (!filepath.IsLocal(group) || filepath.Base(group) != group || group == ".") {
+			return fmt.Errorf("node %q names an invalid group directory %q", newID, group)
+		}
+		node.Group = group
+	}
+	node.Path = filepath.Join(inventory.NodesDir, node.Group, newID+".yaml")
+	for i := range node.Instances {
+		node.Instances[i].Path = inventory.MovedProgramPath(node.Instances[i].Path, oldPath, node.Path)
+	}
+	for i := range node.Overrides {
+		node.Overrides[i].Path = inventory.MovedProgramPath(node.Overrides[i].Path, oldPath, node.Path)
+	}
+	return nil
 }
 
 // deriveMigrationTarget resolves and derives the edited inventory and

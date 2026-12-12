@@ -87,14 +87,13 @@ func checkNamePatterns(add func(string, string, ...any), inv *inventory.Root) {
 	source := inventory.NamingFilename + ": match."
 	match := inv.Naming.Match
 	if re := namePattern(add, source+"nodes", match.Nodes); re != nil {
-		group := re.SubexpIndex("group")
 		for _, n := range inv.Nodes {
-			m := re.FindStringSubmatch(n.ID)
+			group, matched, grouped := inventory.MatchNodeGroup(re, n.ID)
 			switch {
-			case m == nil:
+			case !matched:
 				add(source+"nodes", "node %q does not match %q", n.ID, match.Nodes)
-			case group >= 0 && m[group] != n.Group:
-				add(source+"nodes", "node %q is in directory %q, and its ID names group %q", n.ID, n.Group, m[group])
+			case grouped && group != n.Group:
+				add(source+"nodes", "node %q is in directory %q, and its ID names group %q", n.ID, n.Group, group)
 			}
 		}
 	}
@@ -119,7 +118,7 @@ func namePattern(add func(string, string, ...any), source, pattern string) *rege
 	if pattern == "" {
 		return nil
 	}
-	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	re, err := inventory.CompileNamePattern(pattern)
 	if err != nil {
 		add(source, "%s", err)
 		return nil

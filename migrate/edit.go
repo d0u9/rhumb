@@ -227,6 +227,9 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root) error {
 			return err
 		}
 		mapping := migrationRoot(&file.doc)
+		if err := m.checkExternalNodeDirectoryMove(old, source, target, mapping); err != nil {
+			return err
+		}
 		changed, err := migrationSetField(mapping, inventory.YAMLKey("Node.ID"), source.ID, target.ID, source.Path+": "+inventory.YAMLKey("Node.ID"))
 		if err != nil {
 			return err
@@ -248,6 +251,42 @@ func (m *migrationYAML) patchNodes(old, next *inventory.Root) error {
 		}
 	}
 	return nil
+}
+
+func (m *migrationYAML) checkExternalNodeDirectoryMove(old *inventory.Root, source, target inventory.Node, mapping *yaml.Node) error {
+	if filepath.Dir(source.Path) == filepath.Dir(target.Path) {
+		return nil
+	}
+	_, instances := migrationMap(mapping, inventory.YAMLKey("nodeFile.Instances"))
+	_, directory := migrationMap(instances, inventory.YAMLKey("instancesRef.Directory"))
+	if directory == nil {
+		return nil
+	}
+	from := filepath.Join(filepath.Dir(source.Path), directory.Value)
+	if len(source.Instances)+len(source.Overrides) == 0 {
+		return fmt.Errorf("cannot move empty instance directory %s with node %s; move it and its node file together", from, source.ID)
+	}
+	for _, other := range old.Nodes {
+		if other.ID != source.ID && nodeUsesInstanceDirectory(other, from) {
+			return fmt.Errorf("cannot move instance directory %s; nodes %s and %s share it", from, source.ID, other.ID)
+		}
+	}
+	to := filepath.Join(filepath.Dir(target.Path), directory.Value)
+	if _, err := os.Lstat(filepath.Join(m.root, to)); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("cannot move instance directory %s; %s already exists", from, to)
+	}
+	return nil
+}
+
+func nodeUsesInstanceDirectory(node inventory.Node, dir string) bool {
+	return slices.ContainsFunc(node.Instances, func(inst inventory.Instance) bool {
+		return filepath.Dir(inst.Path) == dir
+	}) || slices.ContainsFunc(node.Overrides, func(override inventory.Override) bool {
+		return filepath.Dir(override.Path) == dir
+	})
 }
 
 func (m *migrationYAML) patchNetworks(old, next *inventory.Root) error {
@@ -639,14 +678,28 @@ func migrationScopeNode(routes *yaml.Node, scope string) *yaml.Node {
 type migrationFileMoves map[string]string
 
 func migrationNodeFileMoves(before, after *inventory.Root) migrationFileMoves {
-	// A node whose file is named after it moves with a rename.
-	afterPath := migrationFileMoves{}
-	for i, n := range before.Nodes {
-		if i < len(after.Nodes) && after.Nodes[i].Path != n.Path {
-			afterPath[n.Path] = after.Nodes[i].Path
+	moves := migrationFileMoves{}
+	for i, old := range before.Nodes {
+		if i >= len(after.Nodes) {
+			break
+		}
+		next := after.Nodes[i]
+		if old.Path == next.Path {
+			continue
+		}
+		moves[old.Path] = next.Path
+		for _, inst := range old.Instances {
+			if dest := inventory.MovedProgramPath(inst.Path, old.Path, next.Path); inst.Path != dest {
+				moves[inst.Path] = dest
+			}
+		}
+		for _, override := range old.Overrides {
+			if dest := inventory.MovedProgramPath(override.Path, old.Path, next.Path); override.Path != dest {
+				moves[override.Path] = dest
+			}
 		}
 	}
-	return afterPath
+	return moves
 }
 
 func (moved migrationFileMoves) source(path string) string {

@@ -967,6 +967,20 @@ type instancesRef struct {
 	Directory string `yaml:"directory"`
 }
 
+// MovedProgramPath is where an instance or override file at path sits once
+// its node file moves from oldNode to newNode. A program written in the node
+// file moves with it; one in the node's instance directory, which is always
+// one directory beside the node file, moves with that directory.
+func MovedProgramPath(path, oldNode, newNode string) string {
+	if path == oldNode {
+		return newNode
+	}
+	if path == "" || filepath.Dir(oldNode) == filepath.Dir(newNode) {
+		return path
+	}
+	return filepath.Join(filepath.Dir(newNode), filepath.Base(filepath.Dir(path)), filepath.Base(path))
+}
+
 // nodeFile and nodeFileWithDirectory are a node file in each form of its
 // `instances` key. They are named because a strict decode error names the type.
 type nodeFile struct {

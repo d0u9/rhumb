@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -96,6 +97,31 @@ type NamePatterns struct {
 	Nodes   string `yaml:"nodes,omitempty"`
 	Hosts   string `yaml:"hosts,omitempty"`
 	Devices string `yaml:"devices,omitempty"`
+}
+
+// CompileNamePattern compiles the inventory's whole-identifier pattern.
+// A nil expression means any identifier matches.
+func CompileNamePattern(pattern string) (*regexp.Regexp, error) {
+	if pattern == "" {
+		return nil, nil
+	}
+	return regexp.Compile("^(?:" + pattern + ")$")
+}
+
+// MatchNodeGroup reports whether the node ID matches and whether the naming
+// pattern assigns its inventory directory.
+func MatchNodeGroup(pattern *regexp.Regexp, id string) (group string, matched, grouped bool) {
+	if pattern == nil {
+		return "", true, false
+	}
+	parts := pattern.FindStringSubmatch(id)
+	if parts == nil {
+		return "", false, false
+	}
+	if i := pattern.SubexpIndex("group"); i >= 0 {
+		return parts[i], true, true
+	}
+	return "", true, false
 }
 
 // Attached is one host or device as everything that reads interfaces sees
