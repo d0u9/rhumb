@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,10 +23,11 @@ type BuildResult struct {
 }
 
 type stagedBundle struct {
-	destination, work, payload, lock string
-	managed                          []string
-	assets                           []ResolvedAsset
-	keepBackup                       bool
+	destination, work, payload string
+	lock                       *os.File
+	managed                    []string
+	assets                     []ResolvedAsset
+	keepBackup                 bool
 }
 
 // BuildAll prepares every target before publishing any. A publication failure
@@ -94,31 +96,72 @@ func newStage(dst string) (*stagedBundle, error) {
 	if dst == parent {
 		return nil, errors.New("bundle destination cannot be a filesystem root")
 	}
-	if err := os.MkdirAll(parent, 0700); err != nil {
+	base := dst
+	info, err := os.Lstat(dst)
+	if errors.Is(err, fs.ErrNotExist) {
+		base = parent
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
+	} else if !info.IsDir() {
+		return nil, errors.New("bundle destination must be a directory")
 	}
-	lock := filepath.Join(parent, "."+filepath.Base(dst)+".rhumb-lock")
-	if err := os.Mkdir(lock, 0700); err != nil {
-		return nil, fmt.Errorf("acquiring bundle lock %s (another build is running, or one stopped without removing it): %w", lock, err)
-	}
-	work, err := os.MkdirTemp(parent, ".rhumb-build-*")
+	lock, err := lockBundleDirectory(base, dst)
 	if err != nil {
-		os.Remove(lock)
 		return nil, err
 	}
+	work := filepath.Join(base, ".rhumb-build-"+filepath.Base(dst))
 	s := &stagedBundle{destination: dst, work: work, payload: filepath.Join(work, "bundle"), lock: lock}
-	if err := os.Mkdir(s.payload, 0700); err != nil {
+	if err := s.reset(); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	if err := os.Mkdir(work, 0700); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(work, "owner"), []byte(dst), 0600); err != nil {
+		s.close()
+		return nil, err
+	}
+	if err := os.MkdirAll(s.payload, 0700); err != nil {
 		s.close()
 		return nil, err
 	}
 	return s, nil
 }
 
+func (s *stagedBundle) reset() error {
+	info, err := os.Lstat(s.work)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("unexpected bundle work path %s", s.work)
+	}
+	marker, err := os.ReadFile(filepath.Join(s.work, "owner"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.Remove(s.work)
+	}
+	if err != nil || string(marker) != s.destination {
+		return fmt.Errorf("unrecognised bundle work directory %s", s.work)
+	}
+	if err := s.recover(); err != nil {
+		return err
+	}
+	return os.RemoveAll(s.work)
+}
+
 func (s *stagedBundle) close() {
 	if !s.keepBackup {
 		os.RemoveAll(s.work)
 	}
-	os.Remove(s.lock)
+	s.lock.Close()
 }
 
 func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, releases *releaseResolver) error {
@@ -143,7 +186,10 @@ func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, rel
 	return rt.build(m, src, s, opt, prefix, tool, releases)
 }
 
-type bundleMove struct{ from, to string }
+type publicationEntry struct {
+	Name     string
+	Incoming bool
+}
 
 func (s *stagedBundle) publish() error {
 	if _, err := os.Lstat(s.destination); errors.Is(err, fs.ErrNotExist) {
@@ -155,32 +201,94 @@ func (s *stagedBundle) publish() error {
 	if err := os.Mkdir(backup, 0700); err != nil {
 		return err
 	}
-	var moves []bundleMove
+	var plan []publicationEntry
 	for _, name := range s.managed {
-		for _, move := range []bundleMove{
-			{filepath.Join(s.destination, name), filepath.Join(backup, name)},
-			{filepath.Join(s.payload, name), filepath.Join(s.destination, name)},
-		} {
-			if _, err := os.Lstat(move.from); errors.Is(err, fs.ErrNotExist) {
-				continue
-			} else if err != nil {
-				return s.restore(moves, err)
+		incoming, err := bundleEntryExists(filepath.Join(s.payload, name))
+		if err != nil {
+			return err
+		}
+		plan = append(plan, publicationEntry{name, incoming})
+	}
+	journal := filepath.Join(s.work, "publish.json")
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	draft := journal + ".tmp"
+	if err := os.WriteFile(draft, data, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(draft, journal); err != nil {
+		return err
+	}
+	if err := s.apply(plan); err != nil {
+		recovery := s.recover()
+		s.keepBackup = recovery != nil
+		return errors.Join(err, recovery)
+	}
+	if err := os.Remove(journal); err != nil {
+		s.keepBackup = true
+		return err
+	}
+	return nil
+}
+
+func (s *stagedBundle) apply(plan []publicationEntry) error {
+	for _, entry := range plan {
+		live := filepath.Join(s.destination, entry.Name)
+		old := filepath.Join(s.work, "previous", entry.Name)
+		if err := os.Rename(live, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if entry.Incoming {
+			if err := os.Rename(filepath.Join(s.payload, entry.Name), live); err != nil {
+				return err
 			}
-			if err := os.Rename(move.from, move.to); err != nil {
-				return s.restore(moves, err)
-			}
-			moves = append(moves, move)
 		}
 	}
 	return nil
 }
 
-func (s *stagedBundle) restore(moves []bundleMove, failure error) error {
-	for _, move := range slices.Backward(moves) {
-		if err := os.Rename(move.to, move.from); err != nil {
-			s.keepBackup = true
-			failure = errors.Join(failure, fmt.Errorf("restoring %s: %w (recovery files in %s)", move.from, err, s.work))
+func bundleEntryExists(name string) (bool, error) {
+	_, err := os.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stagedBundle) recover() error {
+	journal := filepath.Join(s.work, "publish.json")
+	data, err := os.ReadFile(journal)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var plan []publicationEntry
+	if err := json.Unmarshal(data, &plan); err != nil {
+		return err
+	}
+	for _, entry := range slices.Backward(plan) {
+		if !filepath.IsLocal(entry.Name) || filepath.Base(entry.Name) != entry.Name {
+			return errors.New("invalid bundle publication path")
+		}
+		payload := filepath.Join(s.payload, entry.Name)
+		live := filepath.Join(s.destination, entry.Name)
+		old := filepath.Join(s.work, "previous", entry.Name)
+		staged, err := bundleEntryExists(payload)
+		if err != nil {
+			return err
+		}
+		if entry.Incoming && !staged {
+			if err := os.Rename(live, payload); err != nil {
+				return err
+			}
+		}
+		if err := os.Rename(old, live); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
-	return failure
+	return os.Remove(journal)
 }

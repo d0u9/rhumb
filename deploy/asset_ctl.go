@@ -16,7 +16,11 @@ asset_preflight() {
 	if [ -d "$DIR" ]; then DIR=$(cd "$DIR" && pwd -P); fi
 	[ -f "$HERE/manifest.yaml" ] && [ ! -L "$HERE/manifest.yaml" ] || asset_fail 'missing manifest.yaml'
 	[ -d "$HERE/conf" ] && [ ! -L "$HERE/conf" ] && asset_shape "$HERE/conf" || asset_fail 'conf/ must contain regular files and directories'
-	ASSET_STAGE=$(mktemp -d)
+{{if .CarriedBinary}}	if [ "$HERE" != "$DIR" ]; then
+		carried="$HERE/bin/"{{.CarriedBinary}}
+		[ -f "$carried" ] && [ ! -L "$carried" ] && [ -s "$carried" ] && [ -x "$carried" ] || asset_fail 'missing or invalid carried executable'
+	fi
+{{end}}	ASSET_STAGE=$(mktemp -d)
 	trap 'rm -rf "$ASSET_STAGE"' EXIT
 	cp -pPR "$HERE/conf" "$ASSET_STAGE/conf"
 	asset_shape "$ASSET_STAGE/conf" || asset_fail 'staged conf/ contains links or special files'

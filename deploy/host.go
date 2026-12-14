@@ -76,6 +76,9 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	}
 	h := newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr)
 	h["AssetIndex"], h["AssetDigest"], h["AssetCount"] = assetChecksums, indexDigest, count
+	if artifact != "" {
+		h["CarriedBinary"] = shQuote(filepath.Base(artifact))
+	}
 	ctl, err := mgr.ctl(h)
 	if err != nil {
 		return err

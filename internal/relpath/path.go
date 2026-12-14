@@ -159,6 +159,17 @@ type treePath struct {
 	directory bool
 }
 
+// AddFile claims a distinct file in a managed tree.
+func (claims Tree) AddFile(name string) error {
+	if err := CheckPath(name); err != nil {
+		return err
+	}
+	if old, ok := claims[Fold(name)]; ok && old == (treePath{name, false}) {
+		return fmt.Errorf("output %q is written twice", name)
+	}
+	return claims.Add(name, false)
+}
+
 // Add reserves a path and its parents in a case-portable tree.
 func (claims Tree) Add(name string, directory bool) error {
 	for name != "." {

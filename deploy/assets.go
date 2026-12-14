@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -137,12 +138,9 @@ func checkAssetOutputs(assets []ReleaseAsset, m bundle.Manifest) error {
 		}
 	}
 	outputs = append(outputs, "conf/"+assetMetadataDir)
-	if err := relpath.CheckFilePaths(slices.Values(outputs), relpath.CheckPath); err != nil {
-		return err
-	}
 	tree := make(relpath.Tree)
 	for _, output := range outputs {
-		if err := tree.Add(output, false); err != nil {
+		if err := tree.AddFile(output); err != nil {
 			return err
 		}
 	}
@@ -179,11 +177,21 @@ func stageAsset(a ReleaseAsset, stage string, r *releaseResolver) (ResolvedAsset
 			return resolved, err
 		}
 	}
+	required := make(map[string]bool)
 	for _, name := range a.Required {
-		info, err := os.Lstat(filepath.Join(dest, filepath.FromSlash(name)))
-		if err != nil || !info.Mode().IsRegular() {
-			return resolved, fmt.Errorf("required regular file %q is missing", name)
+		required[name] = true
+	}
+	err = fs.WalkDir(os.DirFS(dest), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Type().IsRegular() {
+			delete(required, name)
 		}
+		return err
+	})
+	if err != nil {
+		return resolved, err
+	}
+	if missing := slices.Sorted(maps.Keys(required)); len(missing) > 0 {
+		return resolved, fmt.Errorf("required regular file %q is missing", missing[0])
 	}
 	return resolved, nil
 }

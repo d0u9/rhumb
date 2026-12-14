@@ -1225,7 +1225,11 @@ paths name regular files after overlays are applied.
 
 Build verifies the archive before extracting it and prepares the whole bundle
 before publishing it. A batch prepares every bundle before publishing any,
-then publishes each individually. `conf/.rhumb-release/assets.yaml` records
+then publishes each individually. Rebuilding an existing bundle stages inside
+that directory. If the publishing process stops partway through replacement,
+the next build restores the prior bundle before retrying. This is process
+recovery on builders with directory locking, including Linux and macOS.
+`conf/.rhumb-release/assets.yaml` records
 the repository, resolved tag, asset ID, digest and destination. The adjacent
 index verifies the final configuration, including the overlaid files.
 `--download` chooses when the main binary is fetched. Installing a built

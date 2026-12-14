@@ -180,6 +180,7 @@ func TestReleaseAssetBuildFailuresPreserveBundle(t *testing.T) {
 		{"wrong digest", "dashboard.tar.gz", "sha256:" + strings.Repeat("0", 64), "index.html", "mismatch"},
 		{"traversal", "dashboard.tar.gz", "", "../index.html", "leaves"},
 		{"required", "dashboard.tar.gz", "", "other.html", "required regular file"},
+		{"required case", "dashboard.tar.gz", "", "Index.html", "required regular file"},
 		{"case alias", "dashboard.tar.gz", "", "INDEX.HTML", "paths conflict"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,5 +257,30 @@ func TestReleaseAssetAcceptsTgz(t *testing.T) {
 	a.Name = "dashboard.zip"
 	if err := a.check(); err == nil {
 		t.Fatal("a .zip passed the check")
+	}
+}
+
+func TestAssetInstallRefusesMissingCarriedBinary(t *testing.T) {
+	src, installed, opt := assetBuildInput(t)
+	f := &releaseFixture{tag: "v1", name: "dashboard.tar.gz"}
+	f.setArchive(assetArchive(t, "index.html"))
+	opt.Binary = filepath.Join(t.TempDir(), "program")
+	writeGoldenInput(t, opt.Binary, []byte("#!/bin/sh\nexit 0\n"), 0755)
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if _, err := buildAll([]BuildTarget{{src, dst}}, opt, f.resolver()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := ctlRun(t, dst, nil, "install"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Remove(filepath.Join(dst, "bin/example-client")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ctlRun(t, dst, nil, "install")
+	if err == nil || !strings.Contains(out, "invalid carried executable") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(installed, "bin/example-client")); err != nil {
+		t.Fatal(err)
 	}
 }
