@@ -123,6 +123,10 @@ func expandHome(path string) string {
 // Commands is the ordered registry shared by the CLI and its callers.
 var Commands = []Command{
 	{Name: "check", Usage: "  check                        report every problem in the root and its secrets", run: checkCommand},
+	{Name: "nodes", Usage: "  nodes --json [--node ID]     list declared nodes in ID order", run: nodesCommand, Options: []Option{
+		{Name: "json", Kind: KindBool, Help: "write a nodes array with id, group, relative path, host and platform (required)"},
+		{Name: "node", Help: "return only this node ID in the array"},
+	}},
 	{Name: "targets", Usage: "  targets                      list every target, grouped by node", run: targetsCommand},
 	{Name: "export", Usage: "  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -", run: exportCommand,
 		Options: []Option{
@@ -286,6 +290,7 @@ func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error
 	fs := flag.NewFlagSet("rhumb "+c.Name, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	values := Values{}
+	repeatable := map[string]bool{}
 	for _, o := range c.Options {
 		for _, name := range []string{o.Name, o.Alias} {
 			if name == "" {
@@ -299,13 +304,18 @@ func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error
 			case KindBool:
 				fs.Bool(name, false, help)
 			case KindList:
+				repeatable[name] = true
 				fs.Func(name, help, func(v string) error { values[name] = append(values[name], v); return nil })
 			default:
 				fs.String(name, "", help)
 			}
 		}
 	}
-	if err := fs.Parse(interleaved(fs, args)); err != nil {
+	ordered, err := interleaved(fs, args, repeatable)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := fs.Parse(ordered); err != nil {
 		return nil, nil, err
 	}
 	fs.Visit(func(f *flag.Flag) {
@@ -318,7 +328,8 @@ func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error
 
 // interleaved moves flags that follow positional arguments to the front, so
 // `rhumb export '*' --to out` parses as a person would expect.
-func interleaved(fs *flag.FlagSet, args []string) []string {
+func interleaved(fs *flag.FlagSet, args []string, repeatable map[string]bool) ([]string, error) {
+	seen := map[string]bool{}
 	var flagArgs, positional []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -328,11 +339,20 @@ func interleaved(fs *flag.FlagSet, args []string) []string {
 		}
 		if len(a) > 1 && a[0] == '-' && a != "-" {
 			flagArgs = append(flagArgs, a)
-			name := a[1:]
-			if name[0] == '-' {
-				name = name[1:]
+			name, _, inline := strings.Cut(strings.TrimPrefix(a[1:], "-"), "=")
+			f := fs.Lookup(name)
+			if f == nil {
+				continue
 			}
-			if f := fs.Lookup(name); f != nil && !isBool(f) && i+1 < len(args) {
+			if seen[name] && !repeatable[name] {
+				return nil, fmt.Errorf("--%s takes one value", name)
+			}
+			seen[name] = true
+			if !inline && !isBool(f) {
+				if i+1 == len(args) {
+					// Let flag report the missing value before adding the separator.
+					return flagArgs, nil
+				}
 				i++
 				flagArgs = append(flagArgs, args[i])
 			}
@@ -340,7 +360,7 @@ func interleaved(fs *flag.FlagSet, args []string) []string {
 		}
 		positional = append(positional, a)
 	}
-	return append(append(flagArgs, "--"), positional...)
+	return append(append(flagArgs, "--"), positional...), nil
 }
 
 func isBool(f *flag.Flag) bool {

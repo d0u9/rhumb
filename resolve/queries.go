@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"cmp"
 	"iter"
 	"slices"
 
@@ -61,4 +62,11 @@ func (g *Graph) ContainerUsed(nodeID, network string) bool {
 		}
 	}
 	return false
+}
+
+// Nodes returns all declarations in ID order, independent of workload.
+func (g *Graph) Nodes() []inventory.Node {
+	return slices.SortedFunc(slices.Values(g.inv.Nodes), func(a, b inventory.Node) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
 }

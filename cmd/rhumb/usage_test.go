@@ -21,6 +21,7 @@ func TestUsageGolden(t *testing.T) {
 	}{
 		{"no-args", nil}, {"help", []string{"--help"}}, {"unknown", []string{"example-unknown"}},
 		{"check", []string{"check", "--help"}}, {"targets", []string{"targets", "--help"}},
+		{"nodes", []string{"nodes", "--help"}},
 		{"export", []string{"export", "--help"}}, {"secret", []string{"secret", "--help"}},
 		{"init", []string{"init", "--help"}}, {"dns", []string{"dns", "--help"}},
 		{"reservations", []string{"reservations", "--help"}}, {"migrate", []string{"migrate", "--help"}},

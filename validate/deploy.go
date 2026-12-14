@@ -3,6 +3,7 @@ package validate
 import (
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
@@ -24,7 +25,7 @@ func ruleRuntime(c *checkContext) {
 func ruleNodeBuildOptions(c *checkContext) {
 	for _, n := range c.inv.Nodes {
 		if p := n.Platform; p != "" {
-			if os, arch, ok := strings.Cut(p, "/"); !ok || os == "" || arch == "" || strings.Contains(arch, "/") {
+			if os, arch, ok := strings.Cut(p, "/"); !ok || !utf8.ValidString(p) || os == "" || arch == "" || strings.Contains(arch, "/") {
 				c.add("node %q: platform %q is not os/arch, such as linux/amd64", n.ID, p)
 			}
 		}

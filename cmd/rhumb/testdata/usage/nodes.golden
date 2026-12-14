@@ -1,0 +1,6 @@
+Usage of rhumb nodes:
+  -json
+    	write a nodes array with id, group, relative path, host and platform (required)
+  -node string
+    	return only this node ID in the array
+rhumb: flag: help requested

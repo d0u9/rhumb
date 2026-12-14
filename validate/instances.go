@@ -121,6 +121,10 @@ func ruleReservedPort(c *checkContext) {
 func ruleNodeFileAndAccount(c *checkContext) {
 	for _, id := range c.nodeIDsInOrder {
 		n := c.nodeByID[id]
+		if n.ID == "" {
+			c.add("node in %s requires a nonempty id", n.Path)
+			continue
+		}
 		if base := strings.TrimSuffix(filepath.Base(n.Path), ".yaml"); n.Path != "" && base != n.ID {
 			c.add("node %q is written in %s: name the file %s.yaml", n.ID, n.Path, n.ID)
 		}

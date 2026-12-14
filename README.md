@@ -27,6 +27,7 @@ rhumb init                         # write the scaffold a root starts from
 rhumb check                        # report every problem, change nothing
 rhumb secret sync                  # generate the credentials the inventory implies
 rhumb targets                      # list what can be rendered, by node
+rhumb nodes --json                 # list all declared nodes, including idle ones
 rhumb export '*' --to out/         # render every target into out/
 rhumb reservations lan             # DHCP reservations a network's router should hold
 ```
@@ -60,3 +61,23 @@ configuration.
 ## License
 
 MIT
+
+## Node inventory
+
+`rhumb nodes --json` reads and validates the selected root on each call.
+`rhumb nodes --node host-a --json` selects one ID. Both return a `nodes`
+array ordered by ID, including nodes without deployment targets.
+
+```json
+{"nodes":[{"id":"host-a","group":"home","path":"nodes/home/host-a.yaml","host":null,"platform":null}]}
+```
+
+`path` is relative to the root. The directory group, referenced host ID and
+declared platform (such as `linux/amd64`) are null when absent. A valid empty
+inventory returns `{"nodes":[]}`. An unknown ID or invalid root fails with a
+diagnostic on stderr and no partial JSON. No secrets or rendered files are
+required.
+
+Discovery follows inventory rules. Directories beside grouped node files
+are ignored unless referenced for instances. Directories immediately under
+`nodes/` are potential groups unless referenced as instance directories.
