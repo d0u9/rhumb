@@ -73,3 +73,74 @@ func TestArtifactBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactRejectsStoreOverlap(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "examples", "conf"))); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(root, "artifacts", "tools")
+	nested := filepath.Join(src, "parts", "second", "store")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "sample"), []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(nested, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, store := range []string{src, filepath.Dir(src), nested, alias, filepath.Join(alias, "new")} {
+		for _, flag := range []string{"to", "zip"} {
+			dest := filepath.Join(t.TempDir(), "result")
+			err := Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}}, Settings{Root: root, Secrets: store})
+			if err == nil || !strings.Contains(err.Error(), "overlaps") {
+				t.Fatal(store, err)
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatal("published rejected artifact")
+			}
+		}
+	}
+}
+
+func TestCheckArtifactPlan(t *testing.T) {
+	root := t.TempDir()
+	s := Settings{Root: root, Secrets: t.TempDir()}
+	for name, data := range map[string]string{"users.yaml": "users:\n  alice: {}\n", "nodes/host-a.yaml": "id: host-a\nowner: alice\nartifacts:\n  tools:\n    values:\n      enabled: {one: {}, two: {}}\n", "artifacts/tools/parts/one/input": "example"} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(root, "artifacts/tools")
+	if err := os.Mkdir(filepath.Join(src, "parts/two"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ manifest, want string }{
+		{"", "artifact.yaml"},
+		{"files: [{copy: ../file}]", "leaves"},
+		{"files:\n  - tree: parts/{key}\n    each: enabled\n", "has no files"},
+		{"files: [{copy: parts/one/input}]", ""},
+	} {
+		if tc.manifest != "" {
+			if err := os.WriteFile(filepath.Join(src, "artifact.yaml"), []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var buf strings.Builder
+		err := Call(nil, &buf, []string{"check"}, nil, s)
+		if (err == nil) != (tc.want == "") || !strings.Contains(buf.String(), tc.want) {
+			t.Fatalf("%s: %v %s", tc.want, err, buf.String())
+		}
+		dest := filepath.Join(t.TempDir(), "out")
+		err = Call(nil, io.Discard, []string{"artifact", "export", "node:host-a", "tools"}, Values{"to": {dest}}, s)
+		if (err == nil) != (tc.want == "") {
+			t.Fatal(tc.want, err)
+		}
+	}
+}

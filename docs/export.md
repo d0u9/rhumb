@@ -1552,3 +1552,11 @@ the tree and, if specified, its output. Keys must be single path components.
 
 No secrets store is opened. Keep source trees and values free of credentials.
 Files inside selected trees are copied without content filtering.
+
+Keep the configured secrets directory disjoint from each artifact source.
+Export checks both directions, including resolved directory aliases, before
+reading the manifest. This check uses path metadata only. Without a configured
+store, no directory can be identified as the store. Each tree selected by
+`each` must contribute at least one file. `rhumb check` plans all declared
+artifacts without publishing them and reports missing manifests, invalid
+paths, template errors and empty selections within an expanded tree.

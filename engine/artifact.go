@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/internal/relpath"
 	"github.com/d0u9/rhumb/inventory"
 	"gopkg.in/yaml.v3"
@@ -38,7 +42,7 @@ func component(key string) error {
 }
 
 // ArtifactFiles builds a complete plan without a Renderer or a secret provider.
-func (l Loaded) ArtifactFiles(root, node, name string) ([]File, error) {
+func (l Loaded) ArtifactFiles(root, secrets, node, name string) ([]File, error) {
 	if err := component(node); err != nil {
 		return nil, err
 	}
@@ -53,12 +57,15 @@ func (l Loaded) ArtifactFiles(root, node, name string) ([]File, error) {
 	if !ok {
 		return nil, fmt.Errorf("node %q has no artifact %q", node, name)
 	}
+	dir := path.Join("artifacts", name)
+	if err := checkArtifactBoundary(filepath.Join(root, dir), secrets); err != nil {
+		return nil, err
+	}
 	base, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
 	}
 	defer base.Close()
-	dir := path.Join("artifacts", name)
 	if _, err = regularPath(base, dir, true); err != nil {
 		return nil, err
 	}
@@ -158,8 +165,12 @@ func (p *artifactPlan) expand(e artifactEntry) error {
 		item := e
 		item.Tree = strings.ReplaceAll(e.Tree, "{key}", key)
 		item.Output = strings.ReplaceAll(e.Output, "{key}", key)
+		before := len(p.files)
 		if err := p.add(item); err != nil {
 			return err
+		}
+		if len(p.files) == before {
+			return fmt.Errorf("selected tree %q has no files", item.Tree)
 		}
 	}
 	return nil
@@ -236,5 +247,61 @@ func (p *artifactPlan) file(name, out string, render bool) error {
 		data = buf.Bytes()
 	}
 	p.files = append(p.files, File{Path: dest, Bytes: data, Executable: info.Mode()&0111 != 0})
+	return nil
+}
+
+// ArtifactProblems checks every declared binding through the export planner.
+// Ordinary exports only plan their selected artifact.
+func (l Loaded) ArtifactProblems(root, secrets string) []diag.Problem {
+	var issues []diag.Problem
+	for _, node := range l.Inv.UsableNodes() {
+		for _, name := range slices.Sorted(maps.Keys(node.Artifacts)) {
+			if _, err := l.ArtifactFiles(root, secrets, node.ID, name); err != nil {
+				issues = append(issues, diag.OutputProblem(node.Path, fmt.Sprintf("artifact %q: %v", name, err)))
+			}
+		}
+	}
+	return issues
+}
+
+// Resolve existing ancestors too, since a configured store may not yet exist.
+func resolvedPath(name string) (string, error) {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return "", err
+	}
+	current := abs
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			suffix, err := filepath.Rel(current, abs)
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(resolved, suffix), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(current) == current {
+			return "", err
+		}
+		current = filepath.Dir(current)
+	}
+}
+
+func checkArtifactBoundary(source, secrets string) error {
+	if secrets == "" {
+		return nil
+	}
+	src, err := resolvedPath(source)
+	if err != nil {
+		return err
+	}
+	store, err := resolvedPath(secrets)
+	if err != nil {
+		return err
+	}
+	src, store = strings.TrimSuffix(filepath.ToSlash(src), "/"), strings.TrimSuffix(filepath.ToSlash(store), "/")
+	if relpath.PathEncloses(src, store) || relpath.PathEncloses(store, src) {
+		return errors.New("artifact source overlaps the secrets directory")
+	}
 	return nil
 }

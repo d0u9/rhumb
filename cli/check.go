@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/target"
@@ -37,7 +38,9 @@ func checkCommand(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settin
 		return err
 	}
 
-	problems := validate.Check(engine.CheckInputWithSecrets(l, global.Secrets))
+	input := engine.CheckInputWithSecrets(l, global.Secrets)
+	input.LoadProblems = slices.Concat(input.LoadProblems, l.ArtifactProblems(global.Root, global.Secrets))
+	problems := validate.Check(input)
 
 	if len(problems) == 0 {
 		fmt.Fprintf(out, "%s, %s, %s: no problem found\n",
