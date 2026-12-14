@@ -14,7 +14,7 @@ func TestArtifactExample(t *testing.T) {
 	dir := t.TempDir()
 	s := Settings{Root: root, Secrets: filepath.Join(dir, "absent")}
 	run := func(flag, dest string) error {
-		return Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}}, s)
+		return Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, s)
 	}
 	dest := filepath.Join(dir, "out")
 	if err := run("to", dest); err != nil {
@@ -64,7 +64,7 @@ func TestArtifactBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		dest := filepath.Join(t.TempDir(), "new")
-		err := Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}}, Settings{Root: root})
+		err := Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root})
 		if err == nil {
 			t.Fatal("accepted", entry)
 		}
@@ -94,7 +94,7 @@ func TestArtifactRejectsStoreOverlap(t *testing.T) {
 	for _, store := range []string{src, filepath.Dir(src), nested, alias, filepath.Join(alias, "new")} {
 		for _, flag := range []string{"to", "zip"} {
 			dest := filepath.Join(t.TempDir(), "result")
-			err := Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}}, Settings{Root: root, Secrets: store})
+			err := Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: store})
 			if err == nil || !strings.Contains(err.Error(), "overlaps") {
 				t.Fatal(store, err)
 			}
@@ -138,9 +138,67 @@ func TestCheckArtifactPlan(t *testing.T) {
 			t.Fatalf("%s: %v %s", tc.want, err, buf.String())
 		}
 		dest := filepath.Join(t.TempDir(), "out")
-		err = Call(nil, io.Discard, []string{"artifact", "export", "node:host-a", "tools"}, Values{"to": {dest}}, s)
+		err = Call(nil, io.Discard, []string{"artifact", "export", "node:host-a", "tools"}, Values{"to": {dest}, "yes": {"true"}}, s)
 		if (err == nil) != (tc.want == "") {
 			t.Fatal(tc.want, err)
 		}
+	}
+}
+
+func TestArtifactOverwrite(t *testing.T) {
+	s := Settings{Root: filepath.Join("..", "examples", "conf")}
+	args := []string{"artifact", "export", "node:laptop", "tools"}
+	for _, flag := range []string{"to", "zip"} {
+		t.Run(flag, func(t *testing.T) {
+			dir := t.TempDir()
+			dest := dir
+			target := filepath.Join(dir, "laptop/tools/order.txt")
+			if flag == "zip" {
+				dest = filepath.Join(dir, "out.zip")
+				target = dest
+			}
+			keep := filepath.Join(dir, "keep")
+			if err := os.WriteFile(keep, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			opts := Values{flag: {dest}, "yes": {"true"}}
+			run := func(input string) {
+				t.Helper()
+				var out strings.Builder
+				if err := Call(strings.NewReader(input), &out, args, opts, s); err != nil {
+					t.Fatal(err, out.String())
+				}
+				if strings.Contains(out.String(), "every credential") {
+					t.Fatal(out.String())
+				}
+			}
+			run("")
+			original, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(name string, want string) {
+				t.Helper()
+				if data, err := os.ReadFile(name); err != nil || string(data) != want {
+					t.Fatal(name, err)
+				}
+			}
+			delete(opts, "yes")
+			if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			run("n\n")
+			check(target, "old")
+			run("y\n")
+			check(target, string(original))
+			if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			opts["yes"] = []string{"true"}
+			opts["overwrite"] = []string{"true"}
+			run("")
+			check(target, string(original))
+			check(keep, "keep")
+		})
 	}
 }

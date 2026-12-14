@@ -1526,7 +1526,12 @@ rhumb --root examples/conf artifact export node:laptop tools --zip ./tools.zip
 ```
 
 Select one exact node and one declared artifact. Both destinations contain
-`laptop/tools/`. Choose one new destination per invocation. The command
+`laptop/tools/`. Choose one destination per invocation. Existing directories
+are reused. As with service export, confirm replacements interactively or
+use `--overwrite --yes` to replace matching files or the ZIP unattended.
+`--yes` alone refuses collisions. Directory export leaves unrelated files
+and previously exported files no longer selected in place. Use a fresh
+directory or ZIP for an exact file set. The command
 checks the generator root and builds the selected files before writing.
 A filesystem failure may leave an incomplete directory. Discard it before
 retrying. The ordinary service selector and service export stay separate.

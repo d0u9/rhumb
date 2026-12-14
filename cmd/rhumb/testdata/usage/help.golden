@@ -3,7 +3,7 @@ usage: rhumb [--root dir] [--secrets dir] <command> [flags] [args]
 commands:
   check                        report every problem in the root and its secrets
   nodes --json [--node ID]     list declared nodes in ID order
-  artifact export node:<id> <name> --to <new-dir> | --zip <new-file>
+  artifact export node:<id> <name> --to <dir> | --zip <file> [--overwrite] [--yes]
   targets                      list every target, grouped by node
   export <selector>...         render targets into --to <dir>, --zip <file>, or --to -
   secret sync [--yes]          generate the secrets the inventory implies

@@ -21,6 +21,10 @@ func ExportFolder(m engine.Renderer, instances []string, destDir string, overwri
 	if err != nil {
 		return err
 	}
+	return publishFolder(files, destDir, overwrite)
+}
+
+func publishFolder(files []engine.File, destDir string, overwrite bool) error {
 	for _, f := range files {
 		if err := writeExport(filepath.Join(destDir, f.Path), f.Bytes, f.Mode(), overwrite); err != nil {
 			return err

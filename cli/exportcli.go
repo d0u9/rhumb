@@ -72,7 +72,14 @@ func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, glob
 		return err
 	}
 
+	return confirmExport(in, out, files, destDir, zipPath, flags, "These are plaintext, with every credential in them.")
+}
+
+func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zipPath string, flags Flags, warning string) error {
 	existing := printExportPlan(out, files, destDir, zipPath)
+	if warning != "" {
+		fmt.Fprintln(out, "\n"+warning)
+	}
 
 	overwrite := flags.Bool("overwrite")
 	if len(existing) > 0 && !overwrite {
@@ -103,18 +110,18 @@ func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, glob
 		}
 	}
 
-	return publishExport(r, out, instances, destDir, zipPath, overwrite)
+	return publishExport(files, out, destDir, zipPath, overwrite)
 }
 
-func publishExport(r engine.Renderer, out io.Writer, instances []string, destDir, zipPath string, overwrite bool) error {
+func publishExport(files []engine.File, out io.Writer, destDir, zipPath string, overwrite bool) error {
 	if zipPath != "" {
-		if err := ExportZip(r, instances, zipPath, overwrite); err != nil {
+		if err := publishZip(files, zipPath, overwrite); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "wrote %s\n", zipPath)
 		return nil
 	}
-	if err := ExportFolder(r, instances, destDir, overwrite); err != nil {
+	if err := publishFolder(files, destDir, overwrite); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "wrote %s\n", filepath.Clean(destDir))
@@ -188,7 +195,6 @@ func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string
 	if zipPath != "" && len(existing) > 0 {
 		fmt.Fprintf(out, "\n%s is already there and would be replaced.\n", zipPath)
 	}
-	fmt.Fprintln(out, "\nThese are plaintext, with every credential in them.")
 	return existing
 }
 

@@ -127,18 +127,12 @@ var Commands = []Command{
 		{Name: "json", Kind: KindBool, Help: "write a nodes array with id, group, relative path, host and platform (required)"},
 		{Name: "node", Help: "return only this node ID in the array"},
 	}},
-	{Name: "artifact", Usage: "  artifact export node:<id> <name> --to <new-dir> | --zip <new-file>", subcommands: []Command{
-		{Name: "export", run: artifactExport, Options: []Option{{Name: "to", Help: "new output directory"}, {Name: "zip", Help: "new ZIP archive"}}},
+	{Name: "artifact", Usage: "  artifact export node:<id> <name> --to <dir> | --zip <file> [--overwrite] [--yes]", subcommands: []Command{
+		{Name: "export", run: artifactExport, Options: exportOptions("write into this directory")},
 	}},
 	{Name: "targets", Usage: "  targets                      list every target, grouped by node", run: targetsCommand},
 	{Name: "export", Usage: "  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -", run: exportCommand,
-		Options: []Option{
-			{Name: "to", Help: "write into this directory, or - for stdout"},
-			{Name: "zip", Help: "write into this .zip"},
-			{Name: "format", Help: "with --to -, yaml writes every file as one document"},
-			{Name: "overwrite", Help: "replace files the destination already holds", Kind: KindBool},
-			{Name: "yes", Help: "write without asking", Kind: KindBool, Alias: "y"},
-		}},
+		Options: exportOptions("write into this directory, or - for stdout", Option{Name: "format", Help: "with --to -, yaml writes every file as one document"})},
 	{Name: "secret", Usage: `  secret sync [--yes]          generate the secrets the inventory implies
   secret mv <old> <new>        move a secret path after a rename`, subcommands: []Command{
 		{Name: "sync", run: secretSync, Options: []Option{{Name: "yes", Help: "generate without asking", Kind: KindBool, Alias: "y"}}},
@@ -369,4 +363,11 @@ func interleaved(fs *flag.FlagSet, args []string, repeatable map[string]bool) ([
 func isBool(f *flag.Flag) bool {
 	b, ok := f.Value.(interface{ IsBoolFlag() bool })
 	return ok && b.IsBoolFlag()
+}
+
+func exportOptions(to string, extra ...Option) []Option {
+	return slices.Concat([]Option{{Name: "to", Help: to}, {Name: "zip", Help: "write into this .zip"}}, extra, []Option{
+		{Name: "overwrite", Help: "replace files the destination already holds", Kind: KindBool},
+		{Name: "yes", Help: "write without asking", Kind: KindBool, Alias: "y"},
+	})
 }
