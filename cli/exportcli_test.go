@@ -235,3 +235,13 @@ func TestExport_StdoutFlagsRefuseTheWrongDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestOverwriteStillConfirmsWithoutYes(t *testing.T) {
+	root, secrets := exportCLIRoot(t)
+	dest := t.TempDir()
+	var out bytes.Buffer
+	err := Call(strings.NewReader("n\n"), &out, []string{"export", "*"}, Values{"to": {dest}, "overwrite": {"true"}}, Settings{Root: root, Secrets: secrets})
+	if err != nil || !strings.Contains(out.String(), "Write them?") || len(filesUnder(t, dest)) != 0 {
+		t.Fatal(err, out.String())
+	}
+}
