@@ -51,3 +51,10 @@ profiles:
     bind: 127.0.0.1
     ports:
       socks: 1080
+
+artifacts:
+  tools:
+    values:
+      enabled:
+        second: {}
+        first: {}

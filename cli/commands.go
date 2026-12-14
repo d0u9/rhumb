@@ -127,6 +127,9 @@ var Commands = []Command{
 		{Name: "json", Kind: KindBool, Help: "write a nodes array with id, group, relative path, host and platform (required)"},
 		{Name: "node", Help: "return only this node ID in the array"},
 	}},
+	{Name: "artifact", Usage: "  artifact export node:<id> <name> --to <new-dir> | --zip <new-file>", subcommands: []Command{
+		{Name: "export", run: artifactExport, Options: []Option{{Name: "to", Help: "new output directory"}, {Name: "zip", Help: "new ZIP archive"}}},
+	}},
 	{Name: "targets", Usage: "  targets                      list every target, grouped by node", run: targetsCommand},
 	{Name: "export", Usage: "  export <selector>...         render targets into --to <dir>, --zip <file>, or --to -", run: exportCommand,
 		Options: []Option{

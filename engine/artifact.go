@@ -1,0 +1,240 @@
+package engine
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"strings"
+	"text/template"
+
+	"github.com/d0u9/rhumb/internal/relpath"
+	"github.com/d0u9/rhumb/inventory"
+	"gopkg.in/yaml.v3"
+)
+
+type artifactEntry struct{ Copy, Template, Tree, Output, Each string }
+type artifactPlan struct {
+	root   *os.Root
+	prefix string
+	files  []File
+	claims relpath.Tree
+	input  struct {
+		Node   string
+		Values map[string]any
+	}
+	order map[string][]string
+}
+
+func component(key string) error {
+	if strings.Contains(key, "/") {
+		return fmt.Errorf("expected a single name: %q", key)
+	}
+	return relpath.CheckPath(key)
+}
+
+// ArtifactFiles builds a complete plan without a Renderer or a secret provider.
+func (l Loaded) ArtifactFiles(root, node, name string) ([]File, error) {
+	if err := component(node); err != nil {
+		return nil, err
+	}
+	if err := component(name); err != nil {
+		return nil, err
+	}
+	n, ok := l.Inv.NodeByID(node)
+	if !ok {
+		return nil, fmt.Errorf("unknown node %q", node)
+	}
+	binding, ok := n.Artifacts[name]
+	if !ok {
+		return nil, fmt.Errorf("node %q has no artifact %q", node, name)
+	}
+	base, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	dir := path.Join("artifacts", name)
+	if _, err = regularPath(base, dir, true); err != nil {
+		return nil, err
+	}
+	src, err := base.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	p := artifactPlan{root: src, prefix: path.Join(node, name), claims: make(relpath.Tree)}
+	p.input.Node = node
+	if err = p.values(binding); err != nil {
+		return nil, err
+	}
+	if _, err = regularPath(src, "artifact.yaml", false); err != nil {
+		return nil, err
+	}
+	data, err := src.ReadFile("artifact.yaml")
+	if err != nil {
+		return nil, err
+	}
+	var manifest struct{ Files []artifactEntry }
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err = dec.Decode(&manifest); err != nil {
+		return nil, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return nil, errors.New("expected one artifact document")
+	}
+	for i, entry := range manifest.Files {
+		if err = p.expand(entry); err != nil {
+			return nil, fmt.Errorf("artifact %s files[%d]: %w", name, i, err)
+		}
+	}
+	if len(p.files) == 0 {
+		return nil, errors.New("empty artifact")
+	}
+	return p.files, nil
+}
+
+func (p *artifactPlan) values(a inventory.Artifact) error {
+	v := a.Values
+	p.order = make(map[string][]string)
+	if v.IsZero() {
+		return nil
+	}
+	if v.Kind != yaml.MappingNode {
+		return errors.New("artifact values must be a mapping")
+	}
+	if err := v.Decode(&p.input.Values); err != nil {
+		return err
+	}
+	for i := 0; i < len(v.Content); i += 2 {
+		key, m := v.Content[i], v.Content[i+1]
+		if key.Tag != "!!str" {
+			return errors.New("expected string value names")
+		}
+		if m.Kind != yaml.MappingNode {
+			continue
+		}
+		var keys []string
+		for j := 0; j < len(m.Content); j += 2 {
+			k := m.Content[j]
+			if k.Tag != "!!str" {
+				return errors.New("expected string mapping keys")
+			}
+			keys = append(keys, k.Value)
+		}
+		p.order[key.Value] = keys
+	}
+	return nil
+}
+
+func (p *artifactPlan) keys(name string) ([]string, error) {
+	keys, ok := p.order[name]
+	if !ok {
+		return nil, fmt.Errorf("each requires a mapping: %q", name)
+	}
+	return keys, nil
+}
+
+func (p *artifactPlan) expand(e artifactEntry) error {
+	if e.Each == "" {
+		return p.add(e)
+	}
+	if e.Copy != "" || e.Template != "" || e.Tree == "" || strings.Count(e.Tree, "{key}") != 1 || e.Output != "" && strings.Count(e.Output, "{key}") != 1 {
+		return errors.New("each requires a tree and one {key} per path")
+	}
+	keys, err := p.keys(e.Each)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := component(key); err != nil {
+			return err
+		}
+		item := e
+		item.Tree = strings.ReplaceAll(e.Tree, "{key}", key)
+		item.Output = strings.ReplaceAll(e.Output, "{key}", key)
+		if err := p.add(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func regularPath(root *os.Root, name string, dir bool) (fs.FileInfo, error) {
+	if err := relpath.CheckPath(name); err != nil {
+		return nil, err
+	}
+	var info fs.FileInfo
+	current := ""
+	for part := range strings.SplitSeq(name, "/") {
+		current = path.Join(current, part)
+		var err error
+		info, err = root.Lstat(current)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("symbolic link: %s", current)
+		}
+	}
+	if dir && !info.IsDir() || !dir && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("unexpected file type: %s", name)
+	}
+	return info, nil
+}
+
+func (p *artifactPlan) add(e artifactEntry) error {
+	source := cmp.Or(e.Copy, e.Template, e.Tree)
+	if source == "" || e.Copy != "" && e.Template != "" || e.Tree != "" && (e.Copy != "" || e.Template != "") {
+		return errors.New("choose one copy, template or tree")
+	}
+	out := cmp.Or(e.Output, source)
+	if err := relpath.CheckPath(out); err != nil {
+		return err
+	}
+	if e.Tree == "" {
+		return p.file(source, out, e.Template != "")
+	}
+	if _, err := regularPath(p.root, source, true); err != nil {
+		return err
+	}
+	return fs.WalkDir(p.root.FS(), source, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		return p.file(name, path.Join(out, strings.TrimPrefix(name, source+"/")), false)
+	})
+}
+
+func (p *artifactPlan) file(name, out string, render bool) error {
+	info, err := regularPath(p.root, name, false)
+	if err != nil {
+		return err
+	}
+	dest := path.Join(p.prefix, out)
+	if err = p.claims.AddFile(dest); err != nil {
+		return err
+	}
+	data, err := p.root.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if render {
+		t, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{"keys": p.keys}).Parse(string(data))
+		if err != nil {
+			return err
+		}
+		var buf bytes.Buffer
+		if err = t.Execute(&buf, p.input); err != nil {
+			return err
+		}
+		data = buf.Bytes()
+	}
+	p.files = append(p.files, File{Path: dest, Bytes: data, Executable: info.Mode()&0111 != 0})
+	return nil
+}

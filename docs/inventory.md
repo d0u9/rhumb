@@ -3259,3 +3259,22 @@ Rules 37 to 41 are explained in [links.md](links.md#validation).
   instance, and its address space can be declared as a network.
   Provisioning the tunnel and drawing the network as a separate topology
   object are outside the model.
+
+## Node artifacts
+
+A node can declare an optional `artifacts` mapping, including on a device
+with no services. Each key selects a manifest under `artifacts/<name>/`.
+The binding accepts an optional `values` mapping. Keep ordered selections
+as explicit YAML mappings in the order needed. Use string keys.
+
+```yaml
+artifacts:
+  tools:
+    values:
+      enabled:
+        second: {}
+        first: {}
+```
+
+See [node artifact export](export.md#node-artifact-export) and the laptop
+in `examples/conf`. These bindings do not create service instances.

@@ -65,6 +65,9 @@ func ExportZip(m engine.Renderer, instances []string, zipPath string, overwrite 
 		return err
 	}
 
+	return publishZip(files, zipPath, overwrite)
+}
+func publishZip(files []engine.File, zipPath string, overwrite bool) error {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, f := range files {

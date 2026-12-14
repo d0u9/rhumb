@@ -504,10 +504,16 @@ func (ps Ports) Numbers() map[string]int {
 }
 
 // Node is one nodes/*.yaml file: a machine or a device.
+// Artifact binds a node to a file manifest. Keep YAML order for each.
+type Artifact struct {
+	Values yaml.Node `yaml:"values,omitempty"`
+}
+
 type Node struct {
-	ID    string `yaml:"id"`
-	Host  string `yaml:"host,omitempty"`
-	Owner string `yaml:"owner"`
+	Artifacts map[string]Artifact `yaml:"artifacts,omitempty"`
+	ID        string              `yaml:"id"`
+	Host      string              `yaml:"host,omitempty"`
+	Owner     string              `yaml:"owner"`
 	// Group is the directory this node's file sits in under nodes/, and is
 	// not written in the file: nodes/dana/phone.yaml is grouped under
 	// "dana", nodes/cloud/sea1.yaml under "cloud". A file

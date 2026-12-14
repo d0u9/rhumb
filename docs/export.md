@@ -1517,3 +1517,38 @@ before rendering. Existing `(node).networks`, edge/dial targets, proxy DNS and
 container publication continue to consume effective addresses. Interface IPs
 are not automatically added to publication or used to replace external ingress
 values. This is not an OS networking or NAT-port configuration operation.
+
+## Node artifact export
+
+```sh
+rhumb --root examples/conf artifact export node:laptop tools --to ./out
+rhumb --root examples/conf artifact export node:laptop tools --zip ./tools.zip
+```
+
+Select one exact node and one declared artifact. Both destinations contain
+`laptop/tools/`. Choose one new destination per invocation. The command
+checks the generator root and builds the selected files before writing.
+A filesystem failure may leave an incomplete directory. Discard it before
+retrying. The ordinary service selector and service export stay separate.
+
+Define `artifacts/tools/artifact.yaml` relative to the generator root.
+
+```yaml
+files:
+  - template: order.tmpl
+    output: order.txt
+  - each: enabled
+    tree: parts/{key}
+```
+
+Each entry names one `copy` file, `template` file or `tree` directory.
+Paths are relative to the artifact directory. Output defaults to the same
+path. Symlinks, special files, escaping paths and output collisions fail.
+Trees copy files literally, including foreign template syntax. Only explicit
+Go templates receive `.Node` (the ID), `.Values` and the `keys` function.
+Use `{{range keys "enabled"}}{{.}}{{end}}` for the same declaration order
+as `each`. Each selects a top-level mapping and replaces one `{key}` in
+the tree and, if specified, its output. Keys must be single path components.
+
+No secrets store is opened. Keep source trees and values free of credentials.
+Files inside selected trees are copied without content filtering.
