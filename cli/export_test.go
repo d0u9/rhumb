@@ -147,3 +147,18 @@ func TestIndentJSON(t *testing.T) {
 		t.Fatalf("indentJSON(invalid) = %q, want it unchanged", got)
 	}
 }
+
+func TestZipPreservesExistingDestination(t *testing.T) {
+	root, secrets := testfixture.BuildExportableRoot(t)
+	r, instances := exportAll(t, root, secrets)
+	dest := filepath.Join(t.TempDir(), "existing.zip")
+	if err := os.WriteFile(dest, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ExportZip(r, instances, dest, false) == nil {
+		t.Fatal("overwrote archive")
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "original" {
+		t.Fatal(err)
+	}
+}
