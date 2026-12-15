@@ -41,8 +41,12 @@ func component(key string) error {
 	return relpath.CheckPath(key)
 }
 
-// ArtifactFiles builds a complete plan without a Renderer or a secret provider.
+// ArtifactFiles renders only dependencies declared by this node binding.
 func (l Loaded) ArtifactFiles(root, secrets, node, name string) ([]File, error) {
+	return l.artifactFiles(root, secrets, node, name, true)
+}
+
+func (l Loaded) artifactFiles(root, secrets, node, name string, render bool) ([]File, error) {
 	if err := component(node); err != nil {
 		return nil, err
 	}
@@ -98,6 +102,11 @@ func (l Loaded) ArtifactFiles(root, secrets, node, name string) ([]File, error) 
 	for i, entry := range manifest.Files {
 		if err = p.expand(entry); err != nil {
 			return nil, fmt.Errorf("artifact %s files[%d]: %w", name, i, err)
+		}
+	}
+	if len(binding.Exports) > 0 {
+		if err := p.includeExports(l, binding.Exports, root, secrets, node, render); err != nil {
+			return nil, err
 		}
 	}
 	if len(p.files) == 0 {
@@ -256,7 +265,7 @@ func (l Loaded) ArtifactProblems(root, secrets string) []diag.Problem {
 	var issues []diag.Problem
 	for _, node := range l.Inv.UsableNodes() {
 		for _, name := range slices.Sorted(maps.Keys(node.Artifacts)) {
-			if _, err := l.ArtifactFiles(root, secrets, node.ID, name); err != nil {
+			if _, err := l.artifactFiles(root, secrets, node.ID, name, false); err != nil {
 				issues = append(issues, diag.OutputProblem(node.Path, fmt.Sprintf("artifact %q: %v", name, err)))
 			}
 		}
@@ -302,6 +311,47 @@ func checkArtifactBoundary(source, secrets string) error {
 	src, store = strings.TrimSuffix(filepath.ToSlash(src), "/"), strings.TrimSuffix(filepath.ToSlash(store), "/")
 	if relpath.PathEncloses(src, store) || relpath.PathEncloses(store, src) {
 		return errors.New("artifact source overlaps the secrets directory")
+	}
+	return nil
+}
+
+// Reserve all output paths and resolve each dependency before reading secrets.
+func (p *artifactPlan) includeExports(l Loaded, refs map[string]inventory.ArtifactExport, root, secrets, node string, render bool) error {
+	outputs := slices.Sorted(maps.Keys(refs))
+	ids := make([]string, len(outputs))
+	for i, out := range outputs {
+		if err := relpath.CheckPath(out); err != nil {
+			return err
+		}
+		outputs[i] = path.Join(p.prefix, out)
+		if err := p.claims.AddFile(outputs[i]); err != nil {
+			return err
+		}
+		if l.Derived == nil {
+			return errors.New("cannot resolve artifact exports without a derived model")
+		}
+		id, err := l.Derived.ArtifactTarget(node, refs[out])
+		if err != nil {
+			return fmt.Errorf("artifact output %q: %w", out, err)
+		}
+		ids[i] = id
+	}
+	if !render {
+		return nil
+	}
+	if secrets == "" {
+		return errors.New("artifact exports require a configured secrets directory")
+	}
+	r := Renderer{Data: l, RootPath: root, Secrets: SecretsAt(secrets)}
+	for i, id := range ids {
+		files, err := r.RenderAll([]string{id})
+		if err != nil {
+			return err
+		}
+		if len(files) != 1 || files[0].Executable {
+			return fmt.Errorf("artifact output %q requires one non-executable export", outputs[i])
+		}
+		p.files = append(p.files, File{Path: outputs[i], Bytes: files[0].Bytes})
 	}
 	return nil
 }

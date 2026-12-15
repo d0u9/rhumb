@@ -33,7 +33,7 @@ func publishFolder(files []engine.File, destDir string, overwrite bool) error {
 	return nil
 }
 
-// writeExport publishes one export file. Overwriting is publish.Replace: the
+// writeExport publishes one export file. Overwriting is publish.ReplaceMode: the
 // same temporary file in the same directory, renamed over the old one, so a
 // reader sees either the old file or the new one and never a partial file.
 func writeExport(path string, data []byte, mode os.FileMode, overwrite bool) error {
@@ -43,7 +43,7 @@ func writeExport(path string, data []byte, mode os.FileMode, overwrite bool) err
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return publish.Replace(path, data, mode)
+	return publish.ReplaceMode(path, data, mode)
 }
 
 // ExistingOf is every path of a rendered export that is already on disk,

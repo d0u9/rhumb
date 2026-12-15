@@ -236,3 +236,25 @@ func (m *Model) addExportEdge(r userRoute, id, owner string, carrier inventory.N
 	})
 	return nil
 }
+
+// ArtifactTarget selects a personal export or one for this exact device.
+// Binding a file never creates access or transfers another device's grant.
+func (m *Model) ArtifactTarget(node string, ref inventory.ArtifactExport) (string, error) {
+	if ref.User == "" || ref.Export == "" {
+		return "", fmt.Errorf("both user and export are required")
+	}
+	var id string
+	for _, e := range m.exportInstances {
+		if e.User != ref.User || e.Export != ref.Export || (e.Node != "" && e.Node != node) {
+			continue
+		}
+		if id != "" {
+			return "", fmt.Errorf("ambiguous export %q for user %q", ref.Export, ref.User)
+		}
+		id = e.ID
+	}
+	if id == "" {
+		return "", fmt.Errorf("no matching export %q for user %q", ref.Export, ref.User)
+	}
+	return id, nil
+}

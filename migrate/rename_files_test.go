@@ -47,6 +47,10 @@ users:
 		"links.yaml":  "links:\n  l1: {from: node-a/app, to: node-a/app:main}\n",
 		"nodes/node-a.yaml": `id: node-a
 host: host-a
+artifacts:
+  tools:
+    exports:
+      token.json: {user: alice, export: notify}
 containers:
   - {name: edge, subnet: 10.0.5.0/24, router: app}
 profiles:
@@ -88,6 +92,8 @@ func TestRenameWritesEveryReferenceKind(t *testing.T) {
 	changes = append(changes, resolve.Rename(inv, resolve.TargetRouteOrSet, map[string]string{"r1": "r2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetProcess, map[string]string{"node-a/proc-1": "node-a/proc-2"})...)
 	changes = append(changes, resolve.Rename(inv, resolve.TargetZone, map[string]string{"dev": "lab"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetUser, map[string]string{"alice": "bob"})...)
+	changes = append(changes, resolve.Rename(inv, resolve.TargetExport, map[string]string{"notify": "message"})...)
 	m := migrationYAML{root: root, files: map[string]*migrationYAMLFile{}}
 	for _, c := range changes {
 		if err := m.applyChange(c, nil); err != nil {

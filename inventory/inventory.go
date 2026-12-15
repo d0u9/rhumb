@@ -506,7 +506,14 @@ func (ps Ports) Numbers() map[string]int {
 // Node is one nodes/*.yaml file: a machine or a device.
 // Artifact binds a node to a file manifest. Keep YAML order for each.
 type Artifact struct {
-	Values yaml.Node `yaml:"values,omitempty"`
+	Exports map[string]ArtifactExport `yaml:"exports,omitempty"`
+	Values  yaml.Node                 `yaml:"values,omitempty"`
+}
+
+// ArtifactExport selects one already granted file by user and export name.
+type ArtifactExport struct {
+	User   string `yaml:"user"`
+	Export string `yaml:"export"`
 }
 
 type Node struct {

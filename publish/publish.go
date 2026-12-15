@@ -75,6 +75,11 @@ func Replace(path string, data []byte, perm fs.FileMode) error {
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()
 	}
+	return ReplaceMode(path, data, perm)
+}
+
+// ReplaceMode atomically publishes with the requested permissions even on overwrite.
+func ReplaceMode(path string, data []byte, perm fs.FileMode) error {
 	dir := filepath.Dir(path)
 	temp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.rhumb-part")
 	if err != nil {

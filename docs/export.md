@@ -1555,7 +1555,27 @@ Use `{{range keys "enabled"}}{{.}}{{end}}` for the same declaration order
 as `each`. Each selects a top-level mapping and replaces one `{key}` in
 the tree and, if specified, its output. Keys must be single path components.
 
-No secrets store is opened. Keep source trees and values free of credentials.
+Keep source trees and values free of credentials. Only an explicit
+`exports` mapping on the node binding reads the secrets store. For example,
+add this mapping alongside `values` under the laptop's `tools` binding:
+
+```yaml
+exports:
+  private/link.txt: {user: guest, export: link}
+```
+
+This places one existing user export at `laptop/tools/private/link.txt`.
+The user and export must identify exactly one personal file or file for
+this node. Other devices' files are excluded. Missing or ambiguous matches,
+unsafe paths and collisions fail. No access is granted. Only name users
+whose credentials this node is trusted to receive. The file is rendered
+by regular export and never passed to artifact templates. Checking the
+binding needs no secret values. Export requires the configured store and
+renders every file before publishing. Both directory and ZIP outputs contain
+plaintext. Export writes data files and archives with mode `0600`, including
+on replacement. Use a fresh output directory when removing a dependency
+because unrelated files remain in an existing directory.
+
 Files inside selected trees are copied without content filtering.
 
 Keep the configured secrets directory disjoint from each artifact source.

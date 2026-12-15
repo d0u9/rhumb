@@ -37,7 +37,7 @@ var fieldTypes = map[string]reflect.Type{}
 
 func init() {
 	for _, t := range []reflect.Type{
-		reflect.TypeFor[Node](), reflect.TypeFor[Program](), reflect.TypeFor[Instance](),
+		reflect.TypeFor[Artifact](), reflect.TypeFor[ArtifactExport](), reflect.TypeFor[Node](), reflect.TypeFor[Program](), reflect.TypeFor[Instance](),
 		reflect.TypeFor[Override](), reflect.TypeFor[Profile](), reflect.TypeFor[User](),
 		reflect.TypeFor[Credential](), reflect.TypeFor[Route](), reflect.TypeFor[Link](),
 		reflect.TypeFor[Host](), reflect.TypeFor[Interface](), reflect.TypeFor[InterfaceAddress](),

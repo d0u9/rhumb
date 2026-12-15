@@ -3264,7 +3264,8 @@ Rules 37 to 41 are explained in [links.md](links.md#validation).
 
 A node can declare an optional `artifacts` mapping, including on a device
 with no services. Each key selects a manifest under `artifacts/<name>/`.
-The binding accepts an optional `values` mapping. Keep ordered selections
+The optional `exports` mapping binds relative output paths to existing
+user exports, as described below. The binding also accepts a `values` mapping. Keep ordered selections
 as explicit YAML mappings in the order needed. Use string keys.
 
 ```yaml

@@ -13,7 +13,7 @@ import (
 // parse bookkeeping, and facts Load computes from references declared in
 // referenceKinds. A field naming another object belongs in referenceKinds.
 var plainData = map[string]bool{
-	"Node.Artifacts": true, "Artifact.Values": true,
+	"Node.Artifacts": true, "Artifact.Values": true, "Artifact.Exports": true,
 	"Account.GID": true, "Account.Group": true, "Account.UID": true,
 	"ContainerNetwork.Gateway": true, "ContainerNetwork.Name": true, "ContainerNetwork.Subnet": true,
 	"Credential.Note": true,

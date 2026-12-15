@@ -2,6 +2,8 @@ package cli
 
 import (
 	"archive/zip"
+	"github.com/d0u9/rhumb/engine"
+	"github.com/d0u9/rhumb/secretstore"
 	"io"
 	"os"
 	"path/filepath"
@@ -200,5 +202,82 @@ func TestArtifactOverwrite(t *testing.T) {
 			check(target, string(original))
 			check(keep, "keep")
 		})
+	}
+}
+
+func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../examples/conf")); err != nil {
+		t.Fatal(err)
+	}
+	node := filepath.Join(root, "nodes/alice/laptop.yaml")
+	data, err := os.ReadFile(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bind := func(file, user, export string) {
+		content := string(data) + "\n    exports:\n      " + file + ": {user: " + user + ", export: " + export + "}\n"
+		if err := os.WriteFile(node, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind("token.txt", "guest", "link")
+	l, err := LoadValid(Settings{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := l.ArtifactProblems(root, ""); len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	dest := t.TempDir()
+	run := func(store string) error {
+		return Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}, "overwrite": {"true"}}, Settings{Root: root, Secrets: store})
+	}
+	if run("") == nil || run(t.TempDir()) == nil {
+		t.Fatal("accepted missing secrets")
+	}
+	if _, err := os.Stat(filepath.Join(dest, "laptop")); !os.IsNotExist(err) {
+		t.Fatal("partial output")
+	}
+	store := t.TempDir()
+	res, err := secretstore.Sync(store, engine.ImpliedSecrets(l.Derived))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.GenerateSecrets(store, res.Missing, l.Resolved, l.Manifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(store); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dest, "laptop/tools/token.txt")
+	if err := os.Chmod(file, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(store); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("unsafe overwrite")
+	}
+	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(store)}
+	ids, err := SelectTargets(&r, "user:guest export:link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := r.RenderAll(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil || len(want) != 1 || len(got) == 0 || string(got) != string(want[0].Bytes) {
+		t.Fatal("different from regular export")
+	}
+	for _, tc := range [][3]string{{"token.txt", "bob", "link"}, {"token.txt", "alice", "link"}, {"token.txt", "guest", "missing"}, {"../escape", "guest", "link"}, {"order.txt", "guest", "link"}} {
+		bind(tc[0], tc[1], tc[2])
+		if run(store) == nil {
+			t.Errorf("accepted %v", tc)
+		}
 	}
 }

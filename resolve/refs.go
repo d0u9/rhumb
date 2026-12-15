@@ -120,6 +120,8 @@ var referenceKinds = []ReferenceKind{
 	{"ProcessDecl.Service", TargetService, eachProcessDeclService, false},
 	{"Profile.Runs", TargetService, eachProfileRuns, false},
 	{"Port.Self", TargetSelf, eachPortSelf, false},
+	{"ArtifactExport.User", TargetUser, artifactField("ArtifactExport.User", func(e *inventory.ArtifactExport) *string { return &e.User }), true},
+	{"ArtifactExport.Export", TargetExport, artifactField("ArtifactExport.Export", func(e *inventory.ArtifactExport) *string { return &e.Export }), true},
 	{"Node.Owner", TargetUser, eachNodeOwner, false},
 	{"Node.Credential", TargetCredential, eachNodeCredential, false},
 	{"Node.Host", TargetHost, eachNodeHost, false},
@@ -593,6 +595,23 @@ func eachNodeField(field inventory.Field, value func(*inventory.Node) *string, s
 					s = scope(n)
 				}
 				visit(scalar(n.Path, path(key), n.Path+": "+key, nodeOwner(n.ID), s, v))
+			}
+		}
+	}
+}
+
+func artifactField(field inventory.Field, value func(*inventory.ArtifactExport) *string) func(*inventory.Root, func(*Ref)) {
+	return func(inv *inventory.Root, visit func(*Ref)) {
+		for _, n := range inv.Nodes {
+			for _, name := range slices.Sorted(maps.Keys(n.Artifacts)) {
+				exports := n.Artifacts[name].Exports
+				for _, out := range slices.Sorted(maps.Keys(exports)) {
+					e := exports[out]
+					at := path(inventory.YAMLKey("Node.Artifacts"), name, inventory.YAMLKey("Artifact.Exports"), out, inventory.YAMLKey(field))
+					ref := scalar(n.Path, at, n.Path+": "+strings.Join(at, "."), nodeOwner(n.ID), "", value(&e))
+					ref.set = func(next string) { entry := exports[out]; *value(&entry) = next; exports[out] = entry }
+					visit(ref)
+				}
 			}
 		}
 	}
