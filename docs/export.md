@@ -617,7 +617,8 @@ replaces any of them. Install writes the bundle's files into
 `.<tool>-next/` in the instance's directory, laid out as the directory is,
 and runs the check in a throwaway container of the image from
 `compose.check.yaml`, which `rhumb deploy build` writes beside `compose.yaml`:
-the same image and pull policy, user and environment, the bundle's mounts and env files read
+the same image and pull policy, user and environment, the bundle's mounts
+and env files read
 from the stage, every other mount and named volume read-only, no network, no
 port, no privilege. When the check fails install stops: nothing is placed,
 removed or restarted, and the stage is deleted. It runs on first install and when install would

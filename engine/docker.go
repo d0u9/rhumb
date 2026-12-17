@@ -100,7 +100,7 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
 	}
-	if err := confgen.CheckDeployKeys("deploy", inst.Deploy); err != nil {
+	if err := confgen.CheckDeploy("deploy", inst.Deploy); err != nil {
 		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 	defaults, err := yaml.Marshal(docker.Defaults)
@@ -162,13 +162,12 @@ func (s composeSettings) applyFields(c *bundle.Container, instance string, node 
 			c.Image = value
 			return nil
 		})},
-		{"pull", text(func(value string) error {
-			c.Pull = cmp.Or(value, confgen.DefaultPull)
-			if !slices.Contains(confgen.PullPolicies, c.Pull) {
-				return s.fail("pull %q is not one of %s", c.Pull, strings.Join(confgen.PullPolicies, ", "))
-			}
+		{"pull", func(key string) error {
+			// CheckDeploy has refused a pull that is not one of the policies.
+			pull, _ := s.values[key].(string)
+			c.Pull = cmp.Or(pull, confgen.DefaultPull)
 			return nil
-		})},
+		}},
 		{"restart", text(func(value string) error { c.Restart = value; return nil })},
 		{"account", text(func(value string) error { return s.composeAccount(c, node, value) })},
 		{"dns", func(key string) error {

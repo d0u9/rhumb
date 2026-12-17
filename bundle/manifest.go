@@ -93,12 +93,11 @@ type Container struct {
 	Command *argv.List `yaml:"command,omitempty" json:"Command,omitempty"`
 	// Dir is the instance's directory on the machine, and the compose
 	// project's: its name is the project's name.
-	Dir      string `yaml:"dir"`
-	Name     string `yaml:"name"`
-	Hostname string `yaml:"hostname"`
-	Image    string `yaml:"image"`
-	// Pull is the image's compose pull_policy.
-	Pull        string            `yaml:"pull,omitempty"`
+	Dir         string            `yaml:"dir"`
+	Name        string            `yaml:"name"`
+	Hostname    string            `yaml:"hostname"`
+	Image       string            `yaml:"image"`
+	Pull        string            `yaml:"pull,omitempty"` // compose pull_policy
 	Restart     string            `yaml:"restart,omitempty"`
 	User        string            `yaml:"user,omitempty"`
 	DNS         []string          `yaml:"dns,omitempty"`

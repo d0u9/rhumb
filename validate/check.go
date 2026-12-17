@@ -53,7 +53,7 @@ func ruleDockerDeployKeys(c *checkContext) {
 	for _, n := range c.inv.Nodes {
 		for inst := range c.g.Programs(n) {
 			if _, ok := c.dockers[inst.Service]; ok && inst.Deploy != nil {
-				if err := confgen.CheckDeployKeys("instance "+strconv.Quote(inst.ID), inst.Deploy); err != nil {
+				if err := confgen.CheckDeploy("instance "+strconv.Quote(inst.ID), inst.Deploy); err != nil {
 					c.add("%s", err)
 				}
 			}

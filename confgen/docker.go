@@ -282,7 +282,7 @@ func (d Docker) check() error {
 			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
 		}
 	}
-	return CheckDeployKeys("defaults", d.Defaults)
+	return CheckDeploy("defaults", d.Defaults)
 }
 
 func (d Docker) checkFilesAndMounts() error {
@@ -350,9 +350,14 @@ func (d Docker) checkCompose() error {
 	return fmt.Errorf("compose: the service writes its own compose file, so %s would be ignored", strings.Join(set, ", "))
 }
 
-// CheckDeployKeys refuses a key of an instance's `deploy`, or a service's
-// docker defaults, that is not in DeployKeys.
-func CheckDeployKeys(where string, m map[string]any) error {
+// CheckDeploy refuses what an instance's `deploy`, or a service's docker
+// defaults, may not hold: a key not in DeployKeys, or a `pull` that is not
+// one of PullPolicies. A pull policy is literal, so it is checked here, before
+// anything renders.
+func CheckDeploy(where string, m map[string]any) error {
+	if err := checkPull(where, m); err != nil {
+		return err
+	}
 	var bad []string
 	for key := range m {
 		if !slices.Contains(DeployKeys, key) {
@@ -364,4 +369,15 @@ func CheckDeployKeys(where string, m map[string]any) error {
 	}
 	slices.Sort(bad)
 	return fmt.Errorf("%s: unknown %s; a container's deploy takes %s", where, strings.Join(bad, ", "), strings.Join(DeployKeys, ", "))
+}
+
+func checkPull(where string, m map[string]any) error {
+	v, ok := m["pull"]
+	if !ok {
+		return nil
+	}
+	if s, isText := v.(string); isText && slices.Contains(PullPolicies, s) {
+		return nil
+	}
+	return fmt.Errorf("%s: pull %v is not one of %s", where, v, strings.Join(PullPolicies, ", "))
 }
