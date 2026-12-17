@@ -80,7 +80,7 @@ or a route with `rhumb migrate` rewrites every field naming it:
 
 | Names | Fields |
 | --- | --- |
-| an instance | route `hops`, link `from` and `to`, an instance's `dials` |
+| an instance | route `hops`, link `from` and `to`, an instance's `dials`, `active_ingress`, `ingress_source` and `backend_for` |
 | a network | `universal`; a host's `reaches`, `endpoints` keys, a name's `endpoint` and an address's `network`; a credential's `reaches` |
 | a route or `@set` | `sets` members; the `access` of a user, a credential and a profile |
 
@@ -108,7 +108,7 @@ data.
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports` |
 | Process keys | `service`, `values`, `deploy`, per entry of a node's `processes` |
-| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `self`, `values`, `deploy`, `dials` |
+| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `self`, `values`, `deploy`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
 | Port keys | `port`, `protocol`, `self`, `published` (a string or a list), when a port is written as a mapping rather than a bare number |
 | User keys | `username`, `devices`, `export`, `credentials`, `access` |
 | Credential keys | `note`, `access`, `reaches` |
@@ -1529,6 +1529,67 @@ are not visible to it, since two nodes may each list a network of one name.
 A resolver answering clients that reach a node through a router on one of its
 bridges — a Tailscale subnet router, say — is the case this exists for: the
 clients need the proxy's address on that bridge, not the node's own.
+
+**Sharing a named ingress.** Write routes and published names once on
+a name-dispatching source. Each additional entrance declares its source.
+The source selects one member (including itself) for physical DNS tables.
+All three references below use qualified instance IDs.
+
+```yaml
+# Node a
+instances:
+  - id: front
+    service: gateway
+    active_ingress: b/other
+    ports: {in: 443}
+  - id: app
+    service: site
+    ports: {web: {port: 8010, published: app.example.com}}
+---
+# Node b
+instances:
+  - id: other
+    service: gateway
+    ingress_source: a/front
+    ports: {in: 443}
+  - id: worker
+    service: site
+    backend_for: a/app
+    ports: {web: 9000}
+---
+# routes.yaml
+routes:
+  site: {hops: [a/front:in, a/app:web]}
+```
+
+Both entrances serve the site. The second dials its own worker on port
+9000. Each node can bind at most one local instance per original backend.
+Entry port keys, numbers and protocols must match. A backend can change
+the number but must retain the port key and protocol. An unlabelled local
+backend inherits the original site's public names for rendering. Omit the
+worker to keep the site without a destination.
+An invalid explicit binding fails derivation. Shared forwarding rules cannot
+ride links. Each entrance supplies its own runtime settings and credentials.
+
+Changing only `active_ingress` to `a/front` selects the source's network
+endpoints for its sites. Re-render the physical DNS tables after a change.
+An explicit route name switches with the entrance. The backend's own
+DNS records stay in place unless an unnamed proxy route serves them.
+A local binding can replace only the last hop immediately after the
+entrance. Binding an intermediate hop would drop the rest of the route
+and fails derivation.
+A published backend cannot belong to competing shared entrances. Changing
+the active member does not switch container DNS, change routes or probe
+running services. An active member needs a network endpoint and cannot bind
+only to loopback.
+
+A member resolves each route scope on its own node. A scoped physical
+network requires an address there. A scoped bridge requires membership.
+Additional local ports retain their own route scopes. Shared entries must
+agree on caller identity handling. A binding must end at a local service
+outside the ingress group. The model rejects per-principal entry ports,
+different authentication requirements and caller credentials that would
+need copying to a second backend. It never copies grants or secrets.
 
 **A proxy's own sites are published on its port.** A reverse proxy also
 answers to names it serves itself — a static site, a landing page — that no

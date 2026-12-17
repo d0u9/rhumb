@@ -413,8 +413,8 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 			Route:     inventory.FlatID(e.Route),
 			Instance:  inventory.LocalName(e.To.Instance),
 			Port:      e.To.Port,
-			Published: m.Data.Derived.RouteNameAt(e.Route, e.To),
-			Aliases:   m.Data.Derived.RouteDispatchAliases(e.Route, e.From, e.To),
+			Published: m.Data.Derived.RouteNameAt(e.Route, e.SiteTo),
+			Aliases:   m.Data.Derived.RouteDispatchAliases(e.Route, e.SiteFrom, e.SiteTo),
 			Address:   e.Address,
 			Number:    e.Port,
 			Entry:     e.From.Port,
@@ -423,10 +423,10 @@ func (m Renderer) downstreamsFor(instance string, fansOut bool) []render.Downstr
 		if from := m.programByID(instance); from != nil {
 			d.EntryNumber = from.Ports[e.From.Port].Number
 		}
-		if to := m.programByID(e.To.Instance); to != nil {
-			port := to.Ports[e.To.Port]
+		if to := m.programByID(e.SiteTo.Instance); to != nil {
+			port := to.Ports[e.SiteTo.Port]
 			d.Title, d.Description = port.Title, port.Description
-			d.Proxy = m.Data.Derived.ProxyOptions(e.To)
+			d.Proxy = m.Data.Derived.ProxyOptions(e.SiteTo)
 		}
 		out = append(out, d)
 	}

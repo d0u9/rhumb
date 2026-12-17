@@ -475,3 +475,6 @@ type LinkEndpoint struct {
 // Member is one instance a process runs, as a template for the process reads
 // it with members. Each field is what the instance's own render would carry.
 type Member = InstanceContext
+
+// Missing reports a shared site with no bound destination.
+func (d Downstream) Missing() bool { return d.Instance == "" }

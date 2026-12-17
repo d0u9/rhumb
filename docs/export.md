@@ -878,6 +878,9 @@ export:link export:json              either way, whoever holds it
 node:laptop profile:singbox          one use of one device
 ```
 
+A shared route also selects every member serving the site and its bound
+backend. Members with no destination still render the unavailable site.
+
 A bare word with no field is an instance name.
 
 `profile:` picks among the files a device with
@@ -1586,3 +1589,17 @@ store, no directory can be identified as the store. Each tree selected by
 `each` must contribute at least one file. `rhumb check` plans all declared
 artifacts without publishing them and reports missing manifests, invalid
 paths, template errors and empty selections within an expanded tree.
+
+### Shared ingress destinations
+
+For a [shared ingress](inventory.md#names-on-a-network), `downstreams` keeps
+the source site's published name, aliases and proxy options. The destination
+instance, address and port describe the local binding. Test `.Missing`
+before rendering a forwarding directive. An unbound site has no destination
+and the template chooses its response.
+
+```gotemplate
+{{ range downstreams }}
+{{ .Published }} {{ if .Missing }}unavailable{{ else }}{{ .Address }}:{{ .Number }}{{ end }}
+{{ end }}
+```

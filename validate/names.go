@@ -28,9 +28,12 @@ func ruleNamedDispatch(c *checkContext) {
 			for _, dispatch := range names {
 				key := [2]string{d.entry, inventory.CanonicalName(dispatch)}
 				for _, previous := range byName[key] {
-					if previous.hop != d.hop && c.model.RouteScopesOverlap(previous.route, d.route) {
+					if previous.hop == d.hop {
+						continue
+					}
+					if entry := c.model.OverlappingIngress(id, previous.route, d.route); entry != "" {
 						c.add("instance %q port %q dispatches %q to different successors in routes %q and %q with overlapping ingress scopes",
-							id, d.entry, dispatch, previous.route, d.route)
+							entry, d.entry, dispatch, previous.route, d.route)
 					}
 				}
 				byName[key] = append(byName[key], d)

@@ -60,6 +60,9 @@ processes:
 instances:
   - id: app
     service: svc
+    active_ingress: node-a/app
+    ingress_source: node-a/app
+    backend_for: node-a/app
     containers: {edge: ""}
     process: proc-1
     ports: {main: 1}

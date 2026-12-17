@@ -475,3 +475,12 @@ func TestRender_RegexMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestMissingDownstream(t *testing.T) {
+	out, err := Render(Input{Target: Target{Service: "proxy", Instance: "front"}, DefaultsKind: confgen.DefaultsDocument,
+		Template:        "{{range downstreams}}{{.Published}} {{if .Missing}}unavailable{{else}}{{.Address}}{{end}}{{end}}",
+		InstanceContext: InstanceContext{Downstreams: []Downstream{{Published: "app.example.com"}}}})
+	if err != nil || string(out) != "app.example.com unavailable" {
+		t.Fatalf("%q: %v", out, err)
+	}
+}

@@ -183,6 +183,7 @@ type LinkMapping struct {
 
 // Model is everything Derive computes.
 type Model struct {
+	ingress         ingressIndex
 	exportInstances []ExportInstance
 	edges           []Edge
 	// Links is links.yaml resolved, in name order.
@@ -308,6 +309,9 @@ func Derive(g *resolve.Graph, manifests map[string]confgen.Manifest) (*Model, er
 		return nil, err
 	}
 	if err := m.deriveRouteEdges(links, terminals); err != nil {
+		return nil, err
+	}
+	if err := m.indexIngress(); err != nil {
 		return nil, err
 	}
 	m.deriveAccess(accessInput{users: users})

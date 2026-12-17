@@ -169,3 +169,14 @@ func RenameContainerNetwork(inv *inventory.Root, g *Graph, indexNode int, from, 
 	}
 	return changes, primary, nil
 }
+
+// LocalScope resolves a shared entry's client scope on the serving node.
+func (g *Graph) LocalScope(scope Scope, node inventory.Node) Scope {
+	if scope.Kind == NodeScope {
+		return g.sourceScope(node.ID, node)
+	}
+	if scope.Kind == ContainerScope {
+		return g.sourceScope(scope.Name, node)
+	}
+	return scope
+}

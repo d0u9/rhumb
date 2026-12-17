@@ -80,11 +80,10 @@ func (m *Model) routeTerminals() map[string][]resolve.Hop {
 func (m *Model) deriveRouteIdentityErrors() {
 	m.routeIdentityErrors = make(map[string]error)
 	for name := range m.g.Inventory().Routes {
-		hops := m.g.Hops(name)
 		if entry, _ := m.g.Entry(name); entry.Instance == "" {
 			continue
 		}
-		last := hops[len(hops)-1].Instance
+		last := m.g.LastHop(name).Instance
 		manifest, ok := m.ManifestOf(last)
 		switch {
 		case !ok || !manifest.PassesIdentity():

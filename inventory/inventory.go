@@ -105,8 +105,11 @@ type Host struct {
 
 // Instance is one service running on a node, and one rendered configuration file.
 type Instance struct {
-	Program `yaml:",inline"`
-	Role    string `yaml:"role"`
+	BackendFor    string `yaml:"backend_for,omitempty"`
+	ActiveIngress string `yaml:"active_ingress,omitempty"`
+	IngressSource string `yaml:"ingress_source,omitempty"`
+	Program       `yaml:",inline"`
+	Role          string `yaml:"role"`
 	// Principal names the user whose credential this instance carries when
 	// it dials its upstream. Empty means the instance carries its own. It
 	// grants no access: validate requires the named user already to hold
@@ -1328,7 +1331,10 @@ func splitOverrides(node *Node) {
 func unpinned(inst Instance) []string {
 	var keys []string
 	for field, set := range map[Field]bool{
-		"Instance.Role": inst.Role != "", "Instance.Principal": inst.Principal != "",
+		"Instance.IngressSource": inst.IngressSource != "",
+		"Instance.ActiveIngress": inst.ActiveIngress != "",
+		"Instance.BackendFor":    inst.BackendFor != "",
+		"Instance.Role":          inst.Role != "", "Instance.Principal": inst.Principal != "",
 		"Program.Upstream": inst.Upstream != nil,
 		"Instance.Process": inst.Process != "", "Program.Dials": len(inst.Dials) > 0,
 		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,

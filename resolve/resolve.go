@@ -89,6 +89,7 @@ type dial struct {
 // graph impossible to derive at all: a reference to nothing, overrides
 // included. They use different lookups and different wording on purpose.
 type Graph struct {
+	ingress                 map[string]Ingress
 	inv                     *inventory.Root
 	instances               map[string]recordEntry[inventory.Instance]
 	overrides               map[string]recordEntry[inventory.Override]
@@ -121,6 +122,7 @@ func Resolve(inv *inventory.Root) *Graph {
 		dials: map[dialKey]dial{},
 	}
 	g.indexInstances()
+	g.resolveIngress()
 	g.origins = make(map[string][]string)
 	var problems []diag.Problem
 	hops := map[string][]string{}
@@ -316,6 +318,15 @@ func (g *Graph) programPorts(id string) (inventory.Ports, bool) {
 // Hops returns the route's checked references in authored order. A malformed
 // element has a zero Hop so its neighbors keep their original positions.
 func (g *Graph) Hops(name string) []Hop { return g.routes[name].hops }
+
+// LastHop is the final destination, independent of credential handling.
+func (g *Graph) LastHop(name string) Hop {
+	hops := g.Hops(name)
+	if len(hops) == 0 {
+		return Hop{}
+	}
+	return hops[len(hops)-1]
+}
 
 // Origin returns the instance that starts a route without listening on a port.
 func (g *Graph) Origin(route string) (string, bool) {

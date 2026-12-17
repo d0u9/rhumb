@@ -18,10 +18,23 @@ func (m *Model) ProxyOptions(hop resolve.Hop) map[string]any {
 	return options
 }
 
-// RouteScopesOverlap reports whether two routes can match the same client.
-func (m *Model) RouteScopesOverlap(first, second string) bool {
-	for _, a := range m.g.RouteSourceScopes(first) {
-		for _, b := range m.g.RouteSourceScopes(second) {
+// OverlappingIngress identifies the entrance where two routes can match
+// the same client. A member's local subnets may differ from the source's.
+func (m *Model) OverlappingIngress(source, first, second string) string {
+	if scopeSetsOverlap(m.g.RouteSourceScopes(first), m.g.RouteSourceScopes(second)) {
+		return source
+	}
+	for _, id := range slices.Sorted(maps.Keys(m.ingress.scopes)) {
+		if m.proxySource(id) == source && scopeSetsOverlap(m.ingress.scopes[id][first], m.ingress.scopes[id][second]) {
+			return id
+		}
+	}
+	return ""
+}
+
+func scopeSetsOverlap(first, second []resolve.Scope) bool {
+	for _, a := range first {
+		for _, b := range second {
 			if scopesOverlap(a, b) {
 				return true
 			}
@@ -62,12 +75,14 @@ func scopePrefixes(scope resolve.Scope) []netip.Prefix {
 // ProxyDownstream is a forwarding rule and the clients it accepts.
 type ProxyDownstream struct {
 	Edge
-	Scopes []resolve.Scope
+	Scopes           []resolve.Scope
+	SiteFrom, SiteTo resolve.Hop
 }
 
 // ProxyDownstreams combines repeated explicit selections of the same
 // site and destination. The first route names the combined rule.
 func (m *Model) ProxyDownstreams(instance string) []ProxyDownstream {
+
 	type selection struct {
 		from, to            resolve.Hop
 		name, address, link string
@@ -75,19 +90,23 @@ func (m *Model) ProxyDownstreams(instance string) []ProxyDownstream {
 	}
 	var rules []ProxyDownstream
 	index := map[selection]int{}
-	for edge := range m.HopEdgesFrom(instance) {
-		scopes := m.g.RouteSourceScopes(edge.Route)
+	for edge := range m.HopEdgesFrom(m.proxySource(instance)) {
+		original := edge
+		if projected, ok := m.ingress.edges[instance][edge.Route]; ok {
+			edge = projected
+		}
+		scopes := m.entryScopes(instance, edge.Route)
 		entry, _ := m.g.Entry(edge.Route)
 		name := m.g.RouteName(edge.Route)
-		if name != "" && edge.From == entry && m.DispatchesByName(instance) {
-			key := selection{edge.From, edge.To, name, edge.Address, edge.Link, edge.Port}
+		if name != "" && original.From == entry && m.DispatchesByName(instance) {
+			key := selection{edge.From, original.To, name, edge.Address, edge.Link, edge.Port}
 			if i, found := index[key]; found {
 				rules[i].Scopes = unionRouteScopes(rules[i].Scopes, scopes)
 				continue
 			}
 			index[key] = len(rules)
 		}
-		rules = append(rules, ProxyDownstream{Edge: edge, Scopes: scopes})
+		rules = append(rules, ProxyDownstream{Edge: edge, Scopes: scopes, SiteFrom: original.From, SiteTo: original.To})
 	}
 	return rules
 }

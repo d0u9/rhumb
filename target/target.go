@@ -130,6 +130,9 @@ func routesContaining(g *resolve.Graph, model *derive.Model, instance string) []
 			}
 		}
 	}
+	for route := range model.SharedRoutes(instance) {
+		seen[route] = true
+	}
 	for l := range model.LinksOf(instance) {
 		for mp := range model.LinkMappingsOn(l.Name) {
 			for _, r := range mp.Routes {

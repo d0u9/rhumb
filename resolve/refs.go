@@ -92,6 +92,9 @@ func (k ReferenceKind) Renamed() bool { return k.rename }
 func ReferenceKinds() []ReferenceKind { return slices.Clone(referenceKinds) }
 
 var referenceKinds = []ReferenceKind{
+	{"Instance.BackendFor", TargetInstance, eachInstanceField("Instance.BackendFor", func(i *inventory.Instance) *string { return &i.BackendFor }, nil), true},
+	{"Instance.ActiveIngress", TargetInstance, eachInstanceField("Instance.ActiveIngress", func(i *inventory.Instance) *string { return &i.ActiveIngress }, nil), true},
+	{"Instance.IngressSource", TargetInstance, eachInstanceField("Instance.IngressSource", func(i *inventory.Instance) *string { return &i.IngressSource }, nil), true},
 	{"Route.Hops", TargetInstance, eachHop, true},
 	{"Route.Scope", TargetRouteScope, eachRouteScope, false},
 	{"Route.Also", TargetRouteScope, eachRouteAlso, true},
@@ -543,7 +546,9 @@ func eachInstanceField(field inventory.Field, value func(*inventory.Instance) *s
 				if scope != nil {
 					s = scope(n)
 				}
-				visit(scalar(inst.Path, append(slices.Clone(at), key), where+key, owner, s, v))
+				r := scalar(inst.Path, append(slices.Clone(at), key), where+key, owner, s, v)
+				r.ownerID = inst.ID
+				visit(r)
 			}
 		})
 	}

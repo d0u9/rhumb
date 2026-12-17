@@ -56,7 +56,7 @@ func processOf(node inventory.Node, name string) Process {
 		for port, p := range inst.Ports {
 			// The name a port is published at stays its member's: the
 			// process holds the number, not a second claim on the name.
-			p.Published, p.Self = "", nil
+			p.Published, p.Self, p.Names = "", nil, nil
 			if _, taken := proc.Ports[port]; !taken {
 				proc.Ports[port] = p
 			}
