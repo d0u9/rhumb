@@ -376,3 +376,24 @@ esac
 		})
 	}
 }
+
+func TestCompose_CheckPullsAsTheContainerDoes(t *testing.T) {
+	m, err := bundle.Read(writeDockerExport(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Container.Pull = "never"
+	m.Container.Check = []string{"example", "check"}
+	for name, render := range map[string]func() ([]byte, error){
+		"compose":       func() ([]byte, error) { return Compose(m) },
+		"check compose": func() ([]byte, error) { return CheckCompose(m, "/srv/docker/app/.stage") },
+	} {
+		out, err := render()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.Contains(string(out), "pull_policy: never") {
+			t.Errorf("%s lacks the pull policy:\n%s", name, out)
+		}
+	}
+}

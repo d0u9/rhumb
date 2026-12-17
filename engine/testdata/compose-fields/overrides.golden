@@ -3,6 +3,7 @@
   "Name": "example-override",
   "Hostname": "override.example.com",
   "Image": "registry.example.com/example:override",
+  "Pull": "never",
   "Restart": "on-failure",
   "User": "1002:1003",
   "DNS": [

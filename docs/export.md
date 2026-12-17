@@ -617,7 +617,7 @@ replaces any of them. Install writes the bundle's files into
 `.<tool>-next/` in the instance's directory, laid out as the directory is,
 and runs the check in a throwaway container of the image from
 `compose.check.yaml`, which `rhumb deploy build` writes beside `compose.yaml`:
-the same image, user and environment, the bundle's mounts and env files read
+the same image and pull policy, user and environment, the bundle's mounts and env files read
 from the stage, every other mount and named volume read-only, no network, no
 port, no privilege. When the check fails install stops: nothing is placed,
 removed or restarted, and the stage is deleted. It runs on first install and when install would
@@ -1107,7 +1107,7 @@ configure the program, and reach it through its rendered files.
 
 For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
-container `name` and `hostname`, `image`, `restart`, `user`, `dns`,
+container `name` and `hostname`, `image`, `pull`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
 `create` and any `owner` for the ones inside `dir` that installing makes), named `volumes`,
 `privileges`, `reload`, `restart_on` and `setup`, with no expression

@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"flag"
+	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -30,12 +31,12 @@ func TestComposeFieldsGolden(t *testing.T) {
 		{"fallbacks", nil},
 		{"defaults", map[string]any{
 			"dir": "/srv/example-default", "container_name": "example-default", "hostname": "default.example.com",
-			"image": "registry.example.com/example:default", "restart": "always", "account": "example-default",
+			"image": "registry.example.com/example:default", "pull": "missing", "restart": "always", "account": "example-default",
 			"dns": []any{"192.0.2.53"}, "volumes": []any{map[string]any{"source": "/srv/example-default/data", "target": "/data"}},
 		}},
 		{"overrides", map[string]any{
 			"dir": "/srv/example-override", "container_name": "example-override", "hostname": "override.example.com",
-			"image": "registry.example.com/example:override", "restart": "on-failure", "account": "example-override",
+			"image": "registry.example.com/example:override", "pull": "never", "restart": "on-failure", "account": "example-override",
 			"dns": []any{"198.51.100.53"}, "volumes": []any{map[string]any{"source": "/srv/example-override/data", "target": "/data"}},
 		}},
 	} {
@@ -60,4 +61,18 @@ func TestComposeFieldsGolden(t *testing.T) {
 		expected[tc.name+".golden"] = append(data, '\n')
 	}
 	golden.CheckDir(t, "testdata/compose-fields", expected, *updateComposeFields)
+}
+
+func TestComposeFields_RefusesAnUnknownPull(t *testing.T) {
+	r, _ := identityRenderer(t, "../derive/testdata/caller-identity")
+	const id = "host-b/gate-01"
+	inst := *r.programByID(id)
+	node, _ := r.Data.Resolved.Node("host-b", 0)
+	inst.Deploy = map[string]any{"pull": "sometimes"}
+	docker := confgen.Docker{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
+	var manifest bundle.Manifest
+	err := r.containerFor(id, inst, node, docker, &manifest)
+	if err == nil || !strings.Contains(err.Error(), `pull "sometimes"`) {
+		t.Fatalf("got %v", err)
+	}
 }

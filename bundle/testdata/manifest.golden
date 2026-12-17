@@ -43,6 +43,7 @@ container:
   name: example-01
   hostname: host-a
   image: example:1
+  pull: never
   restart: unless-stopped
   user: 1001:1002
   dns:

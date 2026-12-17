@@ -1292,7 +1292,9 @@ made of. They go in `deploy`:
 
 For a service holding a [`docker.yaml`](export.md#how-a-container-is-started-dockeryaml),
 `deploy` is a fixed set of keys, because the deployment tool reads every one of
-them: `image`, `restart`, `dir` (the instance's directory on the machine, and
+them: `image`, `pull` (the image's compose `pull_policy`: `always`, the
+default, so each install runs what the tag names now; `missing`; or `never`),
+`restart`, `dir` (the instance's directory on the machine, and
 its compose project's name; `/srv/docker/<service>` by default),
 `container_name`, `hostname`, `account` (a name in the node's `accounts`, the
 container runs as its uid), `dns`, and `volumes`. A volume is
@@ -3210,7 +3212,7 @@ deploy build` reads an export, not the root, and checks only that.
     `build` or `install` when specified.
 
 45. A service with `docker.yaml` accepts these instance `deploy` keys:
-    `image`, `restart`, `dir`, `container_name`, `hostname`, `account`,
+    `image`, `pull`, `restart`, `dir`, `container_name`, `hostname`, `account`,
     `dns`, and `volumes`.
 46. A service declares at least one file to render.
 47. `naming.yaml`'s domain is a DNS name, and its zones and interface keys

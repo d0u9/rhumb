@@ -162,6 +162,13 @@ func (s composeSettings) applyFields(c *bundle.Container, instance string, node 
 			c.Image = value
 			return nil
 		})},
+		{"pull", text(func(value string) error {
+			c.Pull = cmp.Or(value, confgen.DefaultPull)
+			if !slices.Contains(confgen.PullPolicies, c.Pull) {
+				return s.fail("pull %q is not one of %s", c.Pull, strings.Join(confgen.PullPolicies, ", "))
+			}
+			return nil
+		})},
 		{"restart", text(func(value string) error { c.Restart = value; return nil })},
 		{"account", text(func(value string) error { return s.composeAccount(c, node, value) })},
 		{"dns", func(key string) error {

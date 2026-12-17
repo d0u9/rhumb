@@ -33,7 +33,14 @@ const (
 // that holds a DockerFilename, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read.
-var DeployKeys = []string{"image", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
+var DeployKeys = []string{"image", "pull", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
+
+// PullPolicies are the values `pull` takes: compose's pull_policy for the
+// container's image. DefaultPull is the one an instance gets without it,
+// so each install runs the image its tag names now.
+var PullPolicies = []string{"always", "missing", "never"}
+
+const DefaultPull = "always"
 
 // Privileges are the compose service keys a service may grant its
 // container beyond what every container gets.

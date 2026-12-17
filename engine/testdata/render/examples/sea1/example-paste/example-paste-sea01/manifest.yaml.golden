@@ -19,6 +19,7 @@ container:
   name: example-paste-sea01
   hostname: example-paste-sea01
   image: danielszabo99/example-paste:2.0.4
+  pull: always
   restart: unless-stopped
   env_files:
     - server.env

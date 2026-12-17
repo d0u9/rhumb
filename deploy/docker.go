@@ -181,6 +181,9 @@ func composeService(c *bundle.Container) map[string]any {
 		}
 		svc["command"] = args
 	}
+	if c.Pull != "" {
+		svc["pull_policy"] = c.Pull
+	}
 	if c.Restart != "" {
 		svc["restart"] = c.Restart
 	}

@@ -22,7 +22,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Accounts: map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
 		Deploy:   map[string]any{"image": "example:1"},
 		Container: &Container{
-			Dir: "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
+			Dir: "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Pull: "never", Restart: "unless-stopped", User: "1001:1002",
 			DNS: []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
 			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, Mode: "0700", Owner: "1001:1002"}},
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
