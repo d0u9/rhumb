@@ -23,7 +23,7 @@ func TestArtifactExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, want := range map[string]string{"order.txt": "second\nfirst\n", "parts/first/input.txt": "{{ literal }}\n"} {
-		data, err := os.ReadFile(filepath.Join(dest, "laptop", "tools", file))
+		data, err := os.ReadFile(filepath.Join(dest, file))
 		if err != nil || string(data) != want {
 			t.Fatalf("%q: %v", data, err)
 		}
@@ -154,7 +154,7 @@ func TestArtifactOverwrite(t *testing.T) {
 		t.Run(flag, func(t *testing.T) {
 			dir := t.TempDir()
 			dest := dir
-			target := filepath.Join(dir, "laptop/tools/order.txt")
+			target := filepath.Join(dir, "order.txt")
 			if flag == "zip" {
 				dest = filepath.Join(dir, "out.zip")
 				target = dest
@@ -250,7 +250,7 @@ func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
 	if err := run(store); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(dest, "laptop/tools/token.txt")
+	file := filepath.Join(dest, "token.txt")
 	if err := os.Chmod(file, 0644); err != nil {
 		t.Fatal(err)
 	}

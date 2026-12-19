@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -98,7 +99,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		}
 		if manifest != nil {
 			files = append(files, File{
-				Path:  filepath.Join(t.Node, kind, inventory.LocalName(instance), bundle.ManifestFile),
+				Path:  ManifestPath(t.Node, kind, instance),
 				Bytes: manifest,
 			})
 		}
@@ -119,4 +120,30 @@ func IndentJSON(data []byte) []byte {
 	}
 	buf.WriteByte('\n')
 	return buf.Bytes()
+}
+
+// BundleDestinations maps rendered node/service/instance directories to
+// CLI publication paths in source order. An empty path means the target itself.
+func BundleDestinations(sources []string) []string {
+	dirs := make([]string, len(sources))
+	if len(sources) < 2 {
+		return dirs
+	}
+	node, _, _ := strings.Cut(filepath.ToSlash(sources[0]), "/")
+	multipleNodes := slices.ContainsFunc(sources, func(source string) bool {
+		return !strings.HasPrefix(filepath.ToSlash(source), node+"/")
+	})
+	for i, source := range sources {
+		dirs[i] = filepath.Base(source)
+		if multipleNodes {
+			owner, _, _ := strings.Cut(filepath.ToSlash(source), "/")
+			dirs[i] = filepath.Join(owner, dirs[i])
+		}
+	}
+	return dirs
+}
+
+// ManifestPath returns the manifest location within a deployment export.
+func ManifestPath(node, service, instance string) string {
+	return filepath.Join(node, service, inventory.LocalName(instance), bundle.ManifestFile)
 }

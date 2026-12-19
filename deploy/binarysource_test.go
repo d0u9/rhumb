@@ -23,11 +23,11 @@ func TestBinarySourceForEachSource(t *testing.T) {
 			want: "example 1.0 release, downloaded on the machine", ctlSource: "install-time release"},
 		{name: "go", binary: "{name: example, go: {package: example.test/tool, version: v1.0.0}}", download: DownloadBuild,
 			want: "example.test/tool@v1.0.0 built into the bundle", ctlSource: "go", carries: true},
-		{name: "apt", binary: "{name: example, apt: example-pkg}", download: DownloadInstall,
-			want: "apt package example-pkg", ctlSource: "apt"},
+		{name: "package", binary: "{name: example, package: app}", download: DownloadInstall,
+			want: "system package app", ctlSource: "package"},
 		{name: "path", binary: "{name: example, path: /opt/example/bin/example}", download: DownloadInstall,
 			want: "/opt/example/bin/example on the machine", ctlSource: "path"},
-		{name: "local", binary: "{name: example, apt: example-pkg}", download: DownloadInstall, local: "/tmp/example",
+		{name: "local", binary: "{name: example, package: app}", download: DownloadInstall, local: "/tmp/example",
 			want: "local /tmp/example", ctlSource: "release", carries: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -43,7 +43,7 @@ func TestBinarySourceForEachSource(t *testing.T) {
 			if s.describe(svc) != c.want || s.name() != c.ctlSource {
 				t.Errorf("describe = %q, name = %q", s.describe(svc), s.name())
 			}
-			if carries := strings.HasPrefix(s.target(svc), `"$DIR/bin/"`); carries != c.carries && c.ctlSource != "install-time release" {
+			if carries := strings.HasPrefix(s.target(svc), `"$ROOT/bin/"`); carries != c.carries && c.ctlSource != "install-time release" {
 				t.Errorf("target = %s", s.target(svc))
 			}
 			if s.installsOnMachine() != (c.ctlSource == "install-time release") {

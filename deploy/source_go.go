@@ -136,3 +136,11 @@ func gzipBinary(from, to string) error {
 	}
 	return fileErr
 }
+
+func (goSource) tool(b Binary, platform string, opt Options, work string, _ *releaseResolver) (string, error) {
+	return goBuild(b.Sources, platform, opt, work)
+}
+
+func (goSource) pinned(b Binary) bool {
+	return b.Go.Version != "latest" && strings.HasPrefix(b.Go.Version, "v")
+}

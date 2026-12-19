@@ -17,6 +17,10 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 )
 
+// containerLayer is what manages a container's instance: the entries of its
+// bundle, and of the instance's directory once installed. ctl comes first.
+var containerLayer = []string{IdentityFile, bundle.ManifestFile, "compose.yaml", "compose.check.yaml", "files"}
+
 type containerRuntime struct{}
 
 func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
@@ -25,7 +29,7 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
 		return err
 	}
-	staged.managed = []string{"files", bundle.ManifestFile, "compose.yaml", "compose.check.yaml", "ctl"}
+	staged.managed = slices.Clone(containerLayer)
 	return buildDocker(m, src, staged.payload, prefix, tool)
 }
 
@@ -283,6 +287,9 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 		if strings.HasPrefix(f.Path, "."+tool+"-") {
 			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
 		}
+		if first, _, _ := strings.Cut(f.Place, "/"); first != "" && slices.ContainsFunc(containerLayer, func(name string) bool { return strings.EqualFold(name, first) }) {
+			return fmt.Errorf("%s/%s: output %s: %s is the bundle's own in the instance's directory", m.Node, m.Instance, f.Path, first)
+		}
 	}
 	if err := os.Mkdir(filepath.Join(dst, "files"), 0700); err != nil {
 		return err
@@ -295,7 +302,7 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dst, "compose.yaml"), compose, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dst, "compose.yaml"), compose, 0o600); err != nil {
 		return err
 	}
 	if m.Container != nil && len(m.Container.Check) > 0 {
@@ -303,7 +310,7 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dst, "compose.check.yaml"), check, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dst, "compose.check.yaml"), check, 0o600); err != nil {
 			return err
 		}
 	}
@@ -314,7 +321,7 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote}).Parse(ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	type place struct{ From, To, Mode string }
@@ -342,18 +349,12 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 		}
 	}
 	slices.SortFunc(creates, func(a, b create) int { return cmp.Compare(a.Dir, b.Dir) })
-	// A read-only directory of the instance's own holds the bundle's
-	// files and nothing else; a writable one is the program's too.
-	var prunes, kept []string
-	for _, mt := range m.Container.Mounts {
-		if mt.Create && mt.ReadOnly {
-			prunes = append(prunes, mt.Source)
-		}
-	}
-	slices.Sort(prunes)
+	var kept, record []string
 	for _, p := range places {
 		kept = append(kept, shQuote(p.To))
+		record = append(record, shQuote(strings.TrimPrefix(p.To, m.Container.Dir+"/")))
 	}
+	rawRuntime := slices.ContainsFunc(m.Files, func(f bundle.File) bool { return strings.HasPrefix(f.Path, bundle.RuntimeDir+"/") })
 	type owner struct{ Source, Rel, Owner, Line string }
 	var owners []owner
 	for _, mt := range m.Container.Mounts {
@@ -382,12 +383,11 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
 		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
 		"PreservedDirs": strings.Join(preservedDirs, "|"),
-		"Tool":          tool, "Writer": toolWriter(tool),
+		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
-		"Prunes": prunes, "Kept": keptPattern(kept), "KeptList": strings.Join(kept, " "),
-		"Reload":     strings.Join(quoteAll(m.Container.Reload), " "),
-		"CheckLine":  strings.Join(m.Container.Check, " "),
-		"VolumeKeys": volumeKeys(m.Container),
+		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
+		"Reload":    strings.Join(quoteAll(m.Container.Reload), " "),
+		"CheckLine": strings.Join(m.Container.Check, " "),
 	})
 	return out.Bytes(), err
 }
@@ -399,12 +399,6 @@ func keptPattern(kept []string) string {
 		return "''"
 	}
 	return strings.Join(kept, "|")
-}
-
-// volumeKeys is the case pattern of the container's named volumes, or ""
-// when it has none.
-func volumeKeys(c *bundle.Container) string {
-	return strings.Join(quoteAll(slices.Sorted(maps.Keys(c.Volumes))), "|")
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

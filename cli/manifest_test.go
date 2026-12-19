@@ -212,7 +212,7 @@ func TestManifest_ExampleContent(t *testing.T) {
 		"service: microbin\n",
 		"runtime: docker\n",
 		"  - path: server.env\n",
-		"    place: server.env\n",
+		"    place: mnt/server.env\n",
 		"      - 127.0.0.1\n",
 		"    transport: tcp\n",
 		"  image: danielszabo99/microbin:2.0.4\n",

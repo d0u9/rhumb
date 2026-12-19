@@ -56,6 +56,8 @@ type Docker struct {
 	// Files says where each rendered file goes, by output name. A file not
 	// named here is still installed, into the instance's directory.
 	Files map[string]DockerFile `yaml:"files"`
+	// Runtime lists logical output directories carried inside the runtime tree.
+	Runtime []string `yaml:"runtime"`
 	// Mounts are directories of the instance's directory mounted into the
 	// container, by their path there, which is their path among the
 	// service's outputs: a mount holds every output below it.
@@ -217,7 +219,20 @@ func (d Docker) MountOf(output string) string {
 	return ""
 }
 
+// RuntimeOutput reports whether a declared runtime directory contains output.
+func (d Docker) RuntimeOutput(output string) bool {
+	for _, root := range d.Runtime {
+		if strings.HasPrefix(output, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (d Docker) check() error {
+	if err := d.checkRuntime(); err != nil {
+		return err
+	}
 	if len(d.Reload) > 0 && len(d.RestartOn) > 0 {
 		return errors.New("reload and restart_on exclude each other: a program either rereads its configuration on reload or is restarted")
 	}
@@ -267,7 +282,45 @@ func (d Docker) check() error {
 			return fmt.Errorf("setup: %s is in mounts.%s; it runs from the instance's directory", d.Setup, m)
 		}
 	}
+	if err := d.checkState(); err != nil {
+		return err
+	}
+	for key := range d.Privileges {
+		if !slices.Contains(Privileges, key) {
+			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
+		}
+	}
+	return CheckDeploy("defaults", d.Defaults)
+}
+
+// checkRuntime checks the output directories placed in the runtime tree.
+func (d Docker) checkRuntime() error {
+	for _, root := range d.Runtime {
+		if err := CheckOutput(root); err != nil {
+			return err
+		}
+	}
+	for _, script := range []string{d.Setup, d.Teardown, d.Compose} {
+		if d.RuntimeOutput(script) {
+			return fmt.Errorf("runtime: management file %q belongs at instance root", script)
+		}
+	}
+	for name, file := range d.Files {
+		if d.RuntimeOutput(name) && file.Host != "" {
+			return fmt.Errorf("runtime: external file %q", name)
+		}
+	}
+	return nil
+}
+
+func (d Docker) checkState() error {
 	for name, s := range d.State {
+		if err := CheckOutput(name); err != nil {
+			return fmt.Errorf("state.%s: %w", name, err)
+		}
+		if strings.Contains(name, "/") {
+			return fmt.Errorf("state.%s: expected a single name", name)
+		}
 		if s.Target == "" {
 			return fmt.Errorf("state.%s: target is required", name)
 		}
@@ -277,12 +330,7 @@ func (d Docker) check() error {
 			}
 		}
 	}
-	for key := range d.Privileges {
-		if !slices.Contains(Privileges, key) {
-			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
-		}
-	}
-	return CheckDeploy("defaults", d.Defaults)
+	return nil
 }
 
 func (d Docker) checkFilesAndMounts() error {

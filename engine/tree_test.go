@@ -103,10 +103,10 @@ func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
 		placed[f.Path] = f.Place + " " + f.Mode
 	}
 	for path, want := range map[string]string{
-		"conf/app.json": "conf/app.json 0644",
-		"conf/logo.png": "conf/logo.png 0644",
-		"tools/run.sh":  "tools/run.sh 0700",
-		"tools/helper":  "tools/helper 0700",
+		"conf/app.json": "mnt/conf/app.json 0644",
+		"conf/logo.png": "mnt/conf/logo.png 0644",
+		"tools/run.sh":  "mnt/tools/run.sh 0700",
+		"tools/helper":  "mnt/tools/helper 0700",
 		"input.json":    "input.json 0600",
 	} {
 		if placed[path] != want {
@@ -120,7 +120,7 @@ func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
 			t.Errorf("mount %s owner %q", mt.Target, mt.Owner)
 		}
 	}
-	if mounts["/etc/app"] != "/srv/docker/app/conf" || mounts["/opt/tools"] != "/srv/docker/app/tools" {
+	if mounts["/etc/app"] != "/srv/docker/app/mnt/conf" || mounts["/opt/tools"] != "/srv/docker/app/mnt/tools" {
 		t.Errorf("mounts = %v", mounts)
 	}
 }
@@ -164,6 +164,110 @@ func TestRenderAll_CarriesDockerCommand(t *testing.T) {
 		}
 		if m.Container.Command == nil || !slices.Equal([]string(*m.Container.Command), tc.want) {
 			t.Fatalf("command %s did not round-trip: %v", tc.yaml, m.Container.Command)
+		}
+	}
+}
+
+func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
+	root := treeRoot(t, "defaults: {image: example:1}\n").RootPath
+	p := filepath.Join(root, "services/app/bundle", bundle.RuntimeDir, "x.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Renderer{Data: l, RootPath: root}.RenderAll([]string{"srv/app-01"})
+	if err == nil || !strings.Contains(err.Error(), "is where install puts what the container sees") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestBundleDestinations(t *testing.T) {
+	for _, tc := range []struct {
+		sources, want []string
+	}{
+		{[]string{"node-1/app/a"}, []string{""}},
+		{[]string{"node-1/app/a", "node-1/other/b"}, []string{"a", "b"}},
+		{[]string{"node-1/app/a", "node-10/app/a"}, []string{"node-1/a", "node-10/a"}},
+	} {
+		if got := BundleDestinations(tc.sources); !slices.Equal(got, tc.want) {
+			t.Errorf("BundleDestinations(%v) = %q, want %q", tc.sources, got, tc.want)
+		}
+	}
+}
+
+func TestDockerEnvironmentFileMovesWithRuntime(t *testing.T) {
+	r := treeRoot(t, strings.Replace(treeDocker, `input.json: {mode: "0600"}`, `input.json: {env_file: true}`, 1))
+	files, err := r.RenderAll([]string{"srv/app-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if filepath.Base(file.Path) != bundle.ManifestFile {
+			continue
+		}
+		m, err := bundle.Parse(file.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(m.Container.EnvFiles, []string{"mnt/input.json"}) {
+			t.Fatalf("env_files: %v", m.Container.EnvFiles)
+		}
+		for _, f := range m.Files {
+			if f.Path == "input.json" && f.Place == "mnt/input.json" && f.Mode == "0600" {
+				return
+			}
+		}
+	}
+	t.Fatal("missing runtime environment file")
+}
+
+func TestDeclaredRuntimeOutputs(t *testing.T) {
+	for _, tc := range []string{
+		"runtime: [conf]\nfiles: {conf/raw.json: {mode: \"0600\"}}\ndefaults: {image: example:1}\n",
+		"runtime: [conf]\ncompose: input.json\nfiles: {conf/raw.json: {mode: \"0600\"}}\n",
+	} {
+		r := treeRoot(t, tc)
+		files, err := r.RenderAll([]string{"srv/app-01"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if filepath.Base(file.Path) != bundle.ManifestFile {
+				continue
+			}
+			m, err := bundle.Parse(file.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range m.Files {
+				switch f.Path {
+				case "conf/raw.json":
+					if f.Place != "mnt/conf/raw.json" || f.Mode != "0600" {
+						t.Fatal(f)
+					}
+				case "tools/run.sh":
+					if f.Place != "tools/run.sh" {
+						t.Fatal(f)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestRuntimeDirectoryMustHoldAnOutput(t *testing.T) {
+	for root, want := range map[string]string{"cnof": "renders no file below cnof/", "MNT/conf": "without mnt/"} {
+		for _, service := range []string{"defaults: {image: example:1}\n", "compose: input.json\n"} {
+			r := treeRoot(t, "runtime: ["+root+"]\n"+service)
+			if _, err := r.RenderAll([]string{"srv/app-01"}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v", root, err)
+			}
 		}
 	}
 }

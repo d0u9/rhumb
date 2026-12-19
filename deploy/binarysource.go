@@ -13,6 +13,9 @@ import (
 type binarySource interface {
 	// name is what ctl says the program comes from.
 	name() string
+	// externalExecutable identifies a program that must already exist.
+	externalExecutable(Service) string
+	usesPackage() bool
 	// forDownload is the source as --download selects it: a release is
 	// fetched now or on the machine; a built source needs build.
 	forDownload(mode string) (binarySource, error)
@@ -40,7 +43,7 @@ type binarySource interface {
 var binarySources = map[string]binarySource{
 	SourceRelease: releaseNow{},
 	SourceGo:      goSource{},
-	SourceApt:     aptSource{},
+	SourcePackage: packageSource{},
 	SourcePath:    pathSource{},
 }
 
@@ -68,10 +71,13 @@ func binarySourceFor(m bundle.Manifest, svc Service, opt Options, platform strin
 // program is in the bundle's bin/, and ctl has nothing to fetch.
 type carried struct{}
 
+func (carried) externalExecutable(Service) string { return "" }
+func (carried) usesPackage() bool                 { return false }
+
 func (carried) check(Service, string, Options) error { return nil }
 func (carried) checkBundle(string, Service) error    { return nil }
-func (carried) binDir(Service) string                { return `"$DIR/bin"` }
-func (carried) target(svc Service) string            { return `"$DIR/bin/"` + shQuote(svc.Binary.Name) }
+func (carried) binDir(Service) string                { return `"$ROOT/bin"` }
+func (carried) target(svc Service) string            { return `"$ROOT/bin/"` + shQuote(svc.Binary.Name) }
 func (carried) install(Service, string) string       { return ":" }
 func (carried) installsOnMachine() bool              { return false }
 

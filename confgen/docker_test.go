@@ -51,11 +51,16 @@ func TestLoadDocker_OwnCompose(t *testing.T) {
 
 func TestLoadDocker_Refuses(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, want string }{
+		{"runtime traversal", "runtime: [../outside]", "leaves the instance"},
+		{"runtime setup", "runtime: [etc]\nsetup: etc/setup.sh", "management file"},
+		{"runtime external", "runtime: [etc]\nfiles: {etc/a: {host: /etc}}", "external file"},
 		{"a transport", `ports: {web: http}`, "not tcp, udp or both"},
 		{"a file of a mount placed elsewhere", "mounts: {conf: {target: /c}}\nfiles: {conf/a: {env_file: true}}", "in mount conf, and placed elsewhere"},
 		{"a mount of the whole directory", "mounts: {.: {target: /c}}", "directory itself"},
 		{"a mount inside a mount", "mounts: {conf: {target: /c}, conf/sub: {target: /d}}", "inside mounts.conf"},
 		{"a mount that leaves the directory", "mounts: {../x: {target: /c}}", "leaves the instance's directory"},
+		{"nested state", "state: {mnt/data: /data}", "expected a single name"},
+		{"escaping state", "state: {..: /data}", "leaves the instance"},
 		{"a mount inside state", "state: {data: /data}\nmounts: {data/conf: {target: /c}}", "mounts.data/conf is inside it"},
 		{"a mount listing files", "mounts: {conf: {target: /c, files: [a]}}", "write each output as <mount>/<file>"},
 		{"two places for one file", `files: {a: {env_file: true, target: /a}}`, "exclude each other"},

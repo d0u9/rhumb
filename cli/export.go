@@ -3,6 +3,8 @@ package cli
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +12,29 @@ import (
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/publish"
 )
+
+// FileTarget addresses children of a directory, or the target itself for an empty name.
+type FileTarget interface {
+	Existing(files []engine.File) ([]string, error)
+	WriteFiles(ctx context.Context, files []engine.File, overwrite bool) error
+}
+
+type LocalTarget string
+
+func (d LocalTarget) path(name string) string {
+	if name == "" {
+		return string(d)
+	}
+	return filepath.Join(string(d), name)
+}
+
+func (d LocalTarget) Exists(name string) (bool, error) {
+	_, err := os.Lstat(d.path(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // ExportFolder renders every checked instance and publishes each as its own
 // file under destDir, each through publish.Create — checked, synced and
@@ -21,22 +46,26 @@ func ExportFolder(m engine.Renderer, instances []string, destDir string, overwri
 	if err != nil {
 		return err
 	}
-	return publishFolder(files, destDir, overwrite)
+	return LocalTarget(destDir).WriteFiles(context.Background(), files, overwrite)
 }
 
-func publishFolder(files []engine.File, destDir string, overwrite bool) error {
+func (d LocalTarget) WriteFiles(ctx context.Context, files []engine.File, overwrite bool) error {
 	for _, f := range files {
-		if err := writeExport(filepath.Join(destDir, f.Path), f.Bytes, f.Mode(), overwrite); err != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.Write(f.Path, f.Bytes, f.Mode(), overwrite); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeExport publishes one export file. Overwriting is publish.ReplaceMode: the
+// Write publishes one export file. Overwriting is publish.ReplaceMode: the
 // same temporary file in the same directory, renamed over the old one, so a
 // reader sees either the old file or the new one and never a partial file.
-func writeExport(path string, data []byte, mode os.FileMode, overwrite bool) error {
+func (d LocalTarget) Write(name string, data []byte, mode os.FileMode, overwrite bool) error {
+	path := d.path(name)
 	if !overwrite {
 		return publish.Create(path, data, mode, 0o700)
 	}
@@ -50,13 +79,22 @@ func writeExport(path string, data []byte, mode os.FileMode, overwrite bool) err
 // relative to destDir and in the order the export writes them. It is what a
 // confirmation needs before it can ask about overwriting.
 func ExistingOf(files []engine.File, destDir string) []string {
+	existing, _ := LocalTarget(destDir).Existing(files)
+	return existing
+}
+
+func (d LocalTarget) Existing(files []engine.File) ([]string, error) {
 	var existing []string
 	for _, f := range files {
-		if _, err := os.Lstat(filepath.Join(destDir, f.Path)); err == nil {
+		ok, err := d.Exists(f.Path)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			existing = append(existing, f.Path)
 		}
 	}
-	return existing
+	return existing, nil
 }
 
 // ExportZip renders every checked instance into one .zip archive, built
@@ -69,9 +107,9 @@ func ExportZip(m engine.Renderer, instances []string, zipPath string, overwrite 
 		return err
 	}
 
-	return publishZip(files, zipPath, overwrite)
+	return publishZip(context.Background(), files, LocalTarget(zipPath), overwrite)
 }
-func publishZip(files []engine.File, zipPath string, overwrite bool) error {
+func publishZip(ctx context.Context, files []engine.File, target FileTarget, overwrite bool) error {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, f := range files {
@@ -92,5 +130,5 @@ func publishZip(files []engine.File, zipPath string, overwrite bool) error {
 		return fmt.Errorf("zip: %w", err)
 	}
 
-	return writeExport(zipPath, buf.Bytes(), 0o600, overwrite)
+	return target.WriteFiles(ctx, []engine.File{{Bytes: buf.Bytes()}}, overwrite)
 }

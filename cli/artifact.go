@@ -20,7 +20,7 @@ func artifactExport(in io.Reader, out io.Writer, args []string, flags Flags, s S
 	if err != nil {
 		return err
 	}
-	files, err := loaded.ArtifactFiles(s.Root, s.Secrets, strings.TrimPrefix(args[0], "node:"), args[1])
+	files, err := loaded.ArtifactFiles(s.Root, s.Secrets, strings.TrimPrefix(args[0], "node:"), args[1], archive != "")
 	if err != nil {
 		return err
 	}
@@ -29,5 +29,5 @@ func artifactExport(in io.Reader, out io.Writer, args []string, flags Flags, s S
 	if len(n.Artifacts[args[1]].Exports) > 0 {
 		warning = "This artifact contains plaintext credentials."
 	}
-	return confirmExport(in, out, files, dir, archive, flags, warning)
+	return confirmExport(in, out, files, dir, archive, flags, s, warning)
 }

@@ -19,7 +19,7 @@ service: app
 runtime: docker
 files:
   - {path: app.conf, place: conf/app.conf, mode: "0600"}
-  - {path: app.env, place: app.env, mode: "0600"}
+  - {path: app.env, place: mnt/app.env, mode: "0600"}
   - {path: setup.sh, place: setup.sh, mode: "0644"}
 ports:
   - {name: dns, port: 53, bind: [10.0.0.1], transport: both}
@@ -35,7 +35,7 @@ container:
   image: example:1
   restart: unless-stopped
   user: "1000:1000"
-  env_files: [app.env]
+  env_files: [mnt/app.env]
   environment: {MODE: prod}
   mounts:
     - {source: /srv/docker/app/conf, target: /etc/app, ro: true, create: true, mode: "0700"}
@@ -86,7 +86,7 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 	if strings.Contains(ports, ":81/") {
 		t.Errorf("a port bound nowhere is published: %s", ports)
 	}
-	if got := toStrings(svc["env_file"]); len(got) != 1 || got[0] != "/srv/docker/app/app.env" {
+	if got := toStrings(svc["env_file"]); len(got) != 1 || got[0] != "/srv/docker/app/mnt/app.env" {
 		t.Errorf("env_file = %v", got)
 	}
 	if svc["user"] != "1000:1000" || svc["cap_add"] == nil {
@@ -128,7 +128,7 @@ func TestBuild_DockerBundle(t *testing.T) {
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{
 		"docker network create --subnet '172.31.0.0/24' --gateway '172.31.0.1' 'dmz'",
-		"mkdir -p '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
+		"make_parents '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
 		"place 'app.conf' '/srv/docker/app/conf/app.conf' 0600",
 		"compose exec 'srv.app' 'app' 'reload'",
 		"CONTAINER='srv.app' sh ./'setup.sh'",
@@ -328,7 +328,7 @@ esac
 				t.Helper()
 				os.Remove(filepath.Join(dir, "calls"))
 				cmd := exec.Command("sh", filepath.Join(b, "ctl"), "install")
-				cmd.Env = append(os.Environ(), "COMPOSE="+fake)
+				cmd.Env = append(os.Environ(), "COMPOSE="+fake, "PATH="+fakeDocker(t)+":"+os.Getenv("PATH"))
 				out, err := cmd.CombinedOutput()
 				if (err != nil) != wantFailure {
 					t.Fatalf("install: %v (want failure %t)\n%s", err, wantFailure, out)

@@ -15,6 +15,8 @@ type Description struct {
 	Platform string
 	// Binary says where the program comes from; empty for a container.
 	Binary string
+	// Plan lists proposed host changes before inspection on the destination.
+	Plan []string
 	// Err is why the bundle cannot be built, when it cannot.
 	Err error
 }

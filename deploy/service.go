@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/internal/relpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,17 +19,15 @@ import (
 // what the manifest does not say, because it is the same for every instance
 // of the service.
 type Service struct {
-	Assets []ReleaseAsset `yaml:"assets"`
-	Binary struct {
-		Name string `yaml:"name"`
-		// Exactly one of the sources is written.
-		Sources `yaml:",inline"`
-	} `yaml:"binary"`
-	Command []string `yaml:"command"`
+	Packages map[string]SystemPackage `yaml:"packages"`
+	Assets   []ReleaseAsset           `yaml:"assets"`
+	Binary   Binary                   `yaml:"binary"`
+	Tools    []Binary                 `yaml:"tools"`
+	Command  []string                 `yaml:"command"`
 	// Requires are programs the machine must have for the bundle to run,
 	// which install checks for.
 	Requires []string `yaml:"requires"`
-	// EnvFiles are rendered files, in conf/, that hold the program's
+	// EnvFiles are rendered files under the runtime root that hold the program's
 	// environment as KEY=VALUE lines. Only the service manager reads them,
 	// so a secret in one never appears in the unit or plist.
 	EnvFiles []string `yaml:"env_files"`
@@ -41,7 +40,7 @@ type Service struct {
 	// when it is missing and the rendered configuration names it: for a
 	// server whose clients pin or skip verification rather than trust a CA.
 	SelfSigned *SelfSigned `yaml:"self_signed"`
-	// Hooks are commands systemd runs as root around the program, such as
+	// Hooks are commands systemd runs as the service user around the program, such as
 	// a firewall rule its port range needs: start before it starts, stop
 	// after it stops, and stop again on uninstall. A hook whose program is
 	// missing or empty is skipped, so a rendered script can opt out by
@@ -66,6 +65,12 @@ type SelfSigned struct {
 	Key  string `yaml:"key"`
 }
 
+// Binary names an executable and its single source.
+type Binary struct {
+	Name    string `yaml:"name"`
+	Sources `yaml:",inline"`
+}
+
 // Sources are the ways a service's binary may reach a machine. A
 // definition writes one.
 type Sources struct {
@@ -73,8 +78,8 @@ type Sources struct {
 	// the bundle carries the program and the machine needs no network.
 	Release *Release  `yaml:"release"`
 	Go      *GoSource `yaml:"go"`
-	// Apt is the package that apt installs when the bundle is installed.
-	Apt string `yaml:"apt"`
+	// Package names the system package that supplies the executable.
+	Package string `yaml:"package"`
 	// Path is where the program already is on the machine; nothing
 	// installs it.
 	Path string `yaml:"path"`
@@ -104,7 +109,7 @@ type Release struct {
 const (
 	SourceRelease = "release"
 	SourceGo      = "go"
-	SourceApt     = "apt"
+	SourcePackage = "package"
 	SourcePath    = "path"
 )
 
@@ -117,8 +122,8 @@ func (s Sources) Names() []string {
 	if s.Go != nil {
 		out = append(out, SourceGo)
 	}
-	if s.Apt != "" {
-		out = append(out, SourceApt)
+	if s.Package != "" {
+		out = append(out, SourcePackage)
 	}
 	if s.Path != "" {
 		out = append(out, SourcePath)
@@ -133,6 +138,9 @@ func shipped(name, dir string) (map[string][]byte, error) {
 		return nil, nil
 	}
 	root := filepath.Join(dir, name)
+	if info, err := os.Lstat(root); err == nil && !info.IsDir() {
+		return nil, errors.New("shipped directory must not be a link")
+	}
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -144,6 +152,13 @@ func shipped(name, dir string) (map[string][]byte, error) {
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("non-regular shipped file %q", e.Name())
 		}
 		data, err := os.ReadFile(filepath.Join(root, e.Name()))
 		if err != nil {
@@ -181,23 +196,33 @@ func LoadService(name, dir string) (Service, error) {
 			return s, fmt.Errorf("service %q: capability %q is not a CAP_ name", name, c)
 		}
 	}
-	if c := s.SelfSigned; c != nil && (c.Cert == "" || c.Key == "" || filepath.IsAbs(c.Cert) || filepath.IsAbs(c.Key)) {
+	if c := s.SelfSigned; c != nil && (relpath.CheckFilePaths(slices.Values([]string{c.Cert, c.Key}), relpath.CheckPath) != nil) {
 		return s, fmt.Errorf("service %q: self_signed needs cert and key, both relative to var/", name)
 	}
-	if filepath.Base(s.Binary.Name) != s.Binary.Name || s.Binary.Name == "." || s.Binary.Name == ".." || strings.ContainsAny(s.Binary.Name, "/\\\x00") {
-		return s, fmt.Errorf("service %q: binary.name must be a filename", name)
+	if err := s.Binary.check(); err != nil {
+		return s, fmt.Errorf("service %q: %w", name, err)
 	}
-	if s.Binary.Go != nil {
-		g := s.Binary.Go
-		if g.Package == "" || strings.HasPrefix(g.Package, "-") || strings.ContainsAny(g.Package, "@ \t\r\n") ||
-			g.Version == "" || strings.ContainsAny(g.Version, "@ \t\r\n") {
-			return s, fmt.Errorf("service %q: go source needs a package path and version", name)
-		}
-	}
-	if names := s.Binary.Names(); len(names) != 1 {
-		return s, fmt.Errorf("service %q: binary writes %d of release, go, apt and path; it takes one", name, len(names))
+	if err := s.checkPackages(); err != nil {
+		return s, fmt.Errorf("service %q: %w", name, err)
 	}
 	return s, checkAssetDeclarations(s.Assets)
+}
+
+func (b Binary) check() error {
+	if b.Name == "" || filepath.Base(b.Name) != b.Name || b.Name == "." || b.Name == ".." || strings.ContainsAny(b.Name, "/\\\x00") {
+		return errors.New("binary.name must be a filename")
+	}
+	if b.Go != nil {
+		g := b.Go
+		if g.Package == "" || strings.HasPrefix(g.Package, "-") || strings.ContainsAny(g.Package, "@ \t\r\n") ||
+			g.Version == "" || strings.ContainsAny(g.Version, "@ \t\r\n") {
+			return errors.New("go source needs a package path and version")
+		}
+	}
+	if names := b.Names(); len(names) != 1 {
+		return fmt.Errorf("binary writes %d of release, go, package and path; it takes one", len(names))
+	}
+	return nil
 }
 
 // Source is the one source the definition writes.

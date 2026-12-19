@@ -1,6 +1,9 @@
 package deploy
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // releaseNow is a release downloaded into the bundle when it is built.
 type releaseNow struct{ carried }
@@ -52,3 +55,16 @@ func (releaseAtInstall) install(svc Service, platform string) string {
 }
 
 func (releaseAtInstall) installsOnMachine() bool { return true }
+
+func (r releaseNow) tool(b Binary, platform string, opt Options, work string, releases *releaseResolver) (string, error) {
+	return r.artifact(Service{Binary: b}, platform, opt, work, releases)
+}
+
+func (releaseNow) pinned(b Binary) bool {
+	r := b.Release
+	location := r.URL
+	if r.GitHub != "" && !strings.Contains(location, "://") {
+		location = r.TagPattern() + "/" + location
+	}
+	return r.Version != "" && r.Version != "latest" && strings.Contains(location, "{version}")
+}

@@ -54,6 +54,8 @@ func TestMigrationComposeFactsReadsContainersAndMounts(t *testing.T) {
       - data:/var/www/FreshRSS/data
       - /srv/rss/opml:/opml:ro
       - /tmp/anonymous
+      - type: volume
+        target: /another
       - type: tmpfs
         target: /cache
       - type: bind
@@ -63,7 +65,7 @@ func TestMigrationComposeFactsReadsContainersAndMounts(t *testing.T) {
 	if problem != "" {
 		t.Fatal(problem)
 	}
-	want := []migrationMount{{"volume", "/var/www/FreshRSS/data"}, {"bind", "/opml"}, {"bind", "/extensions"}}
+	want := []migrationMount{{"volume", "/var/www/FreshRSS/data"}, {"bind", "/opml"}, {"volume", "/tmp/anonymous"}, {"volume", "/another"}, {"bind", "/extensions"}}
 	if len(containers) != 1 || containers[0] != migrationNamedContainer("rss") || fmt.Sprint(mounts) != fmt.Sprint(want) {
 		t.Fatalf("containers = %v, mounts = %v", containers, mounts)
 	}
@@ -85,8 +87,8 @@ func TestMigrationProcedureImportsOnlyWhenReplacing(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		`id=$(docker ps -aq --filter 'name=^rss$'); [ -n "$id" ] && docker inspect -f '{{range .Mounts}}{{.Type}}|{{.Source}}|{{.Destination}}{{"\n"}}{{end}}' "$id" > "$M/data/rss/rss.mounts" || echo 'no container: rss'`,
-		`sudo tar -C "$(awk -F'|' '$3=="/data"{print $2}' *.mounts)" -czpf data.tgz .`,
-		`sudo tar -C "$(awk -F'|' '$3=="/data"{print $2}' *.new-mounts)" -xzpf data.tgz`,
+		`sudo tar -C "$(awk -F'|' -v target='/data' '$3==target{print $2}' *.mounts)" -czpf 'mount-%2Fdata.tgz' .`,
+		`sudo tar -C "$(awk -F'|' -v target='/data' '$3==target{print $2}' *.new-mounts)" -xzpf 'mount-%2Fdata.tgz'`,
 		"docker start 'rss'  # installed in phase 4",
 	} {
 		if !strings.Contains(got, want) {
@@ -135,5 +137,16 @@ func TestMigrationProcedureSkipsOnDemandServices(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("procedure lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestArchiveNamesPreserveMountBoundaries(t *testing.T) {
+	seen := map[string]bool{}
+	for _, target := range []string{"/", "/root", "/a/b", "/a_b", "/a%2Fb", "/a b"} {
+		name := migrationArchiveName(target)
+		if seen[name] || strings.Contains(name, "/") {
+			t.Fatalf("ambiguous archive %q for %q", name, target)
+		}
+		seen[name] = true
 	}
 }

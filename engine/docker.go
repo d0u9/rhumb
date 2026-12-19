@@ -58,6 +58,9 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		return settings.fail("dir %q is not absolute", dir)
 	}
 	c := bundle.Container{Dir: dir}
+	if err := settings.checkRuntimeRoots(docker, man.Files); err != nil {
+		return err
+	}
 	if docker.Compose != "" {
 		return m.ownCompose(instance, inst.Deploy, docker, c, man, settings.view)
 	}
@@ -203,6 +206,36 @@ func (s composeSettings) composeAccount(c *bundle.Container, node inventory.Node
 	return nil
 }
 
+// checkComposeOutput refuses an output whose path install keeps for
+// itself or the program.
+func (s composeSettings) checkComposeOutput(output string, docker confgen.Docker) error {
+	if output == "compose.yaml" {
+		return s.fail("compose.yaml is the compose file install writes; name the output otherwise")
+	}
+	if first, _, _ := strings.Cut(output, "/"); strings.EqualFold(first, bundle.RuntimeDir) {
+		return s.fail("%s: %s/ is where install puts what the container sees; name the output without it", output, bundle.RuntimeDir)
+	}
+	if first, _, _ := strings.Cut(output, "/"); docker.State[first].Target != "" && !docker.State[first].Named {
+		return s.fail("%s is inside state.%s, which is the program's own", output, first)
+	}
+	return nil
+}
+
+// checkRuntimeRoots refuses a runtime directory that holds no output, which
+// would leave a misnamed one's files outside the runtime tree.
+func (s composeSettings) checkRuntimeRoots(docker confgen.Docker, files []bundle.File) error {
+	for _, root := range docker.Runtime {
+		if first, _, _ := strings.Cut(root, "/"); strings.EqualFold(first, bundle.RuntimeDir) {
+			return s.fail("runtime: name %q without %s/", root, bundle.RuntimeDir)
+		}
+		held := slices.ContainsFunc(files, func(f bundle.File) bool { return strings.HasPrefix(f.Path, root+"/") })
+		if !held && !s.service.HasEachOutput(root+"/") {
+			return s.fail("runtime: the service renders no file below %s/", root)
+		}
+	}
+	return nil
+}
+
 func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
 	// Files: each rendered file's place in the instance's directory, or on
 	// the machine, and the mounts that reach them.
@@ -211,19 +244,18 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		mode := spec.Mode
 		place := f.Path
 		mount := docker.MountOf(f.Path)
-		if f.Path == "compose.yaml" {
-			return s.fail("compose.yaml is the compose file install writes; name the output otherwise")
-		}
-		if first, _, _ := strings.Cut(f.Path, "/"); docker.State[first].Target != "" && !docker.State[first].Named {
-			return s.fail("%s is inside state.%s, which is the program's own", f.Path, first)
+		if err := s.checkComposeOutput(f.Path, docker); err != nil {
+			return err
 		}
 		switch {
 		case mount != "":
+			place = bundle.RuntimePath(f.Path)
 			if mode == "" {
 				mode = docker.Mounts[mount].Mode
 			}
 		case spec.EnvFile:
-			c.EnvFiles = append(c.EnvFiles, f.Path)
+			place = bundle.RuntimePath(f.Path)
+			c.EnvFiles = append(c.EnvFiles, place)
 			if mode == "" {
 				mode = "0600"
 			}
@@ -239,7 +271,10 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 			}
 			place = path.Join(host, f.Path)
 		case spec.Target != "":
-			c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, f.Path), Target: spec.Target, ReadOnly: true})
+			place = bundle.RuntimePath(f.Path)
+			c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, place), Target: spec.Target, ReadOnly: true})
+		case docker.RuntimeOutput(f.Path):
+			place = bundle.RuntimePath(f.Path)
 		}
 		man.Files[i].Place = place
 		man.Files[i].Mode = fileMode(mode, f.Executable)
@@ -265,7 +300,7 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
 			dirMode = "0700"
 		}
-		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, AllowEmpty: allowEmpty, Mode: dirMode, Owner: mt.Owner})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, AllowEmpty: allowEmpty, Mode: dirMode, Owner: mt.Owner})
 	}
 	for _, name := range slices.Sorted(maps.Keys(docker.State)) {
 		s := docker.State[name]
@@ -276,7 +311,7 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 			c.Volumes[name] = s.Target
 			continue
 		}
-		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, name), Target: s.Target, Create: true})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: s.Target, Create: true})
 	}
 
 	return nil
@@ -367,6 +402,9 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 	for i, f := range man.Files {
 		spec := docker.Files[f.Path]
 		place := f.Path
+		if docker.RuntimeOutput(f.Path) {
+			place = bundle.RuntimePath(f.Path)
+		}
 		if spec.Host != "" {
 			host, err := view.str(spec.Host)
 			if err != nil {

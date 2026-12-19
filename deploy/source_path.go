@@ -5,6 +5,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // pathSource is a program already on the machine; the bundle carries none.
@@ -22,7 +24,7 @@ func (pathSource) artifact(Service, string, Options, string, *releaseResolver) (
 // checkBundle refuses to rebuild a bundle whose bin/ holds the installed
 // program itself: replacing bin/ would remove it.
 func (pathSource) checkBundle(dst string, svc Service) error {
-	bin, err := filepath.Abs(filepath.Join(dst, "bin"))
+	bin, err := filepath.Abs(filepath.Join(dst, bundle.RuntimeDir, "bin"))
 	if err != nil {
 		return err
 	}
@@ -51,3 +53,5 @@ func resolvedBinaryPath(name string) string {
 	resolved, _ := filepath.EvalSymlinks(name)
 	return resolved
 }
+
+func (pathSource) externalExecutable(s Service) string { return s.Binary.Path }

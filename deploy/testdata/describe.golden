@@ -1,7 +1,7 @@
-example-apt_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="apt package example-apt-pkg" err=<nil>
-example-apt_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="apt package example-apt-pkg" err=<nil>
-example-apt_linux-amd64: manager="systemd" platform="linux/amd64" binary="apt package example-apt-pkg" err=<nil>
-example-apt_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="apt package example-apt-pkg" err=<nil>
+example-apt_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="system package main" err=service "example-apt": packages are not supported by launchd bundles
+example-apt_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="system package main" err=service "example-apt": packages are not supported by launchd bundles
+example-apt_linux-amd64: manager="systemd" platform="linux/amd64" binary="system package main" err=<nil>
+example-apt_linux-amd64_tool-acme: manager="systemd" platform="linux/amd64" binary="system package main" err=<nil>
 example-capabilities_darwin-arm64: manager="launchd" platform="darwin/arm64" binary="/usr/bin/example-capabilities on the machine" err=service "example-capabilities": capabilities are Linux's; darwin/arm64 has none to give
 example-capabilities_darwin-arm64_tool-acme: manager="launchd" platform="darwin/arm64" binary="/usr/bin/example-capabilities on the machine" err=service "example-capabilities": capabilities are Linux's; darwin/arm64 has none to give
 example-capabilities_linux-amd64: manager="systemd" platform="linux/amd64" binary="/usr/bin/example-capabilities on the machine" err=<nil>

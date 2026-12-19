@@ -122,7 +122,7 @@ func Build(src, dst string, opt Options) error {
 // With relabel, a bundle of the same node and instance under another label
 // prefix is the same bundle.
 func checkReplace(dst string, m bundle.Manifest, label string, relabel bool) error {
-	old, err := os.ReadFile(filepath.Join(dst, "ctl"))
+	old, err := os.ReadFile(filepath.Join(dst, IdentityFile))
 	if errors.Is(err, os.ErrNotExist) || bytes.Contains(old, []byte("LABEL="+label+"\n")) {
 		return nil
 	}
@@ -156,7 +156,7 @@ func copyFile(from, to string, mode os.FileMode) error {
 	return os.WriteFile(to, data, mode)
 }
 
-// fetch downloads the service's release for platform, once per machine, and
+// fetch downloads the selected version into private build storage and
 // unpacks its binary to bin.
 func fetch(svc Service, platform, bin string, releases *releaseResolver) error {
 	rel, err := svc.Binary.Release.resolve(releases)
@@ -167,24 +167,18 @@ func fetch(svc Service, platform, bin string, releases *releaseResolver) error {
 	if err != nil {
 		return err
 	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return err
-	}
-	archive := filepath.Join(cache, "rhumb", "downloads", filepath.Base(url))
-	if _, err := os.Stat(archive); errors.Is(err, os.ErrNotExist) {
-		if err := download(releases.client, url, archive); err != nil {
-			return err
-		}
-	}
-	if !rel.Archive() {
-		return copyFile(archive, bin, 0o755)
-	}
-	tmp, err := os.MkdirTemp("", "rhumb-unpack-")
+	tmp, err := os.MkdirTemp("", "rhumb-release-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	archive := filepath.Join(tmp, "archive")
+	if err := download(releases.client, url, archive); err != nil {
+		return err
+	}
+	if !rel.Archive() {
+		return copyFile(archive, bin, 0o755)
+	}
 	// tar reads every format a release comes in, xz included, without this
 	// program carrying a decompressor for each.
 	member := rel.MemberFor(platform, svc.Binary.Name)
@@ -238,7 +232,7 @@ func receiveDownload(client *http.Client, url string, writer io.Writer, limit in
 func shellArg(arg string) string {
 	q := "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 	q = strings.ReplaceAll(q, "{bin}", `'"$BIN"'`)
-	q = strings.ReplaceAll(q, "{conf}", `'"$DIR/conf"'`)
+	q = strings.ReplaceAll(q, "{conf}", `'"$ROOT"'`)
 	// A placeholder at either end leaves an empty '' there, which quotes nothing.
 	return strings.TrimSuffix(strings.TrimPrefix(q, "''"), "''")
 }

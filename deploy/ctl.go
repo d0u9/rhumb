@@ -14,17 +14,22 @@ const ctlDocker = `#!/bin/sh
 {{- end}}
 {{- if .Owners}}
 #
-# install runs as root, through sudo when needed: some mounts belong to the
+# install requires explicit root invocation: some mounts belong to the
 # program's user in the container. What it writes elsewhere stays the
 # invoking user's.
 {{- end}}
 #   ./ctl uninstall    stop and remove the container; {{.C.Dir}} is kept
+#
+# install copies this bundle into {{.C.Dir}}, so the directory holds
+# everything that manages the instance and can be moved as one. The bundle it
+# came from may then be deleted.
 #
 # A replaced or removed file of {{.C.Dir}} is kept in its .{{.Tool}}-backup/.
 # install prints each output it changed or removed{{if .C.Setup}}; setup reads
 # them, one per line, from the file CHANGED names{{end}}.
 # COMPOSE overrides the compose command, docker compose by default.
 set -eu
+umask 077
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 LABEL={{.Label}}
@@ -86,11 +91,15 @@ changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo 
 BACKUP="$DIR/.{{.Tool}}-backup"
 
 # Save an earlier backup when the same path changes between file and
-# directory again: neither shape can share its original backup path. One
-# earlier backup is kept per path, replacing the one before it.
+# directory again: neither shape can share its original backup path. Each
+# earlier backup is kept under a unique name.
 archive_backup() {
 	saved="$BACKUP/.previous/${1#"$BACKUP"/}"
-	rm -rf -- "$saved"
+	safe_path "$saved"
+	if [ -e "$saved" ]; then
+		store=$(mktemp -d "$BACKUP/.history.XXXXXXXX")
+		mv -- "$saved" "$store/entry"
+	fi
 	mkdir -p "$(dirname "$saved")"
 	give_dirs "$(dirname "$saved")"
 	mv -- "$1" "$saved"
@@ -107,17 +116,26 @@ backup() {
 	case $1 in
 	"$DIR"/*)
 		b="$BACKUP/${1#"$DIR"/}"
+		safe_path "$b"
 		mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
 		give "$BACKUP"
 		make_backup_dirs "$(dirname "$b")"
-		if [ -d "$b" ] && [ ! -L "$b" ]; then archive_backup "$b"; fi
+		if [ -e "$b" ]; then archive_backup "$b"; fi
 		;;
-	*) b="$1.bak"; mkdir -p "$(dirname "$b")" ;;
+	*) b="$1.bak"; safe_path "$b"; [ ! -e "$b" ] || refuse_path "$b" ;;
 	esac
 	give_dirs "$(dirname "$b")"
-	rm -rf -- "$b"
-	cp -pRP -- "$1" "$b"
+	(set -C; cat "$1" >"$b")
 	give "$b"
+}
+
+# output_of PATH is the output a path of the instance's directory holds.
+output_of() {
+{{- if .RawRuntime}}
+	echo "$1"
+{{- else}}
+	case $1 in {{.RuntimeDir}}/*) echo "${1#{{.RuntimeDir}}/}" ;; *) echo "$1" ;; esac
+{{- end}}
 }
 
 # changed OUTPUT records that install changed or removed an output.
@@ -142,8 +160,10 @@ changed() {
 # place FILE TO MODE installs one file, keeping the replaced one when it
 # differs.
 place() {
-	mkdir -p "$(dirname "$2")"
+	make_parents "$(dirname "$2")"
 	give_dirs "$(dirname "$2")"
+	printf '%s\n' "${2#"$DIR"/}" >>"$PLACING"
+	give "$PLACING"
 	if ! cmp -s "$HERE/files/$1" "$2"; then
 		[ ! -f "$2" ] || backup "$2"
 		echo "changed $1"
@@ -161,8 +181,51 @@ kept() {
 	return 1
 }
 
-# PLACED lists every path the last successful install placed.
+# in_place says the bundle being run is the instance's directory itself.
+in_place() { [ "$HERE" -ef "$DIR" ]; }
+
+# An instance found away from DIR was moved. Running there would act on DIR,
+# and install would start a new, empty instance.
+check_home() {
+	if ! in_place && [ -e "$HERE/.{{.Tool}}-placed" ]; then
+		printf 'This instance belongs in %s but is in %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
+		exit 1
+	fi
+}
+
+# PLACED lists every path the last successful install placed. A path inside
+# the instance's directory is written relative to it, so the record moves too.
 PLACED="$DIR/.{{.Tool}}-placed"
+read_record() { HOME_DIR="$DIR" awk '/^\// { print; next } NF { print ENVIRON["HOME_DIR"] "/" $0 }' "$1"; }
+load_placed() {
+	placed_paths=
+	if [ -f "$PLACED" ]; then placed_paths=$(read_record "$PLACED"); fi
+}
+# PLACING lists the paths an unfinished install has placed so far.
+PLACING="$DIR/.{{.Tool}}-placing"
+# adopt_interrupted lets a retry replace what the interrupted install placed.
+adopt_interrupted() {
+	[ -f "$PLACING" ] || return 0
+	ledger=$(mktemp "$DIR/.{{.Tool}}-placed.XXXXXXXX")
+	{ [ ! -f "$PLACED" ] || cat "$PLACED"; cat "$PLACING"; } | sort -u >"$ledger"
+	mv -f "$ledger" "$PLACED"
+	give "$PLACED"
+	rm -f "$PLACING"
+	load_placed
+}
+
+# make_parents creates directories for container files. The runtime root
+# stays private, while directories below it must be readable in a container
+# that runs as another user.
+make_parents() {
+	case $1 in
+	"$DIR/{{.RuntimeDir}}"/*)
+		mkdir -p "$DIR/{{.RuntimeDir}}"
+		(umask 022; mkdir -p "$1")
+		;;
+	*) mkdir -p "$1" ;;
+	esac
+}
 # Check that casing is the only difference. Multiple directory entries
 # can share an inode through hard links, so refuse ambiguous matches.
 unique_entry() {
@@ -184,15 +247,15 @@ same_entry() {
 
 # A previous path can give way to a new one if it is no longer placed.
 stale() {
-	[ -f "$PLACED" ] || return 1
 	while IFS= read -r old; do
 		if [ -n "$old" ] && ! kept "$old" && same_entry "$old" "$1"; then return 0; fi
-	done <"$PLACED"
+	done <<EOF
+$placed_paths
+EOF
 	return 1
 }
 
 stale_below() {
-	[ -f "$PLACED" ] || return 1
 	while IFS= read -r old; do
 		case $old in "$DIR"/*) ;; *) continue ;; esac
 		kept "$old" && continue
@@ -202,13 +265,59 @@ stale_below() {
 			same_entry "$ancestor" "$1" && return 0
 			ancestor=${ancestor%/*}
 		done
-	done <"$PLACED"
+	done <<EOF
+$placed_paths
+EOF
 	return 1
 }
 
 refuse_path() {
 	printf 'cannot install over untracked path %s\n' "$1" >&2
 	return 1
+}
+
+safe_path() (
+	case "$1" in /*) ;; *) refuse_path "$1"; exit 1 ;; esac
+	case "$1/" in */../*|*/./*|*//*) refuse_path "$1"; exit 1 ;; esac
+	p=$1
+	while [ -n "$p" ]; do
+		if [ -L "$p" ]; then
+			# Darwin's system temporary directory is rooted at /private/var.
+			[ "$p" = /var ] && [ "$p" -ef /private/var ] || { refuse_path "$p"; exit 1; }
+		fi
+		# Links above the instance are the administrator's choice.
+		[ "$p" != "$DIR" ] || exit 0
+		p=${p%/*}
+	done
+)
+check_control() {
+	safe_path "$DIR"
+	for control in "$HERE/compose.yaml" "$PLACED" "$PLACING" "$DIR/compose.yaml" "$DIR/.{{.Tool}}-changed" "$DIR/.{{.Tool}}-restart-pending"; do
+		safe_path "$control"
+		[ -e "$control" ] || continue
+		[ -f "$control" ] || refuse_path "$control"
+		links=$(find "$control" -links +1 -print) || refuse_path "$control"
+		[ -z "$links" ] || refuse_path "$control"
+	done
+	safe_path "$BACKUP"
+	load_placed
+	while IFS= read -r old; do
+		[ -z "$old" ] && continue
+		case "$old" in "$DIR"/*) safe_path "$old" ;; esac
+	done <<EOF
+$placed_paths
+EOF
+	# A mount install does not create is the machine's own, such as a socket
+	# reached through a link.
+{{- range .C.Mounts}}
+{{- if .Create}}
+	safe_path {{q .Source}}
+{{- end}}
+{{- end}}
+{{- range .Places}}
+	safe_path {{q .To}}
+	safe_path "$HERE/files/"{{q .From}}
+{{- end}}
 }
 
 check_parents() {
@@ -226,8 +335,14 @@ check_parents() {
 # contents belong to placements that this install removes.
 check_file_path() {
 	check_parents "$(dirname "$1")" || return 1
-	[ -d "$1" ] || return 0
 	[ ! -L "$1" ] || { refuse_path "$1"; return 1; }
+	if [ ! -d "$1" ]; then
+		[ -e "$1" ] || return 0
+		if printf '%s\n' "$placed_paths" | grep -Fqx -- "$1"; then return 0; fi
+		stale "$1" && return 0
+		refuse_path "$1"
+		return 1
+	fi
 	case $1 in
 	"$DIR"/*) ;;
 	*) refuse_path "$1"; return 1 ;;
@@ -244,19 +359,27 @@ check_file_path() {
 	done
 }
 
+# check_backup refuses a replacement that cannot keep its backup before
+# install changes anything.
+check_backup() {
+	case $2 in "$DIR"/*) return 0 ;; esac
+	[ -f "$2" ] && [ -e "$2.bak" ] || return 0
+	cmp -s "$HERE/files/$1" "$2" || { refuse_path "$2.bak"; return 1; }
+}
+
 check_placements() {
 {{- range .Creates}}
 	check_parents {{q .Dir}} || return 1
 {{- end}}
 {{- range .Places}}
 	check_file_path {{q .To}} || return 1
+	check_backup {{q .From}} {{q .To}} || return 1
 {{- end}}
 	:
 }
 
 # Clear the previous placements that would block or alias new paths.
 forget_stale() {
-	[ -f "$PLACED" ] || return 0
 	while IFS= read -r p; do
 		[ -n "$p" ] || continue
 		kept "$p" && continue
@@ -266,16 +389,17 @@ forget_stale() {
 			backup "$p"
 			rm -f -- "$p"
 			echo "removed ${p#"$DIR"/}; a copy is in $BACKUP"
-			changed "${p#"$DIR"/}"
+			changed "$(output_of "${p#"$DIR"/}")"
 			d=$(dirname "$p")
 			while [ "$d" != "$DIR" ]{{if .PreservedDirs}} && removable_dir "$d"{{end}} && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
 			;;
 		*)
-			mv -f -- "$p" "$p.bak"
-			echo "removed $p; kept as $p.bak"
+			echo "Retained external file outside this instance: $p" >&2
 			;;
 		esac
-	done <"$PLACED"
+	done <<EOF
+$placed_paths
+EOF
 }
 
 {{- if .PreservedDirs}}
@@ -287,43 +411,27 @@ removable_dir() {
 
 # record_placed writes PLACED once every file is in place.
 record_placed() {
-	printf '%s\n' {{.KeptList}} >"$PLACED.tmp"
-	chmod 600 "$PLACED.tmp"
-	mv -f "$PLACED.tmp" "$PLACED"
+	ledger=$(mktemp "$DIR/.{{.Tool}}-placed.XXXXXXXX")
+	printf '%s\n' {{.RecordList}} >"$ledger"
+	mv -f "$ledger" "$PLACED"
 	give "$PLACED"
+	rm -f "$PLACING"
 }
-{{- if .Prunes}}
-
-# prune DIR removes from a read-only mounted directory every file install
-# does not place there: one gone from the bundle, a stray, an old .bak. The
-# directory holds what the bundle holds and nothing else.
-prune() {
-	[ -d "$1" ] || return 0
-	find "$1" ! -type d | while IFS= read -r f; do
-		kept "$f" && continue
-		backup "$f"
-		rm -f -- "$f"
-		echo "removed ${f#"$DIR"/}; a copy is in $BACKUP"
-		changed "${f#"$DIR"/}"
-	done
-	find "$1" -mindepth 1 -type d -empty -delete
-}
-{{- end}}
-
 {{- if .C.Check}}
 # STAGE is the bundle's files laid out as the instance's directory, for the
 # check to read before install replaces anything.
 STAGE="$DIR/.{{.Tool}}-next"
 stage() {
-	mkdir -p "$DIR"
-	give "$DIR"
+	create_dirs
+	# An interrupted check leaves its stage behind. The name is ctl's own.
+	[ ! -L "$STAGE" ] || refuse_path "$STAGE"
 	rm -rf "$STAGE"
-	mkdir -p "$STAGE" && chmod 700 "$STAGE"
+	mkdir -m 700 "$STAGE" || refuse_path "$STAGE"
 {{- range .StagedDirs}}
-	mkdir -p "$STAGE/"{{q .}}
+	(umask 022; mkdir -p "$STAGE/"{{q .}})
 {{- end}}
 {{- range .Staged}}
-	mkdir -p "$(dirname "$STAGE/"{{q .Rel}})"
+	(umask 022; mkdir -p "$(dirname "$STAGE/"{{q .Rel}})")
 	install -m {{.Mode}} "$HERE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
 {{- end}}
 {{- range .Owners}}
@@ -332,17 +440,20 @@ stage() {
 }
 
 # pending says whether install would change a file of the instance's
-# directory: replace one, or remove one from a read-only mount or one the
+# directory: replace one, or remove one the
 # last install placed and this one does not.
 pending() {
+	# In place, the compose file that last ran is already overwritten.
+	in_place && return 0
 	cmp -s "$HERE/compose.yaml" "$DIR/compose.yaml" || return 0
 {{- range .Staged}}
 	cmp -s "$HERE/files/"{{q .From}} "$DIR/"{{q .Rel}} || return 0
 {{- end}}
-{{- range .Prunes}}
-	[ -z "$(find {{q .}} ! -type d 2>/dev/null | while IFS= read -r f; do kept "$f" || { echo x; break; }; done)" ] || return 0
-{{- end}}
-	[ ! -f "$PLACED" ] || [ -z "$(while IFS= read -r p; do [ -z "$p" ] || kept "$p" || { [ ! -e "$p" ] && [ ! -L "$p" ]; } || { echo x; break; }; done <"$PLACED")" ] || return 0
+	while IFS= read -r p; do
+		[ -z "$p" ] || kept "$p" || { [ ! -e "$p" ] && [ ! -L "$p" ]; } || return 0
+	done <<EOF
+$placed_paths
+EOF
 	return 1
 }
 
@@ -350,89 +461,167 @@ pending() {
 # container of the image that can write nothing and reach no network.
 run_check() {
 	stage
-{{- if .VolumeKeys}}
-	vols_before=$(compose_volumes)
-{{- end}}
 	echo 'checking the new files:' {{q .CheckLine}}
 	ok=0
 	$COMPOSE --project-directory "$DIR" -f "$HERE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
 	rm -rf "$STAGE"
-{{- if .VolumeKeys}}
-	forget_new_volumes "$vols_before"
-{{- end}}
 	if [ "$ok" != 0 ]; then
 		echo "the check failed; nothing was installed" >&2
 		exit 1
 	fi
 }
-{{- if .VolumeKeys}}
-
-# compose_volumes lists every volume compose created, on any project.
-compose_volumes() { docker volume ls -q --filter label=com.docker.compose.volume; }
-
-# forget_new_volumes BEFORE removes the instance's named volumes the check
-# created, those not in BEFORE: up creates them as it would have.
-forget_new_volumes() {
-	for v in $(compose_volumes); do
-		printf '%s\n' "$1" | grep -qxF -- "$v" && continue
-		case $(docker volume inspect -f '{{"{{"}}index .Labels "com.docker.compose.volume"{{"}}"}}' "$v") in
-		{{.VolumeKeys}}) docker volume rm "$v" >/dev/null ;;
-		esac
-	done
-}
-{{- end}}
 {{- end}}
 
 {{- if .Owners}}
-# escalate runs ctl again through sudo, saying why first, unless it is
-# root already: some mounts belong to the program's user in the container.
 escalate() {
-	[ "$(id -u)" != 0 ] || return 0
-	{
-		echo "$1 needs root: these mounts must be owned by the program's user in the container"
-{{- range .Owners}}
-		echo {{q .Line}}
-{{- end}}
-		echo "running: sudo $0 $*"
-	} >&2
-	command -v sudo >/dev/null 2>&1 || { echo "$1 needs root and sudo is not available; run $0 $1 as root" >&2; exit 1; }
-	exec sudo env COMPOSE="$COMPOSE" "$0" "$@"
+	[ "$(id -u)" = 0 ] || { echo "Owned mounts require a trusted root invocation; refusing automatic elevation." >&2; exit 1; }
 }
 {{- end}}
 
-install_files() {
-	forget_stale
+# check_layer refuses to replace management files another program wrote.
+check_layer() {
+	in_place && return 0
+	for name in {{.LayerList}}; do safe_path "$DIR/$name"; done
+	if [ -e "$DIR/ctl" ]; then
+		sed -n 2p "$DIR/ctl" | grep -q '^# ctl for ' || refuse_path "$DIR/ctl"
+		return
+	fi
+	for name in {{.LayerList}}; do
+		[ "$name" = compose.yaml ] && [ -n "$placed_paths" ] && continue
+		[ ! -e "$DIR/$name" ] || refuse_path "$DIR/$name"
+	done
+}
+
+# install_layer copies the bundle into the instance's directory. ctl goes
+# first: it marks the rest as this tool's, should the copy be interrupted.
+install_layer() {
+	in_place && return 0
+	layer="$DIR/.{{.Tool}}-layer"
+	rm -rf "$layer"
+	mkdir -m 700 "$layer"
+	for name in {{.LayerList}}; do
+		[ ! -e "$HERE/$name" ] || cp -Rp "$HERE/$name" "$layer/$name"
+	done
+	[ -z "${SUDO_UID:-}" ] || chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$layer"
+	for name in {{.LayerList}}; do
+		[ ! -d "$DIR/$name" ] || rm -rf "$DIR/$name"
+		if [ -e "$layer/$name" ]; then mv -f "$layer/$name" "$DIR/$name"; else rm -f "$DIR/$name"; fi
+	done
+	rmdir "$layer"
+}
+
+create_dirs() {
 	mkdir -p "$DIR"
 	give "$DIR"
 {{- range .Creates}}
-	mkdir -p {{q .Dir}}
+	make_parents {{q .Dir}}
 	give_dirs {{q .Dir}}
 {{- if .Mode}}
 	chmod {{.Mode}} {{q .Dir}}
 {{- end}}
 {{- end}}
+}
+
+install_files() {
+	forget_stale
+	create_dirs
 {{- range .Places}}
 	place {{q .From}} {{q .To}} {{.Mode}}
 {{- end}}
-{{- range .Prunes}}
-	prune {{q .}}
-{{- end}}
 	record_placed
 {{- range .Owners}}
-	chown -R {{q .Owner}} {{q .Source}}
+	chown -h {{q .Owner}} {{q .Source}}
+{{- $mount := .}}
+{{- range $.Places}}
+	case {{q .To}} in {{q $mount.Source}}/*) chown -h {{q $mount.Owner}} {{q .To}} ;; esac
 {{- end}}
-	install -m 0644 "$HERE/compose.yaml" "$DIR/compose.yaml"
-	give "$DIR/compose.yaml"
+{{- end}}
+	install_layer
 }
 
+# Read the image metadata without pulling or creating a container.
+image_storage() {
+{{- if .C.Compose}}
+	:
+{{- else}}
+	image={{q .C.Image}}
+	targets=$(docker image inspect --format '{{"{{range $path, $_ := .Config.Volumes}}{{println $path}}{{end}}"}}' "$image") || {
+		echo "Cannot verify image volumes for $image before startup."
+		return
+	}
+	printf '%s\n' "$targets" | while IFS= read -r target; do
+		case "$target" in
+		""{{range .C.Mounts}}|{{q .Target}}{{end}}{{range .C.Volumes}}|{{q .}}{{end}}) ;;
+		*) printf 'Anonymous image volume outside {{.RuntimeDir}}: %s\n' "$target" ;;
+		esac
+	done
+{{- if eq .C.Pull "always"}}
+	echo "The next pull may change image volumes. Verify mounts after startup."
+{{- end}}
+{{- end}}
+}
+
+installed_storage() {
+{{- if .C.Compose}}
+	[ -f "$DIR/compose.yaml" ] || return 0
+	ids=$(compose ps -aq) || { echo "Cannot verify existing Compose storage."; return; }
+	for id in $ids; do inspect_storage "$id"; done
+{{- else}}
+	name={{q .C.Name}}
+	names=$(docker container ls -a --format '{{"{{.Names}}"}}') || {
+		echo "Cannot verify existing container storage."
+		return
+	}
+	printf '%s\n' "$names" | grep -Fxq -- "$name" || return 0
+	inspect_storage "$name"
+{{- end}}
+}
+inspect_storage() {
+	mounts=$(docker container inspect --format '{{"{{range .Mounts}}{{println .Type .Source .Destination}}{{end}}"}}' "$1") || {
+		echo "Cannot verify existing mounts for $1."
+		return
+	}
+	printf '%s\n' "$mounts" | while IFS= read -r mount; do
+		case "$mount" in
+		""|"bind $DIR/{{.RuntimeDir}}/"*) ;;
+		*) printf 'Existing mount outside {{.RuntimeDir}}: %s\n' "$mount" ;;
+		esac
+	done
+}
+# new_storage reports data directories an existing instance does not have
+# yet: its program would start empty there.
+new_storage() {
+	[ -f "$PLACED" ] || return 0
+	if [ -f "$DIR/ctl" ] && ! in_place && ! sed -n 2p "$DIR/ctl" | grep -Fq '# ctl for {{.M.Node}}/{{.M.Instance}} ('; then
+		printf 'Install takes over the directory of another instance: %s\n' "$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")"
+	fi
+{{- range .C.Mounts}}
+{{- if and .Create (not .ReadOnly)}}
+	[ -e {{q .Source}} ] || printf 'Data directory is missing and starts empty: %s\n' {{q .Source}}
+{{- end}}
+{{- end}}
+	:
+}
+review_storage() {
+	extra_warnings=$(installed_storage
+		if [ "$1" = install ] || [ "$1" = up ]; then image_storage; new_storage; fi)
+	confirm_storage "$DIR" "$extra_warnings" "${2:-}" "$1"
+}
+
+{{storage .M}}
+check_home
+check_control
 case ${1:-} in
 install)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+	review_storage "$@"
 {{- if .C.Check}}
 	if pending; then run_check; fi
 {{- end}}
+	adopt_interrupted
+	check_layer
 	check_placements
 	networks
 	install_files
@@ -444,7 +633,7 @@ install)
 	fi
 {{- end}}
 {{- if not .C.OneShot}}
-	compose up -d --remove-orphans
+	compose up -d
 {{- end}}
 {{- if .RestartOn}}
 	if [ -n "$container" ]; then
@@ -480,15 +669,16 @@ check)
 	echo "the check passed"
 	;;
 {{- end}}
-up) compose up -d --remove-orphans ;;
-down) compose down ;;
+up) review_storage "$@"; compose up -d ;;
+down) review_storage "$@"; compose down ;;
 status) compose ps ;;
 logs) shift; compose logs "$@" ;;
 uninstall)
+	review_storage "$@"
 {{- with .C.Teardown}}
 	(cd "$DIR" && sh ./{{q .}})
 {{- end}}
-	compose down --remove-orphans
+	compose down
 	echo "stopped; $DIR and what the container kept in it are left in place"
 	;;
 *)

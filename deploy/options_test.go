@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -226,18 +225,10 @@ func TestCtl_ToolLinkAndUnlink(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(agent), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(agent, []byte("<dict>\n\t<key>RhumbBundle</key><string>/srv/example</string>\n\t\t<key>PATH</key><string>/opt/example/bin</string>\n</dict>\n"), 0o644); err != nil {
+	if err := os.WriteFile(agent, []byte("<dict>\n\t<key>RhumbBundle</key><string>"+dst+"</string>\n\t\t<key>PATH</key><string>/opt/example/bin</string>\n</dict>\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run := func(action string, wantOK bool) {
-		t.Helper()
-		cmd := exec.Command("/bin/sh", filepath.Join(dst, "ctl"), action)
-		cmd.Env = append(os.Environ(), "HOME="+home)
-		out, err := cmd.CombinedOutput()
-		if (err == nil) != wantOK {
-			t.Fatalf("%s: %v: %s", action, err, out)
-		}
-	}
+	run := mockLaunchd(t, dst, home)
 	run("link", true)
 	shim := filepath.Join(home, ".local", "bin", "demo")
 	data, err := os.ReadFile(shim)
@@ -262,5 +253,12 @@ func TestCtl_ToolLinkAndUnlink(t *testing.T) {
 	if _, err := os.Stat(shim); err != nil {
 		t.Fatal("unlink removed another tool's shim")
 	}
-	run("link", false)
+	run("link", true)
+	if err := os.WriteFile(shim, []byte("user edit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("unlink", false)
+	if data, err := os.ReadFile(shim); err != nil || string(data) != "user edit" {
+		t.Fatal("unlink replaced a modified shim", err)
+	}
 }

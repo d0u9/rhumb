@@ -5,7 +5,7 @@ service: example-paste
 runtime: docker
 files:
   - path: server.env
-    place: server.env
+    place: mnt/server.env
     mode: "0600"
 ports:
   - name: web
@@ -22,6 +22,6 @@ container:
   pull: always
   restart: unless-stopped
   env_files:
-    - server.env
+    - mnt/server.env
   volumes:
     data: /var/lib/example-paste/data_dir

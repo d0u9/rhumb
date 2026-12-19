@@ -1,5 +1,7 @@
 ## 3. Procedure
 
+Before removing containers, record all live mounts and volume names. An instance that `ctl` manages moves as its whole directory, hidden files and permissions included. Verify the copy and back up external storage separately. Anonymous volumes may remain on disk without being reattached.
+
 **Scenario: relocate this machine.** The same hardware moves; Docker volumes and bind paths stay on its disks, so phase 4 has nothing to import. The archive from phase 2 is the rollback.
 
 Commands run on the **workstation** holding the generator root and on the **host**, before and after the move. `$M` is the working directory on the hosts:
@@ -30,7 +32,6 @@ mkdir -p "$M/data"
 docker ps --format '{{.Names}}\t{{.Status}}' > "$M/data/docker-ps.txt"
 ```
 
-- [ ] `example-server/example-server`: no generated uninstall.sh; the instance is not containerised or its service has no deployment. Stop it with its own service manager.
 - [ ] `docker ps` lists none of the stopped containers.
 - [ ] Check what each `uninstall.sh` left behind. Each prints a `Preserved:` line naming what it did not delete. Phase 2 archives container mounts only, so compare each path on that line with the mount sources:
 
@@ -44,13 +45,22 @@ docker ps --format '{{.Names}}\t{{.Status}}' > "$M/data/docker-ps.txt"
 
 Archive every mount under its path inside the container, which is the same on both sides. Nothing here is deleted; this archive is what you restore from if the move damages a disk.
 
-Check sizes first, then delete the lines for anything you will not carry:
+Compare every live .mounts record with the archive list. Stop and back up any additional image-created volumes manually. Anonymous volumes will not automatically reattach after container removal. Check sizes first:
 
 ```sh
 cat "$M"/data/*/*.mounts | cut -d'|' -f2 | sort -u | sudo xargs -r du -sh
 ```
 
 No container mount is known. Back up each service's data by hand.
+
+Stop each instance that `ctl` manages, then archive its whole directory. `ctl`, its records and `mnt/` belong together. Replace `INSTALL_ROOT` with the root the bundle was built with.
+
+`example-server/example-server`
+
+```sh
+(cd 'INSTALL_ROOT/example-server' && sudo ./ctl stop)
+sudo tar -C 'INSTALL_ROOT/example-server' -czpf "$M/data/node-1-example-server.tgz" .
+```
 
 Pack it, then copy the archive off this machine:
 

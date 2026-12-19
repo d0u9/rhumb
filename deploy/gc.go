@@ -54,10 +54,17 @@ func Leftovers(home, prefix, tool string) ([]Leftover, error) {
 
 // Remove unregisters and deletes one leftover.
 func (l Leftover) Remove() error {
+	record, err := openRecord(l)
+	if err != nil {
+		return err
+	}
 	if err := removeHostLeftover(l); err != nil {
 		return err
 	}
-	return os.Remove(l.Path)
+	if record == "" {
+		return os.Remove(l.Path)
+	}
+	return restoreRecord(record, l.Path)
 }
 
 // gone looks for the bundle's ctl rather than its directory: a manager creates

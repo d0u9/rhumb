@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ runtime: docker
 files:
   - {path: conf/app.conf, place: conf/app.conf, mode: "0644"}
   - {path: main.conf, place: main.conf, mode: "0644"}
-  - {path: app.env, place: app.env, mode: "0600"}
+  - {path: app.env, place: mnt/app.env, mode: "0600"}
 ports:
   - {name: web, port: 80, bind: [127.0.0.1], transport: tcp}
 networks:
@@ -31,7 +32,7 @@ container:
   hostname: srv.app
   image: example:1
   restart: unless-stopped
-  env_files: [app.env]
+  env_files: [mnt/app.env]
   mounts:
     - {source: DIR/conf, target: /etc/app, ro: true, create: true}
     - {source: DIR/main.conf, target: /etc/main.conf, ro: true}
@@ -85,7 +86,7 @@ func TestBuild_CheckCompose(t *testing.T) {
 		t.Errorf("entrypoint | command = %s", got)
 	}
 	stage := "/srv/docker/app/.rhumb-next"
-	if got := strings.Join(toStrings(svc["env_file"]), " "); got != stage+"/app.env" {
+	if got := strings.Join(toStrings(svc["env_file"]), " "); got != stage+"/mnt/app.env" {
 		t.Errorf("env_file = %s", got)
 	}
 	sources := map[string]string{}
@@ -139,6 +140,9 @@ func TestCtl_CheckBeforeInstall(t *testing.T) {
 	run := func(b string, wantErr bool, args ...string) string {
 		t.Helper()
 		os.Remove(calls)
+		if args[0] == "install" {
+			args = append(args, "--accept-external-storage")
+		}
 		out, err := ctlRun(t, b, env, args...)
 		if (err != nil) != wantErr {
 			t.Fatalf("%v: %v\n%s", args, err, out)
@@ -201,9 +205,7 @@ func TestCtl_CheckBeforeInstall(t *testing.T) {
 	}
 }
 
-// A check that creates a named volume removes it again, and leaves one that
-// existed before; up creates it as it would have.
-func TestCtl_CheckForgetsVolumesItCreated(t *testing.T) {
+func TestCtl_CheckNeverDeletesVolumes(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "app")
 	vols := filepath.Join(root, "vols")
@@ -220,7 +222,7 @@ exit 0
 	compose := filepath.Join(t.TempDir(), "compose")
 	os.WriteFile(compose, []byte(`#!/bin/sh
 shift 4
-[ "$1" != run ] || echo app_db >> '`+vols+`'
+[ "$1" != run ] || printf 'app_db\nconcurrent_db\n' >> '`+vols+`'
 exit 0
 `), 0o755)
 	b := checkBundle(t, dir, "good\n")
@@ -228,14 +230,14 @@ exit 0
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := readString(t, vols); got != "other_db\n" {
+	if got := readString(t, vols); got != "other_db\napp_db\nconcurrent_db\n" {
 		t.Errorf("volumes after the check: %q", got)
 	}
 	os.WriteFile(vols, []byte("other_db\napp_db\n"), 0o600)
 	if out, err := ctlRun(t, b, []string{"COMPOSE=" + compose, "PATH=" + bin + ":" + os.Getenv("PATH")}, "check"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := readString(t, vols); got != "other_db\napp_db\napp_db\n" {
+	if got := readString(t, vols); got != "other_db\napp_db\napp_db\nconcurrent_db\n" {
 		t.Errorf("a volume that existed before the check is gone: %q", got)
 	}
 }
@@ -250,5 +252,28 @@ func TestCommandIsIndependentOfCheck(t *testing.T) {
 	check, err := CheckCompose(m, "/srv/example/stage")
 	if err != nil || strings.Contains(string(check), "command:") || !strings.Contains(string(check), "validate") {
 		t.Fatalf("check compose = %s, err = %v", check, err)
+	}
+}
+
+func TestCtl_ReportsExistingAnonymousVolumeBeforeInstall(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"container ls") echo srv.app ;;
+"container inspect") echo "volume /volumes/unknown /cache" ;;
+*) exit 1 ;;
+esac
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	b := checkBundle(t, dir, "good\n")
+	cmd := exec.Command("sh", filepath.Join(b, "ctl"), "install")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "COMPOSE=false")
+	cmd.Stdin = strings.NewReader("y\n")
+	data, err := cmd.CombinedOutput()
+	out := string(data)
+	if err == nil || !strings.Contains(out, "--accept-external-storage") || !strings.Contains(out, "/volumes/unknown /cache") || exists(dir) {
+		t.Fatalf("expected refusal before installation: %v %s", err, out)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/deploy"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/secretstore"
@@ -80,6 +82,7 @@ func compareMigrationTargets(rep *migrationReport, before, after engine.Loaded, 
 	slices.Sort(keys)
 	source := engine.SecretsAt(secrets)
 	c := migrationTargetComparison{
+		report:        rep,
 		old:           engine.Renderer{Data: before, RootPath: root, Secrets: source},
 		new:           engine.Renderer{Data: after, RootPath: root, Secrets: source},
 		secretProblem: missingMigrationSecret(before, after, secrets),
@@ -112,6 +115,7 @@ func migrationTargets(l engine.Loaded, fromID, toID string) map[string]target.Ta
 
 // migrationTargetComparison renders one target on each side of a migration.
 type migrationTargetComparison struct {
+	report        *migrationReport
 	old, new      engine.Renderer
 	secretProblem string
 }
@@ -126,6 +130,8 @@ func (c migrationTargetComparison) compare(old target.Target, hadOld bool, newTa
 	change := migrationTargetChange{Owner: cmp.Or(item.Node, item.User), Label: item.Service + "/" + inventory.LocalName(item.Instance)}
 	unknown := migrationTargetWork{Target: item, Present: hasNew, Unknown: true}
 	if c.secretProblem != "" {
+		c.report.checkStorage("Before", old, nil)
+		c.report.checkStorage("After", newTarget, nil)
 		change.Unknown = c.secretProblem
 		return change, unknown, true
 	}
@@ -137,6 +143,8 @@ func (c migrationTargetComparison) compare(old target.Target, hadOld bool, newTa
 	if hasNew {
 		newFiles, newErr = c.new.RenderAll([]string{newTarget.Instance})
 	}
+	c.report.checkStorage("Before", old, oldFiles)
+	c.report.checkStorage("After", newTarget, newFiles)
 	if oldErr != nil || newErr != nil {
 		change.Unknown = fmt.Sprintf("before: %s; after: %s", renderState(oldErr, hadOld), renderState(newErr, hasNew))
 		return change, unknown, true
@@ -285,4 +293,26 @@ func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) 
 	}
 	slices.Sort(changes)
 	rep.Secrets = changes
+}
+
+// checkStorage includes unchanged workloads. A machine replacement moves
+// their data even when both renders produce the same files.
+func (r *migrationReport) checkStorage(side string, item target.Target, files []engine.File) {
+	if item.Node == "" || item.Export != "" || (item.Node != r.OldID && item.Node != r.NewID) {
+		return
+	}
+	warnings := []string{"Storage unknown. Inspect the installed service before moving data."}
+	manifest := engine.ManifestPath(item.Node, item.Service, item.Instance)
+	for _, f := range files {
+		if f.Path != manifest {
+			continue
+		}
+		if m, err := bundle.Parse(f.Bytes); err == nil {
+			warnings = deploy.StorageWarnings(m)
+		}
+		break
+	}
+	for _, warning := range warnings {
+		r.Storage = append(r.Storage, fmt.Sprintf("%s %s: %s", side, mdCode(item.Instance), mdCode(warning)))
+	}
 }

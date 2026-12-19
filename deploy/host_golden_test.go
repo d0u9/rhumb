@@ -42,7 +42,11 @@ func goldenDefs(t *testing.T) string {
 	}
 	writeGoldenInput(t, filepath.Join(dir, "example-apt.yaml"), []byte(`binary:
   name: example-apt
-  apt: example-apt-pkg
+  package: main
+packages:
+  main:
+    apt: {name: example-apt-pkg, version: "1.0"}
+    dnf: {name: example-rpm, version: "1.0-1"}
 command: ["{bin}/example-apt", "--conf", "{conf}/config.json"]
 requires: [curl]
 notice: ["{conf}/notice.sh"]

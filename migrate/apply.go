@@ -106,6 +106,9 @@ func runMigrationPlan(o Options) (*migrationRun, error) {
 	return run, nil
 }
 
+// StorageReminder describes the scope of confirmation in CLI and TUI.
+const StorageReminder = "Check external storage. Apply moves no runtime data."
+
 // confirmMigration lists what applying writes and asks. A decline is
 // reported here and returns false with no error.
 func confirmMigration(out io.Writer, o Options, edits []migrationEdit, secretCopies []migrationSecretCopy) (bool, error) {
@@ -123,6 +126,7 @@ func confirmMigration(out io.Writer, o Options, edits []migrationEdit, secretCop
 		fmt.Fprintln(out, "Migration cancelled; no files changed.")
 		return false, nil
 	}
+	fmt.Fprintln(out, StorageReminder)
 	approved, err := o.Confirm("Apply these local inventory edits? [y/N] ")
 	if err != nil {
 		return false, err

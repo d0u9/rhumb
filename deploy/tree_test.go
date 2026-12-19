@@ -74,7 +74,7 @@ func runCtl(t *testing.T, bundle string, args ...string) string {
 func fakeDocker(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
-	if err := os.WriteFile(filepath.Join(d, "docker"), []byte("#!/bin/sh\necho '\"Subnet\": \"172.29.0.0/24\"'\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(d, "docker"), []byte("#!/bin/sh\n[ \"$1\" = network ] || exit 0\necho '\"Subnet\": \"172.29.0.0/24\"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -85,17 +85,13 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// A read-only mounted directory holds what the bundle holds: a file gone
-// from the bundle, a stray and an old .bak leave it for the backup
-// directory. A writable one is the program's too and keeps its files. A
-// replaced file is kept in the backup directory, not beside itself.
-func TestCtl_PrunesReadOnlyMountsAndBacksUpOutsideThem(t *testing.T) {
+func TestCtl_RemovesOnlyPreviouslyPlacedFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "app")
 	first := buildTreeBundle(t, dir, map[string]string{
 		"conf/a.yaml": "a1\n", "conf/sub/b.yaml": "b\n", "data/seed": "s\n",
 		"tools/setup.sh": "echo \"setup $CONTAINER $*\"\n", "input.json": "{}\n",
 	})
-	runCtl(t, first, "install")
+	runCtl(t, first, "install", "--accept-external-storage")
 	for _, f := range []string{"conf/a.yaml", "conf/sub/b.yaml", "data/seed", "tools/setup.sh", "input.json"} {
 		if !exists(filepath.Join(dir, f)) {
 			t.Fatalf("install did not place %s", f)
@@ -115,15 +111,14 @@ func TestCtl_PrunesReadOnlyMountsAndBacksUpOutsideThem(t *testing.T) {
 		"conf/a.yaml": "a2\n", "data/seed": "s\n",
 		"tools/setup.sh": "echo \"setup $CONTAINER $*\"\n", "input.json": "{}\n",
 	})
-	out := runCtl(t, second, "install")
+	out := runCtl(t, second, "install", "--accept-external-storage")
 	backup := filepath.Join(dir, ".rhumb-backup")
-	if _, err := os.Lstat(filepath.Join(dir, "conf/link")); err == nil {
-		t.Error("a stray link is still in the read-only mount")
+	for _, f := range []string{"conf/link", "conf/stray", "conf/a.yaml.bak"} {
+		if !lexists(filepath.Join(dir, f)) || lexists(filepath.Join(backup, f)) {
+			t.Errorf("unmanaged entry changed: %s", f)
+		}
 	}
-	if _, err := os.Lstat(filepath.Join(backup, "conf/link")); err != nil {
-		t.Error("the stray link is not kept in the backup directory")
-	}
-	for _, f := range []string{"conf/sub/b.yaml", "conf/stray", "conf/a.yaml.bak"} {
+	for _, f := range []string{"conf/sub/b.yaml"} {
 		if exists(filepath.Join(dir, f)) {
 			t.Errorf("%s is still in the read-only mount", f)
 		}
@@ -142,9 +137,6 @@ func TestCtl_PrunesReadOnlyMountsAndBacksUpOutsideThem(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(backup, "conf/a.yaml")); string(got) != "a1\n" {
 		t.Errorf("the replaced a.yaml is not kept in the backup directory: %q", got)
-	}
-	if exists(filepath.Join(dir, "conf/a.yaml.bak")) {
-		t.Error("a replaced file is kept beside itself, in the mount")
 	}
 	if info, _ := os.Stat(backup); info.Mode().Perm() != 0o700 {
 		t.Errorf("backup directory mode %v", info.Mode().Perm())

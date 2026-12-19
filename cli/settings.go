@@ -16,6 +16,8 @@ type Settings struct {
 	Secrets   string
 	ExportDir string
 	Deploy    deploy.Options
+	// Destination resolves explicit export targets. Nil uses local files.
+	Destination func(string) (Destination, error)
 }
 
 // Load loads the generator root s names.

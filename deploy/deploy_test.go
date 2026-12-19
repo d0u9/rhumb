@@ -53,13 +53,13 @@ func TestBuild_WritesABundleThatKeepsVar(t *testing.T) {
 	if err := Build(src, dst, opt); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"ctl", "bin/example-client", "conf/config.json", "manifest.yaml"} {
+	for _, f := range []string{"ctl", "mnt/bin/example-client", "mnt/config.json", "manifest.yaml"} {
 		if _, err := os.Stat(filepath.Join(dst, f)); err != nil {
 			t.Errorf("bundle lacks %s", f)
 		}
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	if !strings.Contains(string(ctl), `set -- "$BIN"'/example-client' '-c' "$DIR/conf"'/config.json'`) {
+	if !strings.Contains(string(ctl), `set -- "$BIN"'/example-client' '-c' "$ROOT"'/config.json'`) {
 		t.Errorf("ctl command line:\n%s", ctl)
 	}
 	if out, err := exec.Command("sh", "-n", filepath.Join(dst, "ctl")).CombinedOutput(); err != nil {
@@ -77,12 +77,12 @@ func TestBuild_WritesABundleThatKeepsVar(t *testing.T) {
 			t.Errorf("install runs %s:\n%s", never, install)
 		}
 	}
-	os.MkdirAll(filepath.Join(dst, "var"), 0o755)
-	os.WriteFile(filepath.Join(dst, "var", "state"), nil, 0o600)
+	os.MkdirAll(filepath.Join(dst, "mnt", "var"), 0o755)
+	os.WriteFile(filepath.Join(dst, "mnt", "var", "state"), nil, 0o600)
 	if err := Build(src, dst, opt); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "var", "state")); err != nil {
+	if _, err := os.Stat(filepath.Join(dst, "mnt", "var", "state")); err != nil {
 		t.Error("rebuilding removed var/")
 	}
 }
@@ -106,7 +106,10 @@ files:
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	for _, want := range []string{"systemctl", `set -- "$DIR/conf"'/server.env'`, "LABEL=rhumb.sea.example-web-01\n", "DIR='/srv/rhumb/example-web'\n", "copy_in;"} {
+	if got := readString(t, filepath.Join(dst, "mnt", "server.env")); got != "EXAMPLE_PORT=8080\n" || exists(filepath.Join(dst, "server.env")) {
+		t.Fatal("environment file outside runtime tree")
+	}
+	for _, want := range []string{"systemctl", `set -- "$ROOT/"'server.env'`, "LABEL=rhumb.sea.example-web-01\n", "DIR='/srv/rhumb/example-web'\n", "copy_in;"} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q:\n%s", want, ctl)
 		}
@@ -169,9 +172,9 @@ func TestLeftovers_OnlyWhereTheBundleIsGoneAndItsDiskIsNot(t *testing.T) {
 // written into ctl install.
 func TestBuild_BinarySources(t *testing.T) {
 	for source, want := range map[string]string{
-		"apt: shadowsocks-rust":        "apt-get install -y 'shadowsocks-rust'",
+		"package: app\npackages: {app: {apt: {name: example-cli, version: '1.2'}}}": "example-cli=1.2",
 		"path: /opt/ss/example-client": "BIN='/opt/ss'",
-		"apt: x\n  path: /y":           "",
+		"package: x\n  path: /y":       "",
 	} {
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-client.yaml"), []byte("binary:\n  name: example-client\n  "+source+"\ncommand: [\"{bin}/example-client\"]\n"), 0o644)
@@ -186,7 +189,7 @@ func TestBuild_BinarySources(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", source, err)
 		}
-		if _, err := os.Stat(filepath.Join(dst, "bin", "example-client")); err == nil {
+		if _, err := os.Stat(filepath.Join(dst, "mnt", "bin", "example-client")); err == nil {
 			t.Errorf("%q: the bundle carries the binary", source)
 		}
 		ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -227,7 +230,7 @@ command: ["{bin}/example-client"]
 	if err := Build(writeExport(t), dst, Options{Platform: "linux/amd64", Services: defs, Download: DownloadInstall}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "bin", "example-client")); err == nil {
+	if _, err := os.Stat(filepath.Join(dst, "mnt", "bin", "example-client")); err == nil {
 		t.Error("the bundle carries the binary")
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -268,7 +271,7 @@ func TestBuild_Capabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	for _, want := range []string{`echo "AmbientCapabilities=CAP_NET_BIND_SERVICE"`, `echo "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"`, "XDG_DATA_HOME=$DIR/var/share"} {
+	for _, want := range []string{`echo "AmbientCapabilities=CAP_NET_BIND_SERVICE"`, `echo "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"`, "XDG_DATA_HOME=$ROOT/var/share"} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)
 		}
@@ -311,7 +314,10 @@ func TestDownload_NodeDecidesUnlessTheBuilderDoes(t *testing.T) {
 
 func TestBuild_SelfSignedOnlyWhereDefined(t *testing.T) {
 	src := t.TempDir()
-	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
+	if err := os.Mkdir(filepath.Join(src, "etc"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(src, "etc/config.yaml"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: n
 instance: tunnel-01
@@ -319,7 +325,7 @@ service: example-tunnel
 runtime: host
 platform: linux/amd64
 files:
-  - path: config.yaml
+  - path: etc/config.yaml
 ports:
   - {name: users, port: 443, published: a.example}
 `), 0o600)
@@ -328,14 +334,14 @@ ports:
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	for _, want := range []string{"self_signed; write_unit", "'subjectAltName=DNS:a.example'", `"$DIR/var/"'tls/fullchain.pem'`} {
+	for _, want := range []string{"self_signed; write_unit", `"$DIR/"'mnt/etc/config.yaml'`, "'subjectAltName=DNS:a.example'", `"$ROOT/var/"'tls/fullchain.pem'`} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)
 		}
 	}
 }
 
-func TestBuild_HooksRunAsRootAndOnUninstall(t *testing.T) {
+func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: h\nservice: example-tunnel\nruntime: host\nplatform: linux/amd64\nfiles:\n  - path: config.yaml\n"), 0o600)
@@ -345,9 +351,9 @@ func TestBuild_HooksRunAsRootAndOnUninstall(t *testing.T) {
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{
-		`hook ExecStartPre "$DIR/conf"'/hopping.sh' 'up'`,
-		`hook ExecStopPost "$DIR/conf"'/hopping.sh' 'down'`,
-		"\trun_stop_hook\n",
+		`hook ExecStartPre "$ROOT"'/hopping.sh' 'up'`,
+		`hook ExecStopPost "$ROOT"'/hopping.sh' 'down'`,
+		`sudo -u "$OWNER" -- "$@"`,
 	} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)
@@ -355,5 +361,18 @@ func TestBuild_HooksRunAsRootAndOnUninstall(t *testing.T) {
 	}
 	if err := Build(src, filepath.Join(t.TempDir(), "m"), Options{Services: testDefs, Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
 		t.Error("a launchd bundle took hooks")
+	}
+}
+
+func TestHostReservedOutputs(t *testing.T) {
+	for _, path := range []string{"mnt/conf/app", "bin/tool", "var/data"} {
+		if err := checkHostOutputs(Service{}, bundle.Manifest{Files: []bundle.File{{Path: path}}}); err == nil {
+			t.Errorf("accepted reserved output %q", path)
+		}
+	}
+	for _, name := range []string{".", "..", "mnt", "ctl", "manifest.yaml", HostManagedFile, assetMetadataDir, "../app.env"} {
+		if err := checkHostOutputs(Service{EnvFiles: []string{name}}, bundle.Manifest{}); err == nil {
+			t.Errorf("accepted invalid environment file %q", name)
+		}
 	}
 }

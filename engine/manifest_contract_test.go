@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -84,6 +85,9 @@ state: {cache: {target: /cache, named: true}}
 				for i := range want.Files {
 					f := &want.Files[i]
 					f.Place, f.Mode = f.Path, "0644"
+					if f.Path != "input.json" && f.Path != "setup.sh" {
+						f.Place = path.Join(bundle.RuntimeDir, f.Path)
+					}
 					if f.Executable {
 						f.Mode = "0700"
 						if f.Path == "setup.sh" {
@@ -101,8 +105,8 @@ state: {cache: {target: /cache, named: true}}
 					RestartOn: []string{"conf/app.json"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 					Volumes: map[string]string{"cache": "/cache"},
 					Mounts: []bundle.Mount{
-						{Source: "/srv/docker/app/conf", Target: "/etc/app", ReadOnly: true, Create: true},
-						{Source: "/srv/docker/app/tools", Target: "/opt/tools", ReadOnly: true, Create: true, Mode: "0700", Owner: "1000:1000"},
+						{Source: "/srv/docker/app/mnt/conf", Target: "/etc/app", ReadOnly: true, Create: true},
+						{Source: "/srv/docker/app/mnt/tools", Target: "/opt/tools", ReadOnly: true, Create: true, Mode: "0700", Owner: "1000:1000"},
 						{Source: "/srv/example-data", Target: "/data", ReadOnly: true, Propagation: "rslave"},
 					},
 				}

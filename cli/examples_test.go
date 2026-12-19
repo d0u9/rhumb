@@ -198,9 +198,9 @@ func TestExamples_ContainerisedInstanceComposesFromItsManifest(t *testing.T) {
 
 	for _, want := range []string{
 		"- 127.0.0.1:8080:8080/tcp",
-		"image: danielszabo99/microbin:2.0.4", // the service's docker.yaml defaults
-		"- /srv/microbin-sea01/server.env",    // the credential stays in the file beside it
-		"target: /var/lib/microbin/data_dir",  // its state
+		"image: danielszabo99/microbin:2.0.4",  // the service's docker.yaml defaults
+		"- /srv/microbin-sea01/mnt/server.env", // the credential stays in the runtime file
+		"target: /var/lib/microbin/data_dir",   // its state
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("composed file has no %q:\n%s", want, got)

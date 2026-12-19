@@ -36,7 +36,7 @@ func testBundleEachRemoval(t *testing.T, writable bool) {
 	} {
 		buildEachBundle(t, root, dst, "{sites: "+tc.values+"}")
 		check := readString(t, filepath.Join(dst, "compose.check.yaml"))
-		if !strings.Contains(check, filepath.Join(dir, ".rhumb-next/sites")) {
+		if !strings.Contains(check, filepath.Join(dir, ".rhumb-next/mnt/sites")) {
 			t.Errorf("check does not read the staged directory for %s", tc.values)
 		}
 		man, err := bundle.Read(dst)
@@ -59,10 +59,10 @@ func testBundleEachRemoval(t *testing.T, writable bool) {
 		if err != nil {
 			t.Fatalf("install after removing %s: %v\n%s", tc.removed, err, out)
 		}
-		if fi, err := os.Stat(filepath.Join(dir, "sites")); err != nil || !fi.IsDir() {
+		if fi, err := os.Stat(filepath.Join(dir, "mnt/sites")); err != nil || !fi.IsDir() {
 			t.Fatalf("install lost the mount directory: %v", err)
 		}
-		if exists(filepath.Join(dir, tc.removed)) || !strings.Contains(out, "removed "+tc.removed) {
+		if exists(filepath.Join(dir, "mnt", tc.removed)) || !strings.Contains(out, "removed mnt/"+tc.removed) {
 			t.Errorf("install did not prune %s:\n%s", tc.removed, out)
 		}
 		if placed := readString(t, filepath.Join(dir, ".rhumb-placed")); strings.Contains(placed, tc.removed) {
@@ -172,7 +172,7 @@ files:
   - {template: site.tmpl, each: flat, output: '{key}'}
   - {template: site.tmpl, each: nested, output: '{key}/site.conf'}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf("defaults: {image: example:1, dir: %q}\n", dir))
+	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf("defaults: {image: example:1, pull: never, dir: %q}\n", dir))
 	env = []string{"COMPOSE=" + fakeCompose(t, base), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH"),
 		"SUDO_UID=" + strconv.Itoa(os.Getuid()), "SUDO_GID=" + strconv.Itoa(os.Getgid())}
 	return root, dir, dst, env
@@ -190,7 +190,7 @@ files:
 `,
 		"services/app/app.tmpl":  "main\n",
 		"services/app/site.tmpl": "{{ (item).value }}\n",
-		"services/app/docker.yaml": fmt.Sprintf(`defaults: {image: example:1, dir: %q}
+		"services/app/docker.yaml": fmt.Sprintf(`defaults: {image: example:1, pull: never, dir: %q}
 mounts: {sites: {target: /etc/app/sites, writable: %t}}
 restart_on: [sites/]
 check: [example, check]
@@ -241,7 +241,7 @@ files:
   - {template: app.tmpl, output: app.conf}
   - {template: site.tmpl, each: sites, output: 'sites/{key}/site.conf'}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf(`defaults: {image: example:1, dir: %q}
+	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf(`defaults: {image: example:1, pull: never, dir: %q}
 mounts: {sites/alpha: {target: /etc/app/sites/alpha}}
 files: {sites/alpha/site.conf: {mode: '0600'}}
 restart_on: [sites/alpha/, sites/alpha/site.conf]

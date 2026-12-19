@@ -14,6 +14,8 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 )
 
+const agentDir = "Library/LaunchAgents"
+
 type launchdManager struct{}
 
 func (launchdManager) name(Service) string { return "launchd" }
@@ -30,6 +32,9 @@ func (launchdManager) check(svc Service, platform string) error {
 	if len(svc.Capabilities) > 0 {
 		return fmt.Errorf("capabilities are Linux's; %s has none to give", platform)
 	}
+	if len(svc.Packages) != 0 {
+		return errors.New("packages are not supported by launchd bundles")
+	}
 	if svc.Schedule != "" {
 		return fmt.Errorf("schedule is run by a systemd timer; %s has none", platform)
 	}
@@ -41,6 +46,7 @@ func (launchdManager) relabel() bool { return false }
 func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
 	h["ChecksumTool"] = "shasum -a 256"
+	h["AgentDir"] = agentDir
 	return executeHost(launchdCtl, h)
 }
 
@@ -52,22 +58,25 @@ const ctlDarwin = `#!/bin/sh
 #   ./ctl install      put the program in place; nothing starts
 #   ./ctl start | stop     run under launchd until stopped or logged out
 #   ./ctl enable | disable start at every login, or no longer
-#   ./ctl uninstall    stop, disable, unlink; --purge also deletes var/
+#   ./ctl uninstall    stop, disable, unlink; --purge also deletes {{.RuntimeDir}}/var/
 #   ./ctl reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
 #   ./ctl run          run in the foreground, for debugging
 #
 # The bundle may be unpacked anywhere. With a dir in its manifest, install
-# copies it there and keeps var/; without, it stays where it is.
+# copies it there and keeps {{.RuntimeDir}}/var/; without, it stays where it is.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
+ROOT="$DIR/{{.RuntimeDir}}"
+INPUT="$HERE/{{.RuntimeDir}}"
+{{.Storage}}
 LABEL={{.Label}}
 # Enabled, the plist is in LaunchAgents and launchd loads it at login;
-# started only, it is in var/ and nothing loads it again.
-AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
-SESSION="$DIR/var/$LABEL.plist"
+# started only, it is beside ctl and nothing loads it again.
+AGENT="$HOME/{{.AgentDir}}/$LABEL.plist"
+SESSION="$DIR/$LABEL.plist"
 # The program comes from its {{.Source}} source; BIN is its directory.
 BIN={{.BinDir}}
 # requires fails install when a program the bundle runs with is missing.
@@ -91,29 +100,29 @@ MARK="# {{.Tool}}-bundle: $DIR"
 
 xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
-copy_in() {
-	[ "$HERE" != "$DIR" ] || return 0
-	mkdir -p "$DIR"
-	rm -rf "$DIR/conf"
-	{{if .AssetDigest}}for f in ctl manifest.yaml; do
-		cp -R "$HERE/$f" "$DIR/$f"
-	done
-	cp -R "$ASSET_STAGE/conf" "$DIR/conf"{{else}}for f in ctl manifest.yaml conf; do
-		[ ! -e "$HERE/$f" ] || cp -R "$HERE/$f" "$DIR/$f"
-	done{{end}}
-	copy_bin
-	echo "installed into $DIR; $HERE may be deleted"
-}
+{{template "copy_in" .}}
 
-enabled() { [ -f "$AGENT" ]; }
+enabled() { has_record "$AGENT"; }
+
+# launchd opens these logs itself. Reject links before stopping a service
+# or changing any plist.
+plan_plist() {
+	for path in "$ROOT" "$ROOT/var" "$ROOT/var/log"; do
+		[ ! -L "$path" ] && { [ ! -e "$path" ] || [ -d "$path" ]; } || fail_file "$path"
+	done
+	for path in "$ROOT/var/log/out.log" "$ROOT/var/log/err.log"; do
+		[ ! -L "$path" ] && { [ ! -e "$path" ] || [ -f "$path" ]; } || fail_file "$path"
+	done
+	plan_write "$1" 0644 current
+}
 
 # plist is the file launchd loads this program from.
 plist() { if enabled; then echo "$AGENT"; else echo "$SESSION"; fi; }
 
 write_plist() {
 	PLIST=$1
-	mkdir -p "$DIR/var/log" "$(dirname "$PLIST")"
-	{
+	mkdir -p "$ROOT/var/log" "${PLIST%/*}"
+	content=$(
 		cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -129,35 +138,49 @@ EOF
 		done
 		cat <<EOF
 	</array>
-	<key>WorkingDirectory</key><string>$(printf %s "$DIR/var" | xml)</string>
+	<key>WorkingDirectory</key><string>$(printf %s "$ROOT/var" | xml)</string>
 	<key>EnvironmentVariables</key>
 	<dict>
-		<key>PATH</key><string>$(printf %s "$PATH" | xml)</string>
-	</dict>
+		<key>PATH</key><string>$(printf %s "{{.RuntimePath}}" | xml)</string>
+{{range $key, $dir := .RuntimeEnv}}		<key>{{$key}}</key><string>$(printf %s "$ROOT/{{$dir}}" | xml)</string>
+{{end}}	</dict>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
-	<key>StandardOutPath</key><string>$(printf %s "$DIR/var/log/out.log" | xml)</string>
-	<key>StandardErrorPath</key><string>$(printf %s "$DIR/var/log/err.log" | xml)</string>
+	<key>StandardOutPath</key><string>$(printf %s "$ROOT/var/log/out.log" | xml)</string>
+	<key>StandardErrorPath</key><string>$(printf %s "$ROOT/var/log/err.log" | xml)</string>
 </dict>
 </plist>
 EOF
-	} >"$PLIST.tmp"
-	mv "$PLIST.tmp" "$PLIST"
+	)
+	printf '%s\n' "$content" | guard_write "$PLIST" 0644 current
 }
 
 loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
 start() {
 	[ -f "$DIR/ctl" ] || { echo "not installed; run ./ctl install" >&2; exit 1; }
-	loaded && return 0
-	write_plist "$(plist)"
-	launchctl bootstrap "$DOMAIN" "$(plist)"
+	if loaded; then
+		check_loaded
+		[ "$1" = reload ] || return 0
+	fi
+	selected=$(plist)
+	plan_plist "$selected"
+	approve_changes
+	if [ "$1" = reload ]; then stop; fi
+	write_plist "$selected"
+	launchctl bootstrap "$DOMAIN" "$selected"
+}
+
+# A matching launchd label alone does not establish ownership.
+check_loaded() {
+	verify_registration "$(plist)"
 }
 
 # bootout returns before the service is gone. Wait for it: a start right after
 # would still see it loaded and do nothing, and reload would leave it stopped.
 stop() {
 	loaded || return 0
+	check_loaded
 	launchctl bootout "$DOMAIN/$LABEL"
 	n=0
 	while loaded && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
@@ -178,51 +201,81 @@ status() {
 
 {{template "unlink_shims" .}}
 
+check_home
 case "${1:-}" in
 install)
-	requires; {{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	requires; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
 	;;
 uninstall)
+	[ ! -L "$ROOT" ] || fail_file "$ROOT"
+	plan_restore "$AGENT"
+	plan_restore "$SESSION"
+	plan_unlink_shims
+	[ "${2:-}" != --purge ] || plan_purge
+	approve_changes
 	stop
-	rm -f "$AGENT" "$SESSION"
+	guard_restore "$AGENT"
+	guard_restore "$SESSION"
 	unlink_shims
-	if [ "${2:-}" = --purge ]; then rm -rf "$DIR/var"; fi
+	if [ "${2:-}" = --purge ]; then purge_runtime; fi
 	;;
-start) start; notice ;;
+start) start start; notice ;;
 stop) stop ;;
 enable)
 	was=$(loaded && echo 1 || true)
+	plan_plist "$AGENT"
+	plan_restore "$SESSION"
+	approve_changes
 	stop
 	write_plist "$AGENT"
-	rm -f "$SESSION"
+	guard_restore "$SESSION"
 	# Enabling does not start what was stopped.
-	[ -z "$was" ] || start
+	[ -z "$was" ] || launchctl bootstrap "$DOMAIN" "$AGENT"
 	echo "starts at every login; ./ctl start runs it now"
 	;;
 disable)
 	was=$(loaded && echo 1 || true)
+	plan_restore "$AGENT"
+	if [ -n "$was" ]; then plan_plist "$SESSION"; fi
+	approve_changes
 	stop
-	rm -f "$AGENT"
-	[ -z "$was" ] || start
+	guard_restore "$AGENT"
+	if [ -n "$was" ]; then
+		write_plist "$SESSION"
+		launchctl bootstrap "$DOMAIN" "$SESSION"
+	fi
 	echo "no longer starts at login"
 	;;
-reload) if loaded; then stop; start; fi ;;
+reload) if loaded; then start reload; fi ;;
 status) status; if loaded; then notice; fi ;;
-logs) tail -n 100 "$DIR"/var/log/*.log ;;
-link) link{{/* Only a custom tool renames plist keys: a default build keeps
-	the historical ctl byte for byte, and its plists already say RhumbBundle.
-	Going back to rhumb is regenerated by enable or start instead. */}}{{if ne .Tool "rhumb"}}
-	# Rename the bundle key in existing plists; nothing else in them, such
-	# as PATH, changes, and the running service is left alone.
+logs) tail -n 100 "$ROOT"/var/log/*.log ;;
+link){{if ne .Tool "rhumb"}}
+	# Only relabel plists identifying this installation. A different tool
+	# may have created them before this bundle changed names.
+	update_agent= update_session=
 	for p in "$AGENT" "$SESSION"; do
+		check_parent "$p"
+		[ ! -L "$p" ] || fail_file "$p"
 		[ -f "$p" ] || continue
-		sed 's|^\(	<key>\)[A-Za-z0-9_-]*Bundle\(</key><string>\)|\1{{.BundleKey}}\2|' "$p" >"$p.tmp"
-		mv "$p.tmp" "$p"
+		key=$(sed -n 's|^	<key>[A-Za-z0-9_-]*Bundle</key><string>\(.*\)</string>$|\1|p' "$p")
+		[ "$key" = "$(printf %s "$DIR" | xml)" ] || continue
+		plan_write "$p" 0644 current
+		if [ "$p" = "$AGENT" ]; then update_agent=1; else update_session=1; fi
+	done{{end}}
+	link{{if ne .Tool "rhumb"}}
+	for p in "$AGENT" "$SESSION"; do
+		if [ "$p" = "$AGENT" ]; then [ -n "${update_agent:-}" ] || continue
+		else [ -n "${update_session:-}" ] || continue; fi
+		content=$(sed 's|^\(	<key>\)[A-Za-z0-9_-]*Bundle\(</key><string>\)|\1{{.BundleKey}}\2|' "$p")
+		printf '%s\n' "$content" | guard_write "$p" 0644 current
 	done{{end}} ;;
-unlink) unlink_shims ;;
-run) mkdir -p "$DIR/var"; cd "$DIR/var"; set -- {{.Args}}; exec "$@" ;;
+unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
+run)
+{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
+{{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"; export PATH="{{.RuntimePath}}"
+	set -- {{.Args}}; exec "$@" ;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 `
@@ -233,7 +286,7 @@ esac
 func hostLeftovers(home, prefix, tool string) ([]Leftover, error) {
 	bundleKey := regexp.MustCompile(`<key>` + regexp.QuoteMeta(toolBundleKey(tool)) + `</key><string>([^<]*)</string>`)
 	var out []Leftover
-	plists, _ := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", prefix+".*.plist"))
+	plists, _ := filepath.Glob(filepath.Join(home, agentDir, prefix+".*.plist"))
 	for _, p := range plists {
 		data, err := os.ReadFile(p)
 		if err != nil {
@@ -267,4 +320,8 @@ func removeHostLeftover(l Leftover) error {
 
 func unescapeXML(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
+}
+
+func (launchdManager) registrations(_ Service, label string) []string {
+	return []string{"Optional login agent: ~/" + agentDir + "/" + label + ".plist"}
 }

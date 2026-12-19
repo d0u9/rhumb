@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	yaml "gopkg.in/yaml.v3"
 
+	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/inventory"
@@ -68,6 +70,9 @@ type migrationRuntime struct {
 	// OnDemand lists the compose services that only run when asked for,
 	// under a profile: they have no container to inspect or stop.
 	OnDemand []migrationOnDemand
+	// Dir is the directory a bundle's ctl manages the instance in, and Stop
+	// the verb that stops it there. Both are empty without a manifest.
+	Dir, Stop string
 	// Problem says why containers and mounts are unknown.
 	Problem string
 }
@@ -171,6 +176,7 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []
 		}
 		switch {
 		case !run.Script:
+			run.Dir, run.Stop = migrationBundleHome(r, item, secrets)
 			run.Problem = "no generated " + script + "; the instance is not containerised or its service has no deployment"
 		case secrets == "":
 			run.Problem = "no secrets root given, so compose.yaml was not rendered"
@@ -194,6 +200,53 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets, script string) []
 		return cmp.Compare(a.Instance, b.Instance)
 	})
 	return out
+}
+
+// migrationBundleHome reads from the manifest where ctl manages an instance.
+// A host instance without a dir is installed below the root its bundle was
+// built with, which the inventory does not say.
+func migrationBundleHome(r engine.Renderer, item target.Target, secrets string) (dir, stop string) {
+	if secrets == "" {
+		return "", ""
+	}
+	files, err := r.RenderAll([]string{item.Instance})
+	if err != nil {
+		return "", ""
+	}
+	for _, f := range files {
+		if f.Path != engine.ManifestPath(item.Node, item.Service, item.Instance) {
+			continue
+		}
+		m, err := bundle.Parse(f.Bytes)
+		if err != nil {
+			return "", ""
+		}
+		if m.Container != nil {
+			return m.Container.Dir, "down"
+		}
+		return cmp.Or(m.Dir, "INSTALL_ROOT/"+m.Service), "stop"
+	}
+	return "", ""
+}
+
+// writeBundleMoves writes one command block per instance that ctl manages.
+// Its whole directory moves: data in mnt/, and ctl and its records beside it.
+func writeBundleMoves(b *bytes.Buffer, runs []migrationRuntime, intro string, commands func(migrationRuntime) string) {
+	first := true
+	for _, run := range runs {
+		if run.Dir == "" {
+			continue
+		}
+		if first {
+			b.WriteString("\n" + intro + "\n")
+			first = false
+		}
+		fmt.Fprintf(b, "\n%s\n\n```sh\n%s```\n", migrationRunLabel(run), commands(run))
+	}
+}
+
+func migrationBundleArchive(run migrationRuntime) string {
+	return `"$M/data/` + strings.ReplaceAll(run.Instance, "/", "-") + `.tgz"`
 }
 
 // migrationComposeFacts reads container names and volume targets from the
@@ -261,7 +314,7 @@ func migrationComposeMount(node yaml.Node) (migrationMount, bool) {
 	if node.Kind == yaml.ScalarNode {
 		parts := strings.Split(node.Value, ":")
 		if len(parts) < 2 {
-			return migrationMount{}, false // anonymous volume: nothing to carry over
+			return migrationMount{Type: "volume", Target: node.Value}, strings.HasPrefix(node.Value, "/")
 		}
 		kind := "volume"
 		if strings.HasPrefix(parts[0], "/") || strings.HasPrefix(parts[0], ".") || strings.HasPrefix(parts[0], "~") {
@@ -270,7 +323,7 @@ func migrationComposeMount(node yaml.Node) (migrationMount, bool) {
 		return migrationMount{Type: kind, Target: parts[1]}, true
 	}
 	var long struct{ Type, Source, Target string }
-	if err := node.Decode(&long); err != nil || long.Target == "" || long.Source == "" {
+	if err := node.Decode(&long); err != nil || long.Target == "" || (long.Type == "bind" && long.Source == "") {
 		return migrationMount{}, false
 	}
 	if long.Type == "" {
@@ -287,11 +340,7 @@ func migrationComposeMount(node yaml.Node) (migrationMount, bool) {
 const migrationMountsFormat = `'{{range .Mounts}}{{.Type}}|{{.Source}}|{{.Destination}}{{"\n"}}{{end}}'`
 
 func migrationArchiveName(target string) string {
-	name := strings.Trim(strings.ReplaceAll(target, "/", "_"), "_")
-	if name == "" {
-		name = "root"
-	}
-	return name + ".tgz"
+	return "mount-" + url.PathEscape(target) + ".tgz"
 }
 
 func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationAttentionItem) {
@@ -321,6 +370,7 @@ func (r *migrationReport) migrationNewDir(run migrationRuntime) string {
 
 func (r *migrationReport) writeProcedureIntro(b *bytes.Buffer, replace bool) {
 	p := r.Procedure
+	b.WriteString("\nBefore removing containers, record all live mounts and volume names. An instance that `ctl` manages moves as its whole directory, hidden files and permissions included. Verify the copy and back up external storage separately. Anonymous volumes may remain on disk without being reattached.\n")
 	if replace {
 		b.WriteString("\n**Scenario: replace with a new machine.** The new host starts empty; data travels as an archive and phase 4 imports it.\n")
 		b.WriteString("\nCommands run on the **workstation** holding the generator root, the **old host** and the **new host**.")
@@ -361,7 +411,7 @@ func (r *migrationReport) writeStopPhase(b *bytes.Buffer, replace bool) {
 	}
 	b.WriteString("\n")
 	for _, run := range p.Old {
-		if !run.Script {
+		if !run.Script && run.Dir == "" {
 			fmt.Fprintf(b, "- [ ] %s: %s. Stop it with its own service manager.\n", migrationRunLabel(run), run.Problem)
 		}
 	}
@@ -382,7 +432,7 @@ func (r *migrationReport) writeBackupPhase(b *bytes.Buffer, replace bool) {
 	} else {
 		b.WriteString(" Nothing here is deleted; this archive is what you restore from if the move damages a disk.\n")
 	}
-	b.WriteString("\nCheck sizes first, then delete the lines for anything you will not carry:\n\n```sh\ncat \"$M\"/data/*/*.mounts | cut -d'|' -f2 | sort -u | sudo xargs -r du -sh\n```\n")
+	b.WriteString("\nCompare every live .mounts record with the archive list. Stop and back up any additional image-created volumes manually. Anonymous volumes will not automatically reattach after container removal. Check sizes first:\n\n```sh\ncat \"$M\"/data/*/*.mounts | cut -d'|' -f2 | sort -u | sudo xargs -r du -sh\n```\n")
 	backups := 0
 	for _, run := range p.Old {
 		if len(run.Mounts) == 0 {
@@ -391,7 +441,7 @@ func (r *migrationReport) writeBackupPhase(b *bytes.Buffer, replace bool) {
 		backups++
 		fmt.Fprintf(b, "\n%s\n\n```sh\ncd \"$M/data/%s\"\n", migrationRunLabel(run), run.Instance)
 		for _, mount := range run.Mounts {
-			fmt.Fprintf(b, "sudo tar -C \"$(awk -F'|' '$3==\"%s\"{print $2}' *.mounts)\" -czpf %s .  # %s\n", mount.Target, migrationArchiveName(mount.Target), mount.Type)
+			fmt.Fprintf(b, "sudo tar -C \"$(awk -F'|' -v target=%s '$3==target{print $2}' *.mounts)\" -czpf %s .  # %s\n", shellQuote(mount.Target), shellQuote(migrationArchiveName(mount.Target)), mount.Type)
 		}
 		b.WriteString("```\n")
 	}
@@ -408,6 +458,9 @@ func (r *migrationReport) writeBackupPhase(b *bytes.Buffer, replace bool) {
 			fmt.Fprintf(b, "\n- [ ] %s: mounts unknown (%s). Back it up by hand from its `.mounts` record.\n", migrationRunLabel(run), run.Problem)
 		}
 	}
+	writeBundleMoves(b, p.Old, "Stop each instance that `ctl` manages, then archive its whole directory. `ctl`, its records and `mnt/` belong together. Replace `INSTALL_ROOT` with the root the bundle was built with.", func(run migrationRuntime) string {
+		return fmt.Sprintf("(cd %s && sudo ./ctl %s)\nsudo tar -C %s -czpf %s .\n", shellQuote(run.Dir), run.Stop, shellQuote(run.Dir), migrationBundleArchive(run))
+	})
 	b.WriteString("\nPack it, then copy the archive off this machine:\n\n```sh\nsudo tar -C ~ -czpf ~/rhumb-migration-data.tgz rhumb-migration/data\nsha256sum ~/rhumb-migration-data.tgz\n```\n")
 }
 
@@ -456,10 +509,20 @@ func (r *migrationReport) writeImportPhase(b *bytes.Buffer, replace bool) {
 				fmt.Fprintf(b, "docker inspect -f %s %s > %s.new-mounts\n", migrationMountsFormat, container.Ref, container.Name)
 			}
 			for _, mount := range old.Mounts {
-				fmt.Fprintf(b, "sudo tar -C \"$(awk -F'|' '$3==\"%s\"{print $2}' *.new-mounts)\" -xzpf %s\n", mount.Target, migrationArchiveName(mount.Target))
+				fmt.Fprintf(b, "sudo tar -C \"$(awk -F'|' -v target=%s '$3==target{print $2}' *.new-mounts)\" -xzpf %s\n", shellQuote(mount.Target), shellQuote(migrationArchiveName(mount.Target)))
 			}
 			b.WriteString("```\n")
 		}
+	}
+	if replace {
+		writeBundleMoves(b, p.New, "Unpack each directory that `ctl` manages into the path the new inventory gives it. Create the user that owns `mnt/` first, with the same numeric ID.", func(run migrationRuntime) string {
+			old := migrationOldRuntime(p, run.Instance)
+			if old == nil || old.Dir == "" {
+				return "# a new instance: nothing to import\n"
+			}
+			imports++
+			return fmt.Sprintf("sudo mkdir -p %s\nsudo tar -C %s -xzpf %s\n", shellQuote(run.Dir), shellQuote(run.Dir), migrationBundleArchive(*old))
+		})
 	}
 	if !replace {
 		b.WriteString("Nothing to import: the data is still on this machine. Confirm the volumes survived the move:\n\n```sh\ndocker volume ls\n```\n")
@@ -484,9 +547,12 @@ func (r *migrationReport) writeStartPhase(b *bytes.Buffer, replace bool) {
 		}
 		b.WriteString("```\n")
 	}
+	writeBundleMoves(b, p.New, "Build the new bundle of each instance that `ctl` manages with the deploy options it uses, then install it over the directory. Its records let the new `ctl` take over.", func(run migrationRuntime) string {
+		return fmt.Sprintf("rhumb deploy build \"%s\" --to \"$M/bundle/%s\"  # add --services, --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", r.migrationNewDir(run), run.Instance, run.Instance)
+	})
 	b.WriteString("\n")
 	for _, run := range p.New {
-		if !run.Script {
+		if !run.Script && run.Dir == "" {
 			fmt.Fprintf(b, "- [ ] %s: %s. Start it with its own service manager.\n", migrationRunLabel(run), run.Problem)
 		}
 	}

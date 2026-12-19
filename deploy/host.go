@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/relpath"
 )
 
 type hostRuntime struct{}
@@ -35,11 +38,15 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	if err := checkAssetOutputs(svc.Assets, m); err != nil {
+	if err := checkHostOutputs(svc, m); err != nil {
 		return err
 	}
 	label := Label(m, prefix)
 	if err := checkReplace(staged.destination, m, label, opt.Relabel && mgr.relabel()); err != nil {
+		return err
+	}
+	tools, err := planTools(svc, platform, opt)
+	if err != nil {
 		return err
 	}
 	work, err := os.MkdirTemp("", "rhumb-host-binary-")
@@ -62,11 +69,14 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	if artifact != "" {
-		if err := copyFile(artifact, filepath.Join(dst, "bin", filepath.Base(artifact)), 0o755); err != nil {
+		if err := copyFile(artifact, filepath.Join(dst, bundle.RuntimeDir, "bin", filepath.Base(artifact)), 0o755); err != nil {
 			return err
 		}
 	}
-	assets, err := stageAssets(svc.Assets, dst, releases)
+	if err := tools.stage(dst, work, platform, opt, releases); err != nil {
+		return err
+	}
+	assets, err := stageAssets(svc, dst, releases)
 	if err != nil {
 		return err
 	}
@@ -84,8 +94,30 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	staged.assets = assets
-	staged.managed = []string{"bin", "conf", bundle.ManifestFile, "ctl"}
-	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
+	staged.plan = hostPlan(svc, source, mgr, label)
+	if err := os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755); err != nil {
+		return err
+	}
+	return recordHostFiles(staged)
+}
+
+func recordHostFiles(staged *stagedBundle) error {
+	err := fs.WalkDir(os.DirFS(staged.payload), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if !entry.Type().IsRegular() || strings.ContainsAny(path, "\r\n") {
+			return fmt.Errorf("invalid bundle file %q", path)
+		}
+		staged.managed = append(staged.managed, path)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	list := strings.Join(staged.managed, "\n") + "\n"
+	staged.managed = append(staged.managed, HostManagedFile)
+	return os.WriteFile(filepath.Join(staged.payload, HostManagedFile), []byte(list), 0600)
 }
 
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
@@ -113,11 +145,34 @@ func checkHostBinaryFiles(dst string, svc Service, source binarySource, artifact
 	return source.checkBundle(dst, svc)
 }
 
-func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
-	if err := os.MkdirAll(filepath.Join(dst, "conf"), 0o700); err != nil {
+func checkHostOutputs(svc Service, m bundle.Manifest) error {
+	for _, name := range svc.Expose {
+		if !commandName.MatchString(name) {
+			return fmt.Errorf("invalid exposed command %q", name)
+		}
+	}
+	if err := relpath.CheckFilePaths(slices.Values(svc.Expose), relpath.CheckPath); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(dst, "bin"), 0o755); err != nil {
+	for _, name := range svc.EnvFiles {
+		if relpath.CheckPath(name) != nil || slices.Contains([]string{"ctl", bundle.ManifestFile, HostManagedFile, bundle.RuntimeDir, assetMetadataDir}, strings.ToLower(name)) {
+			return fmt.Errorf("invalid or reserved environment filename %q", name)
+		}
+	}
+	for _, f := range m.Files {
+		first, _, _ := strings.Cut(f.Path, "/")
+		if strings.EqualFold(first, "bin") || strings.EqualFold(first, "var") || strings.EqualFold(first, bundle.RuntimeDir) {
+			return fmt.Errorf("output %q conflicts with a reserved directory", f.Path)
+		}
+	}
+	return checkAssetOutputs(svc.Assets, m)
+}
+
+func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
+	if err := os.MkdirAll(filepath.Join(dst, bundle.RuntimeDir), 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dst, bundle.RuntimeDir, "bin"), 0o755); err != nil {
 		return err
 	}
 	for _, f := range m.Files {
@@ -125,7 +180,7 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte)
 		if f.Executable {
 			mode = 0o700
 		}
-		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, "conf", f.Path), mode); err != nil {
+		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, bundle.RuntimePath(f.Path)), mode); err != nil {
 			return err
 		}
 	}
@@ -133,7 +188,7 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte)
 		return err
 	}
 	for name, data := range ships {
-		if err := os.WriteFile(filepath.Join(dst, "bin", name), data, 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(dst, bundle.RuntimeDir, "bin", name), data, 0o755); err != nil {
 			return err
 		}
 	}
@@ -159,12 +214,23 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	if d.Err == nil {
-		d.Err = checkAssetOutputs(svc.Assets, m)
+		d.Err = checkHostOutputs(svc, m)
 	}
 	source, err := binarySourceFor(m, svc, opt, d.Platform)
 	if err != nil {
 		d.Err = err
 		return d
+	}
+	if d.Err == nil {
+		_, d.Err = planTools(svc, d.Platform, opt)
+	}
+	if d.Err == nil {
+		prefix, err := labelPrefix(opt.LabelPrefix)
+		if err != nil {
+			d.Err = err
+			return d
+		}
+		d.Plan = hostPlan(svc, source, mgr, Label(m, prefix))
 	}
 	d.Binary = source.describe(svc)
 	return d
@@ -174,6 +240,7 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 // systems a host bundle registers with. Each lives in its own file; generic
 // code reaches it only through managerFor.
 type manager interface {
+	registrations(Service, string) []string
 	// name is Description.Manager.
 	name(svc Service) string
 	// check returns why the manager cannot run svc on platform, or nil.
@@ -219,7 +286,7 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 	}
 	envFiles := make([]string, len(svc.EnvFiles))
 	for i, f := range svc.EnvFiles {
-		envFiles[i] = shellArg("{conf}/" + f)
+		envFiles[i] = `"$ROOT/"` + shQuote(f)
 	}
 	dir := mgr.defaultDir(m, root)
 	if m.Dir != "" {
@@ -230,11 +297,16 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 		schedule = shQuote(svc.Schedule)
 	}
 	return hostCtl{
-		"Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
+		"PackageScript": packageScript(svc, source), "RecordSuffix": recordSuffix,
+		"RuntimePath": `$ROOT/bin:$PATH`,
+		"RuntimeEnv": map[string]string{
+			"HOME": "var", "XDG_DATA_HOME": "var/share", "XDG_CONFIG_HOME": "var/config", "XDG_STATE_HOME": "var/state", "XDG_CACHE_HOME": "var/cache",
+		},
+		"Storage": storageScript(m), "RuntimeDir": bundle.RuntimeDir, "Metadata": assetMetadataDir, "Managed": HostManagedFile, "Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
 		"M": m, "Label": label, "Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
 		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "InstallsOnMachine": source.installsOnMachine(),
 		"Capabilities": strings.Join(svc.Capabilities, " "),
-		"Requires":     strings.Join(svc.Requires, " "),
+		"Requires":     strings.Join(quoteAll(svc.Requires), " "),
 		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
 		"Notice": shellArgs(svc.Notice),
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
@@ -265,15 +337,28 @@ func selfSigned(m bundle.Manifest, svc Service) string {
 	for i, n := range names {
 		san[i] = "DNS:" + n
 	}
-	cert, key := `"$DIR/var/"`+shQuote(c.Cert), `"$DIR/var/"`+shQuote(c.Key)
+	var configs []string
+	for _, f := range m.Files {
+		configs = append(configs, `"$DIR/"`+shQuote(bundle.RuntimePath(f.Path)))
+	}
+	if len(configs) == 0 {
+		return ":"
+	}
+	cert, key := `"$ROOT/var/"`+shQuote(c.Cert), `"$ROOT/var/"`+shQuote(c.Key)
 	return strings.Join([]string{
-		`[ -e ` + cert + ` ] && return 0`,
-		`grep -rqF "$DIR/var/"` + shQuote(c.Cert) + ` "$DIR/conf" || return 0`,
+		`check_parent ` + cert + `; check_parent ` + key,
+		`cert=` + cert + `; key=` + key,
+		`[ ! -L "$cert" ] && [ ! -L "$key" ] || fail_file "$cert or $key"`,
+		`if [ -f "$cert" ] && [ -f "$key" ]; then return 0; fi`,
+		`[ ! -e "$cert" ] && [ ! -e "$key" ] || fail_file "incomplete certificate pair"`,
+		`grep -qF "$ROOT/var/"` + shQuote(c.Cert) + " " + strings.Join(configs, " ") + " || return 0",
 		`command -v openssl >/dev/null 2>&1 || { echo "making the self-signed certificate needs openssl" >&2; exit 1; }`,
 		`mkdir -p "$(dirname ` + cert + `)" "$(dirname ` + key + `)"`,
-		`openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj ` + shQuote("/CN="+names[0]) + ` -addext ` + shQuote("subjectAltName="+strings.Join(san, ",")) + ` -keyout ` + key + ` -out ` + cert + ` 2>/dev/null`,
-		`chmod 600 ` + key,
-		`chown "$OWNER:$GROUP" ` + cert + ` ` + key + ` 2>/dev/null || true`,
+		`(umask 077; pair=$(mktemp -d "$ROOT/var/.pair.XXXXXXXX"); trap 'rm -rf "$pair"' EXIT`,
+		`openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj ` + shQuote("/CN="+names[0]) + ` -addext ` + shQuote("subjectAltName="+strings.Join(san, ",")) + ` -keyout "$pair/key" -out "$pair/cert" 2>/dev/null`,
+		`chmod 600 "$pair/key" "$pair/cert"`,
+		`if [ "$(id -u)" = 0 ]; then chown "$OWNER:$GROUP" "$pair/key" "$pair/cert"; fi`,
+		`ln "$pair/key" "$key" && ln "$pair/cert" "$cert" || exit 1)`,
 		`echo "made a self-signed certificate for ` + strings.Join(names, ", ") + `; its pin:"`,
 		`openssl x509 -in ` + cert + ` -noout -fingerprint -sha256 | cut -d= -f2`,
 	}, "\n\t")
@@ -316,7 +401,9 @@ func releaseOnMachine(svc Service, platform string) string {
 	}, "\n\t")
 }
 
-const hostShell = assetShell + `{{define "requires"}}requires() {
+const hostShell = protectedShell + assetShell + `{{define "requires"}}{{template "protected" .}}
+{{.PackageScript}}
+requires() {
 	for p in {{.Requires}}; do
 		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
 	done
@@ -324,10 +411,128 @@ const hostShell = assetShell + `{{define "requires"}}requires() {
 {{define "notice"}}notice() {
 	set -- {{.Notice}}
 	[ $# -gt 0 ] && [ -x "$1" ] || return 0
-	"$@" || true
+{{if .SystemOwner}}	if [ "$(id -u)" = 0 ]; then
+		[ "$OWNER" != root ] && sudo -u "$OWNER" -- "$@" || true
+		return
+	fi
+{{end}}	"$@" || true
 }{{end}}
 {{define "install_binary"}}install_binary() {
 	{{.InstallBinary}}
+}{{end}}
+{{define "copy_in"}}fail_file() {
+	printf 'Refusing unsafe or unmanaged path: %s\n' "$1" >&2
+	exit 1
+}
+check_path() {
+	case "$2" in
+		{{.RuntimeDir}}/var|{{.RuntimeDir}}/var/*) fail_file "$2";;
+		{{.RuntimeDir}}/*|{{.Metadata}}/*) ;;
+		*/*|{{.Managed}}) fail_file "$2";;
+	esac
+	case "/$2/" in */../*|*/./*|*//*) fail_file "$2";; esac
+	path="$1/$2"
+	while [ "$path" != "$1" ]; do
+		[ ! -L "$path" ] || fail_file "$path"
+		path=${path%/*}
+	done
+}
+# An installed instance found away from DIR was moved. Running there would act
+# on DIR, and install would start a new, empty instance.
+check_home() {
+	if [ -d "$HERE/{{.RuntimeDir}}/var" ] && ! [ "$HERE" -ef "$DIR" ]; then
+		printf 'This instance belongs in %s but is in %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
+		exit 1
+	fi
+}
+# keep_changed copies a managed file that differs from the incoming one, or
+# has none, before it is replaced or removed. Executables are not kept.
+keep_changed() {
+	case "$1" in {{.RuntimeDir}}/bin/*) return 0 ;; {{.RuntimeDir}}/*) ;; *) return 0 ;; esac
+	[ -f "$DIR/$1" ] || return 0
+	if [ -n "$2" ] && cmp -s "$2" "$DIR/$1"; then return 0; fi
+	if [ -z "$KEPT" ]; then
+		check_parent "$DIR/.{{.Tool}}-backup/x"
+		mkdir -p "$DIR/.{{.Tool}}-backup"
+		chmod 700 "$DIR/.{{.Tool}}-backup"
+		KEPT=$(mktemp -d "$DIR/.{{.Tool}}-backup/XXXXXXXX")
+		echo "Replaced configuration is kept in $KEPT"
+	fi
+	mkdir -p "$KEPT/$(dirname "$1")"
+	cp -p "$DIR/$1" "$KEPT/$1"
+}
+check_files() {
+	check_parent "$ROOT/var/data"
+	list={{.Managed}}
+	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
+	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"
+{{if .SystemOwner}}	if [ "$HERE" != "$DIR" ]; then
+		unsafe=$(find "$HERE" \( ! -user root -o -perm /022 -o -type l \) -print) || fail_file "$HERE"
+		[ -z "$unsafe" ] || fail_file "$HERE"
+	fi
+{{end}}
+	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/bin" ] && [ ! -L "$ROOT/var" ] || fail_file "$ROOT"
+	while IFS= read -r f; do
+		check_path "$HERE" "$f"
+		check_path "$DIR" "$f"
+		if [ ! -f "$HERE/$f" ]; then
+{{if .AssetDigest}}			asset_fail "missing or invalid carried executable or configuration"
+{{else}}			fail_file "$HERE/$f"
+{{end}}		fi
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ]; then
+			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
+		fi
+	done <"$HERE/$list"
+}
+copy_one() {
+	parent=${2%/*}
+	if [ ! -d "$parent" ]; then
+{{if .SystemOwner}}		install -d -o "$OWNER" -g "$GROUP" -m 700 "$parent"
+{{else}}		mkdir -p "$parent"
+{{end}}	fi
+	tmp=$(mktemp "${2%/*}/.install.XXXXXXXX")
+	cp -p "$1" "$tmp"
+	chmod go-rwx "$tmp"
+{{if .SystemOwner}}	case "$2" in
+		# The service may run its programs but not rewrite them.
+		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		"$ROOT"/*) chown "$OWNER:$GROUP" "$tmp" ;;
+		# The service user runs ctl for status and foreground runs.
+		"$DIR/ctl") chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		*) chown root:root "$tmp" ;;
+	esac
+{{end}}	mv -f "$tmp" "$2"
+}
+copy_in() {
+	[ "$HERE" != "$DIR" ] || return 0
+	KEPT=
+{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
+{{else}}	mkdir -p "$ROOT"
+{{end}}	# Claim the incoming paths first, so an interrupted copy can be retried.
+	claim=$(mktemp "$DIR/.install.XXXXXXXX")
+	{ cat "$HERE/$list"; [ ! -f "$DIR/$list" ] || cat "$DIR/$list"; } | sort -u >"$claim"
+	copy_one "$claim" "$DIR/$list"
+	rm -f "$claim"
+	while IFS= read -r f; do
+		case "$DIR/$f" in "$TARGET"|"$TARGET.gz") continue;; esac
+		from="$HERE/$f"
+{{if .AssetDigest}}		[ "$f" = ctl ] || from="$ASSET_STAGE/$f"
+{{end}}		keep_changed "$f" "$from"
+		copy_one "$from" "$DIR/$f"
+	done <"$HERE/$list"
+	if [ -f "$DIR/$list" ]; then
+		while IFS= read -r f; do
+			check_path "$DIR" "$f"
+			[ "$DIR/$f" != "$TARGET" ] || continue
+			if ! grep -Fxq -- "$f" "$HERE/$list"; then
+				keep_changed "$f" ''
+				[ ! -f "$DIR/$f" ] || rm -f "$DIR/$f"
+			fi
+		done <"$DIR/$list"
+	fi
+	copy_one "$HERE/$list" "$DIR/$list"
+	echo "installed into $DIR; $HERE may be deleted"
 }{{end}}
 {{define "prepare_binary"}}prepare_binary() {
 	TARGET={{.BinaryTarget}}
@@ -335,23 +540,17 @@ const hostShell = assetShell + `{{define "requires"}}requires() {
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
-	KEEP=
-	RETAIN_TARGET=
 	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; rm -rf "$ASSET_STAGE"{{end}}' EXIT
 	if [ -z "$TARGET" ]; then install_binary; return; fi
-	case "$TARGET" in
-		"$DIR/bin/"*) KEEP=${TARGET#"$DIR/bin/"}; KEEP=${KEEP%%/*};;
-	esac
-	if [ "$TARGET" = "$DIR/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$HERE/bin/$NAME" ]; then
-		PAYLOAD="$HERE/bin/$NAME"
-	elif [ "$TARGET" = "$DIR/bin/$NAME" ] && [ -f "$HERE/bin/$NAME.gz" ]; then
+	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$INPUT/bin/$NAME" ]; then
+		PAYLOAD="$INPUT/bin/$NAME"
+	elif [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$INPUT/bin/$NAME.gz" ]; then
 		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
 		BINARY_TMP=$(mktemp -d)
-		gzip -dc "$HERE/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
+		gzip -dc "$INPUT/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
 		chmod 755 "$BINARY_TMP/$NAME"
 		PAYLOAD="$BINARY_TMP/$NAME"
 	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
-		RETAIN_TARGET=$TARGET
 		return
 {{if .InstallsOnMachine}}	else
 		BINARY_TMP=$(mktemp -d)
@@ -365,49 +564,16 @@ const hostShell = assetShell + `{{define "requires"}}requires() {
 	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
 	exit 1
 }
-protected_bin_entry() {
-	[ "$1" = "$KEEP" ] && return 0
-	[ -n "$RETAIN_TARGET" ] || return 1
-	link=$RETAIN_TARGET
-	bin_root=$(cd "$DIR/bin" && pwd -P)
-	remaining=40
-	while [ "$remaining" -gt 0 ]; do
-		case "$link" in
-			"$DIR/bin/$1"|"$DIR/bin/$1/"*) return 0;;
-		esac
-		parent=$(cd "$(dirname "$link")" && pwd -P) || return 1
-		link="$parent/${link##*/}"
-		case "$link" in
-			"$bin_root/$1"|"$bin_root/$1/"*) return 0;;
-		esac
-		[ -L "$link" ] || return 1
-		next=$(readlink "$link") || return 1
-		case "$next" in /*) link=$next;; *) link="$parent/$next";; esac
-		remaining=$((remaining - 1))
-	done
-	return 1
-}
-copy_bin() {
-	mkdir -p "$DIR/bin"
-	for entry in "$DIR/bin/"* "$DIR/bin/".[!.]* "$DIR/bin/"..?*; do
-		[ -e "$entry" ] || [ -L "$entry" ] || continue
-		[ "$entry" = "$PUBLISH_TMP" ] || protected_bin_entry "${entry##*/}" || rm -rf "$entry"
-	done
-	for entry in "$HERE/bin/"* "$HERE/bin/".[!.]* "$HERE/bin/"..?*; do
-		[ -e "$entry" ] || [ -L "$entry" ] || continue
-		file=${entry##*/}
-		if protected_bin_entry "$file"; then continue; fi
-		[ "$file" != "$NAME.gz" ] || [ "$TARGET" != "$DIR/bin/$NAME" ] || continue
-{{if .SystemOwner}}		cp -a "$entry" "$DIR/bin/$file"
-		chown -R "$OWNER:$GROUP" "$DIR/bin/$file"
-{{else}}		cp -R "$entry" "$DIR/bin/$file"
-{{end}}	done
-}
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
-	mkdir -p "$DIR/bin"
-	PUBLISH_TMP=$(mktemp "$DIR/bin/.binary.XXXXXXXX")
-	install -m 755{{if .SystemOwner}} -o "$OWNER" -g "$GROUP"{{end}} "$PAYLOAD" "$PUBLISH_TMP"
+	if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+		owned="{{.RuntimeDir}}/bin/$NAME"
+		grep -Fxq -- "$owned" "$DIR/$list" || grep -Fxq -- "$owned.gz" "$DIR/$list" || fail_file "$TARGET"
+	fi
+	{{if .SystemOwner}}install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
+{{else}}mkdir -p "$ROOT/bin"
+{{end}}	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
+	install -m {{if .SystemOwner}}750 -o root -g "$GROUP"{{else}}755{{end}} "$PAYLOAD" "$PUBLISH_TMP"
 }
 publish_binary() {
 	[ -n "$PUBLISH_TMP" ] || return 0
@@ -418,23 +584,22 @@ publish_binary() {
 	{{.SelfSigned}}
 }{{end}}
 {{define "command_line"}}command_line() { set -- {{.Args}}; for a; do printf '%s\n' "$a"; done; }{{end}}
-{{define "unlink_shims"}}unlink_shims() {
-	for name in $EXPOSE; do
-		shim="$SHIMS/$name"
-		if [ -f "$shim" ] && grep -qxF "$MARK" "$shim"; then rm -f "$shim"; fi
-	done
+{{define "unlink_shims"}}plan_unlink_shims() {
+ for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+}
+unlink_shims() {
+ for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
 }{{end}}
 {{define "link"}}link() {
-{{if .SystemOwner}}	[ -n "$EXPOSE" ] || return 0
-{{end}}{{if .SystemOwner}}	install -d -o "$OWNER" -g "$GROUP" "$SHIMS"{{else}}	mkdir -p "$SHIMS"{{end}}
-	for name in $EXPOSE; do
-		shim="$SHIMS/$name"
-		if [ -e "$shim" ] && ! grep -qxF "$MARK" "$shim"; then
-			echo "$shim exists and is not this bundle's; not replacing it" >&2
-			exit 1
-		fi
-		printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" >"$shim"
-{{if .SystemOwner}}		chown "$OWNER:$GROUP" "$shim"
-{{end}}		chmod 755 "$shim"
-	done
+ shim_owner={{if .SystemOwner}}"$OWNER:$GROUP"{{else}}current{{end}}
+ for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
+ approve_changes
+ [ -n "$EXPOSE" ] || return 0
+ if [ ! -d "$SHIMS" ]; then
+{{if .SystemOwner}}	install -d -o "$OWNER" -g "$GROUP" -m 755 "$SHIMS"
+{{else}}	mkdir -p "$SHIMS"
+{{end}} fi
+ for name in $EXPOSE; do
+  printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
+ done
 }{{end}}`

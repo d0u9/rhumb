@@ -92,18 +92,31 @@ func TestHostCtlUsage(t *testing.T) {
 	}
 }
 
-func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
-	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: "example-schedule", platform: "linux/amd64"})
+func systemdHarness(t *testing.T, root, service string) func(string, bool) (string, error) {
+	t.Helper()
+	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: service, platform: "linux/amd64"})
 	prefix, verbs, ok := strings.Cut(ctl, "case \"${1:-}\" in\n")
 	if !ok {
 		t.Fatal("missing verb dispatch")
 	}
-	root := t.TempDir()
+	// The home check runs once the harness has set DIR.
+	prefix = strings.TrimSuffix(prefix, "check_home\n")
 	prefix = strings.ReplaceAll(prefix, "/etc/systemd/system", root)
 	verbs = strings.ReplaceAll(verbs, "/etc/systemd/system", root)
 	// All writes are inside the temporary root; side-effecting helpers and
 	// host commands record calls instead of installing or starting anything.
 	harness := prefix + "\nDIR=" + shQuote(root) + "\n" + `
+ROOT="$DIR/mnt"
+SHIMS="$DIR/shims"
+confirm_changes() {
+	[ ! -e "$DIR/decline" ] || exit 1
+	if [ -e "$DIR/change" ]; then : >"$DIR/changed"; fi
+}
+file_meta() { /usr/bin/stat -c '%u:%g:%a' "$1" 2>/dev/null || /usr/bin/stat -f '%u:%g:%Lp' "$1"; }
+sha256sum() { shasum -a 256; }
+file_digest() { shasum -a 256 "$1" | cut -d" " -f1; }
+chown() { :; }
+check_files() { :; }
 record() { printf '%s\n' "$*" >>"$DIR/calls"; }
 as_root() { record as_root; }
 requires() { record requires; }
@@ -114,15 +127,27 @@ publish_binary() { record publish_binary; }
 self_signed() { record self_signed; }
 notice() { record notice; }
 unlink_shims() { record unlink_shims; }
-install() { mkdir -p "$DIR/var"; }
-systemctl() { record "systemctl $*"; }
-` + "\ncase \"${1:-}\" in\n" + verbs
+install() { mkdir -p "$ROOT/var"; }
+systemctl() {
+	if [ "$1" = show ]; then
+		unit="$DIR/$3"
+		if [ -e "$DIR/changed" ]; then
+			printf 'LoadState=loaded\nUnitFileState=disabled\nActiveState=active\n'
+		elif [ -f "$DIR/multi-user.target.wants/$3" ]; then
+			printf 'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\n'
+		elif [ -f "$unit" ]; then
+			printf 'LoadState=loaded\nUnitFileState=disabled\nActiveState=inactive\n'
+		else
+			printf 'LoadState=not-found\nUnitFileState=\nActiveState=inactive\n'
+		fi
+		return
+	fi
+	record "systemctl $*"
+}
+` + "\ncheck_home\ncase \"${1:-}\" in\n" + verbs
 	script := filepath.Join(root, "ctl")
 	writeGoldenInput(t, script, []byte(harness), 0o700)
-	label := "rhumb.node-1.example-schedule-01"
-	service := filepath.Join(root, label+".service")
-	timer := filepath.Join(root, label+".timer")
-	run := func(verb string, fail bool) (string, error) {
+	return func(verb string, fail bool) (string, error) {
 		t.Helper()
 		if err := os.Remove(filepath.Join(root, "calls")); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
@@ -139,6 +164,17 @@ systemctl() { record "systemctl $*"; }
 		calls, _ := os.ReadFile(filepath.Join(root, "calls"))
 		return string(calls), err
 	}
+}
+
+func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := systemdHarness(t, root, "example-schedule")
+	label := "rhumb.node-1.example-schedule-01"
+	service := filepath.Join(root, label+".service")
+	timer := filepath.Join(root, label+".timer")
 	for _, verb := range []string{"install", "reload"} {
 		calls, err := run(verb, true)
 		if err == nil || strings.Contains(calls, "copy_in") || strings.Contains(calls, "systemctl") {
@@ -152,9 +188,12 @@ systemctl() { record "systemctl $*"; }
 	if err := os.MkdirAll(wants, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeGoldenInput(t, filepath.Join(wants, label+".service"), []byte("old resident unit"), 0o600)
+	if err := os.Symlink(service, filepath.Join(wants, label+".service")); err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, service, []byte("old resident unit"), 0600)
 	calls, err := run("install", false)
-	wantCalls := "requires\nas_root\nvalidate calendar -- *:0/15\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	wantCalls := "as_root\nvalidate calendar -- *:0/15\nrequires\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
 	if err != nil || calls != wantCalls {
 		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
 	}
@@ -172,18 +211,69 @@ systemctl() { record "systemctl $*"; }
 		{"stop", "as_root\nsystemctl stop " + label + ".timer\nsystemctl stop " + label + ".service\n"},
 		{"trigger", "as_root\nsystemctl start " + label + ".service\n"},
 		{"status", "systemctl --no-pager status " + label + ".timer " + label + ".service\nnotice\n"},
-		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nunlink_shims\n"},
-		// Again, with no units left: nothing to disable or stop, no failure.
-		{"uninstall", "as_root\nsystemctl daemon-reload\nunlink_shims\n"},
+		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".service\nsystemctl start " + label + ".service\nunlink_shims\n"},
+		// Again, with no managed units left: nothing to disable or stop, no failure.
+		{"uninstall", "as_root\nunlink_shims\n"},
 	} {
 		calls, err := run(tc.verb, false)
 		if err != nil || calls != tc.want {
 			t.Fatalf("%s: %v\n%s\nwant:\n%s", tc.verb, err, calls, tc.want)
 		}
 	}
-	for _, p := range []string{service, timer} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Fatalf("uninstall left unit %s: %v", filepath.Base(p), err)
+	if got := readString(t, service); got != "old resident unit" {
+		t.Fatalf("restored %q", got)
+	}
+	if _, err := os.Stat(timer); !os.IsNotExist(err) {
+		t.Fatalf("timer remains: %v", err)
+	}
+}
+
+func TestSystemdDeclineAndChangedPlan(t *testing.T) {
+	for _, cause := range []string{"decline", "change"} {
+		t.Run(cause, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := systemdHarness(t, root, "example-path")
+			writeGoldenInput(t, filepath.Join(root, cause), nil, 0600)
+			calls, err := run("install", false)
+			if err == nil || strings.Contains(calls, "prepare_binary") || strings.Contains(calls, "systemctl") {
+				t.Fatalf("changed host: %v %s", err, calls)
+			}
+		})
+	}
+}
+
+func TestSystemdPreservesUnmanagedAndEditedUnits(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := systemdHarness(t, root, "example-path")
+	unit := filepath.Join(root, "rhumb.node-1.example-path-01.service")
+	other := filepath.Join(root, "other")
+	writeGoldenInput(t, other, []byte("other service"), 0600)
+	if err := os.Symlink(other, unit); err != nil {
+		t.Fatal(err)
+	}
+	if calls, err := run("install", false); err == nil || strings.Contains(calls, "systemctl") {
+		t.Fatalf("followed unit link: %v %s", err, calls)
+	}
+	if err := os.Remove(unit); err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, unit, []byte("pre-existing unit"), 0600)
+	if calls, err := run("uninstall", false); err != nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "pre-existing unit" {
+		t.Fatalf("removed unmanaged unit: %v %s", err, calls)
+	}
+	if calls, err := run("install", false); err != nil {
+		t.Fatalf("install: %v %s", err, calls)
+	}
+	writeGoldenInput(t, unit, []byte("edited unit"), 0600)
+	for _, verb := range []string{"start", "stop", "reload", "uninstall"} {
+		if calls, err := run(verb, false); err == nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "edited unit" {
+			t.Fatalf("changed operator edit on %s: %v %s", verb, err, calls)
 		}
 	}
 }

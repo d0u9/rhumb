@@ -152,7 +152,9 @@ named where one exists; a missing guard is not permission.
   declare. A command line reaches an action through `cli.Execute`, an
   embedder's values through `cli.Call`; both check values through one
   constructor. `cli.LoadValid` is how a command loads a root it refuses
-  when invalid. `cli/flags_declared_test.go` fails on a flag read but
+  when invalid. `cli.Destination` is where an export is published:
+  `LocalTarget` here, or what an embedder resolves through
+  `Settings.Destination`. `cli/flags_declared_test.go` fails on a flag read but
   not declared, or declared but not read. `cmd/rhumb` reads the
   registry, guarded by `cmd/rhumb/command_boundary_test.go`. The migration
   wiring is in `cli/migratecli.go`.
@@ -246,13 +248,18 @@ does not follow one yet, "Known violations" says so.
 
 ## Host service managers — mandatory
 
+Before changing bundle layout, dependencies, installation or migration,
+read [bundle ownership and host dependencies](docs/export.md#bundle-ownership-and-host-dependencies).
+The policy records design decisions. It grants no permission to change a host.
+
 `runtimeFor` in `deploy/runtime.go` reads the `bundleRuntimes` registry.
 The host runtime uses `managerFor` to read the `hostManagers` registry.
 
 - `deploy/host.go` holds the internal manager interface, `managerFor`,
   shared `hostCtl` data and shell template blocks: `requires`, `notice`,
   `install_binary`, `prepare_binary`, `self_signed`, `command_line`,
-  `unlink_shims`, `link`, and, from `deploy/asset_ctl.go`, `asset_preflight`.
+  `copy_in`, `unlink_shims`, `link`; from `deploy/protected.go`, `protected`,
+  which guards every file registered outside the instance; and, from `deploy/asset_ctl.go`, `asset_preflight`.
 - `deploy/systemd.go` owns systemd refusals, its ctl template, its unit
   files, and schedules and timers. `deploy/launchd.go` owns launchd
   refusals, its ctl template and plist, and discovery and bootout of its
@@ -260,6 +267,8 @@ The host runtime uses `managerFor` to read the `hostManagers` registry.
 - `deploy/build.go`, `describe.go` and `gc.go` are generic: manager and
   GOOS string literals belong outside them. Guarded by
   `deploy/boundary_test.go`; move code instead of weakening the guard.
+- `deploy/packages.go` holds the `packageManagers` registry, with one
+  `packages_<manager>.go` per package manager.
 - Refusals are defined once, in each manager's `check`; Build and Describe
   call it and agree.
 - `containerRuntime` builds and describes Compose bundles in

@@ -56,7 +56,7 @@ func TestGoSourceBundle(t *testing.T) {
 	if _, err := os.Stat(personalBin); !os.IsNotExist(err) {
 		t.Fatalf("wrote to user bin: %v", err)
 	}
-	compressed, err := os.ReadFile(filepath.Join(dst, "bin", "example-client.gz"))
+	compressed, err := os.ReadFile(filepath.Join(dst, "mnt", "bin", "example-client.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestGoSourceBundle(t *testing.T) {
 	if err := Build(src, dst, opt); err == nil {
 		t.Fatal("accepted missing version")
 	}
-	remaining, err := os.ReadFile(filepath.Join(dst, "bin", "example-client.gz"))
+	remaining, err := os.ReadFile(filepath.Join(dst, "mnt", "bin", "example-client.gz"))
 	if err != nil || !bytes.Equal(remaining, compressed) {
 		t.Fatalf("failed build changed the bundle: %v", err)
 	}

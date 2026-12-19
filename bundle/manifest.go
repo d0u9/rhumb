@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
@@ -83,6 +84,12 @@ type Account struct {
 	GID   int    `yaml:"gid"`
 	Group string `yaml:"group"`
 }
+
+// RuntimeDir holds instance-owned runtime files for host and Compose deployments.
+const RuntimeDir = "mnt"
+
+// RuntimePath maps a logical output to a slash-separated instance path.
+func RuntimePath(name string) string { return path.Join(RuntimeDir, name) }
 
 // Container is how a containerised instance is started, resolved
 // from its service's docker.yaml and its own `deploy`: everything the

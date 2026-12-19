@@ -253,10 +253,18 @@ directory, including the removal of its last file.
 
 ### Output paths
 
-An output is a path relative to the instance's directory, and the directories
-in it are kept: `conf/app.conf` is written to `conf/` in the export and placed
-in `conf/` of the instance's directory, which is what a [mount](#how-a-container-is-started-dockeryaml)
-of `conf` then holds. The layout of the export is the layout on the machine.
+Write paths relative to the runtime directory. For example, `etc/app.conf`
+stays `etc/app.conf` in the export. On a host it becomes `mnt/etc/app.conf`.
+A generated Compose service with an `etc` mount or a single-file `target`
+uses the same machine path. The container target is independent. Each local
+`state` name identifies one directory under `mnt/`.
+
+Keep deployment files at the instance root, including `ctl`, manifests,
+Compose files and setup scripts. Declared runtime environment files keep
+their output paths under `mnt/`, including Compose `env_file` inputs. An output's path
+never starts with `mnt/`; `restart_on`, `CHANGED` and every other mention of
+an output use its path, not its place. A service that writes its own compose
+file lays out its directory itself.
 
 An output is refused where the manifest is when it is absolute, leaves the
 directory (`..`), is not written the one clean way, holds a control character,
@@ -508,8 +516,9 @@ defaults:                               # what an instance's deploy overrides
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
 | `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
-| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. A read-only mount holds exactly the bundle's files: install moves any other file out of it, so a file deleted from the service leaves the container too. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
-| `state` | What the program keeps between runs, by name: a container path, kept in that directory of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
+| `runtime` | Logical output directories placed beneath `mnt/`, including files used by setup scripts and custom Compose. File modes still come from `files`. Management scripts stay at the instance root. A directory no output is in is refused. |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
+| `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
@@ -571,29 +580,31 @@ same way.
 The export writes the rendered files and the [manifest](#the-manifest), which
 carries the resolved `container`; no compose file and no script are exported.
 `rhumb deploy build <export-dir> --to <bundle>` writes them from the manifest
-alone: `compose.yaml`, the files, and a `ctl` whose `install` creates the
-networks and directories, places the files, removes from each read-only mount
-whatever the bundle does not hold, and starts the container. A replaced or
+alone: `compose.yaml`, the files, and a `ctl` whose `install` copies the bundle
+into the instance's directory, after which the bundle may be deleted, creates the
+networks and directories, places the files, retires obsolete tracked files, and starts the container. A replaced or
 removed file of the instance's directory is kept in its `.<tool>-backup/`,
 outside every mount, so a program reading a whole directory never reads an old
 copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
 A file placed outside the instance's directory is kept beside itself as `.bak`.
 
-Install also removes what an earlier install placed and this one does not: an
-output renamed or deleted from the service, a file of a writable mount, one
-placed on the machine with `host`. After placing every file it writes the
-paths it placed to `.<tool>-placed` (mode `0600`); on the next install a path
-on that record and not placed again is moved to the backup directory, or kept
-beside itself as `.bak` outside the instance's directory, and reported, and
-a directory it leaves empty in the instance's directory is removed.
+Install records placed paths in `.<tool>-placed` (mode `0600`), relative to the
+instance's directory when they are inside it. No output may use the bundle's own
+names there: `ctl`, `manifest.yaml`, `compose.yaml`, `compose.check.yaml`, `files/`. It backs up
+obsolete internal files before removal and removes empty parents up to
+the mount boundary. It reports obsolete external files and leaves them
+in place. An existing external `.bak` blocks replacement: install stops before
+changing anything, so move that backup away first. While install places files it
+lists them in `.<tool>-placing`, which lets a retry replace what an interrupted
+install left. When an installed instance lacks a declared data directory,
+install reports that it starts empty and asks before continuing.
 Before placing files, install checks for a file where it needs a directory
 or a directory where it needs a file. It refuses a conflict with an untracked
 path and clears obsolete placements before writing their replacements. This
 also lets a case-only rename work on a case-insensitive filesystem. When a
 path changes between file and directory more than once, the backup before
 the latest is kept under `.previous/` in the backup directory, one per path. With no record yet nothing is removed; a failed install
-keeps the record it had. A host bundle needs no record: install replaces its
-`conf/` whole.
+keeps the record it had.
 
 The instance's directory is the compose project's, so
 its name is the project's name and a named volume's prefix.
@@ -628,32 +639,16 @@ with nothing new starts at once; `./ctl check` runs it regardless and changes
 nothing. A checker that has to write where it reads, such as into its state,
 cannot be a check: everything it sees is read-only. A writable mount that holds
 bundle files is seen as the stage, so the check sees the bundle's files there
-and not what the program wrote beside them. A named volume the check
-creates, because install has not run yet, is removed after it.
+and not what the program wrote beside them. Checks never delete Docker volumes. A volume created during a check may remain.
 
 #### An owned mount
 
-A mount with an `owner` makes `ctl install` run as root. Run by anyone else,
-install first prints why and what it will run, then runs itself again through
-`sudo`, before it has created or placed anything:
-
-```text
-install needs root: these mounts must be owned by the program's user in the container
-  conf -> /etc/app  owner 1000:1000
-running: sudo ./ctl install
-```
-
-It prints this on every install that escalates, even when sudo asks for no
-password, so a privileged run is never silent. Without `sudo`, or when it
-fails, install stops having changed nothing; it never installs without the
-owners. As root it gives each owned mount's directory and files to their
-owner, and everything else it writes in the instance's directory — placed
-files, `compose.yaml`, backups, the changed list — back to the user who ran
-`sudo`, and it runs `setup` as that user, so setup and the other commands
-work as they did before install needed root. A file it places outside the
-instance's directory, with `host`, is left as root wrote it. A bundle with no owned mount never
-escalates. Chowning from a throwaway container instead would leave files the
-invoking user can neither compare nor replace on the next install.
+Owned mounts require an explicit root invocation of a trusted bundle.
+Install changes ownership of the mount directory and the files it places
+there. It leaves existing application data alone. Control scripts, placement
+records and parent directories must stay under trusted administrative control.
+Stop concurrent writers during installation. Path checks cannot protect a
+script that an attacker can replace or a directory swapped during a write.
 
 A service holds a `docker.yaml` or a [`deploy/`](#a-second-file-what-deploys-it),
 never both.
@@ -1119,18 +1114,159 @@ left in any of them. Each port gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`. It is
 everything `rhumb deploy` needs, and all it reads.
 
+### Bundle ownership and host dependencies
+
+This policy governs host dependencies and deployment changes. The protection
+below covers systemd units and timers, launchd plists and exposed command
+shims. It does not manage arbitrary device rules, accounts, custom hooks or
+files written by package scripts.
+
+**Separate management from application files.** Each instance has its own
+`mnt/` directory relative to the instance root. Rhumb determines placement.
+Service definitions use logical paths such as `etc/app.conf`, without a
+`mnt/` prefix.
+
+- Keep `ctl`, Compose definitions, setup scripts, ownership records and
+  other deployment metadata at the instance root. Regenerate this layer
+  from the deployment definitions. It owns startup and service registration.
+- Keep application binaries and private tools in `mnt/bin/`, configuration
+  in `mnt/etc/`, and mutable state in `mnt/var/`. Runtime environment files
+  belong under `mnt/` too. For Docker, put instance-owned mounts and state
+  there. Do not add a launcher such as `mnt/run`.
+- Manage only declared placements and recorded files. Never infer ownership
+  from a containing directory. Preserve files the application or operator
+  created, including files beside managed configuration. A fresh management
+  layer must not silently claim existing files.
+- Treat the instance's whole directory as the unit of migration. `mnt/` holds
+  the data, and `ctl` and its records beside it keep managing that data after
+  the move. Moving it does not start the service or reproduce host
+  integrations. Report storage and
+  dependencies outside it at build time. Require explicit confirmation at
+  install and migration when there is a risk of missing data or dependencies.
+
+**Resolve host dependencies per instance.** Container images supply their
+own application tools. For a host service, prefer a version selected by the
+service definition and carried with the instance. For example, two instances
+can use different versions of a command-line tool even when the host has no
+copy. Use a standalone executable or a local build when practical. Resolve
+private tools first in the instance's own execution environment. Never change
+the system or login `PATH`, or install private binaries into a shared bin
+directory.
+
+Use an existing system program only when explicitly declared and compatible
+with the required version. When a local build is impractical, request a
+system package explicitly. A failed local install must stop and report the
+failure. It must never trigger an automatic package-manager fallback.
+
+**Make host changes visible and optional.** Build shows the proposed
+changes. Install checks the live host and asks for confirmation before
+changing it. This includes system packages, device rules, service manager
+registrations, accounts and permissions. Show the reason, exact destination
+paths, operations, ownership and permission changes. For packages, show
+the package, version, command and impact. Identify existing files that would
+be replaced and the backup location. Default to no. Stop if the plan changes
+or a required backup cannot be made.
+
+Back up existing files before replacement. Record only changes made for this
+instance. On uninstall, preview and confirm host changes, restore backed-up
+files and leave unrelated or subsequently modified files alone. Never
+automatically remove shared system packages.
+
+### Approval and recovery on the host
+
+Build reports prospective registrations, external executables and system
+packages. On the target, review the paths, owner, mode and backup location
+printed by `ctl`. A host change needs an affirmative answer on a terminal.
+The storage acknowledgement does not approve host changes. System packages
+have a separate prompt. A refusal stops that step. Earlier completed steps,
+including package transactions, may remain in place.
+
+Before replacing an existing regular file, `ctl` keeps its first copy in
+`.<filename>.rhumb-managed/original` beside the target. This private
+directory also records ownership and fingerprints. Retain it through
+upgrades. Later updates keep the initial backup. Uninstall, disable or
+unlink can restore that file, including its original permissions, or remove
+a file created by this instance. A changed file or backup, an unsafe link
+or an unrecognized registration stops replacement. Resolve the difference
+before retrying. `rhumb deploy gc` applies the same checks when the bundle is
+gone, then restores the original or removes the file.
+
+Linux restores ordinary enabled and active states. A failed service counts as
+inactive and a restarting one as active, so both accept a fix or an uninstall. Custom boot links and
+nonstandard unit states are outside this guarantee. File replacement is
+per file. Do not run concurrent installers. An interruption may require
+manual inspection of the receipt and original before retrying. Keep a
+separate backup of application data.
+
+### Runtime data and migration
+
+Copy the instance's whole directory with the service stopped, keeping owners
+and permissions, or use an application-consistent backup. At the same path on
+the new machine, run the `ctl install` inside it. At another path `ctl`
+refuses every command: set the instance's `dir` to the new path, then build a
+bundle and install it over the directory. On Linux the user that owns
+`mnt/var/` must exist on the new machine.
+
+For host commands `{conf}` expands to the runtime root. A declared output
+`etc/app.conf` is addressed as `{conf}/etc/app.conf`. Machine-installed
+executables must be available on the destination. `ctl install` registers the
+service again.
+
+Build reports named volumes, external mounts, absolute external file
+placements and custom Compose layouts. Review read-only dependencies too.
+`ctl install` reports symlinks below `mnt/` that lead out of the instance.
+`ctl install` and `ctl up` check live container mounts.
+Generated Compose also checks the local image for anonymous volumes before
+startup. An unavailable image or an always-pull policy leaves the next
+image unverified. Check actual mounts after startup. For custom Compose,
+review all services, including inactive profiles, by hand.
+
+`ctl down` and `ctl uninstall` check storage before stopping containers or
+running teardown. They preserve Docker volumes and leave orphan containers
+alone. Save anonymous volume IDs before removal. A new container may attach
+a fresh volume even when the original volume still exists.
+
+When storage is external or uncertain, these commands ask `Continue? [y/N]`.
+Non-interactive approval requires `--accept-external-storage` after the verb.
+Approval does not copy external data.
+Migration previews flag declared storage on both sides. Applying the plan
+requires confirmation and does not transfer runtime data.
+
 A host instance's bundle picks its release and its service manager by
 `platform`: `darwin` launchd, `linux` a systemd system service. Each platform's
 manager decides what the bundle may contain; see the refusals for
 [hooks](#host-bundle-refusals), environment files and capabilities below.
 
 `ctl install` copies the bundle into the instance's `deploy.dir` when there is
-one: `ctl`, `bin/`, `conf/` and `manifest.yaml` are replaced and `var/` is
-kept, so the unpacked bundle may be deleted after. On Linux the dir defaults to
+one. The top-level `.rhumb-managed` records individual files. Updates replace
+only managed files and retire obsolete ones. They preserve unrelated files
+even beside generated configuration. An untracked file blocking an incoming
+path stops the update. Keep the ownership record with the installation.
+Configuration below `mnt/` that install replaces with other content, or removes,
+is kept in `.<tool>-backup/`, in one directory per install.
+The unpacked bundle can be deleted after a successful separate install. On Linux the dir defaults to
 `<root>/<service>`, where `<root>` is `rhumb deploy build --install-root` and
 `/srv/rhumb` when that is not given, beside `/srv/docker/<service>`; install registers
-and starts the unit, which runs as the owner of the unpacked bundle with the
-install dir's `var/` as its working directory.
+and starts the unit, which runs as the user who invoked `sudo`, with the
+install dir's `mnt/var/` as its working directory. Later commands keep the
+owner of `mnt/var/` as the service user, whoever runs them.
+
+With SELinux enforcing, systemd may not start a program below `/srv`: the
+system policy labels that tree as data. Add one rule per install root, once on
+each such machine:
+
+```sh
+sudo semanage fcontext -a -t bin_t '/srv/rhumb/[^/]+/mnt/bin(/.*)?'
+```
+
+`ctl install` asks the loaded policy first. When systemd could not start the
+program it stops before changing anything and prints the rule for this path. It
+never changes the policy itself. After copying the files it runs `restorecon` on
+the instance's `mnt/bin`, so the label survives a later relabelling. Containers
+need no rule: systemd starts nothing from their directory.
+
+A bundle directory without `.rhumb-managed` is not rebuilt in place. Build into
+a new directory, stop the service and move its data to `mnt/` before installing.
 
 On macOS the bundle stays where it was unpacked unless `deploy.dir` says
 otherwise, and install only puts the program in place: nothing starts. `ctl start` runs it under launchd until `ctl stop` or logout;
@@ -1138,7 +1274,7 @@ otherwise, and install only puts the program in place: nothing starts. `ctl star
 disable` takes that back. Either way launchd restarts it when it exits.
 
 On either system install puts nothing on `$PATH`: a bundle's commands run
-from its `bin/`, and `ctl link` puts them in
+from its `mnt/bin/`, and `ctl link` puts them in
 `~/.local/bin` for whoever wants them there. `ctl unlink` takes them off.
 
 A device profile that `runs` a program is one instance and one bundle,
@@ -1160,7 +1296,7 @@ where it is, and its launchd entry under the old label would be left behind, so
 rhumb holds no service definitions: `--services <dir>` names the directory of
 them, `<name>.yaml` each, and a service without one there is refused. A
 definition may ship files in `<dir>/<name>/`; they are put in the bundle's
-`bin/`. `requires` names programs the machine must have,
+`mnt/bin/`. `requires` names programs the machine must have,
 which install checks for; a launchd plist keeps the `$PATH` it was written
 with, so a program found through a version manager is found again. A release
 whose binary is not at the top of its archive names it with `member`.
@@ -1168,12 +1304,17 @@ whose binary is not at the top of its archive names it with `member`.
 <a id="host-bundle-refusals"></a>
 
 A definition may name `hooks`, a `start` and a `stop` command that systemd
-runs as root, before the program starts and after it stops; uninstall runs
+runs as the service user, before the program starts and after it stops; uninstall runs
 `stop` once more, for a unit that was not running. A hook whose program is
 missing or empty is left out of the unit, so a rendered script opts out by
-rendering nothing. Hysteria2 uses them for port hopping: its `hopping.sh`
-redirects the hop range to the port it listens on. Only Linux bundles take
-hooks.
+rendering nothing. Only Linux bundles take hooks.
+
+On Linux, use sudo from the intended non-root service account with a
+trusted, root-owned bundle. Keep the control directory and executables
+root-owned and inaccessible for writing by the service. Run foreground
+commands without sudo. Lifecycle changes require intact registration
+records and matching installed files.
+
 
 ### Caller identity in bundles
 
@@ -1208,7 +1349,7 @@ assets:
   - github: example-org/dashboard
     version: latest
     name: dashboard.tar.gz
-    destination: conf/dashboard
+    destination: etc/dashboard
     overlay: {config.js: dashboard-settings.js}
     required: [index.html, config.js]
 ```
@@ -1220,7 +1361,7 @@ The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) with a GitHub SHA-
 and directories. Its internal layout is preserved. The builder limits each
 archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
 
-Each destination owns an entire subtree below `conf/`. Destinations may
+Each destination owns an entire subtree below `etc/`. Destinations may
 share parents. They may not overlap one another or rendered files. Overlay
 keys are paths inside that subtree. Values are paths in the export, as listed
 in `manifest.yaml`. An overlay can replace the exact archive file or add one.
@@ -1233,13 +1374,13 @@ then publishes each individually. Rebuilding an existing bundle stages inside
 that directory. If the publishing process stops partway through replacement,
 the next build restores the prior bundle before retrying. This is process
 recovery on builders with directory locking, including Linux and macOS.
-`conf/.rhumb-release/assets.yaml` records
+`.rhumb-release/assets.yaml` records
 the repository, resolved tag, asset ID, digest and destination. The adjacent
 index verifies the final configuration, including the overlaid files.
 `--download` chooses when the main binary is fetched. Installing a built
 bundle needs no network for its assets.
 
-On install the new ctl checks a private copy of the incoming `conf/` before
+On install the new ctl checks a private copy of the incoming managed files before
 preparing the binary or changing the installed files or service. The check
 uses `sha256sum` on Linux and `shasum` on macOS. Keep the old bundle to
 reinstall its recorded asset version. Install new bundles from a separate
@@ -1288,7 +1429,7 @@ For scheduled bundles, ctl verbs work as follows:
   starts the timer, and prints its next run. It does not start the service
   directly.
 - `uninstall` disables and stops the timer, stops any service run, removes
-  both units and unlinks command shims. `--purge` also deletes `var/`.
+  both units and unlinks command shims. `--purge` also deletes `mnt/var/`.
 - `start` resumes the timer; `stop` pauses it and stops a run in progress.
 - `reload` validates, rewrites both units and restarts the timer.
 - `status` shows timer and service state, including the next run and last
@@ -1311,14 +1452,14 @@ no start timeout (see
 [`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)),
 so a hung run blocks subsequent runs until `ctl stop`.
 
-For scripts, render the script under `conf/` and use `/bin/sh {conf}/run.sh`
+For scripts, render the script as `run.sh` and use `/bin/sh {conf}/run.sh`
 as above. A script shipped in a definition's `bin/` cannot be reached with
 `{bin}` when `binary.path` is `/bin/sh`: `{bin}` is the directory of that
 binary, `/bin`. This limitation is unchanged; use the rendered-conf form.
 
 ### Other host definition fields
 
-A definition may name `self_signed`, a `cert` and `key` under `var/`. When
+A definition may name `self_signed`, a `cert` and `key` under `mnt/var/`. When
 the rendered configuration names that certificate and it is missing, `ctl
 install` makes the pair with `openssl`, for the instance's published names and
 valid ten years, and prints its SHA-256 fingerprint for clients to pin. An
@@ -1333,9 +1474,75 @@ A Linux unit gives the program no capability unless the definition names it
 under `capabilities`, such as `CAP_NET_BIND_SERVICE` for a server on 80 and
 443: it is both the ambient set and the bounding set, so the program runs as
 the bundle's owner with that one power and no other. A launchd bundle refuses
-a definition that names any. The unit also points the XDG data, config, state
-and cache directories into `var/`, so what a program keeps there, such as
+a definition that names any. Both managers and `ctl run` set `HOME` to `mnt/var/` and point the XDG data, config, state
+and cache directories there, so what a program keeps there, such as
 Caddy's certificates, stays in the install dir across reinstalls.
+
+### Private host tools
+
+Declare extra executable dependencies with `tools` in a host service
+definition. Each entry uses the same `name` and source fields as `binary`.
+For example, a service can ship two private tools:
+
+```yaml
+tools:
+  - name: example-filter
+    release:
+      version: "1.2.3"
+      url: https://example.test/releases/{version}/filter-{target}
+      targets: {linux/amd64: linux-x64}
+  - name: example-index
+    go: {package: example.test/index, version: v1.0.0}
+```
+
+Build resolves each tool for the service platform. Releases need an explicit
+version used in the download URL or tag. Go tools need a versioned module
+and the selected Go SDK. A tool cannot use `latest`, `package` or `path`.
+The main executable's `--bin` and `--download` choices do not override tools.
+If a tool fails to build, publication stops without installing a system
+package. Tool names must be distinct from the main executable, other tools
+and shipped files.
+
+Tools are executable files in `mnt/bin/` and follow the same ownership
+rules as generated configuration. The service and `ctl run` search this
+directory first. Installer commands and the calling shell keep their own
+search paths. Keep host prerequisites in `requires`.
+
+### System packages
+
+Declare Linux host dependencies in `packages`. Each entry has a local key
+and exact names and versions for the supported target systems. A package
+can supply the main executable. Other entries are auxiliary dependencies
+and work with any main executable source.
+
+```yaml
+binary: {name: example-agent, package: agent}
+packages:
+  agent:
+    apt: {name: example-agent, version: "1.4-2"}
+    dnf: {name: example-agent-core, version: "1.4-2.el9"}
+  codec:
+    apt: {name: example-codec, version: "3.0-1"}
+    dnf: {name: example-codec, version: "3.0-1.el9"}
+command: ["{bin}/example-agent"]
+```
+
+The installer detects APT with dpkg-query or DNF with rpm. It refuses an
+ambiguous host or a missing declaration for the detected manager. Use
+the complete Debian package version or RPM epoch, version and release.
+An explicit local binary override skips its main package only.
+
+Exact installed versions need no action. A different installed version
+stops installation. For missing packages the installer prints the command,
+simulates the transaction, refuses upgrades, downgrades and removals,
+then asks for terminal confirmation (default no). It repeats the simulation
+before running the command and stops if the plan differs. The package
+manager may prompt again. The installer verifies installed versions
+afterward. No index refresh is requested. DNF uses cache-only mode and
+needs cached metadata and packages. Uninstall leaves system packages in
+place. Package scripts may affect the whole machine.
+
+### Main executable
 
 A service's deploy definition names where its program comes from under
 `binary`, with exactly one of:
@@ -1348,8 +1555,8 @@ A service's deploy definition names where its program comes from under
   `tag` is the release's tag around `{version}`, `v{version}` by default
   (Hysteria's is `app/v{version}`). A `url` naming no tar archive is the
   binary itself.
-- `apt` is the package `ctl install` installs with apt, when the program is
-  not on the machine already.
+- `package` references a key in [system packages](#system-packages).
+  The package must provide `binary.name` on the host's executable search path.
 - `path` names an executable already on the machine. If the bundle has no
   executable to install, `ctl install` keeps the existing one. If it is
   missing and no source can supply it, install reports the expected path
@@ -1529,8 +1736,8 @@ rhumb --root examples/conf artifact export node:laptop tools --to ./out
 rhumb --root examples/conf artifact export node:laptop tools --zip ./tools.zip
 ```
 
-Select one exact node and one declared artifact. Both destinations contain
-`laptop/tools/`. Choose one destination per invocation. Existing directories
+Select one exact node and one declared artifact. Directory exports write directly
+under `--to`. ZIP entries include `laptop/tools/`. Choose one destination per invocation. Existing directories
 are reused. As with service export, confirm replacements interactively or
 use `--overwrite --yes` to replace matching files or the ZIP unattended.
 `--yes` alone refuses collisions. Directory export leaves unrelated files
@@ -1568,7 +1775,7 @@ exports:
   private/link.txt: {user: guest, export: link}
 ```
 
-This places one existing user export at `laptop/tools/private/link.txt`.
+This places one existing user export at `private/link.txt` under `--to`.
 The user and export must identify exactly one personal file or file for
 this node. Other devices' files are excluded. Missing or ambiguous matches,
 unsafe paths and collisions fail. No access is granted. Only name users

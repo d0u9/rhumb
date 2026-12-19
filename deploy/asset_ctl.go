@@ -7,25 +7,24 @@ const assetShell = `{{define "asset_preflight"}}{{if .AssetDigest}}asset_fail() 
 	exit 1
 }
 checksum_tool() { {{.ChecksumTool}} "$@"; }
-asset_shape() (
-	cd "$1" || exit 1
-	unexpected=$(find . ! -type d ! -type f -print) || exit 1
-	[ -z "$unexpected" ]
-)
 asset_preflight() {
 	if [ -d "$DIR" ]; then DIR=$(cd "$DIR" && pwd -P); fi
 	[ -f "$HERE/manifest.yaml" ] && [ ! -L "$HERE/manifest.yaml" ] || asset_fail 'missing manifest.yaml'
-	[ -d "$HERE/conf" ] && [ ! -L "$HERE/conf" ] && asset_shape "$HERE/conf" || asset_fail 'conf/ must contain regular files and directories'
 {{if .CarriedBinary}}	if [ "$HERE" != "$DIR" ]; then
-		carried="$HERE/bin/"{{.CarriedBinary}}
+		carried="$INPUT/bin/"{{.CarriedBinary}}
 		[ -f "$carried" ] && [ ! -L "$carried" ] && [ -s "$carried" ] && [ -x "$carried" ] || asset_fail 'missing or invalid carried executable'
 	fi
 {{end}}	ASSET_STAGE=$(mktemp -d)
 	trap 'rm -rf "$ASSET_STAGE"' EXIT
-	cp -pPR "$HERE/conf" "$ASSET_STAGE/conf"
-	asset_shape "$ASSET_STAGE/conf" || asset_fail 'staged conf/ contains links or special files'
+	while IFS= read -r f; do
+		[ "$f" != ctl ] || continue
+		[ -f "$HERE/$f" ] || asset_fail "$f"
+		dest="$ASSET_STAGE/$f"
+		mkdir -p "${dest%/*}"
+		cp -p "$HERE/$f" "$dest"
+	done <"$HERE/$list"
 	(
-		cd "$ASSET_STAGE/conf" || exit 1
+		cd "$ASSET_STAGE" || exit 1
 		[ -f "{{.AssetIndex}}" ] || exit 1
 		printf '%s *./%s\n' '{{.AssetDigest}}' '{{.AssetIndex}}' | checksum_tool -c - >/dev/null || exit 1
 		files=$(find . -type f -print) || exit 1

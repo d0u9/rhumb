@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/d0u9/rhumb/internal/relpath"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
 )
@@ -16,10 +18,20 @@ import (
 // BuildTarget maps one existing export to a bundle destination.
 type BuildTarget struct{ Source, Destination string }
 
+// IdentityFile identifies the existing bundle before replacement.
+const IdentityFile = "ctl"
+
+// HostManagedFile records the files a host bundle owns across rebuilds.
+const HostManagedFile = ".rhumb-managed"
+
 // BuildResult reports the release assets actually written to a destination.
 type BuildResult struct {
 	Destination string
 	Assets      []ResolvedAsset
+	// Managed includes obsolete entries that must disappear on replacement.
+	Managed  []string
+	Warnings []string
+	Plan     []string
 }
 
 type stagedBundle struct {
@@ -28,6 +40,8 @@ type stagedBundle struct {
 	managed                    []string
 	assets                     []ResolvedAsset
 	keepBackup                 bool
+	warnings                   []string
+	plan                       []string
 }
 
 // BuildAll prepares every target before publishing any. A publication failure
@@ -72,7 +86,7 @@ func buildAll(targets []BuildTarget, opt Options, releases *releaseResolver) ([]
 		if err := s.publish(); err != nil {
 			return results, targetError(s.destination, len(targets), err)
 		}
-		results = append(results, BuildResult{targets[i].Destination, s.assets})
+		results = append(results, BuildResult{targets[i].Destination, s.assets, s.managed, s.warnings, s.plan})
 	}
 	return results, nil
 }
@@ -176,6 +190,9 @@ func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, rel
 	if err != nil {
 		return err
 	}
+	if !commandName.MatchString(Label(m, prefix)) {
+		return errors.New("unsafe service label")
+	}
 	if err := m.CheckFiles(); err != nil {
 		return err
 	}
@@ -183,7 +200,30 @@ func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, rel
 	if err != nil {
 		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
 	}
-	return rt.build(m, src, s, opt, prefix, tool, releases)
+	s.warnings = append(StorageWarnings(m), runtimeLinkWarnings(s.destination)...)
+	if err := rt.build(m, src, s, opt, prefix, tool, releases); err != nil {
+		return err
+	}
+	if slices.Contains(s.managed, HostManagedFile) {
+		return s.previousFiles()
+	}
+	return s.refuseUnmanaged()
+}
+
+// refuseUnmanaged keeps a directory that is not a bundle from losing files
+// that share a bundle's names.
+func (s *stagedBundle) refuseUnmanaged() error {
+	if found, err := bundleEntryExists(filepath.Join(s.destination, IdentityFile)); err != nil || found {
+		return err
+	}
+	for _, name := range s.managed {
+		if found, err := bundleEntryExists(filepath.Join(s.destination, name)); err != nil {
+			return err
+		} else if found {
+			return fmt.Errorf("refusing to replace unmanaged bundle entry %q", name)
+		}
+	}
+	return nil
 }
 
 type publicationEntry struct {
@@ -237,10 +277,16 @@ func (s *stagedBundle) apply(plan []publicationEntry) error {
 	for _, entry := range plan {
 		live := filepath.Join(s.destination, entry.Name)
 		old := filepath.Join(s.work, "previous", entry.Name)
+		if err := os.MkdirAll(filepath.Dir(old), 0700); err != nil {
+			return err
+		}
 		if err := os.Rename(live, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		if entry.Incoming {
+			if err := os.MkdirAll(filepath.Dir(live), 0700); err != nil {
+				return err
+			}
 			if err := os.Rename(filepath.Join(s.payload, entry.Name), live); err != nil {
 				return err
 			}
@@ -271,8 +317,13 @@ func (s *stagedBundle) recover() error {
 		return err
 	}
 	for _, entry := range slices.Backward(plan) {
-		if !filepath.IsLocal(entry.Name) || filepath.Base(entry.Name) != entry.Name {
+		if !fs.ValidPath(entry.Name) || entry.Name == "." || !filepath.IsLocal(entry.Name) {
 			return errors.New("invalid bundle publication path")
+		}
+		for _, base := range []string{s.destination, s.payload, filepath.Join(s.work, "previous")} {
+			if err := checkParents(base, entry.Name); err != nil {
+				return err
+			}
 		}
 		payload := filepath.Join(s.payload, entry.Name)
 		live := filepath.Join(s.destination, entry.Name)
@@ -291,4 +342,68 @@ func (s *stagedBundle) recover() error {
 		}
 	}
 	return os.Remove(journal)
+}
+
+// checkParents never follows an existing directory link during publication.
+func checkParents(base, name string) error {
+	for _, dir := range slices.Backward(slices.Collect(relpath.Parents(name))) {
+		info, err := os.Lstat(filepath.Join(base, dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("unsafe bundle directory %q", dir)
+		}
+	}
+	return nil
+}
+
+func (s *stagedBundle) previousFiles() error {
+	file := filepath.Join(s.destination, HostManagedFile)
+	info, err := os.Lstat(file)
+	if err == nil && !info.Mode().IsRegular() {
+		return errors.New("invalid bundle ownership file")
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	previous := make(map[string]bool)
+	incoming := make(map[string]bool, len(s.managed))
+	for _, name := range s.managed {
+		incoming[name] = true
+	}
+	if err == nil {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		for name := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if relpath.CheckPath(name) != nil || !filepath.IsLocal(name) || name == HostManagedFile || previous[name] || relpath.PathEncloses(bundle.RuntimePath("var"), name) {
+				return errors.New("invalid managed bundle path")
+			}
+			previous[name] = true
+			if !incoming[name] {
+				s.managed = append(s.managed, name)
+			}
+		}
+	}
+	for _, name := range s.managed {
+		if err := checkParents(s.destination, name); err != nil {
+			return err
+		}
+		info, err := os.Lstat(filepath.Join(s.destination, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || (name != HostManagedFile && name != IdentityFile && !previous[name]) {
+			return fmt.Errorf("refusing to replace unmanaged bundle entry %q", name)
+		}
+	}
+	return nil
 }

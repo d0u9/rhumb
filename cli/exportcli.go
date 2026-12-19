@@ -5,6 +5,8 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -72,11 +74,20 @@ func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, glob
 		return err
 	}
 
-	return confirmExport(in, out, files, destDir, zipPath, flags, "These are plaintext, with every credential in them.")
+	return confirmExport(in, out, files, destDir, zipPath, flags, global, "These are plaintext, with every credential in them.")
 }
 
-func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zipPath string, flags Flags, warning string) error {
-	existing := printExportPlan(out, files, destDir, zipPath)
+func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zipPath string, flags Flags, settings Settings, warning string) error {
+	where := cmp.Or(zipPath, destDir)
+	target, err := settings.Target(where, flags.String("to") != "" || zipPath != "")
+	if err != nil {
+		return err
+	}
+	defer target.Close()
+	existing, err := printExportPlan(out, files, destDir, zipPath, target)
+	if err != nil {
+		return err
+	}
 	if warning != "" {
 		fmt.Fprintln(out, "\n"+warning)
 	}
@@ -110,18 +121,20 @@ func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zi
 		}
 	}
 
-	return publishExport(files, out, destDir, zipPath, overwrite)
+	ctx, stop := interruptible()
+	defer stop()
+	return publishExport(ctx, files, out, destDir, zipPath, target, overwrite)
 }
 
-func publishExport(files []engine.File, out io.Writer, destDir, zipPath string, overwrite bool) error {
+func publishExport(ctx context.Context, files []engine.File, out io.Writer, destDir, zipPath string, target FileTarget, overwrite bool) error {
 	if zipPath != "" {
-		if err := publishZip(files, zipPath, overwrite); err != nil {
+		if err := publishZip(ctx, files, target, overwrite); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "wrote %s\n", zipPath)
 		return nil
 	}
-	if err := publishFolder(files, destDir, overwrite); err != nil {
+	if err := target.WriteFiles(ctx, files, overwrite); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "wrote %s\n", filepath.Clean(destDir))
@@ -162,7 +175,7 @@ func SelectTargets(r *engine.Renderer, selector string) ([]string, error) {
 	return instances, nil
 }
 
-func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string) []string {
+func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string, target FileTarget) ([]string, error) {
 	where := destDir
 	if zipPath != "" {
 		where = zipPath
@@ -173,11 +186,19 @@ func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string
 	// anything is written.
 	var existing []string
 	if zipPath != "" {
-		if _, err := os.Lstat(zipPath); err == nil {
+		found, err := target.Existing([]engine.File{{}})
+		if err != nil {
+			return nil, err
+		}
+		if len(found) > 0 {
 			existing = []string{zipPath}
 		}
 	} else {
-		existing = ExistingOf(files, destDir)
+		var err error
+		existing, err = target.Existing(files)
+		if err != nil {
+			return nil, err
+		}
 	}
 	replacing := map[string]bool{}
 	for _, path := range existing {
@@ -195,7 +216,7 @@ func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string
 	if zipPath != "" && len(existing) > 0 {
 		fmt.Fprintf(out, "\n%s is already there and would be replaced.\n", zipPath)
 	}
-	return existing
+	return existing, nil
 }
 
 // exportToStdout renders the selector's targets and writes them to stdout.

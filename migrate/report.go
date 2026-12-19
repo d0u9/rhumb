@@ -16,6 +16,7 @@ type migrationReport struct {
 	Edits          []migrationChangeRow
 	Edges          []migrationEdgeChange
 	Targets        []migrationTargetChange
+	Storage        []string
 	Secrets        []string
 	DNS            []migrationDNSItem
 	ServiceMatches []migrationTextMatch
@@ -71,6 +72,13 @@ type migrationDNSAddress struct{ Role, Node, Before, After string }
 func (r *migrationReport) markdown() []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "# Node migration: `%s` → `%s`\n\n", r.OldID, r.NewID)
+	if len(r.Storage) != 0 {
+		b.WriteString("> **WARNING: Moving an instance's directory may miss data outside it.** Back up external storage separately. Check live mounts and symlinks before moving. Apply does not move runtime data.\n")
+		for _, warning := range r.Storage {
+			fmt.Fprintf(&b, "> - %s\n", warning)
+		}
+		b.WriteString("\n")
+	}
 	if r.Apply {
 		b.WriteString("> Preview before apply. Nothing is written until you confirm. External DNS was not checked.\n\n")
 	} else {

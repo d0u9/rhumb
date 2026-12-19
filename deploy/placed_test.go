@@ -52,7 +52,7 @@ func TestCtl_RemovesWhatAnEarlierInstallPlaced(t *testing.T) {
 	host := filepath.Join(root, "www")
 	install := func(b string) string {
 		t.Helper()
-		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install")
+		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install", "--accept-external-storage")
 		if err != nil {
 			t.Fatalf("install: %v\n%s", err, out)
 		}
@@ -63,9 +63,6 @@ func TestCtl_RemovesWhatAnEarlierInstallPlaced(t *testing.T) {
 	install(buildPlaced(t, dir, first))
 	placed := readString(t, filepath.Join(dir, ".rhumb-placed"))
 	for _, p := range first {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
-		}
 		if !strings.Contains(placed, p+"\n") {
 			t.Errorf("record lacks %s:\n%s", p, placed)
 		}
@@ -96,15 +93,15 @@ func TestCtl_RemovesWhatAnEarlierInstallPlaced(t *testing.T) {
 			t.Errorf("%s is gone", kept)
 		}
 	}
-	if lexists(filepath.Join(host, "index.html")) || !lexists(filepath.Join(host, "index.html.bak")) {
-		t.Error("a stale file on the machine is not kept as .bak")
+	if !lexists(filepath.Join(host, "index.html")) || lexists(filepath.Join(host, "index.html.bak")) {
+		t.Error("a stale external file must remain untouched")
 	}
 
 	// A failed install keeps the record it had.
 	before := readString(t, filepath.Join(dir, ".rhumb-placed"))
 	broken := buildPlaced(t, dir, []string{"conf/app.env", "data/seed", "new.conf"})
 	os.Remove(filepath.Join(broken, "files", "fc"))
-	if out, err := ctlRun(t, broken, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install"); err == nil {
+	if out, err := ctlRun(t, broken, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install", "--accept-external-storage"); err == nil {
 		t.Fatalf("install with a missing file succeeded:\n%s", out)
 	}
 	if got := readString(t, filepath.Join(dir, ".rhumb-placed")); got != before {
@@ -118,10 +115,27 @@ func TestCtl_FirstRecordRemovesNothing(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "left.conf"), []byte("old\n"), 0o644)
 	b := buildPlaced(t, dir, []string{"app.env"})
-	if out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install"); err != nil {
+	if out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install", "--accept-external-storage"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if !lexists(filepath.Join(dir, "left.conf")) || !lexists(filepath.Join(dir, ".rhumb-placed")) {
 		t.Error("the first install removed a file or wrote no record")
+	}
+}
+
+func TestCtl_RefusesUnmanagedCollision(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	target := filepath.Join(dir, "mnt", "app.conf")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := buildPlaced(t, dir, []string{"mnt/app.conf"})
+	out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install", "--accept-external-storage")
+	if err == nil || !strings.Contains(out, "untracked path") || readString(t, target) != "mine" {
+		t.Fatalf("install: %v %s", err, out)
 	}
 }

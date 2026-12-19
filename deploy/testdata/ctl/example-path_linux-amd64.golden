@@ -3,24 +3,209 @@
 #
 #   ./ctl install      copy into the install dir, register with systemd,
 #                      link commands, start
-#   ./ctl uninstall    stop, unregister, unlink; --purge also deletes var/
+#   ./ctl uninstall    stop, unregister, unlink; --purge also deletes mnt/var/
 #   ./ctl start | stop | reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
 #
-# The bundle may be unpacked anywhere. install copies ctl, bin/, conf/ and
-# manifest.yaml into DIR, replacing what was there and keeping DIR/var, the
+# The bundle may be unpacked anywhere. install copies managed files
+# into DIR, preserving other files, including DIR/mnt/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
-# as the owner of the unpacked bundle, with DIR/var as its working directory.
+# as the owner of the unpacked bundle, with DIR/mnt/var as its working directory.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-path'
+ROOT="$DIR/mnt"
+INPUT="$HERE/mnt"
+
+# escaping_links lists links below $1 that lead out of the instance $2.
+escaping_links() (
+ home=$(cd "$2" && pwd -P) || exit 1
+ { find "$1" -type l -print 2>/dev/null || :; } | while IFS= read -r link; do
+    target=$(readlink "$link") || continue
+    case "$target" in /*) ;; *) target=${link%/*}/$target ;; esac
+    dir=$(cd "${target%/*}/" 2>/dev/null && pwd -P) || dir=
+    case "$dir/" in "$home/"*) ;; *) printf '%s\n' "$link" ;; esac
+ done
+)
+confirm_storage() (
+ root=$1/'mnt'
+ warnings=''
+ extra=${2:-}
+ links=
+ if [ -L "$root" ]; then
+    links="$root"
+ elif [ "${4:-}" = install ] && [ -d "$root" ]; then
+    links=$(escaping_links "$root" "$1") || exit 1
+ fi
+ [ -n "$warnings$extra$links" ] || exit 0
+ {
+    echo 'WARNING: Copying the runtime directory may omit data or dependencies.'
+    [ -z "$warnings" ] || printf '%s\n' "$warnings"
+    [ -z "$extra" ] || printf '%s\n' "$extra"
+    [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
+    if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
+    if [ ! -t 0 ]; then
+        echo 'Non-interactive install requires --accept-external-storage.' >&2
+        exit 1
+    fi
+    printf 'Continue? [y/N] '
+ } >&2
+ IFS= read -r answer || exit 1
+ case "$answer" in y|Y|yes|YES|Yes) ;; *) exit 1 ;; esac
+)
+
 LABEL=rhumb.node-1.example-path-01
 UNIT="/etc/systemd/system/$LABEL.service"
+SERVICE_LINK="${UNIT%/*}/multi-user.target.wants/$LABEL.service"
 # The program comes from its path source; BIN is its directory.
 BIN='/bin'
 # requires fails install when a program the bundle runs with is missing.
+
+pending_changes=
+approved_changes=
+record_dir() { printf '%s/.%s.rhumb-managed\n' "${1%/*}" "${1##*/}"; }
+guard_fail() { printf 'Refusing unsafe, changed or unapproved system file: %s\n' "$1" >&2; exit 1; }
+file_digest() { sha256sum <"$1"; }
+file_meta() { stat -c '%u:%g:%a' "$1"; }
+file_state() (
+	[ ! -L "$1" ] || guard_fail "$1"
+	if [ ! -e "$1" ]; then echo absent; exit 0; fi
+	[ -f "$1" ] || guard_fail "$1"
+	meta=$(file_meta "$1") || exit 1
+	sum=$(file_digest "$1") || exit 1
+	printf '%s %s\n' "$meta" "$sum"
+)
+check_parent() (
+	case "$1" in /*) ;; *) guard_fail "$1" ;; esac
+	p=${1%/*}
+	while [ -n "$p" ]; do
+		if [ -L "$p" ]; then
+			[ "$p" = /var ] && [ "$p" -ef /private/var ] || guard_fail "$p"
+		fi
+		p=${p%/*}
+	done
+)
+has_record() {
+	[ -d "$(record_dir "$1")" ] &&	[ ! -L "$(record_dir "$1")" ] &&
+	[ ! -L "$(record_dir "$1")/owner" ] &&
+	[ -f "$(record_dir "$1")/owner" ] &&
+	[ "$(cat "$(record_dir "$1")/owner")" = "$LABEL:$DIR" ]
+}
+# Include the backup in every check. Never trust a missing or edited original.
+observed() (
+	check_parent "$1" || exit 1
+	rec=$(record_dir "$1")
+	now=$(file_state "$1") || exit 1
+	if [ -L "$rec" ] || [ -e "$rec" ]; then
+		has_record "$1" || guard_fail "$rec"
+		for key in owner installed baseline; do
+			[ -f "$rec/$key" ] && [ ! -L "$rec/$key" ] || guard_fail "$rec"
+		done
+		base=$(file_state "$rec/original") || exit 1
+		[ "$base" = "$(cat "$rec/baseline")" ] || guard_fail "$rec/original"
+		[ "$now" = "$(cat "$rec/installed")" ] || guard_fail "$1"
+		printf 'managed %s %s\n' "$now" "$base"
+	else
+		printf 'unmanaged %s\n' "$now"
+	fi
+)
+change_key() (
+	state=$(observed "$2") || exit 1
+	printf '%s\n' "$@" "$state" | sha256sum
+)
+plan_write() {
+	change=$(change_key write "$@") || exit 1
+	if [ -e "$1" ]; then
+		printf 'REPLACE %s (mode %s, owner %s)\n' "$1" "$2" "$3" >&2
+		if ! has_record "$1"; then printf 'BACKUP %s/original\n' "$(record_dir "$1")" >&2
+		else printf 'Preserve existing baseline in %s\n' "$(record_dir "$1")" >&2; fi
+	else
+		printf 'CREATE %s (mode %s, owner %s)\n' "$1" "$2" "$3" >&2
+	fi
+	printf 'RECORD %s (private, mode 0700)\n' "$(record_dir "$1")" >&2
+	pending_changes="$pending_changes|$change|"
+}
+plan_restore() {
+	has_record "$1" || return 0
+	change=$(change_key restore "$1") || exit 1
+	if [ -f "$(record_dir "$1")/original" ]; then
+		printf 'RESTORE %s from %s/original (original owner and mode)\n' "$1" "$(record_dir "$1")" >&2
+	else
+		printf 'REMOVE %s\n' "$1" >&2
+	fi
+	pending_changes="$pending_changes|$change|"
+}
+verify_registration() {
+	has_record "$1" || guard_fail "$1"
+	observed "$1" >/dev/null || guard_fail "$1"
+}
+purge_runtime() {
+	check_parent "$ROOT/var/data"
+	rm -rf "$ROOT/var"
+}
+plan_purge() {
+	check_parent "$ROOT/var/data"
+	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/var" ] || guard_fail "$ROOT/var"
+	printf 'DELETE all application data under %s/var\n' "$ROOT" >&2
+	pending_changes="$pending_changes|purge|"
+}
+confirm_changes() {
+	printf 'Apply these host changes? [y/N] ' >&2
+	[ -t 0 ] && IFS= read -r reply || return 1
+	case "$reply" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+}
+approve_changes() {
+	[ -n "$pending_changes" ] || return 0
+	printf 'Host registration for %s (%s)\n' "$LABEL" "$DIR" >&2
+	confirm_changes || { echo 'Host changes cancelled.' >&2; exit 1; }
+	approved_changes=$pending_changes
+	pending_changes=
+}
+require_approval() {
+	key=$(change_key "$@") || exit 1
+	case "$approved_changes" in *"|$key|"*) ;; *) guard_fail "$2" ;; esac
+}
+guard_write() (
+	set -eu
+	umask 077
+	require_approval write "$@"
+	rec=$(record_dir "$1")
+	tmp=$(mktemp "${1%/*}/.rhumb-new.XXXXXXXX")
+	trap 'rm -f "$tmp"' EXIT
+	cat >"$tmp"
+	if [ "$3" != current ]; then chown "$3" "$tmp"; fi
+	chmod "$2" "$tmp"
+	require_approval write "$@"
+	if ! has_record "$1"; then
+		mkdir -m 700 "$rec"
+		printf '%s\n' "$LABEL:$DIR" >"$rec/owner"
+		if [ -e "$1" ]; then cp -p "$1" "$rec/original"; fi
+		file_state "$rec/original" >"$rec/baseline"
+		[ "$(cat "$rec/baseline")" = "$(file_state "$1")" ] || guard_fail "$1"
+	fi
+	[ ! -e "$rec/next" ] && [ ! -L "$rec/next" ] || guard_fail "$rec/next"
+	(set -C; file_state "$tmp" >"$rec/next")
+	mv -f "$tmp" "$1"
+	mv -f "$rec/next" "$rec/installed"
+)
+guard_restore() (
+	set -eu
+	has_record "$1" || exit 0
+	require_approval restore "$1"
+	rec=$(record_dir "$1")
+	if [ -f "$rec/original" ]; then
+		mv -f "$rec/original" "$1"
+	else
+		rm -f "$1"
+	fi
+	rm -f "$rec/owner" "$rec/installed" "$rec/baseline"
+	rm -f "$rec/systemd"
+	rmdir "$rec"
+)
+
+install_packages() { :; }
 requires() {
 	for p in ; do
 		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
@@ -30,6 +215,10 @@ requires() {
 notice() {
 	set -- 
 	[ $# -gt 0 ] && [ -x "$1" ] || return 0
+	if [ "$(id -u)" = 0 ]; then
+		[ "$OWNER" != root ] && sudo -u "$OWNER" -- "$@" || true
+		return
+	fi
 	"$@" || true
 }
 install_binary() {
@@ -41,23 +230,17 @@ prepare_binary() {
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
-	KEEP=
-	RETAIN_TARGET=
 	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
 	if [ -z "$TARGET" ]; then install_binary; return; fi
-	case "$TARGET" in
-		"$DIR/bin/"*) KEEP=${TARGET#"$DIR/bin/"}; KEEP=${KEEP%%/*};;
-	esac
-	if [ "$TARGET" = "$DIR/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$HERE/bin/$NAME" ]; then
-		PAYLOAD="$HERE/bin/$NAME"
-	elif [ "$TARGET" = "$DIR/bin/$NAME" ] && [ -f "$HERE/bin/$NAME.gz" ]; then
+	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$INPUT/bin/$NAME" ]; then
+		PAYLOAD="$INPUT/bin/$NAME"
+	elif [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$INPUT/bin/$NAME.gz" ]; then
 		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
 		BINARY_TMP=$(mktemp -d)
-		gzip -dc "$HERE/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
+		gzip -dc "$INPUT/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
 		chmod 755 "$BINARY_TMP/$NAME"
 		PAYLOAD="$BINARY_TMP/$NAME"
 	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
-		RETAIN_TARGET=$TARGET
 		return
 	fi
 	if [ -d "$TARGET" ]; then
@@ -68,48 +251,15 @@ prepare_binary() {
 	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
 	exit 1
 }
-protected_bin_entry() {
-	[ "$1" = "$KEEP" ] && return 0
-	[ -n "$RETAIN_TARGET" ] || return 1
-	link=$RETAIN_TARGET
-	bin_root=$(cd "$DIR/bin" && pwd -P)
-	remaining=40
-	while [ "$remaining" -gt 0 ]; do
-		case "$link" in
-			"$DIR/bin/$1"|"$DIR/bin/$1/"*) return 0;;
-		esac
-		parent=$(cd "$(dirname "$link")" && pwd -P) || return 1
-		link="$parent/${link##*/}"
-		case "$link" in
-			"$bin_root/$1"|"$bin_root/$1/"*) return 0;;
-		esac
-		[ -L "$link" ] || return 1
-		next=$(readlink "$link") || return 1
-		case "$next" in /*) link=$next;; *) link="$parent/$next";; esac
-		remaining=$((remaining - 1))
-	done
-	return 1
-}
-copy_bin() {
-	mkdir -p "$DIR/bin"
-	for entry in "$DIR/bin/"* "$DIR/bin/".[!.]* "$DIR/bin/"..?*; do
-		[ -e "$entry" ] || [ -L "$entry" ] || continue
-		[ "$entry" = "$PUBLISH_TMP" ] || protected_bin_entry "${entry##*/}" || rm -rf "$entry"
-	done
-	for entry in "$HERE/bin/"* "$HERE/bin/".[!.]* "$HERE/bin/"..?*; do
-		[ -e "$entry" ] || [ -L "$entry" ] || continue
-		file=${entry##*/}
-		if protected_bin_entry "$file"; then continue; fi
-		[ "$file" != "$NAME.gz" ] || [ "$TARGET" != "$DIR/bin/$NAME" ] || continue
-		cp -a "$entry" "$DIR/bin/$file"
-		chown -R "$OWNER:$GROUP" "$DIR/bin/$file"
-	done
-}
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
-	mkdir -p "$DIR/bin"
-	PUBLISH_TMP=$(mktemp "$DIR/bin/.binary.XXXXXXXX")
-	install -m 755 -o "$OWNER" -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
+	if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+		owned="mnt/bin/$NAME"
+		grep -Fxq -- "$owned" "$DIR/$list" || grep -Fxq -- "$owned.gz" "$DIR/$list" || fail_file "$TARGET"
+	fi
+	install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
+	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
+	install -m 750 -o root -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
 }
 publish_binary() {
 	[ -n "$PUBLISH_TMP" ] || return 0
@@ -119,25 +269,34 @@ publish_binary() {
 self_signed() {
 	:
 }
-OWNER=$(stat -c %U "$HERE")
-GROUP=$(stat -c %G "$HERE")
+OWNER=${SUDO_USER:-$(stat -c %U "$HERE")}
+if [ -n "${SUDO_USER:-}" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
+# An installed service keeps its user, whoever runs ctl.
+if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
+	current=$(stat -c %U "$ROOT/var")
+	if [ "$current" = UNKNOWN ]; then
+		echo "$ROOT/var belongs to a user this machine does not have. Create that user, or give the directory to the service user." >&2
+		exit 1
+	fi
+	if [ "$current" != root ]; then OWNER=$current; GROUP=$(stat -c %G "$ROOT/var"); fi
+fi
 SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
 EXPOSE="example-path"
 # A shim carries this line, which is how unlink knows it is this bundle's.
 MARK="# rhumb-bundle: $DIR"
 
-command_line() { set -- '/bin/sh' "$DIR/conf"'/run.sh'; for a; do printf '%s\n' "$a"; done; }
-# hook KEY ARGS... writes a unit line that runs ARGS as root, unless its
+command_line() { set -- '/bin/sh' "$ROOT"'/run.sh'; for a; do printf '%s\n' "$a"; done; }
+# hook KEY ARGS... writes a unit line that runs ARGS as the service user, unless its
 # program is missing or empty.
 hook() {
 	key=$1; shift
 	[ $# -gt 0 ] && [ -s "$1" ] || return 0
-	printf '%s=+' "$key"
+	printf '%s=' "$key"
 	for a; do printf '%s ' "$(unit_word "$a")"; done
 	echo
 }
 # run_stop_hook runs the stop hook now, as uninstall does after stopping.
-run_stop_hook() { set -- ; if [ $# -gt 0 ] && [ -s "$1" ]; then "$@" || true; fi; }
+run_stop_hook() { set -- ; if [ $# -gt 0 ] && [ -s "$1" ]; then sudo -u "$OWNER" -- "$@" || true; fi; }
 env_files() { set -- ; for a; do printf '%s\n' "$a"; done; }
 
 # systemd takes a path setting as the rest of the line, unquoted, and expands
@@ -148,23 +307,293 @@ unit_path() { printf %s "$1" | sed -e 's/%/%%/g'; }
 # expands %.
 unit_word() { printf '"%s"' "$(printf %s "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; }
 
-as_root() { [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"; }
+as_root() {
+	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly with sudo." >&2; exit 1; }
+	[ "$(id -u "$OWNER")" != 0 ] || fail_file "a non-root service owner is required"
+	check_parent "$ROOT/var/data"
+	for target in "$HERE/ctl" "$HERE" "$DIR" "$DIR/ctl" "$DIR/.rhumb-managed" "$ROOT" "$ROOT/bin"; do
+		[ -e "$target" ] || continue
+		unsafe=$(find "$target" -maxdepth 0 \( ! -user root -o -perm /022 \) -print) || fail_file "$target"
+		[ -z "$unsafe" ] || fail_file "$target"
+	done
+}
+# check_label stops before any change when SELinux would keep systemd from
+# starting the program in mnt/bin. It asks the loaded policy which label that
+# place gets, and what systemd does with a file of that label. The rule is the
+# administrator's to add: it is this machine's policy, not the instance's.
+check_label() {
+	[ "$BIN" = "$ROOT/bin" ] || return 0
+	[ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 1 ] || return 0
+	for tool in matchpathcon selinuxexeccon chcon; do
+		command -v "$tool" >/dev/null 2>&1 || { echo "SELinux is enforcing, but $tool is missing: cannot check whether systemd may start the program." >&2; return 0; }
+	done
+	label=$(matchpathcon -n "$ROOT/bin/program") || { echo "Cannot read the SELinux label of $ROOT/bin." >&2; exit 1; }
+	manager=$(tr -d '\000' </proc/1/attr/current)
+	probe=$(mktemp)
+	if chcon "$label" "$probe" && started=$(selinuxexeccon "$probe" "$manager"); then rm -f "$probe"; else
+		rm -f "$probe"
+		echo "Cannot ask SELinux whether systemd may start a program labelled $label." >&2
+		exit 1
+	fi
+	# A program that stays in systemd's own domain is one it may not start.
+	[ "$started" = "$manager" ] || return 0
+	scope=$(printf '%s' "${DIR%/*}" | sed 's/[].[*^$+?(){}|\\]/\\&/g')'/[^/]+'
+	cat >&2 <<EOF
+SELinux would keep systemd from starting programs in $ROOT/bin (label $label).
+Nothing was changed. Add this rule once on this machine, then install again:
 
-# copy_in replaces DIR's copy of the bundle with this one, leaving var/.
+  sudo semanage fcontext -a -t bin_t '$scope/mnt/bin(/.*)?'
+
+semanage is in the package policycoreutils-python-utils.
+EOF
+	exit 1
+}
+# label_programs gives mnt/bin the labels the machine's policy names for it.
+label_programs() {
+	[ -e /sys/fs/selinux/enforce ] && command -v restorecon >/dev/null 2>&1 || return 0
+	restorecon -R "$ROOT/bin"
+}
+verify_action() {
+	case "$1" in
+		start|stop|trigger|reload)
+			verify_registration "$UNIT"
+			;;
+	esac
+}
+
+# Replace only previously managed files.
+fail_file() {
+	printf 'Refusing unsafe or unmanaged path: %s\n' "$1" >&2
+	exit 1
+}
+check_path() {
+	case "$2" in
+		mnt/var|mnt/var/*) fail_file "$2";;
+		mnt/*|.rhumb-release/*) ;;
+		*/*|.rhumb-managed) fail_file "$2";;
+	esac
+	case "/$2/" in */../*|*/./*|*//*) fail_file "$2";; esac
+	path="$1/$2"
+	while [ "$path" != "$1" ]; do
+		[ ! -L "$path" ] || fail_file "$path"
+		path=${path%/*}
+	done
+}
+# An installed instance found away from DIR was moved. Running there would act
+# on DIR, and install would start a new, empty instance.
+check_home() {
+	if [ -d "$HERE/mnt/var" ] && ! [ "$HERE" -ef "$DIR" ]; then
+		printf 'This instance belongs in %s but is in %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
+		exit 1
+	fi
+}
+# keep_changed copies a managed file that differs from the incoming one, or
+# has none, before it is replaced or removed. Executables are not kept.
+keep_changed() {
+	case "$1" in mnt/bin/*) return 0 ;; mnt/*) ;; *) return 0 ;; esac
+	[ -f "$DIR/$1" ] || return 0
+	if [ -n "$2" ] && cmp -s "$2" "$DIR/$1"; then return 0; fi
+	if [ -z "$KEPT" ]; then
+		check_parent "$DIR/.rhumb-backup/x"
+		mkdir -p "$DIR/.rhumb-backup"
+		chmod 700 "$DIR/.rhumb-backup"
+		KEPT=$(mktemp -d "$DIR/.rhumb-backup/XXXXXXXX")
+		echo "Replaced configuration is kept in $KEPT"
+	fi
+	mkdir -p "$KEPT/$(dirname "$1")"
+	cp -p "$DIR/$1" "$KEPT/$1"
+}
+check_files() {
+	check_parent "$ROOT/var/data"
+	list=.rhumb-managed
+	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
+	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"
+	if [ "$HERE" != "$DIR" ]; then
+		unsafe=$(find "$HERE" \( ! -user root -o -perm /022 -o -type l \) -print) || fail_file "$HERE"
+		[ -z "$unsafe" ] || fail_file "$HERE"
+	fi
+
+	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/bin" ] && [ ! -L "$ROOT/var" ] || fail_file "$ROOT"
+	while IFS= read -r f; do
+		check_path "$HERE" "$f"
+		check_path "$DIR" "$f"
+		if [ ! -f "$HERE/$f" ]; then
+			fail_file "$HERE/$f"
+		fi
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ]; then
+			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
+		fi
+	done <"$HERE/$list"
+}
+copy_one() {
+	parent=${2%/*}
+	if [ ! -d "$parent" ]; then
+		install -d -o "$OWNER" -g "$GROUP" -m 700 "$parent"
+	fi
+	tmp=$(mktemp "${2%/*}/.install.XXXXXXXX")
+	cp -p "$1" "$tmp"
+	chmod go-rwx "$tmp"
+	case "$2" in
+		# The service may run its programs but not rewrite them.
+		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		"$ROOT"/*) chown "$OWNER:$GROUP" "$tmp" ;;
+		# The service user runs ctl for status and foreground runs.
+		"$DIR/ctl") chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		*) chown root:root "$tmp" ;;
+	esac
+	mv -f "$tmp" "$2"
+}
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
-	install -d -o "$OWNER" -g "$GROUP" -m 755 "$DIR"
-	rm -rf "$DIR/conf"
-	for f in ctl manifest.yaml conf; do
-		[ ! -e "$HERE/$f" ] || cp -a "$HERE/$f" "$DIR/$f"
-	done
-	copy_bin
-	chown -R "$OWNER:$GROUP" "$DIR/ctl" "$DIR/manifest.yaml" "$DIR/conf"
+	KEPT=
+	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
+	# Claim the incoming paths first, so an interrupted copy can be retried.
+	claim=$(mktemp "$DIR/.install.XXXXXXXX")
+	{ cat "$HERE/$list"; [ ! -f "$DIR/$list" ] || cat "$DIR/$list"; } | sort -u >"$claim"
+	copy_one "$claim" "$DIR/$list"
+	rm -f "$claim"
+	while IFS= read -r f; do
+		case "$DIR/$f" in "$TARGET"|"$TARGET.gz") continue;; esac
+		from="$HERE/$f"
+		keep_changed "$f" "$from"
+		copy_one "$from" "$DIR/$f"
+	done <"$HERE/$list"
+	if [ -f "$DIR/$list" ]; then
+		while IFS= read -r f; do
+			check_path "$DIR" "$f"
+			[ "$DIR/$f" != "$TARGET" ] || continue
+			if ! grep -Fxq -- "$f" "$HERE/$list"; then
+				keep_changed "$f" ''
+				[ ! -f "$DIR/$f" ] || rm -f "$DIR/$f"
+			fi
+		done <"$DIR/$list"
+	fi
+	copy_one "$HERE/$list" "$DIR/$list"
 	echo "installed into $DIR; $HERE may be deleted"
 }
 
-write_unit() {
-	install -d -o "$OWNER" -g "$GROUP" -m 700 "$DIR/var"
+# Read manager state before prompting. Refuse states that cannot be replayed.
+unit_state() (
+	load= active= enabled=
+	state=$(systemctl show --property=LoadState,UnitFileState,ActiveState "${1##*/}") || exit 1
+	while IFS='=' read -r key value; do
+		case "$key" in
+			LoadState) load=$value ;;
+			ActiveState) active=$value ;;
+			UnitFileState) enabled=$value ;;
+		esac
+	done <<EOF
+$state
+EOF
+	case "$load:$enabled" in
+		not-found:) enabled=absent ;;
+		loaded:enabled|loaded:disabled|loaded:static) ;;
+		*) echo "Cannot restore $1 in state $load:$enabled" >&2; exit 1 ;;
+	esac
+	# A crashed or restarting service must still accept a fix or an uninstall.
+	case "$active" in
+		active|inactive) ;;
+		activating|reloading) active=active ;;
+		deactivating|failed) active=inactive ;;
+		*) echo "Cannot restore $1 in state $active" >&2; exit 1 ;;
+	esac
+	printf '%s %s\n' "$enabled" "$active"
+)
+previous_state() (
+	file="$(record_dir "$1")/systemd"
+	[ -f "$file" ] && [ ! -L "$file" ] || exit 1
+	IFS= read -r state <"$file" || exit 1
+	case "$state" in
+		enabled\ active|enabled\ inactive|disabled\ active|disabled\ inactive|static\ active|static\ inactive|absent\ inactive)
+			printf '%s\n' "$state" ;;
+		*) exit 1 ;;
+	esac
+)
+check_boot_link() {
+	check_parent "$2"
+	if [ -e "$2" ] || [ -L "$2" ]; then
+		[ -L "$2" ] && [ "$2" -ef "$1" ] || guard_fail "$2"
+	fi
+}
+check_unit_state() {
+	check_boot_link "$1" "$5"
+	if [ "$3" = uninstall ]; then
+		require_approval restore "$1"
+	else
+		require_approval write "$1" 0644 root:root
+	fi
+	if has_record "$1"; then
+		previous=$(previous_state "$1")
+		[ "$previous" = "$4" ] || guard_fail "$1"
+	fi
+	current=$(unit_state "$1")
+	[ "$current" = "$2" ] || { echo "Service state changed: $1" >&2; exit 1; }
+}
+plan_unit() {
+	check_boot_link "$1" "$5"
+	printf 'Current registration %s: %s\n' "$1" "$4" >&2
+	if [ "$2" = uninstall ]; then
+		plan_restore "$1"
+		printf 'Stop %s and restore registration (%s)\n' "$1" "$3" >&2
+		printf 'Reconcile boot registration at %s and reload systemd\n' "$5" >&2
+	else
+		plan_write "$1" 0644 root:root
+		printf 'Register %s with systemd (%s)\n' "$1" "$2" >&2
+	fi
+}
+plan_systemd() {
+	service_state= service_before=
+	if [ "$1" != uninstall ] || has_record "$UNIT"; then
+		service_state=$(unit_state "$UNIT")
+		service_before=$service_state
+		if has_record "$UNIT"; then service_before=$(previous_state "$UNIT"); fi
+		plan_unit "$UNIT" "$1" "$service_before" "$service_state" "$SERVICE_LINK"
+	fi
+	if [ "$1" = uninstall ]; then
+		plan_unlink_shims
+		if [ "${2:-}" = --purge ]; then
+			plan_purge
+		fi
+	else
+		printf 'Working directory %s/var (%s:%s 0700)\n' "$ROOT" "$OWNER" "$GROUP" >&2
+		printf 'systemctl daemon-reload and restart %s\n' "$LABEL.service" >&2
+		if [ "$1" = install ]; then
+			printf 'Enable %s at boot via %s\n' "$LABEL.service" "$SERVICE_LINK" >&2
+		fi
+	fi
+	approve_changes
+	[ -z "$service_state" ] || check_unit_state "$UNIT" "$service_state" "$1" "$service_before" "$SERVICE_LINK"
+}
+publish_unit() (
+	guard_write "$1" 0644 root:root
+	file="$(record_dir "$1")/systemd"
+	if [ ! -e "$file" ]; then
+		umask 077
+		set -C
+		printf '%s\n' "$2" >"$file"
+	fi
+)
+resume_unit() {
+	[ -n "$2" ] || return 0
+	case "$2" in enabled\ *) systemctl enable "${1##*/}" ;; esac
+	case "$2" in *\ active) systemctl start "${1##*/}" ;; esac
+}
+remove_units() {
+	if [ -n "$service_state" ]; then
+		systemctl disable --now "$LABEL"
+		run_stop_hook
+		guard_restore "$UNIT"
+	fi
+	if [ -n "$service_state" ]; then
+		systemctl daemon-reload
+		resume_unit "$UNIT" "$service_before"
+	fi
+	unlink_shims
+	if [ "${2:-}" = --purge ]; then purge_runtime; fi
+}
+
+render_unit() {
 	{
 		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
 		echo "[Unit]"
@@ -175,7 +604,7 @@ write_unit() {
 		echo "[Service]"
 		echo "User=$OWNER"
 		echo "Group=$GROUP"
-		echo "WorkingDirectory=$(unit_path "$DIR/var")"
+		echo "WorkingDirectory=$(unit_path "$ROOT/var")"
 		env_files | while IFS= read -r f; do echo "EnvironmentFile=$(unit_path "$f")"; done
 		printf 'ExecStart='
 		command_line | while IFS= read -r a; do printf '%s ' "$(unit_word "$a")"; done
@@ -189,67 +618,76 @@ write_unit() {
 		# as an empty bounding set, which keeps none.
 		echo "AmbientCapabilities="
 		echo "CapabilityBoundingSet="
+		echo "Environment=$(unit_word "PATH=$ROOT/bin:$PATH")"
 		# State a program keeps under XDG directories, such as a web
 		# server's certificates, stays in var/ with the rest of it.
-		echo "Environment=$(unit_word "XDG_DATA_HOME=$DIR/var/share") $(unit_word "XDG_CONFIG_HOME=$DIR/var/config") $(unit_word "XDG_STATE_HOME=$DIR/var/state") $(unit_word "XDG_CACHE_HOME=$DIR/var/cache")"
+		echo "Environment=$(unit_word "HOME=$ROOT/var")"
+		echo "Environment=$(unit_word "XDG_CACHE_HOME=$ROOT/var/cache")"
+		echo "Environment=$(unit_word "XDG_CONFIG_HOME=$ROOT/var/config")"
+		echo "Environment=$(unit_word "XDG_DATA_HOME=$ROOT/var/share")"
+		echo "Environment=$(unit_word "XDG_STATE_HOME=$ROOT/var/state")"
 		echo
 		echo "[Install]"
 		echo "WantedBy=multi-user.target"
-	} >"$UNIT.tmp"
-	mv "$UNIT.tmp" "$UNIT"
+	}
+}
+
+write_unit() {
+	install -d -o "$OWNER" -g "$GROUP" -m 700 "$ROOT/var"
+	body=$(render_unit)
+	publish_unit "$UNIT" "$service_before" <<EOF
+$body
+EOF
 	systemctl daemon-reload
 }
 
 link() {
-	[ -n "$EXPOSE" ] || return 0
-	install -d -o "$OWNER" -g "$GROUP" "$SHIMS"
-	for name in $EXPOSE; do
-		shim="$SHIMS/$name"
-		if [ -e "$shim" ] && ! grep -qxF "$MARK" "$shim"; then
-			echo "$shim exists and is not this bundle's; not replacing it" >&2
-			exit 1
-		fi
-		printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" >"$shim"
-		chown "$OWNER:$GROUP" "$shim"
-		chmod 755 "$shim"
-	done
+ shim_owner="$OWNER:$GROUP"
+ for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
+ approve_changes
+ [ -n "$EXPOSE" ] || return 0
+ if [ ! -d "$SHIMS" ]; then
+	install -d -o "$OWNER" -g "$GROUP" -m 755 "$SHIMS"
+ fi
+ for name in $EXPOSE; do
+  printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
+ done
 }
 
+plan_unlink_shims() {
+ for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+}
 unlink_shims() {
-	for name in $EXPOSE; do
-		shim="$SHIMS/$name"
-		if [ -f "$shim" ] && grep -qxF "$MARK" "$shim"; then rm -f "$shim"; fi
-	done
+ for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
 }
 
+check_home
 case "${1:-}" in
-install) requires; as_root "$@"; prepare_binary; stage_binary; copy_in; publish_binary; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
-uninstall)
-	as_root "$@"
-	if [ -f "$UNIT" ]; then systemctl disable --now "$LABEL"; fi
-	# Stopping ran it already; again, for a unit that was not running.
-	run_stop_hook
-	rm -f "$UNIT"
-	systemctl daemon-reload
-	unlink_shims
-	if [ "${2:-}" = --purge ]; then rm -rf "$DIR/var"; fi
-	;;
-start) as_root "$@"; systemctl start "$LABEL"; notice ;;
-stop) as_root "$@"; systemctl stop "$LABEL" ;;
-reload) as_root "$@"; write_unit; systemctl restart "$LABEL" ;;
+install) as_root "$@"; check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
+start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
+stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;
+reload) as_root "$@"; verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
 status) systemctl --no-pager status "$LABEL" || true; notice ;;
 logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
 link) as_root "$@"; link ;;
-unlink) as_root "$@"; unlink_shims ;;
+unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
-	mkdir -p "$DIR/var"; cd "$DIR/var"
+	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
+	export HOME="$ROOT/var"
+	export XDG_CACHE_HOME="$ROOT/var/cache"
+	export XDG_CONFIG_HOME="$ROOT/var/config"
+	export XDG_DATA_HOME="$ROOT/var/share"
+	export XDG_STATE_HOME="$ROOT/var/state"
+	mkdir -p "$ROOT/var"; cd "$ROOT/var"
 	set -a
 	IFS='
 '
 	for f in $(env_files); do . "$f"; done
 	unset IFS
 	set +a
-	set -- '/bin/sh' "$DIR/conf"'/run.sh'; exec "$@"
+	export PATH="$ROOT/bin:$PATH"
+	set -- '/bin/sh' "$ROOT"'/run.sh'; exec "$@"
 	;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

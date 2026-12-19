@@ -104,7 +104,7 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	install := func(wantErr bool) string {
 		t.Helper()
 		os.Remove(calls)
-		out, err := ctlRun(t, b, env, "install")
+		out, err := ctlRun(t, b, env, "install", "--accept-external-storage")
 		if (err != nil) != wantErr {
 			t.Fatalf("install: %v\n%s", err, out)
 		}
@@ -171,59 +171,17 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	}
 }
 
-// fakeSudo is a directory whose sudo records its arguments and exits with
-// code.
-func fakeSudo(t *testing.T, log, code string) string {
-	t.Helper()
-	d := t.TempDir()
-	os.WriteFile(filepath.Join(d, "sudo"), []byte("#!/bin/sh\necho \"$*\" > '"+log+"'\nexit "+code+"\n"), 0o755)
-	return d
-}
-
-// A mount with an owner makes install say why it needs root, before it
-// does anything, and run itself again through sudo; a sudo that fails
-// leaves nothing done.
-func TestCtl_OwnerEscalatesFirstAndSaysWhy(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("run as root: install would not escalate")
-	}
+func TestOwnedMountNeverElevatesUserScript(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "app")
 	b := buildChangesBundle(t, dir, ", owner: \"1883:1883\"", "")
-	ctl := readString(t, filepath.Join(b, "ctl"))
-	if !strings.Contains(ctl, "chown -R '1883:1883' '"+dir+"/conf'") {
-		t.Errorf("ctl does not own the mount:\n%s", ctl)
+	if strings.Contains(readString(t, filepath.Join(b, "ctl")), "exec sudo") {
+		t.Fatal("automatic elevation")
 	}
-	for _, code := range []string{"0", "1"} {
-		log := filepath.Join(t.TempDir(), "sudo.log")
-		out, err := ctlRun(t, b, []string{"COMPOSE=my compose", "PATH=" + fakeSudo(t, log, code) + ":" + os.Getenv("PATH")}, "install")
-		if (err != nil) != (code != "0") {
-			t.Fatalf("sudo exiting %s: err %v\n%s", code, err, out)
+	if os.Getuid() != 0 {
+		out, err := ctlRun(t, b, nil, "install")
+		if err == nil || !strings.Contains(out, "refusing automatic elevation") || exists(dir) {
+			t.Fatalf("install: %v %s", err, out)
 		}
-		want := "install needs root: these mounts must be owned by the program's user in the container\n" +
-			"  conf -> /etc/app  owner 1883:1883\n" +
-			"running: sudo " + filepath.Join(b, "ctl") + " install\n"
-		if out != want {
-			t.Errorf("sudo exiting %s: output\n%s\nwant\n%s", code, out, want)
-		}
-		if got := readString(t, log); got != "env COMPOSE=my compose "+filepath.Join(b, "ctl")+" install\n" {
-			t.Errorf("sudo called with %q", got)
-		}
-		if exists(dir) {
-			t.Fatalf("sudo exiting %s: install wrote %s before it had root", code, dir)
-		}
-	}
-
-	bare := t.TempDir()
-	for _, tool := range []string{"id", "dirname"} {
-		p, err := exec.LookPath(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
-		os.Symlink(p, filepath.Join(bare, tool))
-	}
-	out, err := ctlRun(t, b, []string{"PATH=" + bare}, "install")
-	if err == nil || !strings.Contains(out, "sudo is not available") || exists(dir) {
-		t.Errorf("without sudo: err %v, exists %t\n%s", err, exists(dir), out)
 	}
 }
 

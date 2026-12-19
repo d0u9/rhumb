@@ -67,9 +67,9 @@ func (a ReleaseAsset) check() error {
 	if relpath.CheckPath(a.Name) != nil || path.Base(a.Name) != a.Name || !(strings.HasSuffix(a.Name, ".tar.gz") || strings.HasSuffix(a.Name, ".tgz")) {
 		return fmt.Errorf("name must be a GitHub release .tar.gz or .tgz filename")
 	}
-	if relpath.CheckPath(a.Destination) != nil || !strings.HasPrefix(a.Destination, "conf/") ||
-		relpath.PathEncloses("conf/"+assetMetadataDir, a.Destination) {
-		return fmt.Errorf("destination must be a managed subtree below conf/")
+	if relpath.CheckPath(a.Destination) != nil || !strings.HasPrefix(a.Destination, "etc/") ||
+		relpath.PathEncloses("etc/"+assetMetadataDir, a.Destination) {
+		return fmt.Errorf("destination must be a managed subtree below etc/")
 	}
 	for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
 		if err := relpath.CheckPath(target); err != nil {
@@ -127,7 +127,7 @@ func checkAssetOutputs(assets []ReleaseAsset, m bundle.Manifest) error {
 	rendered := make(map[string]bool)
 	for _, f := range m.Files {
 		rendered[f.Path] = true
-		outputs = append(outputs, "conf/"+f.Path)
+		outputs = append(outputs, f.Path)
 	}
 	for _, a := range assets {
 		outputs = append(outputs, a.Destination)
@@ -137,7 +137,7 @@ func checkAssetOutputs(assets []ReleaseAsset, m bundle.Manifest) error {
 			}
 		}
 	}
-	outputs = append(outputs, "conf/"+assetMetadataDir)
+	outputs = append(outputs, "etc/"+assetMetadataDir)
 	tree := make(relpath.Tree)
 	for _, output := range outputs {
 		if err := tree.AddFile(output); err != nil {
@@ -147,9 +147,9 @@ func checkAssetOutputs(assets []ReleaseAsset, m bundle.Manifest) error {
 	return nil
 }
 
-func stageAssets(assets []ReleaseAsset, stage string, r *releaseResolver) ([]ResolvedAsset, error) {
+func stageAssets(svc Service, stage string, r *releaseResolver) ([]ResolvedAsset, error) {
 	var resolved []ResolvedAsset
-	for _, a := range assets {
+	for _, a := range svc.Assets {
 		item, err := stageAsset(a, stage, r)
 		if err != nil {
 			return nil, fmt.Errorf("asset %s/%s: %w", a.GitHub, a.Name, err)
@@ -164,7 +164,7 @@ func stageAsset(a ReleaseAsset, stage string, r *releaseResolver) (ResolvedAsset
 	if err != nil {
 		return resolved, err
 	}
-	dest := filepath.Join(stage, filepath.FromSlash(a.Destination))
+	dest := filepath.Join(stage, bundle.RuntimeDir, filepath.FromSlash(a.Destination))
 	if err := os.MkdirAll(dest, 0700); err != nil {
 		return resolved, err
 	}
@@ -172,7 +172,7 @@ func stageAsset(a ReleaseAsset, stage string, r *releaseResolver) (ResolvedAsset
 		return resolved, err
 	}
 	for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
-		from := filepath.Join(stage, "conf", filepath.FromSlash(a.Overlay[target]))
+		from := filepath.Join(stage, bundle.RuntimePath(a.Overlay[target]))
 		if err := copyFile(from, filepath.Join(dest, filepath.FromSlash(target)), 0600); err != nil {
 			return resolved, err
 		}
@@ -213,7 +213,7 @@ func writeAssetIndex(stage string, assets []ResolvedAsset) (string, int, error) 
 	if len(assets) == 0 {
 		return "", 0, nil
 	}
-	conf := filepath.Join(stage, "conf")
+	conf := stage
 	data, err := yaml.Marshal(assets)
 	if err != nil {
 		return "", 0, err

@@ -54,7 +54,21 @@ func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Setti
 	if len(args) != 1 || to == "" {
 		return errors.New("usage: rhumb deploy build <export-dir> --to <bundle>")
 	}
-	results, err := deploy.BuildAll([]deploy.BuildTarget{{Source: args[0], Destination: to}}, opt)
+	target, err := s.Target(to, true)
+	if err != nil {
+		return err
+	}
+	defer target.Close()
+	dirs := []string{""}
+	plan, err := target.Plan(dirs, deploy.IdentityFile, deploy.HostManagedFile)
+	if err != nil {
+		return err
+	}
+	ctx, stop := interruptible()
+	defer stop()
+	results, err := plan.PublishBundles(ctx, to, dirs, func(root string) ([]deploy.BuildResult, error) {
+		return deploy.BuildAll([]deploy.BuildTarget{{Source: args[0], Destination: root}}, opt)
+	})
 	ReportBundleAssets(out, results)
 	if err != nil {
 		return err
@@ -66,6 +80,12 @@ func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Setti
 // ReportBundleAssets reports the resolved releases of successfully written bundles.
 func ReportBundleAssets(out io.Writer, results []deploy.BuildResult) {
 	for _, result := range results {
+		for _, change := range result.Plan {
+			fmt.Fprintf(out, "  %s: %s\n", result.Destination, change)
+		}
+		for _, warning := range result.Warnings {
+			fmt.Fprintf(out, "WARNING: %s: copying the runtime directory may omit data or dependencies: %s\n", result.Destination, warning)
+		}
 		for _, asset := range result.Assets {
 			fmt.Fprintf(out, "  %s: %s %s / %s\n", result.Destination, asset.GitHub, asset.Tag, asset.Name)
 		}

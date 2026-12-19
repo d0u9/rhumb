@@ -23,7 +23,7 @@ assets:
   - github: example-org/dashboard
     version: latest
     name: dashboard.tar.gz
-    destination: conf/dashboard
+    destination: etc/dashboard
     overlay:
       config.js: config.json
     required: [index.html, config.js]
@@ -114,29 +114,34 @@ func TestReleaseAssetsBuildAndInstall(t *testing.T) {
 	if err != nil || second[0].Assets[0].Tag != "v2" {
 		t.Fatalf("second build: %v, %v", second, err)
 	}
-	if got := readString(t, filepath.Join(old, "conf/dashboard/config.js")); got != readString(t, filepath.Join(src, "config.json")) {
+	if got := readString(t, filepath.Join(old, "mnt", "etc/dashboard/config.js")); got != readString(t, filepath.Join(src, "config.json")) {
 		t.Fatalf("overlay: %q", got)
 	}
+	custom := filepath.Join(installed, "mnt/etc/dashboard/local.css")
 	for _, b := range []string{old, installed, newer, old} {
 		if out, err := ctlRun(t, b, nil, "install"); err != nil {
 			t.Fatalf("install %s: %v\n%s", b, err, out)
 		}
 		if b == old {
-			if err := os.MkdirAll(filepath.Join(installed, "var"), 0700); err != nil {
+			writeGoldenInput(t, custom, []byte("local"), 0600)
+			if err := os.MkdirAll(filepath.Join(installed, "mnt", "var"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			writeGoldenInput(t, filepath.Join(installed, "var/state"), []byte("state"), 0600)
+			writeGoldenInput(t, filepath.Join(installed, "mnt", "var/state"), []byte("state"), 0600)
 		}
 		if b == newer {
-			if _, err := os.Stat(filepath.Join(installed, "conf/dashboard/old.css")); !os.IsNotExist(err) {
+			if readString(t, custom) != "local" {
+				t.Fatal("unmanaged asset removed")
+			}
+			if _, err := os.Stat(filepath.Join(installed, "mnt", "etc/dashboard/old.css")); !os.IsNotExist(err) {
 				t.Fatalf("old asset remains: %v", err)
 			}
-			if got := readString(t, filepath.Join(installed, "var/state")); got != "state" {
+			if got := readString(t, filepath.Join(installed, "mnt", "var/state")); got != "state" {
 				t.Fatal("state changed")
 			}
 		}
 	}
-	receipt := readString(t, filepath.Join(installed, "conf", assetMetadataDir, "assets.yaml"))
+	receipt := readString(t, filepath.Join(installed, assetMetadataDir, "assets.yaml"))
 	if !strings.Contains(receipt, "tag: v1") {
 		t.Fatalf("rollback receipt: %s", receipt)
 	}
@@ -159,7 +164,7 @@ func TestReleaseAssetBuildWithDeferredBinary(t *testing.T) {
 	if err != nil || len(results) != 1 || results[0].Assets[0].Tag != f.tag || f.lookups != 1 {
 		t.Fatalf("fixed asset and deferred binary: %v, %v", results, err)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "bin/example-client")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dst, "mnt/bin/example-client")); !os.IsNotExist(err) {
 		t.Fatalf("bundle should defer the main executable: %v", err)
 	}
 }
@@ -172,7 +177,7 @@ func TestReleaseAssetBuildFailuresPreserveBundle(t *testing.T) {
 	if _, err := buildAll([]BuildTarget{{src, dst}}, opt, f.resolver()); err != nil {
 		t.Fatal(err)
 	}
-	index := filepath.Join(dst, "conf", assetChecksums)
+	index := filepath.Join(dst, assetChecksums)
 	previous := readString(t, index)
 	for _, tc := range []struct{ name, asset, digest, file, want string }{
 		{"missing asset", "other.tar.gz", "", "index.html", "no asset"},
@@ -221,17 +226,18 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 	if _, err := buildAll([]BuildTarget{{src, dst}}, opt, f.resolver()); err != nil {
 		t.Fatal(err)
 	}
-	old := filepath.Join(installed, "conf/config.json")
+	old := filepath.Join(installed, "mnt/config.json")
 	if err := os.MkdirAll(filepath.Dir(old), 0700); err != nil {
 		t.Fatal(err)
 	}
+	writeGoldenInput(t, filepath.Join(installed, HostManagedFile), []byte("mnt/config.json\n"), 0600)
 	writeGoldenInput(t, old, []byte("old configuration"), 0600)
 	ctl := filepath.Join(dst, "ctl")
 	script := readString(t, ctl)
 	script = strings.Replace(script, "set -eu", "set -eu\nstat() { printf '%s\\n' owner; }\ngetent() { echo 'owner:x:0:0::/tmp:/bin/sh'; }\nsha256sum() { shasum -a 256 \"$@\"; }", 1)
-	script = strings.Replace(script, "case \"${1:-}\" in", "as_root() { :; }\nprepare_binary() { echo unexpected-prepare; exit 91; }\nsystemctl() { echo unexpected-systemctl; exit 92; }\ncase \"${1:-}\" in", 1)
+	script = strings.Replace(script, "case \"${1:-}\" in", "as_root() { :; }\nfind() { if [ \"$1\" != \"$HERE\" ]; then command find \"$@\"; fi; }\nprepare_binary() { echo unexpected-prepare; exit 91; }\nsystemctl() { echo unexpected-systemctl; exit 92; }\ncase \"${1:-}\" in", 1)
 	writeGoldenInput(t, ctl, []byte(script), 0755)
-	asset := filepath.Join(dst, "conf/dashboard/index.html")
+	asset := filepath.Join(dst, "mnt", "etc/dashboard/index.html")
 	for _, change := range []func() error{
 		func() error { return os.WriteFile(asset, []byte("changed"), 0600) },
 		func() error { return os.Remove(asset) },
@@ -250,7 +256,7 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 }
 
 func TestReleaseAssetAcceptsTgz(t *testing.T) {
-	a := ReleaseAsset{GitHub: "example-org/dashboard", Version: "1", Name: "dashboard.tgz", Destination: "conf/dashboard"}
+	a := ReleaseAsset{GitHub: "example-org/dashboard", Version: "1", Name: "dashboard.tgz", Destination: "etc/dashboard"}
 	if err := a.check(); err != nil {
 		t.Fatalf("check: %v", err)
 	}
@@ -273,14 +279,14 @@ func TestAssetInstallRefusesMissingCarriedBinary(t *testing.T) {
 	if out, err := ctlRun(t, dst, nil, "install"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if err := os.Remove(filepath.Join(dst, "bin/example-client")); err != nil {
+	if err := os.Remove(filepath.Join(dst, "mnt/bin/example-client")); err != nil {
 		t.Fatal(err)
 	}
 	out, err := ctlRun(t, dst, nil, "install")
 	if err == nil || !strings.Contains(out, "invalid carried executable") {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(installed, "bin/example-client")); err != nil {
+	if _, err := os.Stat(filepath.Join(installed, "mnt/bin/example-client")); err != nil {
 		t.Fatal(err)
 	}
 }
