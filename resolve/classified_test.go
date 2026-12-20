@@ -32,7 +32,7 @@ var plainData = map[string]bool{
 	"NetworkMember.Interface": true, "NetworkMember.MAC": true,
 	"NetworkMember.Network": true, "NetworkMember.Reservation": true, "NetworkMember.Source": true,
 	"Node.Accounts": true, "Node.Broken": true, "Node.Containers": true, "Node.Download": true,
-	"Node.Group": true, "Node.ID": true, "Node.Instances": true, "Node.Networks": true,
+	"Node.Logging": true, "Node.Group": true, "Node.ID": true, "Node.Instances": true, "Node.Networks": true,
 	"Node.Overrides": true, "Node.Path": true, "Node.Platform": true,
 	"Endpoint.From": true, "Node.Profiles": true, "Node.Reaches": true, "Node.Runtime": true,
 	"Override.Bind": true, "Override.ID": true, "Override.Name": true, "Override.Path": true,

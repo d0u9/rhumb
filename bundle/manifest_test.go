@@ -2,11 +2,13 @@ package bundle
 
 import (
 	"bytes"
-	"github.com/d0u9/rhumb/internal/argv"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/logging"
 )
 
 // Exercise every schema field, including mutually exclusive container
@@ -23,7 +25,8 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Deploy:   map[string]any{"image": "example:1"},
 		Container: &Container{
 			Dir: "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Pull: "never", Restart: "unless-stopped", User: "1001:1002",
-			DNS: []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
+			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
+			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
 			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, Mode: "0700", Owner: "1001:1002"}},
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
 			Command: new(argv.List{"example", "run"}),

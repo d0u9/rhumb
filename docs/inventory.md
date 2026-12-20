@@ -104,7 +104,7 @@ data.
 | What | The names |
 | --- | --- |
 | Files | `services/`, `services/<service>/exports/`, `services/<service>/deploy/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
-| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `platform`, `download`, `containers`, `accounts`, `processes`, `instances` |
+| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports` |
 | Process keys | `service`, `values`, `deploy`, per entry of a node's `processes` |
@@ -1298,13 +1298,31 @@ a literal, never a template),
 `restart`, `dir` (the instance's directory on the machine, and
 its compose project's name; `/srv/docker/<service>` by default),
 `container_name`, `hostname`, `account` (a name in the node's `accounts`, the
-container runs as its uid), `dns`, and `volumes`. A volume is
+container runs as its uid), `dns`, `logging`, and `volumes`. A volume is
 `{source, target, ro, propagation}`; one whose source is not the instance's own
 directory is never created, since creating a mount point on a machine whose
 disk is not mounted writes to the wrong disk. The service's `docker.yaml`
 gives the defaults, and an instance's `deploy` lays over them key by key — a
 list replaces a list, so the service's own mounts are in `docker.yaml`, not
 in its `defaults`.
+
+A node may set the logging configuration for its generated Compose services:
+
+```yaml
+logging:
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+```
+
+The first declared block wins: instance `deploy.logging`, then the service's
+`docker.yaml` `defaults.logging`, then node `logging`. Each replaces the entire
+block, including options, since options depend on the driver. With no declaration,
+logging is omitted from the manifest and Compose file. A block requires a
+nonempty string `driver`, may have `options`, and accepts no other keys. Options
+are literal non-null scalar values written as strings (for example, `3` becomes `"3"`).
+Driver names and option contents are passed to the container runtime as written,
+without template evaluation or a whitelist. Services writing their own Compose
+file do not inherit node logging.
 
 For a service holding a `deploy/` directory instead, `deploy` is opaque,
 exactly as [`values`](#an-instances-own-values) is: rhumb parses it as YAML,
@@ -3275,7 +3293,9 @@ deploy build` reads an export, not the root, and checks only that.
 
 45. A service with `docker.yaml` accepts these instance `deploy` keys:
     `image`, `pull`, `restart`, `dir`, `container_name`, `hostname`, `account`,
-    `dns`, and `volumes`; its `pull` is `always`, `missing` or `never`.
+    `dns`, `logging`, and `volumes`; its `pull` is `always`, `missing` or `never`.
+    Logging at the node, service default or instance level requires a nonempty
+    string `driver`, optional `options` with non-null scalar values and no unknown keys.
 46. A service declares at least one file to render.
 47. `naming.yaml`'s domain is a DNS name, and its zones and interface keys
     DNS labels; `device_zone` is one of `zones`. A named host or device has

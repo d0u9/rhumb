@@ -59,6 +59,9 @@ named where one exists; a missing guard is not permission.
   an instance writes; and `ReadFailure`, why a file would not
   read without the path a problem already names. It imports no package of
   rhumb's.
+- `internal/logging` owns the literal container logging value and parser shared
+  by `inventory`, `confgen` and `bundle`. It depends on no rhumb package,
+  guarded by `TestLoggingHasNoRhumbDependencies`.
 - `inventory` reads and normalises the generator root's inventory files.
   Authored instances, overrides and processes have separate types; an
   instance and a process share `Program`. Load diagnostics are in

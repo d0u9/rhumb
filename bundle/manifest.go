@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/logging"
 )
 
 // ManifestFile is the file an exported instance describes itself in.
@@ -105,6 +106,7 @@ type Container struct {
 	Hostname    string            `yaml:"hostname"`
 	Image       string            `yaml:"image"`
 	Pull        string            `yaml:"pull,omitempty"` // compose pull_policy
+	Logging     *logging.Logging  `yaml:"logging,omitempty" json:"Logging,omitempty"`
 	Restart     string            `yaml:"restart,omitempty"`
 	User        string            `yaml:"user,omitempty"`
 	DNS         []string          `yaml:"dns,omitempty"`

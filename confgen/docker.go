@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/logging"
 )
 
 // DockerFilename is a service's description of how its program runs in a
@@ -33,7 +34,7 @@ const (
 // that holds a DockerFilename, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read.
-var DeployKeys = []string{"image", "pull", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
+var DeployKeys = []string{"image", "pull", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
 
 // PullPolicies are the values `pull` takes: compose's pull_policy for the
 // container's image. DefaultPull is the one an instance gets without it,
@@ -400,11 +401,16 @@ func (d Docker) checkCompose() error {
 
 // CheckDeploy refuses what an instance's `deploy`, or a service's docker
 // defaults, may not hold: a key not in DeployKeys, or a `pull` that is not
-// one of PullPolicies. A pull policy is literal, so it is checked here, before
-// anything renders.
+// one of PullPolicies, or invalid logging settings. Both pull and logging
+// are literal, so they are checked here, before anything renders.
 func CheckDeploy(where string, m map[string]any) error {
 	if err := checkPull(where, m); err != nil {
 		return err
+	}
+	if value, set := m["logging"]; set {
+		if _, err := logging.Parse(value); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
 	}
 	var bad []string
 	for key := range m {

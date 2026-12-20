@@ -16,7 +16,7 @@ func TestResolvePackageDependencies(t *testing.T) {
 	}
 	for _, dep := range strings.Fields(string(out)) {
 		name, local := strings.CutPrefix(dep, "github.com/d0u9/rhumb/")
-		if local && name != "resolve" && name != "inventory" && name != "diag" {
+		if local && name != "resolve" && name != "inventory" && name != "diag" && name != "internal/logging" {
 			t.Errorf("resolve depends on %s", dep)
 		}
 	}

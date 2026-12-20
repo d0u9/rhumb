@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/diag"
+	"github.com/d0u9/rhumb/internal/logging"
 )
 
 // NodesDir is the generator root's subdirectory holding one file per node.
@@ -549,6 +550,8 @@ type Node struct {
 	// Runtime is what delivers an instance on this node that writes no
 	// `runtime` of its own. Empty means RuntimeHost.
 	Runtime string `yaml:"runtime"`
+	// Logging is the default for generated Compose services on this node.
+	Logging *logging.Logging `yaml:"logging,omitempty"`
 	// Platform is the machine's GOOS/GOARCH, such as "linux/amd64": which
 	// release of a program a bundle for this node carries, and which
 	// service manager it registers with. Empty leaves it to whoever builds
@@ -1018,6 +1021,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 	var peek struct {
 		Instances yaml.Node `yaml:"instances"`
 		Host      yaml.Node `yaml:"host"`
+		Logging   yaml.Node `yaml:"logging"`
 	}
 	if err := yaml.Unmarshal(data, &peek); err != nil {
 		return "", err
@@ -1025,6 +1029,7 @@ func decodeNode(data []byte, node *Node) (string, error) {
 	if peek.Host.Kind != 0 && (peek.Host.Kind != yaml.ScalarNode || peek.Host.Tag == "!!null" || peek.Host.Value == "") {
 		return "", errors.New("host must name a nonempty host identifier")
 	}
+	dirName := ""
 	if peek.Instances.Kind != yaml.MappingNode {
 		var doc nodeFile
 		if err := decodeStrict(data, &doc); err != nil {
@@ -1032,19 +1037,24 @@ func decodeNode(data []byte, node *Node) (string, error) {
 		}
 		*node = doc.Node
 		node.Instances = doc.Instances
-		return "", nil
+	} else {
+		var ref instancesRef
+		_ = peek.Instances.Decode(&ref)
+		dirName = ref.Directory
+		if dirName == "" || dirName == "." || dirName == ".." || filepath.Base(dirName) != dirName {
+			return "", errors.New("instances.directory must name a directory beside the node file")
+		}
+		var doc nodeFileWithDirectory
+		if err := decodeStrict(data, &doc); err != nil {
+			return dirName, err
+		}
+		*node = doc.Node
 	}
-	var ref instancesRef
-	_ = peek.Instances.Decode(&ref)
-	dirName := ref.Directory
-	if dirName == "" || dirName == "." || dirName == ".." || filepath.Base(dirName) != dirName {
-		return "", errors.New("instances.directory must name a directory beside the node file")
-	}
-	var doc nodeFileWithDirectory
-	if err := decodeStrict(data, &doc); err != nil {
+	// YAML skips pointer unmarshalling for null, including an alias to null.
+	if peek.Logging.Kind != 0 && node.Logging == nil {
+		_, err := logging.Parse(&peek.Logging)
 		return dirName, err
 	}
-	*node = doc.Node
 	return dirName, nil
 }
 

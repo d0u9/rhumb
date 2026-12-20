@@ -674,7 +674,7 @@ places the files and runs `setup`. Everything the compose file says is the
 service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
 `privileges`, `reload`, `restart_on`, a file's `target` or
 `env_file`, and any default but `dir` are refused beside `compose`: they
-would be ignored.
+would be ignored. Node `logging` is not inherited, and `deploy.logging` is refused.
 
 ### A second file: what deploys it
 
@@ -1106,11 +1106,13 @@ configure the program, and reach it through its rendered files.
 
 For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
-container `name` and `hostname`, `image`, `pull`, `restart`, `user`, `dns`,
+container `name` and `hostname`, `image`, `pull`, `logging`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
 `create` and any `owner` for the ones inside `dir` that installing makes), named `volumes`,
 `privileges`, `reload`, `restart_on` and `setup`, with no expression
-left in any of them. Each port gains its `transport`, and each file its
+left in any of them. `logging` is omitted when no layer declares it; otherwise
+it contains the selected driver and optional string-valued options. Each port
+gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`. It is
 everything `rhumb deploy` needs, and all it reads.
 

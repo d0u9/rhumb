@@ -188,6 +188,13 @@ func composeService(c *bundle.Container) map[string]any {
 	if c.Pull != "" {
 		svc["pull_policy"] = c.Pull
 	}
+	if c.Logging != nil {
+		settings := c.Logging.Clone()
+		for key, value := range settings.Options {
+			settings.Options[key] = strings.ReplaceAll(value, "$", "$$")
+		}
+		svc["logging"] = settings
+	}
 	if c.Restart != "" {
 		svc["restart"] = c.Restart
 	}

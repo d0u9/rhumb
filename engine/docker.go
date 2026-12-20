@@ -14,6 +14,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 )
@@ -64,7 +65,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if docker.Compose != "" {
 		return m.ownCompose(instance, inst.Deploy, docker, c, man, settings.view)
 	}
-	if err := settings.applyFields(&c, instance, node); err != nil {
+	if err := settings.applyFields(&c, instance, node, inst.Deploy, docker.Defaults); err != nil {
 		return err
 	}
 	// Ports: every one the instance listens on has a transport.
@@ -136,7 +137,7 @@ func (s composeSettings) text(key string) (string, error) {
 	}
 }
 
-func (s composeSettings) applyFields(c *bundle.Container, instance string, node inventory.Node) error {
+func (s composeSettings) applyFields(c *bundle.Container, instance string, node inventory.Node, deploy, defaults map[string]any) error {
 	text := func(apply func(string) error) func(string) error {
 		return func(key string) error {
 			value, err := s.text(key)
@@ -169,6 +170,17 @@ func (s composeSettings) applyFields(c *bundle.Container, instance string, node 
 			// CheckDeploy has refused a pull that is not one of the policies.
 			pull, _ := s.values[key].(string)
 			c.Pull = cmp.Or(pull, confgen.DefaultPull)
+			return nil
+		}},
+		{"logging", func(key string) error {
+			for _, layer := range []map[string]any{deploy, defaults} {
+				if value, set := layer[key]; set {
+					var err error
+					c.Logging, err = logging.Parse(value)
+					return err
+				}
+			}
+			c.Logging = node.Logging.Clone()
 			return nil
 		}},
 		{"restart", text(func(value string) error { c.Restart = value; return nil })},
