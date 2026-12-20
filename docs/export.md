@@ -1062,6 +1062,11 @@ the node directory and the instance directory are kept in the single-target case
 too: a layout that changes shape with the number of targets is one a script
 reading it has to handle twice.
 
+The CLI bundle publication layout retains `<service>/<instance>/` under each
+node. When all selected bundles belong to one node, its name is omitted;
+when multiple nodes are selected, each node has its own directory. Local and
+remote publication use the same rule. Rendered exports retain their full paths.
+
 ### The manifest
 
 The schema is defined once, in package `bundle`. It is the whole contract
@@ -1738,8 +1743,9 @@ rhumb --root examples/conf artifact export node:laptop tools --to ./out
 rhumb --root examples/conf artifact export node:laptop tools --zip ./tools.zip
 ```
 
-Select one exact node and one declared artifact. Directory exports write directly
-under `--to`. ZIP entries include `laptop/tools/`. Choose one destination per invocation. Existing directories
+Select one exact node and one declared artifact. Directory exports write under
+`--to/<artifact>/`, omitting the node name. ZIP entries include `laptop/tools/`.
+Choose one destination per invocation. Existing directories
 are reused. As with service export, confirm replacements interactively or
 use `--overwrite --yes` to replace matching files or the ZIP unattended.
 `--yes` alone refuses collisions. Directory export leaves unrelated files
@@ -1777,7 +1783,7 @@ exports:
   private/link.txt: {user: guest, export: link}
 ```
 
-This places one existing user export at `private/link.txt` under `--to`.
+This places one existing user export at `tools/private/link.txt` under `--to`.
 The user and export must identify exactly one personal file or file for
 this node. Other devices' files are excluded. Missing or ambiguous matches,
 unsafe paths and collisions fail. No access is granted. Only name users

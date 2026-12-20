@@ -78,9 +78,9 @@ func (l Loaded) artifactFiles(root, secrets, node, name string, render, archive 
 		return nil, err
 	}
 	defer src.Close()
-	p := artifactPlan{root: src, claims: make(relpath.Tree)}
-	if archive {
-		p.prefix = path.Join(node, name)
+	p := artifactPlan{root: src, claims: make(relpath.Tree), prefix: path.Join(node, name)}
+	if !archive {
+		p.prefix = NodeExportDestinations([]string{p.prefix})[0]
 	}
 	p.input.Node = node
 	if err = p.values(binding); err != nil {

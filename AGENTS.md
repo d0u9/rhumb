@@ -140,7 +140,9 @@ named where one exists; a missing guard is not permission.
   manifests, and joins derived access with secret storage (implied paths
   and value shapes). It reads secrets only through `SecretSource`, guarded
   by `engine/secret_source_test.go`.
-  `engine.AccessPath` is the one place an access becomes a secret path. It
+  `engine.NodeExportDestinations` owns node-prefix removal for bundle and
+  artifact directory publication. `engine.AccessPath` is the one place an
+  access becomes a secret path. It
   writes no file itself and never decides a graph fact.
 - `deploy` builds a bundle from an export. `bundle` is its sole domain
   dependency; the manifest is the whole contract. It also uses the standalone

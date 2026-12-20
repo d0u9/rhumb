@@ -122,22 +122,21 @@ func IndentJSON(data []byte) []byte {
 	return buf.Bytes()
 }
 
-// BundleDestinations maps rendered node/service/instance directories to
-// CLI publication paths in source order. An empty path means the target itself.
-func BundleDestinations(sources []string) []string {
-	dirs := make([]string, len(sources))
-	if len(sources) < 2 {
+// NodeExportDestinations maps node-qualified export paths to publication
+// paths in source order. Only the node prefix may be removed, and only
+// when every selected path belongs to the same node.
+func NodeExportDestinations(sources []string) []string {
+	dirs := slices.Clone(sources)
+	if len(sources) == 0 {
 		return dirs
 	}
 	node, _, _ := strings.Cut(filepath.ToSlash(sources[0]), "/")
 	multipleNodes := slices.ContainsFunc(sources, func(source string) bool {
 		return !strings.HasPrefix(filepath.ToSlash(source), node+"/")
 	})
-	for i, source := range sources {
-		dirs[i] = filepath.Base(source)
-		if multipleNodes {
-			owner, _, _ := strings.Cut(filepath.ToSlash(source), "/")
-			dirs[i] = filepath.Join(owner, dirs[i])
+	if !multipleNodes {
+		for i, source := range sources {
+			dirs[i] = strings.TrimPrefix(filepath.ToSlash(source), node+"/")
 		}
 	}
 	return dirs

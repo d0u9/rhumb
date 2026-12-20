@@ -187,16 +187,19 @@ func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
 	}
 }
 
-func TestBundleDestinations(t *testing.T) {
+func TestNodeExportDestinations(t *testing.T) {
 	for _, tc := range []struct {
 		sources, want []string
 	}{
-		{[]string{"node-1/app/a"}, []string{""}},
-		{[]string{"node-1/app/a", "node-1/other/b"}, []string{"a", "b"}},
-		{[]string{"node-1/app/a", "node-10/app/a"}, []string{"node-1/a", "node-10/a"}},
+		{nil, nil},
+		{[]string{"node-1/app/a"}, []string{"app/a"}},
+		{[]string{"node-1/app/a", "node-1/other/a"}, []string{"app/a", "other/a"}},
+		{[]string{"node-1/app/a", "node-10/app/a"}, []string{"node-1/app/a", "node-10/app/a"}},
+		{[]string{"node-1/tools"}, []string{"tools"}},
+		{[]string{"node-1/tools", "node-10/tools"}, []string{"node-1/tools", "node-10/tools"}},
 	} {
-		if got := BundleDestinations(tc.sources); !slices.Equal(got, tc.want) {
-			t.Errorf("BundleDestinations(%v) = %q, want %q", tc.sources, got, tc.want)
+		if got := NodeExportDestinations(tc.sources); !slices.Equal(got, tc.want) {
+			t.Errorf("NodeExportDestinations(%v) = %q, want %q", tc.sources, got, tc.want)
 		}
 	}
 }

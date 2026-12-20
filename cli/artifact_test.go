@@ -22,7 +22,7 @@ func TestArtifactExample(t *testing.T) {
 	if err := run("to", dest); err != nil {
 		t.Fatal(err)
 	}
-	for file, want := range map[string]string{"order.txt": "second\nfirst\n", "parts/first/input.txt": "{{ literal }}\n"} {
+	for file, want := range map[string]string{"tools/order.txt": "second\nfirst\n", "tools/parts/first/input.txt": "{{ literal }}\n"} {
 		data, err := os.ReadFile(filepath.Join(dest, file))
 		if err != nil || string(data) != want {
 			t.Fatalf("%q: %v", data, err)
@@ -40,7 +40,7 @@ func TestArtifactExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer z.Close()
-	if len(z.File) != 3 || run("zip", archive) == nil {
+	if len(z.File) != 3 || z.File[0].Name != "laptop/tools/order.txt" || run("zip", archive) == nil {
 		t.Fatal("unexpected archive")
 	}
 }
@@ -154,7 +154,7 @@ func TestArtifactOverwrite(t *testing.T) {
 		t.Run(flag, func(t *testing.T) {
 			dir := t.TempDir()
 			dest := dir
-			target := filepath.Join(dir, "order.txt")
+			target := filepath.Join(dir, "tools", "order.txt")
 			if flag == "zip" {
 				dest = filepath.Join(dir, "out.zip")
 				target = dest
@@ -236,7 +236,7 @@ func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
 	if run("") == nil || run(t.TempDir()) == nil {
 		t.Fatal("accepted missing secrets")
 	}
-	if _, err := os.Stat(filepath.Join(dest, "laptop")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dest, "tools")); !os.IsNotExist(err) {
 		t.Fatal("partial output")
 	}
 	store := t.TempDir()
@@ -250,7 +250,7 @@ func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
 	if err := run(store); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(dest, "token.txt")
+	file := filepath.Join(dest, "tools", "token.txt")
 	if err := os.Chmod(file, 0644); err != nil {
 		t.Fatal(err)
 	}
