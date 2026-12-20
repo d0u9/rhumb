@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -11,16 +12,16 @@ import (
 
 func TestMigrateNodePreviewRequiresNamedDirection(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
-	if err := Call(nil, &bytes.Buffer{}, []string{"migrate", "node", "srv", "srv08"}, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(err.Error(), "--node") {
+	if err := Call(nil, &bytes.Buffer{}, io.Discard, []string{"migrate", "node", "srv", "srv08"}, nil, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(err.Error(), "--node") {
 		t.Fatalf("old positional form error = %v", err)
 	}
-	if err := Call(nil, &bytes.Buffer{}, []string{"migrate", "node"}, Values{"node": {"from=srv,to=srv08"}, "network": {"to=wan"}}, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(err.Error(), "give from") {
+	if err := Call(nil, &bytes.Buffer{}, io.Discard, []string{"migrate", "node"}, Values{"node": {"from=srv,to=srv08"}, "network": {"to=wan"}}, Settings{Root: root, Secrets: secrets}); err == nil || !strings.Contains(err.Error(), "give from") {
 		t.Fatalf("missing network error = %v", err)
 	}
 }
 
 func TestMigrateRejectsDuplicateNetworkDestination(t *testing.T) {
-	err := Call(nil, &bytes.Buffer{}, []string{"migrate", "node"}, Values{
+	err := Call(nil, &bytes.Buffer{}, io.Discard, []string{"migrate", "node"}, Values{
 		"node":    {"from=node-1,to=node-2"},
 		"network": {"from=network-4,to=network-8", "from=tailnet,to=network-8"},
 	}, Settings{Root: t.TempDir()})

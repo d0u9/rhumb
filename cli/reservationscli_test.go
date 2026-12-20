@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestReservationsRejectsDuplicateDHCPAssignmentsWithoutOutput(t *testing.T) 
 	}
 	testfixture.WriteTestHost(t, root, "host-b", doc.Hosts["host-a"])
 	var out bytes.Buffer
-	err := Call(nil, &out, []string{"reservations", "internet"}, nil, Settings{Root: root, Secrets: secrets})
+	err := Call(nil, &out, io.Discard, []string{"reservations", "internet"}, nil, Settings{Root: root, Secrets: secrets})
 	if err == nil || !strings.Contains(err.Error(), "multiple IPv4") {
 		t.Fatalf("duplicate reservation: %v", err)
 	}

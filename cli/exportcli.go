@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,17 +27,12 @@ import (
 // it, and a directory called `-` is not a thing anyone means.
 const stdoutDest = "-"
 
-// ErrOut is where an export to stdout puts its plan and its warning. Stdout
-// then carries the rendered file and nothing else, which is what makes it
-// safe to pipe into a program that parses what it reads.
-var ErrOut io.Writer = os.Stderr
-
 // exportCommand runs `rhumb export <selector>... [--to dir | --zip file]`.
 //
 // Everything it writes is plaintext: the same material the secrets store
 // holds, in the form a server reads it. So it says what it is about to write
 // and where, and asks — unless --yes, which is what a script uses.
-func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func exportCommand(in io.Reader, out, errOut io.Writer, args []string, flags Flags, global Settings) error {
 	l, err := LoadValid(global)
 	if err != nil {
 		return err
@@ -52,7 +46,7 @@ func exportCommand(in io.Reader, out io.Writer, args []string, flags Flags, glob
 
 	destDir, zipPath, format := flags.Path("to"), flags.Path("zip"), flags.String("format")
 	if destDir == stdoutDest {
-		return exportToStdout(r, out, instances, zipPath, format, flags.Bool("overwrite"))
+		return exportToStdout(r, out, errOut, instances, zipPath, format, flags.Bool("overwrite"))
 	}
 	switch {
 	case format != "":
@@ -227,7 +221,7 @@ func printExportPlan(out io.Writer, files []engine.File, destDir, zipPath string
 // that wanted both wanted their paths too. --format yaml is that caller's
 // answer; without it, a selector matching more than one file is an error
 // naming what it matched, the same way a selector matching none is.
-func exportToStdout(r engine.Renderer, out io.Writer, instances []string, zipPath, format string, overwrite bool) error {
+func exportToStdout(r engine.Renderer, out, errOut io.Writer, instances []string, zipPath, format string, overwrite bool) error {
 	switch {
 	case zipPath != "":
 		return errors.New("--to - and --zip are two destinations; give one")
@@ -251,8 +245,10 @@ func exportToStdout(r engine.Renderer, out io.Writer, instances []string, zipPat
 			return fmt.Errorf("--to - writes one file to stdout; this selector matched %s:\n  %s\nnarrow the selector, or pass --format yaml to write them all as one document",
 				plural(len(files), "file"), strings.Join(paths, "\n  "))
 		}
-		fmt.Fprintf(ErrOut, "%s to stdout:\n  %s\n\nThese are plaintext, with every credential in them.\n",
-			plural(1, "file"), files[0].Path)
+		if _, err := fmt.Fprintf(errOut, "%s to stdout:\n  %s\n\nThese are plaintext, with every credential in them.\n",
+			plural(1, "file"), files[0].Path); err != nil {
+			return fmt.Errorf("write export warning: %w", err)
+		}
 		_, err := out.Write(files[0].Bytes)
 		return err
 	}
@@ -272,8 +268,10 @@ func exportToStdout(r engine.Renderer, out io.Writer, instances []string, zipPat
 		}
 		doc.Files = append(doc.Files, entry)
 	}
-	fmt.Fprintf(ErrOut, "%s to stdout:\n\nThese are plaintext, with every credential in them.\n",
-		plural(len(files), "file"))
+	if _, err := fmt.Fprintf(errOut, "%s to stdout:\n\nThese are plaintext, with every credential in them.\n",
+		plural(len(files), "file")); err != nil {
+		return fmt.Errorf("write export warning: %w", err)
+	}
 	enc := yaml.NewEncoder(out)
 	enc.SetIndent(2)
 	if err := enc.Encode(doc); err != nil {

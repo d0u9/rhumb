@@ -29,7 +29,7 @@ func (e ErrProblems) Error() string {
 // It writes nothing on success beyond one line, because a report that prints
 // the whole inventory when the inventory is fine is a report nobody reads
 // the top of.
-func checkCommand(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settings) error {
+func checkCommand(_ io.Reader, out io.Writer, _ io.Writer, _ []string, _ Flags, global Settings) error {
 	l, err := Load(global)
 	if unreadable, ok := errors.AsType[engine.Unreadable](err); ok {
 		return writeProblems(out, unreadable.Problems)
@@ -67,7 +67,7 @@ func writeProblems[P error](out io.Writer, problems []P) error {
 // node, which is what docs/export.md#targets-and-selectors calls
 // for: a way to see what the root holds, and what a selector would match,
 // without rendering anything.
-func targetsCommand(_ io.Reader, out io.Writer, _ []string, _ Flags, global Settings) error {
+func targetsCommand(_ io.Reader, out io.Writer, _ io.Writer, _ []string, _ Flags, global Settings) error {
 	l, err := Load(global)
 	if err != nil {
 		return err

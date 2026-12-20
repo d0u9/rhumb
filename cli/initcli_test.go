@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ func TestInit_ScaffoldLoadsAndValidatesClean(t *testing.T) {
 
 	var out bytes.Buffer
 	flags := Values{"gitignore": {"true"}}
-	if err := Call(nil, &out, []string{"init", root}, flags, Settings{Secrets: secrets}); err != nil {
+	if err := Call(nil, &out, io.Discard, []string{"init", root}, flags, Settings{Secrets: secrets}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -65,7 +66,7 @@ func TestInit_NeverOverwrites(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Call(nil, &out, []string{"init", root}, Values{}, Settings{}); err != nil {
+	if err := Call(nil, &out, io.Discard, []string{"init", root}, Values{}, Settings{}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -84,7 +85,7 @@ func TestInit_NeverOverwrites(t *testing.T) {
 // TestInit_NoRootIsAnErrorNamingTheKey covers the one way it can be called
 // with nothing to write to.
 func TestInit_NoRootIsAnErrorNamingTheKey(t *testing.T) {
-	err := Call(nil, &bytes.Buffer{}, []string{"init"}, Values{}, Settings{})
+	err := Call(nil, &bytes.Buffer{}, io.Discard, []string{"init"}, Values{}, Settings{})
 	if err == nil || !strings.Contains(err.Error(), "generator root") {
 		t.Fatalf("err = %v, want it to name the generator root", err)
 	}

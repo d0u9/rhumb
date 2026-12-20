@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,7 +27,7 @@ func examplesRoot(t *testing.T) (root, secretsDir string) {
 	secretsDir = t.TempDir()
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, []string{"secret", "sync"}, Values{"yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, []string{"secret", "sync"}, Values{"yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("secret sync: %v\n%s", err, out.String())
 	}
 	return root, secretsDir
@@ -40,7 +41,7 @@ func renderExamples(t *testing.T) map[string]string {
 	dest := t.TempDir()
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("export: %v\n%s", err, out.String())
 	}
 
@@ -256,7 +257,7 @@ func TestExamples_DeploymentWritesTheScriptThatPutsItInPlace(t *testing.T) {
 	dest := t.TempDir()
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("export: %v\n%s", err, out.String())
 	}
 

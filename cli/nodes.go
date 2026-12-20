@@ -24,7 +24,7 @@ func optionalString(value string) *string {
 	return &value
 }
 
-func nodesCommand(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+func nodesCommand(_ io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, s Settings) error {
 	if len(args) != 0 || !flags.Bool("json") {
 		return errors.New("usage: rhumb nodes --json [--node ID]")
 	}

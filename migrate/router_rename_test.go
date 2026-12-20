@@ -28,7 +28,7 @@ func TestMigrationRenamesContainerRouter(t *testing.T) {
 			if tc.rename != "" {
 				values["instance"] = []string{tc.rename}
 			}
-			err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, values, cli.Settings{Root: root, Secrets: t.TempDir()})
+			err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, values, cli.Settings{Root: root, Secrets: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,11 +66,11 @@ func TestMigrationRouterYAMLForms(t *testing.T) {
 			testfixture.WriteFile(t, node, body+"}\n")
 			settings := cli.Settings{Root: root, Secrets: t.TempDir()}
 			values := cli.Values{"node": {"from=node-a,to=node-a"}, "instance": {"from=" + tc.old + ",to=" + tc.next}}
-			if err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
+			if err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
 				t.Fatalf("preview: %v", err)
 			}
 			values["apply"], values["yes"] = []string{"true"}, []string{"true"}
-			if err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
+			if err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
 				t.Fatalf("apply: %v", err)
 			}
 			l, err := engine.Load(root)
@@ -96,7 +96,7 @@ func TestMigrationRouterReportKeepsOpaqueReferences(t *testing.T) {
 	testfixture.WriteFile(t, node, string(data)+"    values: {router: router-01}\n")
 	var report bytes.Buffer
 	values := cli.Values{"node": {"from=node-a,to=node-b"}, "instance": {"from=router-01,to=router-02"}}
-	if err := cli.Call(nil, &report, []string{"migrate", "node"}, values, cli.Settings{Root: root, Secrets: t.TempDir()}); err != nil {
+	if err := cli.Call(nil, &report, io.Discard, []string{"migrate", "node"}, values, cli.Settings{Root: root, Secrets: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	text := report.String()

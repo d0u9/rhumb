@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -160,7 +161,7 @@ func TestMissingEndpointEditIsRejectedWithoutWriting(t *testing.T) {
 	path := filepath.Join(root, "hosts.yaml")
 	before, _ := os.ReadFile(path)
 	var out bytes.Buffer
-	err := cli.Call(nil, &out, []string{"migrate", "node"}, cli.Values{"node": {"from=node-a,to=node-a"}, "host-edit": {`[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`}, "apply": {"true"}, "yes": {"true"}}, cli.Settings{Root: root})
+	err := cli.Call(nil, &out, io.Discard, []string{"migrate", "node"}, cli.Values{"node": {"from=node-a,to=node-a"}, "host-edit": {`[{"kind":"endpoint","network":"missing","from":"origin.example.test","to":"new-origin.example.test"}]`}, "apply": {"true"}, "yes": {"true"}}, cli.Settings{Root: root})
 	after, _ := os.ReadFile(path)
 	if err == nil || !bytes.Equal(before, after) {
 		t.Fatalf("missing authored source: error=%v changed=%t", err, !bytes.Equal(before, after))

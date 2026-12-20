@@ -26,7 +26,7 @@ import (
 //
 // It never overwrites. A root half-built by hand, or built by an older
 // version of this command, gains what it is missing and keeps what it has.
-func initCommand(_ io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func initCommand(_ io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, global Settings) error {
 	root := global.Root
 	if len(args) > 0 {
 		root = args[0]

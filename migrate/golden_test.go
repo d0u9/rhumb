@@ -35,7 +35,7 @@ func TestMigrateGolden(t *testing.T) {
 				"host-edit": {`[{"kind":"ip","interface":"wired","address":"primary","from":"192.0.2.10","to":"192.0.2.30"},{"kind":"mac","interface":"wired","from":"02:00:00:00:00:11","to":"02:00:00:00:00:31"}]`},
 			}
 			var report bytes.Buffer
-			if err := cli.Call(nil, &report, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+			if err := cli.Call(nil, &report, io.Discard, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 				t.Fatal(err)
 			}
 			normalize := func(s string) []byte {
@@ -74,7 +74,7 @@ func TestMigrateGolden(t *testing.T) {
 			expected[scenario+"/snapshot.golden"] = normalize(snapshot.String())
 			original := migrationGoldenFiles(t, root)
 			flags["apply"], flags["yes"] = []string{"true"}, []string{"true"}
-			if err := cli.Call(nil, &bytes.Buffer{}, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+			if err := cli.Call(nil, &bytes.Buffer{}, io.Discard, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 				t.Fatal(err)
 			}
 			current := migrationGoldenFiles(t, root)

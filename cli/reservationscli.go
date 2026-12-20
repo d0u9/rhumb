@@ -9,7 +9,7 @@ import (
 	"text/tabwriter"
 )
 
-func reservationsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func reservationsCommand(in io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: reservations <network>")
 	}

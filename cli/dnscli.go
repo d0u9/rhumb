@@ -11,7 +11,7 @@ import (
 )
 
 // dnsCommand exports one network's desired records without contacting a DNS provider.
-func dnsCommand(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func dnsCommand(in io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 1 {
 		return errors.New("give one network: dns <network>")
 	}

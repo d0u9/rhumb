@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := Call(nil, &out, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
+			err := Call(nil, &out, io.Discard, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
 			if err == nil || !strings.Contains(err.Error(), "docker.yaml") || !strings.Contains(err.Error(), "yaml:") {
 				t.Fatalf("error = %v, want the broken docker.yaml diagnostic", err)
 			}

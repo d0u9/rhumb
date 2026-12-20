@@ -96,7 +96,7 @@ func TestCallChecksValues(t *testing.T) {
 		{[]string{"deploy"}, nil, "usage: rhumb deploy build|gc"},
 		{[]string{"secret", "rm"}, nil, `unknown secret command "rm"`},
 	} {
-		err := Call(nil, io.Discard, tc.args, tc.values, Settings{})
+		err := Call(nil, io.Discard, io.Discard, tc.args, tc.values, Settings{})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("Call(%q, %v) = %v, want %q", tc.args, tc.values, err, tc.want)
 		}

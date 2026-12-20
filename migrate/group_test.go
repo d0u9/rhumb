@@ -32,14 +32,14 @@ func TestMigrationMovesGroupedNodeAndCredentials(t *testing.T) {
 	args := []string{"migrate", "node"}
 	values := cli.Values{"node": {"from=host-a,to=lab-a"}}
 	settings := cli.Settings{Root: root, Secrets: secrets}
-	if err := cli.Call(nil, &preview, args, values, settings); err != nil {
+	if err := cli.Call(nil, &preview, io.Discard, args, values, settings); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(preview.String(), next) {
 		t.Fatalf("preview omitted %s", next)
 	}
 	values["apply"], values["yes"] = []string{"true"}, []string{"true"}
-	if err := cli.Call(nil, io.Discard, args, values, settings); err != nil {
+	if err := cli.Call(nil, io.Discard, io.Discard, args, values, settings); err != nil {
 		t.Fatal(err)
 	}
 	for _, secret := range []string{"", ".previous"} {
@@ -104,7 +104,7 @@ func TestMigrationRefusesUnsupportedExternalDirectoryMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+			err = cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
 				"node": {"from=host-a,to=lab-a"}, "apply": {"true"}, "yes": {"true"},
 			}, cli.Settings{Root: root, Secrets: t.TempDir()})
 			if err == nil || !strings.Contains(err.Error(), pair.why) {

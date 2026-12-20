@@ -22,7 +22,7 @@ func TestMigrateRouteScopeAndPublishedReferences(t *testing.T) {
 	}
 	settings := cli.Settings{Root: root, Secrets: t.TempDir()}
 	for range 2 {
-		if err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
+		if err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, values, settings); err != nil {
 			t.Fatal(err)
 		}
 	}

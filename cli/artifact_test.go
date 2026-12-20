@@ -16,7 +16,7 @@ func TestArtifactExample(t *testing.T) {
 	dir := t.TempDir()
 	s := Settings{Root: root, Secrets: filepath.Join(dir, "absent")}
 	run := func(flag, dest string) error {
-		return Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, s)
+		return Call(strings.NewReader(""), io.Discard, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, s)
 	}
 	dest := filepath.Join(dir, "out")
 	if err := run("to", dest); err != nil {
@@ -66,7 +66,7 @@ func TestArtifactBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		dest := filepath.Join(t.TempDir(), "new")
-		err := Call(strings.NewReader(""), io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root})
+		err := Call(strings.NewReader(""), io.Discard, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root})
 		if err == nil {
 			t.Fatal("accepted", entry)
 		}
@@ -96,7 +96,7 @@ func TestArtifactRejectsStoreOverlap(t *testing.T) {
 	for _, store := range []string{src, filepath.Dir(src), nested, alias, filepath.Join(alias, "new")} {
 		for _, flag := range []string{"to", "zip"} {
 			dest := filepath.Join(t.TempDir(), "result")
-			err := Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: store})
+			err := Call(nil, io.Discard, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{flag: {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: store})
 			if err == nil || !strings.Contains(err.Error(), "overlaps") {
 				t.Fatal(store, err)
 			}
@@ -135,12 +135,12 @@ func TestCheckArtifactPlan(t *testing.T) {
 			}
 		}
 		var buf strings.Builder
-		err := Call(nil, &buf, []string{"check"}, nil, s)
+		err := Call(nil, &buf, io.Discard, []string{"check"}, nil, s)
 		if (err == nil) != (tc.want == "") || !strings.Contains(buf.String(), tc.want) {
 			t.Fatalf("%s: %v %s", tc.want, err, buf.String())
 		}
 		dest := filepath.Join(t.TempDir(), "out")
-		err = Call(nil, io.Discard, []string{"artifact", "export", "node:host-a", "tools"}, Values{"to": {dest}, "yes": {"true"}}, s)
+		err = Call(nil, io.Discard, io.Discard, []string{"artifact", "export", "node:host-a", "tools"}, Values{"to": {dest}, "yes": {"true"}}, s)
 		if (err == nil) != (tc.want == "") {
 			t.Fatal(tc.want, err)
 		}
@@ -167,7 +167,7 @@ func TestArtifactOverwrite(t *testing.T) {
 			run := func(input string) {
 				t.Helper()
 				var out strings.Builder
-				if err := Call(strings.NewReader(input), &out, args, opts, s); err != nil {
+				if err := Call(strings.NewReader(input), &out, io.Discard, args, opts, s); err != nil {
 					t.Fatal(err, out.String())
 				}
 				if strings.Contains(out.String(), "every credential") {
@@ -231,7 +231,7 @@ func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
 	}
 	dest := t.TempDir()
 	run := func(store string) error {
-		return Call(nil, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}, "overwrite": {"true"}}, Settings{Root: root, Secrets: store})
+		return Call(nil, io.Discard, io.Discard, []string{"artifact", "export", "node:laptop", "tools"}, Values{"to": {dest}, "yes": {"true"}, "overwrite": {"true"}}, Settings{Root: root, Secrets: store})
 	}
 	if run("") == nil || run(t.TempDir()) == nil {
 		t.Fatal("accepted missing secrets")

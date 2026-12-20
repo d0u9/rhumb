@@ -28,7 +28,7 @@ func TestMigrationRenamesPortlessOrigin(t *testing.T) {
 	secrets := t.TempDir()
 	const gate = "host-b/gate-01/web"
 	testfixture.WriteFile(t, filepath.Join(secrets, gate, "example/host-a/monitor-01", "default"), "synthetic-token")
-	err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+	err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
 		"instance": {"from=monitor-01,to=watch-01"},
 	}, cli.Settings{Root: root, Secrets: secrets})
@@ -84,7 +84,7 @@ instances:
 			const gate = "host-b/gate-01/web"
 			old := filepath.Join(secrets, gate, "host-a/pinger-01", "default")
 			testfixture.WriteFile(t, old, "synthetic-pinger")
-			err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+			err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
 				"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
 				"instance": {"from=pinger-01,to=ping-01"},
 			}, cli.Settings{Root: root, Secrets: secrets})
@@ -108,7 +108,7 @@ func TestMigrationRefusesARequestThatChangesNothing(t *testing.T) {
 	if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
 		t.Fatal(err)
 	}
-	err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{"node": {"from=host-a,to=host-a"}}, cli.Settings{Root: root})
+	err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{"node": {"from=host-a,to=host-a"}}, cli.Settings{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "give a new node ID, network name, or address") {
 		t.Fatalf("error = %v, want the nothing-to-change refusal", err)
 	}
@@ -128,7 +128,7 @@ func TestMigrationApplyTwiceChangesNothing(t *testing.T) {
 		"instance": {"from=monitor-01,to=watch-01"},
 	}
 	settings := cli.Settings{Root: root, Secrets: secrets}
-	if err := cli.Call(nil, io.Discard, []string{"migrate", "node"}, flags, settings); err != nil {
+	if err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, flags, settings); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
@@ -136,7 +136,7 @@ func TestMigrationApplyTwiceChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	if err := cli.Call(nil, &out, []string{"migrate", "node"}, flags, settings); err != nil {
+	if err := cli.Call(nil, &out, io.Discard, []string{"migrate", "node"}, flags, settings); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "already present; no files changed") {

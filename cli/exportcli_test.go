@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +29,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 	args := []string{"*"}
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, append([]string{"export"}, args...), Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	written := filesUnder(t, dest)
@@ -42,7 +44,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := Call(strings.NewReader("n\n"), &out, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("n\n"), &out, io.Discard, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("declined export: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "(overwrites)") || !strings.Contains(got, "Overwrite") {
@@ -54,7 +56,7 @@ func TestExport_AsksBeforeOverwritingAFolder(t *testing.T) {
 
 	// Answering yes replaces them.
 	out.Reset()
-	if err := Call(strings.NewReader("y\n"), &out, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("y\n"), &out, io.Discard, append([]string{"export"}, args...), Values{"to": {dest}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("accepted export: %v", err)
 	}
 	if data, _ := os.ReadFile(written[0]); string(data) == "stale" {
@@ -71,18 +73,18 @@ func TestExport_YesAloneDoesNotOverwrite(t *testing.T) {
 	flags := Values{"to": {dest}, "yes": {"true"}}
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	out.Reset()
-	err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir})
+	err := Call(strings.NewReader(""), &out, io.Discard, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir})
 	if err == nil || !strings.Contains(err.Error(), "--overwrite") {
 		t.Fatalf("second export error = %v, want it to name --overwrite", err)
 	}
 
 	out.Reset()
 	flags["overwrite"] = []string{"true"}
-	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, append([]string{"export"}, args...), flags, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("export --overwrite: %v", err)
 	}
 }
@@ -94,11 +96,11 @@ func TestExport_AsksBeforeOverwritingAZip(t *testing.T) {
 	args := []string{"*"}
 
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, append([]string{"export"}, args...), Values{"zip": {zipPath}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, append([]string{"export"}, args...), Values{"zip": {zipPath}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("first export: %v", err)
 	}
 	out.Reset()
-	if err := Call(strings.NewReader("y\n"), &out, append([]string{"export"}, args...), Values{"zip": {zipPath}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
+	if err := Call(strings.NewReader("y\n"), &out, io.Discard, append([]string{"export"}, args...), Values{"zip": {zipPath}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("second export: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "already there") {
@@ -124,25 +126,14 @@ func filesUnder(t *testing.T, dir string) []string {
 	return paths
 }
 
-// swapErrOut points the plan and the warning at a buffer for the duration of
-// one test, so what a stdout export puts on each stream can be told apart.
-func swapErrOut(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	previous := ErrOut
-	ErrOut = &buf
-	t.Cleanup(func() { ErrOut = previous })
-	return &buf
-}
-
 // --to - writes the rendered bytes and nothing else, so what a pipe reads is
 // the file, not a report about it.
 func TestExport_ToStdoutWritesOneFileAndNothingElse(t *testing.T) {
 	root, secretsDir := exportCLIRoot(t)
-	plan := swapErrOut(t)
+	var plan bytes.Buffer
 
 	var out bytes.Buffer
-	err := Call(strings.NewReader(""), &out, []string{"export", "export:link", "user:friend-a"},
+	err := Call(strings.NewReader(""), &out, &plan, []string{"export", "export:link", "user:friend-a"},
 		Values{"to": {"-"}}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatalf("export to stdout: %v", err)
@@ -162,10 +153,9 @@ func TestExport_ToStdoutWritesOneFileAndNothingElse(t *testing.T) {
 // narrowing the selector is what the caller does next.
 func TestExport_ToStdoutRefusesSeveralFiles(t *testing.T) {
 	root, secretsDir := exportCLIRoot(t)
-	swapErrOut(t)
 
 	var out bytes.Buffer
-	err := Call(strings.NewReader(""), &out, []string{"export", "*"},
+	err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"},
 		Values{"to": {"-"}}, Settings{Root: root, Secrets: secretsDir})
 	if err == nil {
 		t.Fatal("export of several files to stdout: want an error")
@@ -182,15 +172,17 @@ func TestExport_ToStdoutRefusesSeveralFiles(t *testing.T) {
 // would have had in a bundle.
 func TestExport_ToStdoutYAMLCarriesEveryFileWithItsPath(t *testing.T) {
 	root, secretsDir := exportCLIRoot(t)
-	swapErrOut(t)
 
-	var out bytes.Buffer
-	err := Call(strings.NewReader(""), &out, []string{"export", "*"},
+	var out, plan bytes.Buffer
+	err := Call(strings.NewReader(""), &out, &plan, []string{"export", "*"},
 		Values{"to": {"-"}, "format": {"yaml"}}, Settings{Root: root, Secrets: secretsDir})
 	if err != nil {
 		t.Fatalf("export as yaml: %v", err)
 	}
 
+	if !strings.Contains(plan.String(), "plaintext") {
+		t.Fatal("missing plaintext warning")
+	}
 	var doc Envelope
 	if err := yaml.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatalf("stdout is not yaml: %v\n%s", err, out.String())
@@ -210,7 +202,6 @@ func TestExport_ToStdoutYAMLCarriesEveryFileWithItsPath(t *testing.T) {
 // mistake worth naming rather than ignoring.
 func TestExport_StdoutFlagsRefuseTheWrongDestination(t *testing.T) {
 	root, secretsDir := exportCLIRoot(t)
-	swapErrOut(t)
 
 	cases := []struct {
 		name  string
@@ -225,7 +216,7 @@ func TestExport_StdoutFlagsRefuseTheWrongDestination(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := Call(strings.NewReader(""), &out, []string{"export", "*"}, c.flags, Settings{Root: root, Secrets: secretsDir})
+			err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"}, c.flags, Settings{Root: root, Secrets: secretsDir})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error = %v, want one naming %q", err, c.want)
 			}
@@ -240,8 +231,32 @@ func TestOverwriteStillConfirmsWithoutYes(t *testing.T) {
 	root, secrets := exportCLIRoot(t)
 	dest := t.TempDir()
 	var out bytes.Buffer
-	err := Call(strings.NewReader("n\n"), &out, []string{"export", "*"}, Values{"to": {dest}, "overwrite": {"true"}}, Settings{Root: root, Secrets: secrets})
+	err := Call(strings.NewReader("n\n"), &out, io.Discard, []string{"export", "*"}, Values{"to": {dest}, "overwrite": {"true"}}, Settings{Root: root, Secrets: secrets})
 	if err != nil || !strings.Contains(out.String(), "Write them?") || len(filesUnder(t, dest)) != 0 {
 		t.Fatal(err, out.String())
+	}
+}
+
+func TestExportWarningFailurePreventsPlaintextOutput(t *testing.T) {
+	root, secrets := exportCLIRoot(t)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"single", []string{"export", "export:link", "user:friend-a", "--to", "-"}},
+		{"yaml", []string{"export", "*", "--to", "-", "--format", "yaml"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader, writer := io.Pipe()
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			var output bytes.Buffer
+			err := Execute(tc.args, strings.NewReader(""), &output, writer, Settings{Root: root, Secrets: secrets})
+			if !errors.Is(err, io.ErrClosedPipe) || output.Len() != 0 {
+				t.Fatalf("warning failure = %v, stdout length = %d", err, output.Len())
+			}
+		})
 	}
 }

@@ -47,7 +47,7 @@ func TestMigrationRenamesAProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+	err = cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=nce,to=nce"},
 		"instance": {"from=xray-nce,to=example-proc", "from=relay-nce,to=example-member"},
 	}, cli.Settings{Root: root, Secrets: secrets})
@@ -89,7 +89,7 @@ func TestMigrationRefusesAnchorAliasedOutsideReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.AddContextTemplates(t, root)
-	err = cli.Call(nil, io.Discard, []string{"migrate", "node"}, cli.Values{
+	err = cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
 		"apply": {"true"}, "yes": {"true"}, "node": {"from=nce,to=nce"},
 		"instance": {"from=xray-nce,to=example-proc"},
 	}, cli.Settings{Root: root, Secrets: t.TempDir()})

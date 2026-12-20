@@ -20,7 +20,7 @@ type Command struct {
 	// Options are the flags the command takes.
 	Options []Option
 
-	run func(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error
+	run func(in io.Reader, out, errOut io.Writer, args []string, flags Flags, s Settings) error
 	// subcommands, when set, are chosen by the next argument; each declares
 	// its own options.
 	subcommands []Command
@@ -229,12 +229,12 @@ func Execute(args []string, in io.Reader, out, errOut io.Writer, s Settings) err
 	if err != nil {
 		return err
 	}
-	return c.call(in, out, args, values, s)
+	return c.call(in, out, errOut, args, values, s)
 }
 
 // Call runs the command args name with flag values an embedder already
 // holds, checked as a command line's would be.
-func Call(in io.Reader, out io.Writer, args []string, values Values, s Settings) error {
+func Call(in io.Reader, out, errOut io.Writer, args []string, values Values, s Settings) error {
 	c, args, err := resolve(args)
 	if err != nil {
 		return err
@@ -242,15 +242,15 @@ func Call(in io.Reader, out io.Writer, args []string, values Values, s Settings)
 	if c.subcommands != nil {
 		return fmt.Errorf("rhumb %s needs a subcommand", c.Name)
 	}
-	return c.call(in, out, args, values, s)
+	return c.call(in, out, errOut, args, values, s)
 }
 
-func (c Command) call(in io.Reader, out io.Writer, args []string, values Values, s Settings) error {
+func (c Command) call(in io.Reader, out, errOut io.Writer, args []string, values Values, s Settings) error {
 	flags, err := c.Flags(values)
 	if err != nil {
 		return err
 	}
-	return c.run(in, out, args, flags, s)
+	return c.run(in, out, errOut, args, flags, s)
 }
 
 // Flags checks values against c's options: every name is declared, an

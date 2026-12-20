@@ -48,7 +48,7 @@ func BundleOptions(flags Flags, base deploy.Options) deploy.Options {
 }
 
 // deployBuild runs `rhumb deploy build` over s.Deploy.
-func deployBuild(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+func deployBuild(_ io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, s Settings) error {
 	to := flags.Path("to")
 	opt := BundleOptions(flags, s.Deploy)
 	if len(args) != 1 || to == "" {
@@ -94,7 +94,7 @@ func ReportBundleAssets(out io.Writer, results []deploy.BuildResult) {
 
 // deployGC runs `rhumb deploy gc`. Each flag given replaces what s.Deploy
 // gives.
-func deployGC(_ io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+func deployGC(_ io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, s Settings) error {
 	if len(args) != 0 {
 		return errors.New("deploy gc takes no arguments")
 	}

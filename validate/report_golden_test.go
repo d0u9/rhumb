@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,7 +103,7 @@ func secretStoreReport(t *testing.T, root string) []string {
 	}
 	var out bytes.Buffer
 	var problems cli.ErrProblems
-	if err := cli.Call(nil, &out, []string{"check"}, nil, cli.Settings{Root: root, Secrets: store}); err != nil && !errors.As(err, &problems) {
+	if err := cli.Call(nil, &out, io.Discard, []string{"check"}, nil, cli.Settings{Root: root, Secrets: store}); err != nil && !errors.As(err, &problems) {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

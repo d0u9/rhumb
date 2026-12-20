@@ -13,7 +13,7 @@ import (
 
 // migrateNode runs `rhumb migrate node`: it reports, or with --apply applies,
 // the migration plan its flags give.
-func migrateNode(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+func migrateNode(in io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, s Settings) error {
 	applying := flags.Bool("apply")
 	if len(args) != 0 {
 		return errors.New("usage: rhumb migrate node [--node from=<old>,to=<new> --network ... --instance ... --route ... --published ...]")

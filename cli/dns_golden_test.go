@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"io"
 	"path/filepath"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestDNSGolden(t *testing.T) {
 		}
 		for network := range l.Inv.NetworkInfo {
 			var out bytes.Buffer
-			if err := cli.Call(nil, &out, []string{"dns", network}, nil, cli.Settings{Root: root}); err != nil {
+			if err := cli.Call(nil, &out, io.Discard, []string{"dns", network}, nil, cli.Settings{Root: root}); err != nil {
 				fmt.Fprintf(&out, "error: %v\n", err)
 			}
 			expected[name+"-"+network+".golden"] = golden.NormalizeRoot(root, out.Bytes())

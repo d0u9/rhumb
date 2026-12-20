@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ instances:
 	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "confgen.yaml"), "auth: none\ndefaults: document\ntemplate: example.tmpl\noutput: example.txt\n")
 	testfixture.WriteFile(t, filepath.Join(root, "services", "example", "example.tmpl"), "example configuration\n")
 	var out bytes.Buffer
-	if err := Call(nil, &out, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil {
 		t.Fatal(err)
 	}
 	var data struct {
@@ -47,7 +48,7 @@ instances:
 	}
 	before := out.String()
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "internet"}, Values{"domain": {"EXAMPLE.TEST."}}, Settings{Root: root}); err != nil {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "internet"}, Values{"domain": {"EXAMPLE.TEST."}}, Settings{Root: root}); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(out.Bytes(), &data); err != nil {
@@ -57,24 +58,24 @@ instances:
 		t.Fatalf("domain filter: %v", data.Records)
 	}
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "internet"}, Values{"domain": {""}}, Settings{Root: root}); err == nil || !strings.Contains(err.Error(), "invalid DNS domain") {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "internet"}, Values{"domain": {""}}, Settings{Root: root}); err == nil || !strings.Contains(err.Error(), "invalid DNS domain") {
 		t.Fatalf("an empty --domain was accepted: %v", err)
 	}
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil || out.String() != before {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "internet"}, nil, Settings{Root: root}); err != nil || out.String() != before {
 		t.Fatal("nondeterministic JSON", err)
 	}
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "home"}, nil, Settings{Root: root}); err != nil || !strings.Contains(out.String(), `"records": []`) {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "home"}, nil, Settings{Root: root}); err != nil || !strings.Contains(out.String(), `"records": []`) {
 		t.Fatal("empty network", err, &out)
 	}
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "missing"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "missing"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
 		t.Fatal("unknown network accepted")
 	}
 	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {web.example.test: files.example.test}\n")
 	out.Reset()
-	if err := Call(nil, &out, []string{"dns", "internet"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
+	if err := Call(nil, &out, io.Discard, []string{"dns", "internet"}, nil, Settings{Root: root}); err == nil || out.Len() != 0 {
 		t.Fatal("conflict emitted JSON")
 	}
 }
@@ -88,7 +89,7 @@ func TestOrdinaryDNSExportRejectsConflictsWithoutOutput(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "services", "dns", "dns.tmpl"), "partial {{range names \"internet\"}}{{.Name}} {{.Type}} {{.Value}}{{end}}")
 	testfixture.WriteFile(t, filepath.Join(root, "names.yaml"), "names: {service.example.test: missing.example.test}\n")
 	var out bytes.Buffer
-	err := Call(nil, &out, []string{"export", "*"}, Values{"to": {"-"}, "yes": {"true"}}, Settings{Root: root})
+	err := Call(nil, &out, io.Discard, []string{"export", "*"}, Values{"to": {"-"}, "yes": {"true"}}, Settings{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "duplicate") || out.Len() != 0 {
 		t.Fatalf("invalid DNS exported: error=%v output=%q", err, out.String())
 	}

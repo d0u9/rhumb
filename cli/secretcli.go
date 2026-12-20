@@ -18,7 +18,7 @@ import (
 // Sync generates what is missing and never deletes what is orphaned: it
 // cannot tell a rename from a removal, and guessing wrong fails silently —
 // a new random value on one side and the old one still on the other.
-func secretSync(in io.Reader, out io.Writer, args []string, flags Flags, global Settings) error {
+func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, global Settings) error {
 	if len(args) != 0 {
 		return errors.New("secret sync takes no arguments")
 	}
@@ -111,7 +111,7 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []
 
 // secretMv moves one secret path to another, the explicit answer to a
 // rename that sync reports as missing and orphaned paths.
-func secretMv(_ io.Reader, out io.Writer, args []string, _ Flags, global Settings) error {
+func secretMv(_ io.Reader, out io.Writer, _ io.Writer, args []string, _ Flags, global Settings) error {
 	if len(args) != 2 {
 		return errors.New("secret mv takes the old path and the new one, both relative to the secrets root")
 	}

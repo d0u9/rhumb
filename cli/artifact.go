@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func artifactExport(in io.Reader, out io.Writer, args []string, flags Flags, s Settings) error {
+func artifactExport(in io.Reader, out io.Writer, _ io.Writer, args []string, flags Flags, s Settings) error {
 	if len(args) != 2 || !strings.HasPrefix(args[0], "node:") {
 		return errors.New("expected node:<id> <artifact>")
 	}

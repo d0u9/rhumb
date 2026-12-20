@@ -3,6 +3,7 @@ package migrate_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +20,7 @@ func applyHostMigration(t *testing.T, root, secrets string, flags cli.Values) st
 	t.Helper()
 	flags["apply"], flags["yes"] = []string{"true"}, []string{"true"}
 	var out bytes.Buffer
-	if err := cli.Call(nil, &out, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := cli.Call(nil, &out, io.Discard, []string{"migrate", "node"}, flags, cli.Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("migration: %v\n%s", err, out.String())
 	}
 	return out.String()

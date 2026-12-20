@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"slices"
@@ -34,7 +35,7 @@ func TestManifest_AgreesWithComposeInARealRoot(t *testing.T) {
 	}
 	dest := t.TempDir()
 	var out bytes.Buffer
-	if err := Call(strings.NewReader(""), &out, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secrets}); err != nil {
+	if err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secrets}); err != nil {
 		t.Fatalf("export: %v\n%s", err, out.String())
 	}
 	files := map[string]string{}
