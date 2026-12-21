@@ -76,6 +76,9 @@ func checkProcessMembers(c *checkContext) {
 				}) {
 					c.add("process %q: %s and %s differ in container addresses, which one program shares", id, first.ID, mb.ID)
 				}
+				if !maps.Equal(mb.Networks, first.Networks) {
+					c.add("process %q: %s and %s differ in networks, which one program shares", id, first.ID, mb.ID)
+				}
 				for port, p := range mb.Ports {
 					if other, ok := ports[port]; ok {
 						c.add("process %q: port %q is both %s's and %s's", id, port, other, mb.ID)

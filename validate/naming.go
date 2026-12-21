@@ -51,6 +51,25 @@ func checkNaming(add func(string, string, ...any), inv *inventory.Root) {
 	if _, ok := naming.Zones[naming.DeviceZone]; naming.DeviceZone != "" && !ok {
 		add(source, "device_zone %q is not one of zones", naming.DeviceZone)
 	}
+	if naming.ContainerZone != "" {
+		if _, ok := naming.Zones[naming.ContainerZone]; !ok {
+			add(source, "container_zone %q is not one of zones", naming.ContainerZone)
+		} else {
+			checkContainerNames(add, inv)
+		}
+	}
+}
+
+// checkContainerNames checks that each container on a network has a DNS
+// name in the container zone.
+func checkContainerNames(add func(string, string, ...any), inv *inventory.Root) {
+	for _, m := range inv.ContainerMembers() {
+		if alias := inventory.LocalName(m.Owner); !dnsLabel(alias) {
+			add(m.Owner, "%q is not a DNS label", alias)
+		} else if _, err := inv.Naming.Name(alias, inv.Naming.ContainerZone); err != nil {
+			add(m.Owner, "%s", err)
+		}
+	}
 }
 
 // checkNamed checks one host or device: without an alias it names

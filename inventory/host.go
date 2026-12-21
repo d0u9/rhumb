@@ -191,14 +191,25 @@ func (r *Root) resolveHosts() {
 }
 
 // NetworkMember is an authored address owner, never an endpoint reference.
-// Owner is the key of the host or device holding the address.
+// Owner is the key of the host or device holding the address, or the ID of
+// the instance or process whose container does. A container has one address
+// per network and names no Interface or AddressID.
 type NetworkMember struct {
 	Owner, Interface, AddressID, Network, Address, MAC, Source string
 	Reservation                                                bool
 }
 
-// NetworkMembers lists each authored interface address once, of hosts
-// and then of devices.
+// ID names the member in a report: its owner, and the interface and address
+// that hold it when the owner has several.
+func (m NetworkMember) ID() string {
+	if m.Interface == "" {
+		return m.Owner
+	}
+	return m.Owner + "/" + m.Interface + "/" + m.AddressID
+}
+
+// NetworkMembers lists each authored address once: of hosts, then of
+// devices, then of containers.
 func (r *Root) NetworkMembers() []NetworkMember {
 	var out []NetworkMember
 	for _, a := range r.Attached() {
@@ -208,6 +219,34 @@ func (r *Root) NetworkMembers() []NetworkMember {
 				ad := i.Addresses[aid]
 				out = append(out, NetworkMember{Owner: a.Key, Interface: iface, AddressID: aid, Network: ad.Network, Address: ad.IP, MAC: i.MAC,
 					Reservation: ad.DHCPReservation, Source: AddressSource(a.Source, iface, aid)})
+			}
+		}
+	}
+	return append(out, r.ContainerMembers()...)
+}
+
+// ContainerMembers lists each container on a network of networks.yaml once
+// per network, in node order. Its address is always a reservation: the
+// container runtime assigns it without asking the network's DHCP server,
+// which must therefore keep it for that container.
+func (r *Root) ContainerMembers() []NetworkMember {
+	var out []NetworkMember
+	for _, n := range r.Nodes {
+		if n.Broken != "" {
+			continue
+		}
+		seen := map[[2]string]bool{}
+		for _, inst := range n.Instances {
+			owner := n.RunsAs(inst)
+			for _, network := range slices.Sorted(maps.Keys(inst.Networks)) {
+				if key := [2]string{owner, network}; seen[key] {
+					continue
+				} else {
+					seen[key] = true
+				}
+				join := inst.Networks[network]
+				out = append(out, NetworkMember{Owner: owner, Network: network, Address: join.IP, MAC: join.MAC, Reservation: true,
+					Source: inst.Path + ": " + LocalName(inst.ID) + "." + YAMLKey("Program.Networks") + "." + network + ".ip"})
 			}
 		}
 	}

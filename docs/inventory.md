@@ -81,7 +81,7 @@ or a route with `rhumb migrate` rewrites every field naming it:
 | Names | Fields |
 | --- | --- |
 | an instance | route `hops`, link `from` and `to`, an instance's `dials`, `active_ingress`, `ingress_source` and `backend_for` |
-| a network | `universal`; a host's `reaches`, `endpoints` keys, a name's `endpoint` and an address's `network`; a credential's `reaches` |
+| a network | `universal`; a host's `reaches`, `endpoints` keys, a name's `endpoint` and an address's `network`; a credential's `reaches`; keys of a node's `uplinks` and an instance's `networks` |
 | a route or `@set` | `sets` members; the `access` of a user, a credential and a profile |
 
 Renaming a declared process rewrites its `processes` key and its members'
@@ -104,11 +104,12 @@ data.
 | What | The names |
 | --- | --- |
 | Files | `services/`, `services/<service>/exports/`, `services/<service>/deploy/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
-| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `accounts`, `processes`, `instances` |
+| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
+| Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports` |
 | Process keys | `service`, `values`, `deploy`, per entry of a node's `processes` |
-| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `self`, `values`, `deploy`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
+| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `networks`, `self`, `values`, `deploy`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
 | Port keys | `port`, `protocol`, `self`, `published` (a string or a list), when a port is written as a mapping rather than a bare number |
 | User keys | `username`, `devices`, `export`, `credentials`, `access` |
 | Credential keys | `note`, `access`, `reaches` |
@@ -1281,6 +1282,51 @@ gateway the model does not carry.
 Another network on the same node is another scope: two instances sharing no
 container network of one node share no scope below the node, and neither can
 dial the other.
+
+### A container on a network
+
+A container is reached through its node: an address on a container network
+means nothing outside it. A program that finds devices by multicast, or that
+devices must find, needs an address of its own on their network. Its instance
+is then a member of that network, as a machine is:
+
+```yaml
+# nodes/node-1.yaml
+containers:
+  - {name: apps, subnet: 172.29.0.0/24}
+uplinks:
+  home: lan0
+instances:
+  - id: hub-01
+    service: example
+    networks:
+      home: {ip: 10.0.0.21, mac: "02:00:00:00:00:21"}
+```
+
+`networks` names a network of `networks.yaml`, not a container network, and
+writes the two facts only this container has. The subnet and gateway are the
+network's. `uplinks` says, once per node, which device of the machine leads to
+that network: a fact of the machine, the same for every container on it.
+
+**It is beside the container networks, not one of them.** The instance still
+joins its node's first container network, or the ones it names. A proxy and a
+backend on that node dial each other there as before, by name. Nothing dials a
+container at its address on a network: that address is for what the model does
+not hold, the devices there. A container network is a range whose members the
+node vouches for, and templates trust it as one; a network anyone can plug
+into is not, so it is never listed in `(node).containers`.
+
+**Both facts are fixed.** The container runtime assigns the address without
+asking the network's DHCP server, so `rhumb reservations <network>` lists it
+and the router keeps it for this container. In `naming.yaml`, `container_zone`
+names the zone of these containers: `hub-01` above is
+`hub-01.<zone>.<domain>` in the network's table. Without `container_zone` they
+have no name. Two nodes' containers of one id on one network are a duplicate
+name.
+
+A container has one default route, and it leads to this network, so an
+instance is a member of one at most. Members of one process share the
+container and write the same `networks`.
 
 ### What a container needs beyond the model
 
@@ -3239,10 +3285,10 @@ deploy build` reads an export, not the root, and checks only that.
     satisfy this. The errors name the instance, principal and, for a missing
     grant, route.
 27. Each network's `subnet`, when written, is a CIDR prefix, and its `gateway`
-    an address inside it. Every owned interface address on that network falls inside the prefix;
+    an address inside it. Every interface and container address on that network falls inside the prefix;
     endpoint references and literals are not another ownership declaration.
 28. On one network, no IP is owned by two address declarations and no MAC
-    by two host interfaces. Multiple IPs on one interface share its MAC.
+    by two owners: a host interface, a device interface or a container. Multiple IPs on one interface share its MAC.
     A MAC is six colon-separated octets; explicit DHCP reservations require
     a MAC and at most one IPv4 per MAC/network.
 29. Host and device addresses, endpoints and reaches name declared
@@ -3251,7 +3297,7 @@ deploy build` reads an export, not the root, and checks only that.
 30. On one network, and on one node's container network, a DNS name has one
     CNAME, or at most one A and one AAAA record. Identical records requested
     by different published ports merge; repeating a name within one port is
-    an error. On physical networks, computed host and device names,
+    an error. On physical networks, computed host, device and container names,
     published names and optional aliases form a same-network graph with
     explicit external endpoint terminals: no missing internal targets, cycles
     or chains beyond 8 CNAME hops. Conflicts name both sources. Container
@@ -3300,7 +3346,8 @@ deploy build` reads an export, not the root, and checks only that.
     names a service that renders, has at least one member, and does not
     share a name with an instance on its node.
 43. A process's members share a runtime, a bind and container networks, including
-    the same fixed addresses or runtime allocation on each network. IP spellings
+    the same fixed addresses or runtime allocation on each network, and the
+    same `networks`. IP spellings
     are normalized for equality. Their port names and their numbers on each
     protocol are distinct.
 44. A node's `platform` is a GOOS/GOARCH pair and its `download` is
@@ -3313,12 +3360,18 @@ deploy build` reads an export, not the root, and checks only that.
     string `driver`, optional `options` with non-null scalar values and no unknown keys.
 46. A service declares at least one file to render.
 47. `naming.yaml`'s domain is a DNS name, and its zones and interface keys
-    DNS labels; `device_zone` is one of `zones`. A named host or device has
+    DNS labels; `device_zone` and `container_zone` are among `zones`, and
+    each container on a network has an id that is a DNS label. A named host or device has
     an alias that is a DNS label, a zone in `zones`, a `primary` among its
     interfaces and only interface keys `interfaces` declares; without an
     alias it writes no zone or primary. Hosts and devices share no key.
     Node IDs, host keys and device keys match `match`, and a node's
     directory is the group its ID names.
+48. A node's `uplinks` name declared networks, each with its own network
+    device. An instance writing `networks` runs in a container on at least
+    one container network, and names one network its node has an uplink for,
+    which declares a subnet and a gateway. Its `ip` is an IPv4 address other
+    than the gateway, and its `mac` one device's hardware address.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

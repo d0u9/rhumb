@@ -144,6 +144,7 @@ func (m *Model) names() (map[string][]Name, []string) {
 		}
 	}
 	tables.addAttachedNames(inv)
+	tables.addContainerNames(inv)
 	tables.addAliases(inv.Names)
 	return tables.result()
 }
@@ -273,13 +274,12 @@ func (t *nameTables) result() (map[string][]Name, []string) {
 // Reservation is one line of what a network's router is given: a member
 // with a hardware address, and the address it is to receive.
 type Reservation struct {
-	Host, Interface, AddressID string
-	ID                         string
-	Address                    string
-	MAC                        string
+	ID      string
+	Address string
+	MAC     string
 }
 
-// reservations collects explicit interface reservations,
+// reservations collects explicit interface reservations and containers,
 // in address order. See docs/inventory.md#device-network-inventory.
 func reservations(inv *inventory.Root, network string) []Reservation {
 	var out []Reservation
@@ -287,7 +287,7 @@ func reservations(inv *inventory.Root, network string) []Reservation {
 		if m.Network != network || !m.Reservation {
 			continue
 		}
-		out = append(out, Reservation{ID: m.Owner + "/" + m.Interface + "/" + m.AddressID, Address: m.Address, MAC: m.MAC, Host: m.Owner, Interface: m.Interface, AddressID: m.AddressID})
+		out = append(out, Reservation{ID: m.ID(), Address: m.Address, MAC: m.MAC})
 	}
 
 	slices.SortFunc(out, func(a, b Reservation) int {

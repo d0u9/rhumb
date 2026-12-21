@@ -34,6 +34,9 @@ type Naming struct {
 	Zones map[string]Zone `yaml:"zones,omitempty"`
 	// DeviceZone is the zone every device is in.
 	DeviceZone string `yaml:"device_zone,omitempty"`
+	// ContainerZone is the zone of every container that is a member of a
+	// network; empty publishes no name for one.
+	ContainerZone string `yaml:"container_zone,omitempty"`
 	// Interfaces are the interface keys a named host or device may use.
 	Interfaces []string `yaml:"interfaces,omitempty"`
 	// Match is the patterns identifiers must follow.

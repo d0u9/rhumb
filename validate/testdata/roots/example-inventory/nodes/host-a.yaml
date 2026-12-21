@@ -3,6 +3,7 @@ host: example-missing
 containers:
   - {name: example-containers, subnet: 192.0.2.0/24}
   - {name: example-containers, subnet: 198.51.100.0/24}
+uplinks: {example-lan: example device}
 instances:
   - id: example-unknown
     service: example-undefined

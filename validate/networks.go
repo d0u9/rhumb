@@ -101,10 +101,7 @@ func checkContainerMembership(c *checkContext) {
 			if fixed.Gateway {
 				c.add("instance %q: address %s on container network %q is the network's gateway", id, address, name)
 			}
-			owner := id
-			if node.HasProcess(inst.Process) {
-				owner = inventory.QualifiedID(instanceNode.ID, inst.Process)
-			}
+			owner := node.RunsAs(*inst)
 			key := [3]string{instanceNode.ID, name, canonicalAddress(address)}
 			owners := held[key]
 			if slices.Contains(owners, owner) {
@@ -139,7 +136,7 @@ func (c *checkContext) checkNetworkMembers(prefixes map[string]netip.Prefix) {
 	var members []member
 	for _, m := range c.inv.NetworkMembers() {
 		id := strings.TrimSuffix(m.Source, ".ip")
-		owner := m.Owner + "/" + m.Interface
+		owner := strings.TrimSuffix(m.Owner+"/"+m.Interface, "/")
 		if !slices.Contains(c.inv.Networks, m.Network) && m.Network != c.inv.Universal {
 			c.add("%s names network %q, which networks.yaml does not declare", id, m.Network)
 		}

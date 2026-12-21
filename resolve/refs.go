@@ -108,6 +108,8 @@ var referenceKinds = []ReferenceKind{
 	{"Host.Reaches", TargetNetwork, eachHostReach, true},
 	{"Host.Endpoints", TargetNetwork, eachEndpointKey, true},
 	{"InterfaceAddress.Network", TargetNetwork, eachAddressNetwork, true},
+	{"Program.Networks", TargetNetwork, eachProgramNetworks, true},
+	{"Node.Uplinks", TargetNetwork, eachUplink, true},
 	{"Root.Sets", TargetRoute, eachSetMember, true},
 	{"User.Access", TargetRoute, eachUserAccess, true},
 	{"User.AccessWritten", TargetRouteOrSet, eachUserAccessWritten, true},
@@ -136,6 +138,7 @@ var referenceKinds = []ReferenceKind{
 	{"Attachment.Primary", TargetInterface, eachPrimary, false},
 	{"Host.Zone", TargetZone, eachHostZone, true},
 	{"Naming.DeviceZone", TargetZone, eachDeviceZone, true},
+	{"Naming.ContainerZone", TargetZone, eachContainerZone, true},
 	{"ValueUpstream.Instance", TargetInstance, eachValueUpstream, true},
 	{"Root.Names", TargetName, eachRootNames, false},
 }
@@ -210,6 +213,18 @@ func eachIn(list []string, file string, base []string, where string, visit func(
 			r.File, r.Path = file, append(slices.Clone(base), index(i))
 		}
 		visit(r)
+	}
+}
+
+// eachKey visits m's keys in order, each written at base+key.
+func eachKey[V any](m map[string]V, file string, base []string, where string, visit func(*Ref)) {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
+		visit(&Ref{File: file, Path: append(slices.Clone(base), name), Key: true, Where: where + "." + name, Value: name,
+			set: func(next string) {
+				value := m[name]
+				delete(m, name)
+				m[next] = value
+			}})
 	}
 }
 
@@ -489,6 +504,13 @@ func eachDeviceZone(inv *inventory.Root, visit func(*Ref)) {
 	}
 }
 
+func eachContainerZone(inv *inventory.Root, visit func(*Ref)) {
+	if inv.Naming.ContainerZone != "" {
+		key := inventory.YAMLKey("Naming.ContainerZone")
+		visit(scalar(inventory.NamingFilename, path(key), inventory.NamingFilename+": "+key, inventory.NamingFilename, "", &inv.Naming.ContainerZone))
+	}
+}
+
 func eachValueUpstream(inv *inventory.Root, visit func(*Ref)) {
 	add := func(p *inventory.ValueUpstream, id, file string, at []string, where string) {
 		if p == nil {
@@ -573,6 +595,24 @@ func eachProgramContainers(inv *inventory.Root, visit func(*Ref)) {
 				}})
 		}
 	})
+}
+
+// eachProgramNetworks visits each network an instance's container is a
+// member of.
+func eachProgramNetworks(inv *inventory.Root, visit func(*Ref)) {
+	key := inventory.YAMLKey("Program.Networks")
+	eachInstance(inv, func(_ *inventory.Node, inst *inventory.Instance, at []string, where, owner string) {
+		eachKey(inst.Networks, inst.Path, append(slices.Clone(at), key), where+key, owned(owner, "", visit))
+	})
+}
+
+// eachUplink visits each network a node's containers get on.
+func eachUplink(inv *inventory.Root, visit func(*Ref)) {
+	key := inventory.YAMLKey("Node.Uplinks")
+	for i := range inv.Nodes {
+		n := &inv.Nodes[i]
+		eachKey(n.Uplinks, n.Path, path(key), n.Path+": "+key, owned(nodeOwner(n.ID), "", visit))
+	}
 }
 
 // eachPortSelf visits each own secret a port hands out.

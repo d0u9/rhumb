@@ -16,7 +16,7 @@ func renameRoot(t *testing.T) string {
 	root := t.TempDir()
 	files := map[string]string{
 		"networks.yaml": "networks:\n  - {name: net-1, subnet: 10.0.0.0/24}\nuniversal: net-1\n",
-		"naming.yaml":   "domain: example.net\nzones: {dev: {}, lab: {}}\ndevice_zone: dev\n",
+		"naming.yaml":   "domain: example.net\nzones: {dev: {}, lab: {}}\ndevice_zone: dev\ncontainer_zone: dev\n",
 		"hosts.yaml": `hosts:
   host-a:
     alias: host-a
@@ -53,6 +53,7 @@ artifacts:
       token.json: {user: alice, export: notify}
 containers:
   - {name: edge, subnet: 10.0.5.0/24, router: app}
+uplinks: {net-1: lan0}
 profiles:
   p1: {access: [r1]}
 processes:
@@ -64,6 +65,7 @@ instances:
     ingress_source: node-a/app
     backend_for: node-a/app
     containers: {edge: ""}
+    networks: {net-1: {ip: 10.0.0.4, mac: "02:00:00:00:00:04"}}
     process: proc-1
     ports: {main: 1}
     dials: {loop: app:main}

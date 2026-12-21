@@ -160,6 +160,11 @@ type Program struct {
 	// ContainersDefaulted says Load filled Containers with the node's first
 	// network because the instance wrote none: no file holds that entry.
 	ContainersDefaulted bool `yaml:"-"`
+	// Networks is the network of networks.yaml this container is itself a
+	// member of, beside its container networks, and what it holds there. Its
+	// node's Uplinks says how it gets on. See
+	// docs/inventory.md#a-container-on-a-network.
+	Networks map[string]NetworkJoin `yaml:"networks"`
 	// Self says which of its service's own secrets this instance holds,
 	// and the keys of each one that is a set. Unwritten means every name
 	// the service declares, which is the ordinary case; written, it is the
@@ -203,6 +208,12 @@ func (i Program) RuntimeOr() string {
 		return RuntimeHost
 	}
 	return i.Runtime
+}
+
+// NetworkJoin is what a container holds on a network it is a member of.
+type NetworkJoin struct {
+	IP  string `yaml:"ip"`
+	MAC string `yaml:"mac"`
 }
 
 // ContainerNetwork is one entry of a node's `containers`: a network the
@@ -547,6 +558,10 @@ type Node struct {
 	// them. Each is a scope inside the node's loopback. See
 	// docs/inventory.md#container-networks.
 	Containers []ContainerNetwork `yaml:"containers"`
+	// Uplinks is, per network of networks.yaml, the device on this machine
+	// its containers get on that network through. See
+	// docs/inventory.md#a-container-on-a-network.
+	Uplinks map[string]string `yaml:"uplinks"`
 	// Runtime is what delivers an instance on this node that writes no
 	// `runtime` of its own. Empty means RuntimeHost.
 	Runtime string `yaml:"runtime"`
@@ -1316,6 +1331,15 @@ func (n Node) HasProcess(name string) bool {
 	return name != "" && declared
 }
 
+// RunsAs is the ID of what runs inst on n: the declared process it belongs
+// to, or the instance itself. Members of one process share a container.
+func (n Node) RunsAs(inst Instance) string {
+	if n.HasProcess(inst.Process) {
+		return QualifiedID(n.ID, inst.Process)
+	}
+	return inst.ID
+}
+
 func splitOverrides(node *Node) {
 	authored := node.Instances[:0]
 	for _, inst := range node.Instances {
@@ -1348,7 +1372,8 @@ func unpinned(inst Instance) []string {
 		"Program.Upstream": inst.Upstream != nil,
 		"Instance.Process": inst.Process != "", "Program.Dials": len(inst.Dials) > 0,
 		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,
-		"Program.Self": inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
+		"Program.Networks": len(inst.Networks) > 0,
+		"Program.Self":     inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
 	} {
 		if set {
 			keys = append(keys, YAMLKey(field))
@@ -1420,6 +1445,10 @@ func qualifyInstances(node *Node) {
 			if inst.Bind == "" {
 				inst.Bind = ContainerBind
 			}
+		}
+		for network, join := range inst.Networks {
+			join.MAC = NormalizeMAC(join.MAC)
+			inst.Networks[network] = join
 		}
 		if len(inst.Dials) == 0 {
 			continue

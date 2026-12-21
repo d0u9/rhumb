@@ -227,3 +227,26 @@ func TestNamesIPFallbackAndDomainEndpoint(t *testing.T) {
 		t.Fatal(issues)
 	}
 }
+
+// A container on a network is one more member of it: named in the container
+// zone, and reserved at the address its runtime assigns.
+func TestContainerOnANetwork(t *testing.T) {
+	inv := layeredDNSInventory()
+	inv.Nodes[0].Instances = append(inv.Nodes[0].Instances, inventory.Instance{ID: "node-a/hub-01", Path: "nodes/node-a.yaml", Service: "web",
+		Networks: map[string]inventory.NetworkJoin{"home": {IP: "10.0.0.21", MAC: "02:00:00:00:00:21"}}})
+	if got := dnsValues(dnsRecords(t, inv)["home"]); got["hub-01.dev.example.com"] != "" {
+		t.Fatalf("named without a container zone: %v", got)
+	}
+	inv.Naming.ContainerZone = "dev"
+	tables := dnsRecords(t, inv)
+	if got := dnsValues(tables["home"])["hub-01.dev.example.com"]; got != "A 10.0.0.21" {
+		t.Fatalf("home names it %q", got)
+	}
+	if got := dnsValues(tables["lab"])["hub-01.dev.example.com"]; got != "" {
+		t.Fatalf("lab names it %q", got)
+	}
+	want := []Reservation{{ID: "node-a/hub-01", Address: "10.0.0.21", MAC: "02:00:00:00:00:21"}}
+	if got := Empty(testGraph(inv), nil).Reservations("home"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("reservations = %+v, want %+v", got, want)
+	}
+}

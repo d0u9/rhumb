@@ -28,6 +28,7 @@ var modelRules = []rule{
 	{[]int{23}, "Runtime values", ruleRuntime},
 	{[]int{44}, "Node platform and download options", ruleNodeBuildOptions},
 	{[]int{32}, "Container networks", ruleContainerNetworks},
+	{[]int{48}, "Containers on a network", ruleNetworkJoins},
 	{[]int{35}, "Service dials", ruleServiceDials},
 	{[]int{36}, "Node filenames and account UIDs", ruleNodeFileAndAccount},
 	{[]int{42, 43}, "Process declarations and members", ruleProcesses},

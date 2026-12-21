@@ -12,6 +12,7 @@ naming.yaml: match.hosts: "host-b" does not match "host-a"
 network "example-lan": subnet "example-invalid" is not a CIDR prefix
 networks.yaml: universal "example-undefined" does not name a network in the list
 node "host-a": container network "example-containers" is listed twice
+node "host-a": uplink of network "example-lan": "example device" is not a network device name
 node "host-b": instance "host-b/example-override" overrides nothing this node derives (check the route name)
 node "host-b": owner "bob" is not a user
 nodes/host-a.yaml: host "example-missing" does not exist
