@@ -109,7 +109,7 @@ func (m Renderer) manifestPorts(instance string, ports inventory.Ports) []bundle
 }
 
 func (m Renderer) applyDeployDefaults(instance, dir string, overlay map[string]any, man *bundle.Manifest) error {
-	defaults, err := readDefaults(filepath.Join(m.RootPath, dir))
+	defaults, err := readDefaults(filepath.Join(m.RootPath, dir), false)
 	if err != nil {
 		return err
 	}

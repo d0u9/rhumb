@@ -123,8 +123,9 @@ named where one exists; a missing guard is not permission.
   documented rule IDs. A rule computes what it reads through
   `checkContext` methods, never state an earlier rule left;
   `validate/independence_test.go` runs the rules in reverse. Every command
-  that writes or prints from a root refuses it through
-  `engine.RefuseInvalid`.
+  that writes or prints from the resolved inventory refuses it through
+  `engine.RefuseInvalid`. Service defaults queries read only the service
+  declaration and its defaults file, independently of inventory validation.
   Derivation reports address failures before validation. Rule 15 reads an
   optional view of the secret directory.
 - `target` and `topology` are read-only views of a derivation: targets and

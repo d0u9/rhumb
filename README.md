@@ -28,6 +28,7 @@ rhumb check                        # report every problem, change nothing
 rhumb secret sync                  # generate the credentials the inventory implies
 rhumb targets                      # list what can be rendered, by node
 rhumb nodes --json                 # list all declared nodes, including idle ones
+rhumb defaults example             # print service template defaults as JSON
 rhumb export '*' --to out/         # render every target into out/
 rhumb reservations lan             # DHCP reservations a network's router should hold
 ```

@@ -1,6 +1,7 @@
 usage: rhumb [--root dir] [--secrets dir] <command> [flags] [args]
 
 commands:
+  defaults <service>           print service defaults as JSON
   check                        report every problem in the root and its secrets
   nodes --json [--node ID]     list declared nodes in ID order
   artifact export node:<id> <name> --to <dir> | --zip <file> [--overwrite] [--yes]

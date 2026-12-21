@@ -390,6 +390,16 @@ ordinary name.
 
 ### Two kinds of defaults
 
+`rhumb --root <dir> defaults <service>` prints the service-level
+`defaults.yaml` as one JSON object, with the same values as the template
+function `defaults()`. The command requires that file and a declared service.
+It does not load the inventory or secrets; an unknown service, missing file
+or invalid mapping produces an error naming the service and root-relative
+defaults file, with no JSON. JSON uses the renderer's YAML-decoded types.
+For example, `2026-01-01` becomes `"2026-01-01T00:00:00Z"`, `010`
+becomes `8`, and `yes` remains a string. Quote scalars in YAML when the
+original spelling must be preserved.
+
 `defaults` is declared because the services genuinely differ, not because they
 drifted.
 

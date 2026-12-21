@@ -733,6 +733,18 @@ func (r *Root) addDeploymentProblem(service, file string, err error) {
 	r.Problems = append(r.Problems, diag.Problem{File: file, Message: fmt.Sprintf("service %s: %s", service, err), Kind: diag.File})
 }
 
+// ServiceDirectory finds a declared service using the same discovery as Load.
+func ServiceDirectory(root, service string) (string, bool, error) {
+	var dir string
+	err := eachManifest(root, ServicesDir, func(name, relative, _ string) error {
+		if name == service {
+			dir = relative
+		}
+		return nil
+	})
+	return dir, dir != "", err
+}
+
 // eachManifest calls fn for every subdirectory of root/which that holds a
 // ManifestFilename, with the subdirectory's name, its path relative to the
 // root, and the manifest's full path. A missing directory yields nothing.

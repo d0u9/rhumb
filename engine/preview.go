@@ -43,7 +43,7 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 }
 
 func (m Renderer) renderConfig(instance string, plan renderPlan) ([]artefact, error) {
-	defaults, err := readDefaults(filepath.Join(m.RootPath, plan.spec.dir))
+	defaults, err := readDefaults(filepath.Join(m.RootPath, plan.spec.dir), false)
 	if err != nil {
 		return nil, err
 	}
@@ -54,10 +54,10 @@ func (m Renderer) renderConfig(instance string, plan renderPlan) ([]artefact, er
 	return m.renderFiles(plan, input)
 }
 
-func readDefaults(dir string) ([]byte, error) {
+func readDefaults(dir string, required bool) ([]byte, error) {
 	path := filepath.Join(dir, confgen.DefaultsFilename)
 	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && (required || !os.IsNotExist(err)) {
 		return nil, fmt.Errorf("reading defaults %s: %w", path, err)
 	}
 	return data, nil
@@ -500,7 +500,7 @@ func (m Renderer) renderDeployment(plan renderPlan) ([]artefact, error) {
 		return nil, nil
 	}
 	spec := plan.spec
-	defaults, err := readDefaults(filepath.Join(m.RootPath, spec.dir))
+	defaults, err := readDefaults(filepath.Join(m.RootPath, spec.dir), false)
 	if err != nil {
 		return nil, err
 	}

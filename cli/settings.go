@@ -29,7 +29,7 @@ func Load(s Settings) (engine.Loaded, error) {
 }
 
 // LoadValid loads the generator root s names and refuses one that does not
-// check clean, as every command that writes or prints from a root must.
+// check clean, as every command that writes or prints from the resolved inventory must.
 func LoadValid(s Settings) (engine.Loaded, error) {
 	l, err := Load(s)
 	if err != nil {

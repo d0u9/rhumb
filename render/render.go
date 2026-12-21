@@ -330,7 +330,7 @@ func Render(in Input) ([]byte, error) {
 }
 
 func render(in Input) ([]byte, error) {
-	defaults, err := decodeMapping(in.Defaults, "defaults")
+	defaults, err := DecodeDefaults(in.Defaults)
 	if err != nil {
 		return nil, err
 	}
@@ -409,18 +409,18 @@ func parseWith(t *template.Template, text string, p Partials) error {
 	return nil
 }
 
-// decodeMapping parses YAML that must be a mapping, or nothing when data is
-// empty.
-func decodeMapping(data []byte, what string) (map[string]any, error) {
+// DecodeDefaults parses the mapping returned by the defaults template
+// function. Empty data means an empty mapping.
+func DecodeDefaults(data []byte) (map[string]any, error) {
 	if len(data) == 0 {
 		return map[string]any{}, nil
 	}
 	var m map[string]any
 	if err := yaml.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", what, err)
+		return nil, fmt.Errorf("parsing defaults: %w", err)
 	}
 	if m == nil {
-		return nil, fmt.Errorf("%s: not a mapping", what)
+		return nil, fmt.Errorf("defaults: not a mapping")
 	}
 	return m, nil
 }
@@ -430,7 +430,7 @@ func decodeMapping(data []byte, what string) (map[string]any, error) {
 // the same merge Render performs for a document render. The export's
 // manifest reads it so that it carries exactly what the templates saw.
 func DeployValues(defaults []byte, overlay map[string]any) (map[string]any, error) {
-	d, err := decodeMapping(defaults, "defaults")
+	d, err := DecodeDefaults(defaults)
 	if err != nil {
 		return nil, err
 	}

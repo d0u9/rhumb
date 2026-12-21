@@ -122,6 +122,7 @@ func expandHome(path string) string {
 
 // Commands is the ordered registry shared by the CLI and its callers.
 var Commands = []Command{
+	{Name: "defaults", Usage: "  defaults <service>           print service defaults as JSON", run: defaultsCommand},
 	{Name: "check", Usage: "  check                        report every problem in the root and its secrets", run: checkCommand},
 	{Name: "nodes", Usage: "  nodes --json [--node ID]     list declared nodes in ID order", run: nodesCommand, Options: []Option{
 		{Name: "json", Kind: KindBool, Help: "write a nodes array with id, group, relative path, host and platform (required)"},
