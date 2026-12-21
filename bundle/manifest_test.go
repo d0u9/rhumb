@@ -9,6 +9,7 @@ import (
 
 	"github.com/d0u9/rhumb/internal/argv"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/releaseasset"
 )
 
 // Exercise every schema field, including mutually exclusive container
@@ -24,10 +25,11 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Accounts: map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
 		Deploy:   map[string]any{"image": "example:1"},
 		Container: &Container{
-			Dir: "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Pull: "never", Restart: "unless-stopped", User: "1001:1002",
+			Assets: []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}},
+			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Pull: "never", Restart: "unless-stopped", User: "1001:1002",
 			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
 			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
-			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, Mode: "0700", Owner: "1001:1002"}},
+			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
 			Command: new(argv.List{"example", "run"}),
 			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",

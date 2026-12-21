@@ -13,6 +13,7 @@ import (
 
 	"github.com/d0u9/rhumb/internal/argv"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/releaseasset"
 )
 
 // ManifestFile is the file an exported instance describes itself in.
@@ -97,6 +98,7 @@ func RuntimePath(name string) string { return path.Join(RuntimeDir, name) }
 // deployment tool needs to write the compose file and install the files,
 // with no expression left in it.
 type Container struct {
+	Assets []releaseasset.ReleaseAsset `yaml:"assets,omitempty" json:"Assets,omitempty"`
 	// Command is nil to inherit the image command. An empty list clears it.
 	Command *argv.List `yaml:"command,omitempty" json:"Command,omitempty"`
 	// Dir is the instance's directory on the machine, and the compose
@@ -161,6 +163,8 @@ type Mount struct {
 	// Mode is a created directory's permission bits, when not the
 	// default.
 	Mode string `yaml:"mode,omitempty"`
+	// FileMode is the mode applied to files acquired from a release asset.
+	FileMode string `yaml:"file_mode,omitempty" json:"FileMode,omitempty"`
 	// Owner is the uid or uid:gid a created directory and its files
 	// belong to.
 	Owner string `yaml:"owner,omitempty"`

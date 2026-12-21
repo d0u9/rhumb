@@ -54,20 +54,25 @@ func assetArchive(t *testing.T, files ...string) []byte {
 type releaseFixture struct {
 	archive           []byte
 	tag, digest, name string
+	repo              string
 	lookups           int
 }
 
 func (f *releaseFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 	var payload []byte
+	repo := f.repo
+	if repo == "" {
+		repo = "example-org/dashboard"
+	}
 	switch req.URL.Host {
 	case "api.github.com":
 		f.lookups++
-		if req.URL.Path != "/repos/example-org/dashboard/releases/latest" &&
-			req.URL.Path != "/repos/example-org/dashboard/releases/tags/"+f.tag {
+		if req.URL.Path != "/repos/"+repo+"/releases/latest" &&
+			req.URL.Path != "/repos/"+repo+"/releases/tags/"+f.tag {
 			return nil, fmt.Errorf("unexpected release URL %s", req.URL)
 		}
 		payload, _ = json.Marshal(githubRelease{Tag: f.tag, Assets: []githubAsset{
-			{Name: f.name, ID: 42, Digest: f.digest, URL: "https://github.com/example-org/dashboard/releases/download/" + f.tag + "/dashboard.tar.gz"},
+			{Name: f.name, ID: 42, Digest: f.digest, URL: "https://github.com/" + repo + "/releases/download/" + f.tag + "/" + f.name},
 		}})
 	case "github.com":
 		payload = f.archive
@@ -257,11 +262,11 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 
 func TestReleaseAssetAcceptsTgz(t *testing.T) {
 	a := ReleaseAsset{GitHub: "example-org/dashboard", Version: "1", Name: "dashboard.tgz", Destination: "etc/dashboard"}
-	if err := a.check(); err != nil {
+	if err := a.Check(); err != nil {
 		t.Fatalf("check: %v", err)
 	}
 	a.Name = "dashboard.zip"
-	if err := a.check(); err == nil {
+	if err := a.Check(); err == nil {
 		t.Fatal("a .zip passed the check")
 	}
 }
@@ -288,5 +293,15 @@ func TestAssetInstallRefusesMissingCarriedBinary(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(installed, "mnt/bin/example-client")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHostAssetDestinationRemainsUnderEtc(t *testing.T) {
+	src, _, opt := assetBuildInput(t)
+	def := filepath.Join(opt.Services, "example-client.yaml")
+	content := strings.Replace(readString(t, def), "destination: etc/dashboard", "destination: dashboard", 1)
+	writeGoldenInput(t, def, []byte(content), 0600)
+	if _, err := buildAll([]BuildTarget{{src, filepath.Join(t.TempDir(), "bundle")}}, opt, (&releaseFixture{}).resolver()); err == nil || !strings.Contains(err.Error(), "below etc/") {
+		t.Fatalf("host asset destination: %v", err)
 	}
 }

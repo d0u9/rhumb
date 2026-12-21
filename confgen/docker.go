@@ -12,6 +12,7 @@ import (
 
 	"github.com/d0u9/rhumb/internal/argv"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/releaseasset"
 )
 
 // DockerFilename is a service's description of how its program runs in a
@@ -49,6 +50,7 @@ var Privileges = []string{"devices", "cap_add", "cap_drop", "sysctls", "read_onl
 
 // Docker is a service's DockerFilename.
 type Docker struct {
+	Assets []releaseasset.ReleaseAsset `yaml:"assets,omitempty"`
 	// Command replaces the image's default arguments.
 	Command argv.List `yaml:"command"`
 	// Ports gives each port the service listens on its transport. A port
@@ -231,6 +233,9 @@ func (d Docker) RuntimeOutput(output string) bool {
 }
 
 func (d Docker) check() error {
+	if err := d.checkAssets(); err != nil {
+		return err
+	}
 	if err := d.checkRuntime(); err != nil {
 		return err
 	}
@@ -373,7 +378,7 @@ func (d Docker) checkFilesAndMounts() error {
 func (d Docker) checkCompose() error {
 	var set []string
 	for key, on := range map[string]bool{
-		"ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
+		"assets": len(d.Assets) > 0, "ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
@@ -434,4 +439,27 @@ func checkPull(where string, m map[string]any) error {
 		return nil
 	}
 	return fmt.Errorf("%s: pull %v is not one of %s", where, v, strings.Join(PullPolicies, ", "))
+}
+
+func (d Docker) checkAssets() error {
+	if err := releaseasset.CheckDeclarations(d.Assets); err != nil {
+		return err
+	}
+	for _, a := range d.Assets {
+		mount, ok := d.Mounts[a.Destination]
+		if err := a.CheckMount(ok, !mount.Writable); err != nil {
+			return err
+		}
+		for state := range d.State {
+			if Encloses(state, a.Destination) || Encloses(a.Destination, state) {
+				return fmt.Errorf("asset %q overlaps state %q", a.Name, state)
+			}
+		}
+	}
+	return nil
+}
+
+// HasAssetMount reports whether a mount is supplied by an archive.
+func (d Docker) HasAssetMount(name string) bool {
+	return slices.ContainsFunc(d.Assets, func(a releaseasset.ReleaseAsset) bool { return a.Destination == name })
 }

@@ -51,6 +51,11 @@ func BuildAll(targets []BuildTarget, opt Options) ([]BuildResult, error) {
 }
 
 func buildAll(targets []BuildTarget, opt Options, releases *releaseResolver) ([]BuildResult, error) {
+	overrides, err := parseAssetOverrides(opt.Assets)
+	if err != nil {
+		return nil, err
+	}
+	sources := buildSources{releases: releases, assets: overrides}
 	if err := CheckDownload(opt.Download); err != nil {
 		return nil, err
 	}
@@ -77,9 +82,12 @@ func buildAll(targets []BuildTarget, opt Options, releases *releaseResolver) ([]
 			return nil, targetError(target.Destination, len(targets), err)
 		}
 		stages = append(stages, s)
-		if err := s.prepare(target.Source, opt, prefix, tool, releases); err != nil {
+		if err := s.prepare(target.Source, opt, prefix, tool, sources); err != nil {
 			return nil, targetError(s.destination, len(targets), err)
 		}
+	}
+	if err := checkUsedAssetOverrides(overrides, stages); err != nil {
+		return nil, err
 	}
 	var results []BuildResult
 	for i, s := range stages {
@@ -178,7 +186,7 @@ func (s *stagedBundle) close() {
 	s.lock.Close()
 }
 
-func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, releases *releaseResolver) error {
+func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, sources buildSources) error {
 	info, err := os.Lstat(s.destination)
 	switch {
 	case err == nil && !info.IsDir():
@@ -201,7 +209,7 @@ func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, rel
 		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
 	}
 	s.warnings = append(StorageWarnings(m), runtimeLinkWarnings(s.destination)...)
-	if err := rt.build(m, src, s, opt, prefix, tool, releases); err != nil {
+	if err := rt.build(m, src, s, opt, prefix, tool, sources); err != nil {
 		return err
 	}
 	if slices.Contains(s.managed, HostManagedFile) {

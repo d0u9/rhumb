@@ -110,3 +110,20 @@ func TestLoad_RefusesDockerBesideDeploy(t *testing.T) {
 		t.Fatalf("Docker = %v, docker manifest problem = %q", s.Docker, problemMessage(r, s.Dir, DockerFilename))
 	}
 }
+
+func TestDockerAssetMountValidation(t *testing.T) {
+	const asset = `assets:
+  - {github: example-org/project, version: latest, name: resources.tar.gz, destination: etc/resources}
+`
+	for _, tc := range []struct{ mounts, want string }{
+		{"", "requires a read-only mount"},
+		{"mounts: {etc/resources: {target: /app/resources, writable: true}}", "requires a read-only mount"},
+		{"mounts: {etc/resources: {target: /app/resources}}\nstate: {etc: /data}", "overlaps state"},
+		{"mounts: {etc/resources: {target: /app/resources}}", ""},
+	} {
+		_, err := loadDockerYAML(t, asset+tc.mounts)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Fatalf("%q: %v", tc.mounts, err)
+		}
+	}
+}

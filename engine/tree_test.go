@@ -274,3 +274,33 @@ func TestRuntimeDirectoryMustHoldAnOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderAll_CarriesDockerAssets(t *testing.T) {
+	r := treeRoot(t, strings.Replace(treeDocker, "mounts:\n", "mounts:\n  resources: {target: /app/resources, mode: \"0600\"}\n", 1)+`
+assets:
+  - github: example-org/project
+    version: latest
+    name: resources.tar.gz
+    destination: resources
+    overlay: {settings.json: input.json}
+`)
+	files, err := r.RenderAll([]string{"srv/app-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f File) bool { return filepath.Base(f.Path) == bundle.ManifestFile })
+	if i < 0 {
+		t.Fatal("missing manifest")
+	}
+	m, err := bundle.Parse(files[i].Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Container.Assets) != 1 || m.Container.Assets[0].Name != "resources.tar.gz" {
+		t.Fatal("asset declaration missing")
+	}
+	mount, ok := m.Container.AssetMount("resources")
+	if !ok || !mount.ReadOnly || mount.FileMode != "0600" {
+		t.Fatalf("asset mount: %+v", mount)
+	}
+}

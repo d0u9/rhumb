@@ -1346,10 +1346,11 @@ The new `unlink` and garbage collector ignore the old markers, and
 current tool, rebuild with the previous name and relink. On macOS,
 `ctl enable` or the next `ctl start` regenerates the plist as needed.
 
-### Host release assets
+### Release assets
 
-A host deployment definition in `--services` can bring configuration files
-from a public GitHub release. List one archive per managed subtree:
+A host deployment definition in `--services`, or a container service's
+`docker.yaml`, can bring configuration files from a public GitHub release.
+List one archive per managed subtree:
 
 ```yaml
 assets:
@@ -1364,11 +1365,31 @@ assets:
 `github`, `version`, and the optional `tag` follow the binary release
 convention. A fixed version fills the tag template. `latest` uses GitHub's
 latest full release at build time. `name` is the exact uploaded asset name.
-The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) with a GitHub SHA-256 digest, regular files
+Asset names are unique within a service. The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) with a GitHub SHA-256 digest, regular files
 and directories. Its internal layout is preserved. The builder limits each
 archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
 
-Each destination owns an entire subtree below `etc/`. Destinations may
+For a container, the destination must name a read-only mount in
+`docker.yaml`. Any valid relative mount name is allowed. The archive is
+installed below the instance's `mnt/` root. For example, with
+`destination: resources`:
+
+```yaml
+mounts:
+  resources:
+    target: /app/resources
+```
+
+Assets require generated Compose. A change in the resolved asset version, archive digest or applied overlay
+changes a service label in `compose.yaml`; `ctl install`'s
+`compose up -d` then recreates that container. Unchanged asset identities
+leave the Compose configuration unchanged. Install checks the private copy
+of incoming files and includes the assets in the configuration check, if
+one is declared. The placement ledger removes previous asset files that
+are no longer supplied, preserving unrelated files.
+
+A host destination must be below `etc/`. Each asset owns its destination
+subtree. Destinations may
 share parents. They may not overlap one another or rendered files. Overlay
 keys are paths inside that subtree. Values are paths in the export, as listed
 in `manifest.yaml`. An overlay can replace the exact archive file or add one.
@@ -1381,21 +1402,34 @@ then publishes each individually. Rebuilding an existing bundle stages inside
 that directory. If the publishing process stops partway through replacement,
 the next build restores the prior bundle before retrying. This is process
 recovery on builders with directory locking, including Linux and macOS.
-`.rhumb-release/assets.yaml` records
+`.rhumb-release/assets.yaml` (under `files/` in a container bundle) records
 the repository, resolved tag, asset ID, digest and destination. The adjacent
-index verifies the final configuration, including the overlaid files.
+index verifies the final configuration, including the overlaid files and
+container control files.
 `--download` chooses when the main binary is fetched. Installing a built
 bundle needs no network for its assets.
 
-On install the new ctl checks a private copy of the incoming managed files before
-preparing the binary or changing the installed files or service. The check
-uses `sha256sum` on Linux and `shasum` on macOS. Keep the old bundle to
+For host services, on install the new ctl checks a private copy of the incoming managed files before
+preparing the binary or changing the installed files or service. The check uses `sha256sum` when available and `shasum -a 256` otherwise. Keep the old bundle to
 reinstall its recorded asset version. Install new bundles from a separate
 directory into the existing installation path. Where macOS currently uses
 an in-place bundle, set `deploy.dir` to that installation path to upgrade from
 a separate directory. A preflight failure leaves the previous install usable.
 A later filesystem or service-manager failure follows the manager's existing
 install behavior.
+
+#### Local asset overrides
+
+`rhumb deploy build <export-dir> --to <bundle> --asset dashboard.tar.gz=./archive.tar.gz`
+replaces the declared asset with a local gzip tar archive. The option may be
+repeated for different declared names. In a batch, each matching instance
+uses the override; a local archive that changes during the batch is refused.
+Duplicate or unmatched names are errors. The builder
+computes SHA-256 from the exact local archive it extracts; the same archive
+limits, overlays, validation and installation apply. The built receipt
+records the local source and digest, without the source path. The declaration
+and exported manifest remain unchanged. Overridden assets need no GitHub
+request; other assets retain their usual release selection.
 
 ### Scheduled host programs
 

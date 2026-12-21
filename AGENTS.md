@@ -77,6 +77,9 @@ named where one exists; a missing guard is not permission.
   `confgen`, `bundle` and `deploy`. `TestRelpathHasNoRhumbDependencies` keeps
   it independent of all rhumb packages. Export-specific reserved names stay in
   `confgen`.
+- `internal/releaseasset` owns the common release asset declaration and static
+  checks for host and container services. It depends only on `internal/relpath`,
+  guarded by `TestReleaseAssetHasOnlyPathDependency`.
 - `confgen` reads service manifests, including a hop’s `identity` policy and a
   dial’s `credential`, and lists a service's `partials/`.
 - `bundle` defines the export-to-deploy manifest schema once.
@@ -146,7 +149,7 @@ named where one exists; a missing guard is not permission.
   writes no file itself and never decides a graph fact.
 - `deploy` builds a bundle from an export. `bundle` is its sole domain
   dependency; the manifest is the whole contract. It also uses the standalone
-  path primitive, `internal/relpath`. Guarded.
+  path primitive, `internal/relpath`, and the shared release asset declaration. Guarded.
 - `migrate` plans, previews and applies inventory changes. Guarded against
   importing `cli`. It names every YAML key it edits through
   `inventory.YAMLKey`, guarded by `migrate/yamlkeys_test.go`.

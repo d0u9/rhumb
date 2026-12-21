@@ -3,7 +3,9 @@ package deploy
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -25,16 +27,16 @@ type containerRuntime struct{}
 
 func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
 
-func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, _ *releaseResolver) error {
+func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
 		return err
 	}
 	staged.managed = slices.Clone(containerLayer)
-	return buildDocker(m, src, staged.payload, prefix, tool)
+	return buildDocker(m, src, staged, prefix, tool, sources)
 }
 
-func (containerRuntime) describe(bundle.Manifest, Options) Description {
-	return Description{Manager: "docker compose"}
+func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
+	return Description{Manager: "docker compose", Err: m.CheckContainerAssets()}
 }
 
 // Compose is the compose file of a containerised instance: one project, one
@@ -78,6 +80,11 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	for _, f := range m.Files {
 		if f.Place != "" && !path.IsAbs(f.Place) {
 			bundle[path.Join(c.Dir, f.Place)] = true
+		}
+	}
+	for _, asset := range c.Assets {
+		if mount, ok := c.AssetMount(asset.Destination); ok {
+			bundle[mount.Source] = true
 		}
 	}
 	holdsBundle := func(src string) bool {
@@ -279,17 +286,8 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 // compose file, and a ctl that installs them into the container's directory
 // and starts it. The bundle is only the carrier; what runs lives in that
 // directory, so the bundle can be rebuilt or deleted freely.
-func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
-	var compose []byte
-	var err error
-	if m.Container != nil && m.Container.Compose != "" {
-		compose, err = os.ReadFile(filepath.Join(src, m.Container.Compose))
-	} else {
-		compose, err = Compose(m)
-	}
-	if err != nil {
-		return err
-	}
+func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, tool string, sources buildSources) error {
+	dst := staged.payload
 	for _, f := range m.Files {
 		if strings.HasPrefix(f.Path, "."+tool+"-") {
 			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
@@ -306,6 +304,16 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 			return err
 		}
 	}
+	plan, err := stageContainerAssets(m, dst, sources)
+	if err != nil {
+		return err
+	}
+	staged.assets = plan.assets
+	m.Files = append(slices.Clone(m.Files), plan.files...)
+	compose, err := containerCompose(m, src, plan.fingerprint)
+	if err != nil {
+		return err
+	}
 	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
@@ -321,16 +329,23 @@ func buildDocker(m bundle.Manifest, src, dst, prefix, tool string) error {
 			return err
 		}
 	}
-	ctl, err := renderDockerCtl(m, prefix, tool)
+	if err := plan.seal(dst, len(m.Container.Check) > 0); err != nil {
+		return err
+	}
+	ctl, err := renderDockerCtlWithAssets(m, prefix, tool, plan)
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(checksumShell + assetShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
+	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
+}
+
+func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets containerAssetPlan) ([]byte, error) {
 	type place struct{ From, To, Mode string }
 	var places []place
 	for _, f := range m.Files {
@@ -354,6 +369,9 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 			stagedDirs = append(stagedDirs, strings.TrimPrefix(mt.Source, m.Container.Dir+"/"))
 			preservedDirs = append(preservedDirs, shQuote(mt.Source))
 		}
+	}
+	for _, dir := range assets.dirs {
+		stagedDirs = append(stagedDirs, dir)
 	}
 	slices.SortFunc(creates, func(a, b create) int { return cmp.Compare(a.Dir, b.Dir) })
 	var kept, record []string
@@ -388,6 +406,7 @@ func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	err := dockerCtlTemplate.Execute(&out, map[string]any{
+		"AssetDirs": assets.dirs, "AssetDigest": assets.indexDigest, "AssetCount": assets.count, "AssetIndex": path.Join("files", assetChecksums),
 		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
 		"PreservedDirs": strings.Join(preservedDirs, "|"),
 		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
@@ -416,4 +435,105 @@ func quoteAll(args []string) []string {
 		out[i] = shQuote(a)
 	}
 	return out
+}
+
+// containerAssetPlan holds the generated placements and verified archive receipt.
+type containerAssetPlan struct {
+	assets                   []ResolvedAsset
+	files                    []bundle.File
+	dirs                     []string
+	fingerprint, indexDigest string
+	count                    int
+	index                    assetIndex
+}
+
+func containerCompose(m bundle.Manifest, src, fingerprint string) ([]byte, error) {
+	if m.Container.Compose != "" {
+		return os.ReadFile(filepath.Join(src, m.Container.Compose))
+	}
+	if fingerprint == "" {
+		return Compose(m)
+	}
+	doc, err := composeDoc(m)
+	if err != nil {
+		return nil, err
+	}
+	svc := doc["services"].(map[string]any)[m.Container.Name].(map[string]any)
+	svc["labels"] = map[string]string{"org.rhumb.assets": fingerprint}
+	return encodeCompose(m, doc)
+}
+
+func stageContainerAssets(m bundle.Manifest, root string, sources buildSources) (containerAssetPlan, error) {
+	var p containerAssetPlan
+	if err := m.CheckContainerAssets(); err != nil {
+		return p, err
+	}
+	if len(m.Container.Assets) == 0 {
+		return p, nil
+	}
+	var err error
+	filesRoot := filepath.Join(root, "files")
+	p.assets, err = stageAssets(m.Container.Assets, filesRoot, sources.releases, sources.assets)
+	if err != nil {
+		return p, err
+	}
+	for _, a := range m.Container.Assets {
+		mount, _ := m.Container.AssetMount(a.Destination)
+		if err := p.collect(filesRoot, a.Destination, cmp.Or(mount.FileMode, "0644")); err != nil {
+			return p, err
+		}
+	}
+	if err := writeAssetReceipt(filesRoot, p.assets); err != nil {
+		return p, err
+	}
+	p.index, err = indexAssetTree(root)
+	if err != nil {
+		return p, err
+	}
+	p.fingerprint = p.assetFingerprint()
+	return p, nil
+}
+
+func (p *containerAssetPlan) collect(root, dest, mode string) error {
+	return fs.WalkDir(os.DirFS(root), dest, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		place := bundle.RuntimePath(name)
+		if entry.IsDir() {
+			p.dirs = append(p.dirs, place)
+			return nil
+		}
+		p.files = append(p.files, bundle.File{Path: name, Place: place, Mode: mode})
+		return nil
+	})
+}
+
+// assetFingerprint covers only the resolved archive identity and final
+// installed asset files, so unrelated rendered outputs do not recreate it.
+func (p containerAssetPlan) assetFingerprint() string {
+	hash := sha256.New()
+	fmt.Fprintln(hash, p.index[path.Join("files", assetReceipt)])
+	for _, f := range p.files {
+		fmt.Fprintf(hash, "%s %s %s\n", f.Mode, p.index[path.Join("files", f.Path)], f.Path)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+func (p *containerAssetPlan) seal(root string, check bool) error {
+	if len(p.assets) == 0 {
+		return nil
+	}
+	controls := []string{bundle.ManifestFile, "compose.yaml"}
+	if check {
+		controls = append(controls, "compose.check.yaml")
+	}
+	for _, name := range controls {
+		if err := p.index.add(root, name); err != nil {
+			return err
+		}
+	}
+	var err error
+	p.indexDigest, p.count, err = p.index.write(root, path.Join("files", assetChecksums))
+	return err
 }

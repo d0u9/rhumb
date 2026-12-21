@@ -58,7 +58,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if !path.IsAbs(dir) {
 		return settings.fail("dir %q is not absolute", dir)
 	}
-	c := bundle.Container{Dir: dir}
+	c := bundle.Container{Dir: dir, Assets: docker.Assets}
 	if err := settings.checkRuntimeRoots(docker, man.Files); err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		return err
 	}
 	man.Container = &c
-	return nil
+	return man.CheckContainerAssets()
 }
 
 type composeSettings struct {
@@ -296,11 +296,16 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 			return s.fail("files.%s: the service renders no such file", name)
 		}
 	}
+	return s.placeComposeMounts(c, docker, man)
+}
+
+func (s composeSettings) placeComposeMounts(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
 	for _, name := range slices.Sorted(maps.Keys(docker.Mounts)) {
 		mt := docker.Mounts[name]
+		asset := docker.HasAssetMount(name)
 		allowEmpty := s.service.HasEachOutput(name + "/")
 		held := slices.ContainsFunc(man.Files, func(f bundle.File) bool { return docker.MountOf(f.Path) == name })
-		if !held && !allowEmpty {
+		if !held && !allowEmpty && !asset {
 			return s.fail("mounts.%s: the service renders no file below %s/", name, name)
 		}
 		for _, f := range man.Files {
@@ -312,7 +317,11 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		if mt.Mode != "" && strings.HasSuffix(mt.Mode, "00") {
 			dirMode = "0700"
 		}
-		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, AllowEmpty: allowEmpty, Mode: dirMode, Owner: mt.Owner})
+		mount := bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: mt.Target, ReadOnly: !mt.Writable, Create: true, AllowEmpty: allowEmpty || asset, Mode: dirMode, Owner: mt.Owner}
+		if asset {
+			mount.FileMode = fileMode(mt.Mode, false)
+		}
+		c.Mounts = append(c.Mounts, mount)
 	}
 	for _, name := range slices.Sorted(maps.Keys(docker.State)) {
 		s := docker.State[name]

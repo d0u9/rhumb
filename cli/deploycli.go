@@ -16,6 +16,7 @@ var deploySubcommands = []Command{
 		{Name: "to", Help: "bundle directory to write"},
 		{Name: "platform", Help: "target os/arch", Default: "this machine's"},
 		{Name: "go-toolchain", Help: "absolute path to the Go SDK executable for source builds"},
+		{Name: "asset", Kind: KindList, Help: "replace a declared release asset with a local archive (name=path)"},
 		{Name: "bin", Help: "bundle this program instead of what the source gives"},
 		{Name: "download", Help: "when a release is downloaded: install, by ctl on the machine, or build, into the bundle", Default: "the node's download, else install"},
 		{Name: "services", Help: "directory of service definitions"},
@@ -35,6 +36,9 @@ var deploySubcommands = []Command{
 // flags are deploy build's.
 func BundleOptions(flags Flags, base deploy.Options) deploy.Options {
 	opt := base
+	if flags.Given("asset") {
+		opt.Assets = flags.List("asset")
+	}
 	opt.Platform = cmp.Or(flags.String("platform"), opt.Platform)
 	opt.GoToolchain = cmp.Or(flags.Path("go-toolchain"), opt.GoToolchain)
 	opt.Binary = cmp.Or(flags.Path("bin"), opt.Binary)
@@ -87,7 +91,7 @@ func ReportBundleAssets(out io.Writer, results []deploy.BuildResult) {
 			fmt.Fprintf(out, "WARNING: %s: copying the runtime directory may omit data or dependencies: %s\n", result.Destination, warning)
 		}
 		for _, asset := range result.Assets {
-			fmt.Fprintf(out, "  %s: %s %s / %s\n", result.Destination, asset.GitHub, asset.Tag, asset.Name)
+			fmt.Fprintf(out, "  %s: %s\n", result.Destination, asset.Reference(true))
 		}
 	}
 }

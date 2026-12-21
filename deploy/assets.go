@@ -9,30 +9,22 @@ import (
 	"maps"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/d0u9/rhumb/bundle"
-	"github.com/d0u9/rhumb/internal/relpath"
+	"github.com/d0u9/rhumb/internal/releaseasset"
 	"gopkg.in/yaml.v3"
 )
 
-const assetMetadataDir = ".rhumb-release"
+const assetMetadataDir = releaseasset.MetadataDir
 const assetChecksums = assetMetadataDir + "/sha256"
+const assetReceipt = assetMetadataDir + "/assets.yaml"
 
-// ReleaseAsset is a service's declaration of one managed configuration subtree.
-type ReleaseAsset struct {
-	GitHub      string            `yaml:"github"`
-	Version     string            `yaml:"version"`
-	Tag         string            `yaml:"tag"`
-	Name        string            `yaml:"name"`
-	Destination string            `yaml:"destination"`
-	Overlay     map[string]string `yaml:"overlay"`
-	Required    []string          `yaml:"required"`
-}
+type ReleaseAsset = releaseasset.ReleaseAsset
+
+// AssetSourceLocal identifies a caller-provided archive.
+const AssetSourceLocal = "local"
 
 // ResolvedAsset identifies the archive used by a built bundle.
 type ResolvedAsset struct {
@@ -42,50 +34,10 @@ type ResolvedAsset struct {
 	ID          int64  `yaml:"id"`
 	Digest      string `yaml:"digest"`
 	Destination string `yaml:"destination"`
+	Source      string `yaml:"source,omitempty"`
 }
 
-var githubRepo = regexp.MustCompile(`^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$`)
-
-func checkAssetDeclarations(assets []ReleaseAsset) error {
-	var destinations []string
-	for _, a := range assets {
-		if err := a.check(); err != nil {
-			return fmt.Errorf("asset %q: %w", a.Name, err)
-		}
-		destinations = append(destinations, a.Destination)
-	}
-	return relpath.CheckFilePaths(slices.Values(destinations), relpath.CheckPath)
-}
-
-func (a ReleaseAsset) check() error {
-	if !githubRepo.MatchString(a.GitHub) || strings.HasSuffix(a.GitHub, "/.") || strings.HasSuffix(a.GitHub, "/..") || strings.TrimSpace(a.Version) != a.Version || a.Version == "" {
-		return fmt.Errorf("give a GitHub owner/repo and version")
-	}
-	if a.Tag != "" && strings.Count(a.Tag, "{version}") != 1 {
-		return fmt.Errorf("tag must contain one {version}")
-	}
-	if relpath.CheckPath(a.Name) != nil || path.Base(a.Name) != a.Name || !(strings.HasSuffix(a.Name, ".tar.gz") || strings.HasSuffix(a.Name, ".tgz")) {
-		return fmt.Errorf("name must be a GitHub release .tar.gz or .tgz filename")
-	}
-	if relpath.CheckPath(a.Destination) != nil || !strings.HasPrefix(a.Destination, "etc/") ||
-		relpath.PathEncloses("etc/"+assetMetadataDir, a.Destination) {
-		return fmt.Errorf("destination must be a managed subtree below etc/")
-	}
-	for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
-		if err := relpath.CheckPath(target); err != nil {
-			return err
-		}
-		if err := relpath.CheckPath(a.Overlay[target]); err != nil {
-			return err
-		}
-	}
-	if err := relpath.CheckFilePaths(maps.Keys(a.Overlay), relpath.CheckPath); err != nil {
-		return err
-	}
-	return relpath.CheckFilePaths(slices.Values(a.Required), relpath.CheckPath)
-}
-
-func (a ReleaseAsset) resolve(r *releaseResolver) (ResolvedAsset, string, error) {
+func resolveAsset(a ReleaseAsset, r *releaseResolver) (ResolvedAsset, string, error) {
 	policy := Release{GitHub: a.GitHub, Tag: a.Tag}
 	version := a.Version
 	if version != "latest" {
@@ -113,44 +65,15 @@ func (a ReleaseAsset) resolve(r *releaseResolver) (ResolvedAsset, string, error)
 		if urlErr != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || asset.ID <= 0 {
 			return ResolvedAsset{}, "", fmt.Errorf("%s has no usable GitHub asset identity", a.Name)
 		}
-		return ResolvedAsset{a.GitHub, rel.Tag, asset.Name, asset.ID, "sha256:" + strings.ToLower(digest), a.Destination}, u.String(), nil
+		return ResolvedAsset{GitHub: a.GitHub, Tag: rel.Tag, Name: asset.Name, ID: asset.ID, Digest: "sha256:" + strings.ToLower(digest), Destination: a.Destination}, u.String(), nil
 	}
 	return ResolvedAsset{}, "", fmt.Errorf("release %s has no asset %q", rel.Tag, a.Name)
 }
 
-// checkAssetOutputs compares declarations against the rendered export before staging.
-func checkAssetOutputs(assets []ReleaseAsset, m bundle.Manifest) error {
-	if len(assets) == 0 {
-		return nil
-	}
-	var outputs []string
-	rendered := make(map[string]bool)
-	for _, f := range m.Files {
-		rendered[f.Path] = true
-		outputs = append(outputs, f.Path)
-	}
-	for _, a := range assets {
-		outputs = append(outputs, a.Destination)
-		for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
-			if !rendered[a.Overlay[target]] {
-				return fmt.Errorf("asset %q overlay source %q is absent from the export", a.Name, a.Overlay[target])
-			}
-		}
-	}
-	outputs = append(outputs, "etc/"+assetMetadataDir)
-	tree := make(relpath.Tree)
-	for _, output := range outputs {
-		if err := tree.AddFile(output); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func stageAssets(svc Service, stage string, r *releaseResolver) ([]ResolvedAsset, error) {
+func stageAssets(assets []ReleaseAsset, stage string, r *releaseResolver, overrides map[string]*assetOverride) ([]ResolvedAsset, error) {
 	var resolved []ResolvedAsset
-	for _, a := range svc.Assets {
-		item, err := stageAsset(a, stage, r)
+	for _, a := range assets {
+		item, err := stageAsset(a, stage, r, overrides[a.Name])
 		if err != nil {
 			return nil, fmt.Errorf("asset %s/%s: %w", a.GitHub, a.Name, err)
 		}
@@ -159,20 +82,17 @@ func stageAssets(svc Service, stage string, r *releaseResolver) ([]ResolvedAsset
 	return resolved, nil
 }
 
-func stageAsset(a ReleaseAsset, stage string, r *releaseResolver) (ResolvedAsset, error) {
-	resolved, address, err := a.resolve(r)
+func stageAsset(a ReleaseAsset, stage string, r *releaseResolver, local *assetOverride) (ResolvedAsset, error) {
+	dest := filepath.Join(stage, filepath.FromSlash(a.Destination))
+	if err := os.MkdirAll(dest, 0700); err != nil {
+		return ResolvedAsset{}, err
+	}
+	resolved, err := prepareArchive(a, r, dest, local)
 	if err != nil {
 		return resolved, err
 	}
-	dest := filepath.Join(stage, bundle.RuntimeDir, filepath.FromSlash(a.Destination))
-	if err := os.MkdirAll(dest, 0700); err != nil {
-		return resolved, err
-	}
-	if err := unpackVerifiedAsset(r.client, address, resolved.Digest, dest, a.Overlay); err != nil {
-		return resolved, err
-	}
 	for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
-		from := filepath.Join(stage, bundle.RuntimePath(a.Overlay[target]))
+		from := filepath.Join(stage, a.Overlay[target])
 		if err := copyFile(from, filepath.Join(dest, filepath.FromSlash(target)), 0600); err != nil {
 			return resolved, err
 		}
@@ -209,49 +129,112 @@ func fileDigest(name string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func writeAssetIndex(stage string, assets []ResolvedAsset) (string, int, error) {
-	if len(assets) == 0 {
-		return "", 0, nil
-	}
-	conf := stage
+// assetIndex owns the digests of the carried payload. Both the install
+// checksum list and the container's identity read this same value.
+type assetIndex map[string]string
+
+func writeAssetReceipt(stage string, assets []ResolvedAsset) error {
 	data, err := yaml.Marshal(assets)
 	if err != nil {
-		return "", 0, err
+		return err
 	}
-	dir := filepath.Join(conf, assetMetadataDir)
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return "", 0, err
+	if err := os.Mkdir(filepath.Join(stage, assetMetadataDir), 0700); err != nil {
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "assets.yaml"), data, 0600); err != nil {
-		return "", 0, err
-	}
-	var listing strings.Builder
-	count := 0
-	err = filepath.WalkDir(conf, func(name string, entry os.DirEntry, err error) error {
+	return os.WriteFile(filepath.Join(stage, assetReceipt), data, 0600)
+}
+
+func indexAssetTree(root string) (assetIndex, error) {
+	index := make(assetIndex)
+	err := fs.WalkDir(os.DirFS(root), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
 		if !entry.Type().IsRegular() {
 			return fmt.Errorf("configuration contains non-regular entry %q", name)
 		}
-		rel, err := filepath.Rel(conf, name)
-		if err != nil {
-			return err
-		}
-		digest, err := fileDigest(name)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(&listing, "%s *./%s\n", digest, filepath.ToSlash(rel))
-		count++
-		return nil
+		return index.add(root, name)
 	})
+	return index, err
+}
+
+func (index assetIndex) add(root, name string) error {
+	digest, err := fileDigest(filepath.Join(root, filepath.FromSlash(name)))
+	if err == nil {
+		index[name] = digest
+	}
+	return err
+}
+
+func (index assetIndex) write(root, filename string) (string, int, error) {
+	var listing strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(index)) {
+		fmt.Fprintf(&listing, "%s *./%s\n", index[name], name)
+	}
+	data := []byte(listing.String())
+	if err := os.WriteFile(filepath.Join(root, filename), data, 0600); err != nil {
+		return "", 0, err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), len(index) + 1, nil
+}
+
+func writeAssetIndex(stage string, assets []ResolvedAsset) (string, int, error) {
+	if len(assets) == 0 {
+		return "", 0, nil
+	}
+	if err := writeAssetReceipt(stage, assets); err != nil {
+		return "", 0, err
+	}
+	index, err := indexAssetTree(stage)
 	if err != nil {
 		return "", 0, err
 	}
-	index := listing.String()
-	if err := os.WriteFile(filepath.Join(conf, assetChecksums), []byte(index), 0600); err != nil {
-		return "", 0, err
+	return index.write(stage, assetChecksums)
+}
+
+// assetOverride holds the local archive choice and pins its first digest
+// for all instances in the same batch.
+type assetOverride struct{ path, digest string }
+
+// parseAssetOverrides checks caller choices before any bundle is prepared.
+func parseAssetOverrides(values []string) (map[string]*assetOverride, error) {
+	out := make(map[string]*assetOverride)
+	for _, v := range values {
+		name, file, ok := strings.Cut(v, "=")
+		if !ok || name == "" || file == "" {
+			return nil, fmt.Errorf("asset override must be name=path")
+		}
+		if _, exists := out[name]; exists {
+			return nil, fmt.Errorf("duplicate asset override %q", name)
+		}
+		out[name] = &assetOverride{path: file}
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(index))), count + 1, nil
+	return out, nil
+}
+
+func checkUsedAssetOverrides(overrides map[string]*assetOverride, stages []*stagedBundle) error {
+	used := make(map[string]bool)
+	for _, stage := range stages {
+		for _, asset := range stage.assets {
+			used[asset.Name] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(overrides)) {
+		if !used[name] {
+			return fmt.Errorf("asset override %q names no declared asset", name)
+		}
+	}
+	return nil
+}
+
+// Reference names the actual source, optionally distinguishing release assets.
+func (a ResolvedAsset) Reference(includeAsset bool) string {
+	if a.Source == AssetSourceLocal {
+		return a.Name + "@" + a.Digest
+	}
+	ref := a.GitHub + "@" + a.Tag
+	if includeAsset {
+		return ref + " / " + a.Name
+	}
+	return ref
 }

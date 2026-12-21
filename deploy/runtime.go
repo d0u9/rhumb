@@ -6,12 +6,18 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 )
 
+// buildSources is the acquisition state owned by one build batch.
+type buildSources struct {
+	releases *releaseResolver
+	assets   map[string]*assetOverride
+}
+
 type bundleRuntime interface {
 	supports(bundle.Manifest) bool
 	describe(m bundle.Manifest, opt Options) Description
 	// build reads prefix and tool, which Build checked, never the unchecked
 	// ones in opt.
-	build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, releases *releaseResolver) error
+	build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error
 }
 
 // Container bundles take precedence when a manifest has container data.

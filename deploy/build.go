@@ -26,6 +26,8 @@ type Options struct {
 	// Binary is a local program to bundle instead of what the source
 	// would give, for a machine with no network or a build of one's own.
 	Binary string
+	// Assets are per-build name=path overrides.
+	Assets []string
 	// Download says when a release is downloaded: DownloadInstall by ctl
 	// install on the machine, which keeps the bundle small and needs the
 	// machine online, or DownloadBuild into the bundle. Empty is what the

@@ -82,7 +82,7 @@ BIN={{.BinDir}}
 {{template "requires" .}}
 {{template "install_binary" .}}
 {{template "prepare_binary" .}}{{if .AssetDigest}}
-{{template "asset_preflight" .}}{{end}}
+{{template "host_asset_preflight" .}}{{end}}
 OWNER=$(id -un)
 GROUP=$(id -gn)
 {{template "self_signed" .}}
@@ -203,7 +203,7 @@ status() {
 check_home
 case "${1:-}" in
 install)
-	requires; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	requires; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
 	;;

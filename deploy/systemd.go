@@ -106,7 +106,7 @@ BIN={{.BinDir}}
 {{template "notice" .}}
 {{template "install_binary" .}}
 {{template "prepare_binary" .}}{{if .AssetDigest}}
-{{template "asset_preflight" .}}{{end}}
+{{template "host_asset_preflight" .}}{{end}}
 {{template "self_signed" .}}
 OWNER=${SUDO_USER:-$(stat -c %U "$HERE")}
 if [ -n "${SUDO_USER:-}" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
@@ -415,7 +415,7 @@ case "${1:-}" in
 {{if .Schedule}}install)
 	as_root "$@"
 	validate_schedule
-	check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
+	check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
 	case "$service_state" in
@@ -433,7 +433,7 @@ stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL.timer"; systemctl
 reload) as_root "$@"; verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
-{{else}}install) as_root "$@"; check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) as_root "$@"; check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;

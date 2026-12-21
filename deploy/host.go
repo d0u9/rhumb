@@ -20,7 +20,7 @@ type hostRuntime struct{}
 
 func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == "host" }
 
-func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, releases *releaseResolver) error {
+func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
 	platform := platformFor(m, opt)
 	mgr, err := managerFor(platform)
@@ -54,7 +54,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	defer os.RemoveAll(work)
-	artifact, err := source.artifact(svc, platform, opt, work, releases)
+	artifact, err := source.artifact(svc, platform, opt, work, sources.releases)
 	if err != nil {
 		return err
 	}
@@ -73,10 +73,10 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 			return err
 		}
 	}
-	if err := tools.stage(dst, work, platform, opt, releases); err != nil {
+	if err := tools.stage(dst, work, platform, opt, sources.releases); err != nil {
 		return err
 	}
-	assets, err := stageAssets(svc, dst, releases)
+	assets, err := stageAssets(svc.Assets, filepath.Join(dst, bundle.RuntimeDir), sources.releases, sources.assets)
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func checkHostOutputs(svc Service, m bundle.Manifest) error {
 			return fmt.Errorf("output %q conflicts with a reserved directory", f.Path)
 		}
 	}
-	return checkAssetOutputs(svc.Assets, m)
+	return m.CheckAssetOutputs(svc.Assets, "etc/"+assetMetadataDir)
 }
 
 func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
@@ -401,7 +401,7 @@ func releaseOnMachine(svc Service, platform string) string {
 	}, "\n\t")
 }
 
-const hostShell = protectedShell + assetShell + `{{define "requires"}}{{template "protected" .}}
+const hostShell = protectedShell + assetShell + hostAssetShell + `{{define "requires"}}{{template "protected" .}}
 {{.PackageScript}}
 requires() {
 	for p in {{.Requires}}; do

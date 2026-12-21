@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,24 +19,62 @@ const (
 	maxAssetEntries  = 20_000
 )
 
-func unpackVerifiedAsset(client *http.Client, address, expected, dest string, overlay map[string]string) error {
+func prepareArchive(a ReleaseAsset, r *releaseResolver, dest string, local *assetOverride) (ResolvedAsset, error) {
+	if local != nil {
+		f, err := os.Open(local.path)
+		if err != nil {
+			return ResolvedAsset{}, err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return ResolvedAsset{}, err
+		}
+		if !info.Mode().IsRegular() {
+			return ResolvedAsset{}, fmt.Errorf("asset override must be a regular file")
+		}
+		item := ResolvedAsset{Name: a.Name, Destination: a.Destination, Source: AssetSourceLocal}
+		item.Digest, err = unpackVerifiedAsset(dest, local.digest, a.Overlay, func(w io.Writer) error {
+			n, err := io.Copy(w, io.LimitReader(f, maxAssetDownload+1))
+			if n > maxAssetDownload {
+				return fmt.Errorf("archive exceeds %d bytes", maxAssetDownload)
+			}
+			return err
+		})
+		if err == nil {
+			local.digest = item.Digest
+		}
+		return item, err
+	}
+	item, address, err := resolveAsset(a, r)
+	if err != nil {
+		return item, err
+	}
+	_, err = unpackVerifiedAsset(dest, item.Digest, a.Overlay, func(w io.Writer) error {
+		return receiveDownload(r.client, address, w, maxAssetDownload)
+	})
+	return item, err
+}
+
+func unpackVerifiedAsset(dest, expected string, overlay map[string]string, receive func(io.Writer) error) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(dest), ".archive-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
 	sum := sha256.New()
-	if err := receiveDownload(client, address, io.MultiWriter(f, sum), maxAssetDownload); err != nil {
-		return err
+	if err := receive(io.MultiWriter(f, sum)); err != nil {
+		return "", err
 	}
-	if got := fmt.Sprintf("sha256:%x", sum.Sum(nil)); got != expected {
-		return fmt.Errorf("archive SHA-256 mismatch: got %s, expected %s", got, expected)
+	got := fmt.Sprintf("sha256:%x", sum.Sum(nil))
+	if expected != "" && got != expected {
+		return "", fmt.Errorf("archive SHA-256 mismatch: got %s, expected %s", got, expected)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
+		return "", err
 	}
-	return unpackAsset(f, dest, overlay)
+	return got, unpackAsset(f, dest, overlay)
 }
 
 func unpackAsset(r io.Reader, dest string, overlay map[string]string) error {

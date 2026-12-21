@@ -164,12 +164,12 @@ place() {
 	give_dirs "$(dirname "$2")"
 	printf '%s\n' "${2#"$DIR"/}" >>"$PLACING"
 	give "$PLACING"
-	if ! cmp -s "$HERE/files/$1" "$2"; then
+	if ! cmp -s "$ASSET_STAGE/files/$1" "$2"; then
 		[ ! -f "$2" ] || backup "$2"
 		echo "changed $1"
 		changed "$1"
 	fi
-	install -m "$3" "$HERE/files/$1" "$2"
+	install -m "$3" "$ASSET_STAGE/files/$1" "$2"
 	give "$2"
 }
 
@@ -314,9 +314,12 @@ EOF
 	safe_path {{q .Source}}
 {{- end}}
 {{- end}}
+{{- range .AssetDirs}}
+	safe_path "$DIR/"{{q .}}
+{{- end}}
 {{- range .Places}}
 	safe_path {{q .To}}
-	safe_path "$HERE/files/"{{q .From}}
+	safe_path "$ASSET_STAGE/files/"{{q .From}}
 {{- end}}
 }
 
@@ -364,12 +367,15 @@ check_file_path() {
 check_backup() {
 	case $2 in "$DIR"/*) return 0 ;; esac
 	[ -f "$2" ] && [ -e "$2.bak" ] || return 0
-	cmp -s "$HERE/files/$1" "$2" || { refuse_path "$2.bak"; return 1; }
+	cmp -s "$ASSET_STAGE/files/$1" "$2" || { refuse_path "$2.bak"; return 1; }
 }
 
 check_placements() {
 {{- range .Creates}}
 	check_parents {{q .Dir}} || return 1
+{{- end}}
+{{- range .AssetDirs}}
+	check_parents "$DIR/"{{q .}} || return 1
 {{- end}}
 {{- range .Places}}
 	check_file_path {{q .To}} || return 1
@@ -432,7 +438,7 @@ stage() {
 {{- end}}
 {{- range .Staged}}
 	(umask 022; mkdir -p "$(dirname "$STAGE/"{{q .Rel}})")
-	install -m {{.Mode}} "$HERE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
+	install -m {{.Mode}} "$ASSET_STAGE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
 {{- end}}
 {{- range .Owners}}
 	chown -R {{q .Owner}} "$STAGE/"{{q .Rel}}
@@ -445,9 +451,9 @@ stage() {
 pending() {
 	# In place, the compose file that last ran is already overwritten.
 	in_place && return 0
-	cmp -s "$HERE/compose.yaml" "$DIR/compose.yaml" || return 0
+	cmp -s "$ASSET_STAGE/compose.yaml" "$DIR/compose.yaml" || return 0
 {{- range .Staged}}
-	cmp -s "$HERE/files/"{{q .From}} "$DIR/"{{q .Rel}} || return 0
+	cmp -s "$ASSET_STAGE/files/"{{q .From}} "$DIR/"{{q .Rel}} || return 0
 {{- end}}
 	while IFS= read -r p; do
 		[ -z "$p" ] || kept "$p" || { [ ! -e "$p" ] && [ ! -L "$p" ]; } || return 0
@@ -463,7 +469,7 @@ run_check() {
 	stage
 	echo 'checking the new files:' {{q .CheckLine}}
 	ok=0
-	$COMPOSE --project-directory "$DIR" -f "$HERE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
+	$COMPOSE --project-directory "$DIR" -f "$ASSET_STAGE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
 	rm -rf "$STAGE"
 	if [ "$ok" != 0 ]; then
 		echo "the check failed; nothing was installed" >&2
@@ -495,15 +501,24 @@ check_layer() {
 # install_layer copies the bundle into the instance's directory. ctl goes
 # first: it marks the rest as this tool's, should the copy be interrupted.
 install_layer() {
+{{- if not .AssetDigest}}
 	in_place && return 0
+{{- end}}
 	layer="$DIR/.{{.Tool}}-layer"
 	rm -rf "$layer"
 	mkdir -m 700 "$layer"
 	for name in {{.LayerList}}; do
+{{- if .AssetDigest}}
+		if [ "$name" != ctl ]; then [ ! -e "$ASSET_STAGE/$name" ] || cp -Rp "$ASSET_STAGE/$name" "$layer/$name"; continue; fi
+		in_place && continue
+{{- end}}
 		[ ! -e "$HERE/$name" ] || cp -Rp "$HERE/$name" "$layer/$name"
 	done
 	[ -z "${SUDO_UID:-}" ] || chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$layer"
 	for name in {{.LayerList}}; do
+{{- if .AssetDigest}}
+		if [ "$name" = ctl ] && in_place; then continue; fi
+{{- end}}
 		[ ! -d "$DIR/$name" ] || rm -rf "$DIR/$name"
 		if [ -e "$layer/$name" ]; then mv -f "$layer/$name" "$DIR/$name"; else rm -f "$DIR/$name"; fi
 	done
@@ -525,6 +540,10 @@ create_dirs() {
 install_files() {
 	forget_stale
 	create_dirs
+{{- range .AssetDirs}}
+	make_parents "$DIR/"{{q .}}
+	give_dirs "$DIR/"{{q .}}
+{{- end}}
 {{- range .Places}}
 	place {{q .From}} {{q .To}} {{.Mode}}
 {{- end}}
@@ -609,7 +628,26 @@ review_storage() {
 }
 
 {{storage .M}}
+ASSET_STAGE="$HERE"
+{{- if .AssetDigest}}
+{{template "checksum_tool" .}}{{template "asset_preflight" .}}
+asset_entries() {
+	for name in {{.LayerList}}; do
+		[ "$name" != ctl ] || continue
+		[ ! -e "$HERE/$name" ] || printf '%s\n' "$name"
+	done
+}
+{{- end}}
 check_home
+{{- if .AssetDigest}}
+case ${1:-} in
+install|check)
+	safe_path "$HERE/files"
+	[ -d "$HERE/files" ] || refuse_path "$HERE/files"
+	asset_preflight
+	;;
+esac
+{{- end}}
 check_control
 case ${1:-} in
 install)

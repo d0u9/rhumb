@@ -36,6 +36,16 @@ accounts:
 deploy:
   image: example:1
 container:
+  assets:
+    - github: example-org/project
+      version: "1"
+      tag: v{version}
+      name: resources.tar.gz
+      destination: etc/resources
+      overlay:
+        settings.json: run.sh
+      required:
+        - settings.json
   command:
     - example
     - run
@@ -64,6 +74,7 @@ container:
       create: true
       allow_empty: true
       mode: "0700"
+      file_mode: "0600"
       owner: 1001:1002
   volumes:
     example-data: /data

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/relpath"
 	"gopkg.in/yaml.v3"
 )
@@ -205,7 +206,7 @@ func LoadService(name, dir string) (Service, error) {
 	if err := s.checkPackages(); err != nil {
 		return s, fmt.Errorf("service %q: %w", name, err)
 	}
-	return s, checkAssetDeclarations(s.Assets)
+	return s, checkHostAssetDeclarations(s.Assets)
 }
 
 func (b Binary) check() error {
@@ -293,4 +294,17 @@ func (r Release) URLFor(platform string) (string, error) {
 		url = "https://github.com/" + r.GitHub + "/releases/download/" + r.TagPattern() + "/" + url
 	}
 	return strings.NewReplacer("{version}", r.Version, "{target}", target).Replace(url), nil
+}
+
+// Host assets are managed configuration below the host runtime's etc/ tree.
+func checkHostAssetDeclarations(assets []ReleaseAsset) error {
+	if err := releaseasset.CheckDeclarations(assets); err != nil {
+		return err
+	}
+	for _, a := range assets {
+		if !strings.HasPrefix(a.Destination, "etc/") || relpath.PathEncloses("etc/"+assetMetadataDir, a.Destination) {
+			return fmt.Errorf("asset %q: destination must be a managed subtree below etc/", a.Name)
+		}
+	}
+	return nil
 }
