@@ -3,7 +3,6 @@
   "Name": "gate-01",
   "Hostname": "gate-01",
   "Image": "registry.example.com/example:default",
-  "Pull": "always",
   "Restart": "",
   "User": "",
   "DNS": null,

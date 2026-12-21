@@ -99,7 +99,7 @@ state: {cache: {target: /cache, named: true}}
 					}
 				}
 				want.Container = &bundle.Container{
-					Dir: "/srv/docker/app", Name: "app-01", Hostname: "app-01", Image: "example:1", Pull: "always",
+					Dir: "/srv/docker/app", Name: "app-01", Hostname: "app-01", Image: "example:1",
 					Restart: "unless-stopped", User: "1001:1002", DNS: []string{"192.0.2.53"},
 					Environment: map[string]string{"EXAMPLE": "value"}, Privileges: map[string]any{"read_only": true},
 					RestartOn: []string{"conf/app.json"}, Check: []string{"example", "check"}, Setup: "setup.sh",

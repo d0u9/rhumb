@@ -94,7 +94,7 @@ func TestContainerLayerKeepsForeignFiles(t *testing.T) {
 
 func TestPrivateDataAndInnerLinksNeedNoConsent(t *testing.T) {
 	dir := t.TempDir()
-	b := storageBundle(t, t.TempDir(), dir, false)
+	b := storageBundle(t, t.TempDir(), dir)
 	if log, err := ctlRun(t, b, installEnv(t), "install"); err != nil {
 		t.Fatal(err, log)
 	}

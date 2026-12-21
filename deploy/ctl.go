@@ -4,7 +4,9 @@ package deploy
 const ctlDocker = `#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
 #
-#   ./ctl install      create networks and directories, install files, start
+#   ./ctl install [--pull]  create networks and directories, install files, start;
+#                      an image already here is kept unless --pull or the
+#                      prompt asks for a newer one
 #   ./ctl up | down | status | logs
 {{- if .C.Check}}
 #   ./ctl check        run the check against this bundle's files; change nothing
@@ -36,6 +38,13 @@ LABEL={{.Label}}
 DIR={{q .C.Dir}}
 COMPOSE=${COMPOSE:-docker compose}
 compose() { $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" "$@"; }
+ACCEPT= PULL=
+for arg in "$@"; do
+	case $arg in
+	--accept-external-storage) ACCEPT=$arg ;;
+	--pull) PULL=$arg ;;
+	esac
+done
 
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
@@ -574,11 +583,31 @@ image_storage() {
 		*) printf 'Anonymous image volume outside {{.RuntimeDir}}: %s\n' "$target" ;;
 		esac
 	done
-{{- if eq .C.Pull "always"}}
-	echo "The next pull may change image volumes. Verify mounts after startup."
-{{- end}}
 {{- end}}
 }
+
+# want_pull says whether to pull a newer copy of WHAT, already here: yes
+# with --pull, no without a terminal, otherwise what the user answers.
+want_pull() {
+	[ -z "$PULL" ] || return 0
+	[ -t 0 ] || return 1
+	printf 'Pull newer %s? [y/N] ' "$1" >&2
+	IFS= read -r answer || return 1
+	case "$answer" in y|Y|yes|YES|Yes) ;; *) return 1 ;; esac
+}
+{{- if not .C.Compose}}
+
+# ensure_image puts the image here before storage is reviewed, so the review
+# reads the image that runs; compose itself never pulls.
+ensure_image() {
+	image={{q .C.Image}}
+	if ! docker image inspect "$image" >/dev/null 2>&1; then
+		docker pull "$image"
+	elif [ "$1" = install ] && want_pull "$image"; then
+		docker pull "$image"
+	fi
+}
+{{- end}}
 
 installed_storage() {
 {{- if .C.Compose}}
@@ -624,7 +653,7 @@ new_storage() {
 review_storage() {
 	extra_warnings=$(installed_storage
 		if [ "$1" = install ] || [ "$1" = up ]; then image_storage; new_storage; fi)
-	confirm_storage "$DIR" "$extra_warnings" "${2:-}" "$1"
+	confirm_storage "$DIR" "$extra_warnings" "$ACCEPT" "$1"
 }
 
 {{storage .M}}
@@ -654,6 +683,13 @@ install)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+{{- if .C.Compose}}
+	# Asked before anything changes, so an interrupted prompt changes nothing.
+	pull_images=
+	if want_pull images; then pull_images=yes; fi
+{{- else}}
+	ensure_image install
+{{- end}}
 	review_storage "$@"
 {{- if .C.Check}}
 	if pending; then run_check; fi
@@ -669,6 +705,9 @@ install)
 	if [ -f "$DIR/.{{.Tool}}-restart-pending" ]; then
 		container=$(compose ps -a -q {{q .C.Name}})
 	fi
+{{- end}}
+{{- if .C.Compose}}
+	if [ -n "$pull_images" ]; then compose pull; fi
 {{- end}}
 {{- if not .C.OneShot}}
 	compose up -d
@@ -703,11 +742,20 @@ check)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+{{- if not .C.Compose}}
+	ensure_image check
+{{- end}}
 	run_check
 	echo "the check passed"
 	;;
 {{- end}}
-up) review_storage "$@"; compose up -d ;;
+up)
+{{- if not .C.Compose}}
+	ensure_image up
+{{- end}}
+	review_storage "$@"
+	compose up -d
+	;;
 down) review_storage "$@"; compose down ;;
 status) compose ps ;;
 logs) shift; compose logs "$@" ;;

@@ -3,7 +3,6 @@
   "Name": "example-default",
   "Hostname": "default.example.com",
   "Image": "registry.example.com/example:default",
-  "Pull": "missing",
   "Restart": "always",
   "User": "1001:1001",
   "DNS": [

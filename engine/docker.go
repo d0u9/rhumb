@@ -166,12 +166,6 @@ func (s composeSettings) applyFields(c *bundle.Container, instance string, node 
 			c.Image = value
 			return nil
 		})},
-		{"pull", func(key string) error {
-			// CheckDeploy has refused a pull that is not one of the policies.
-			pull, _ := s.values[key].(string)
-			c.Pull = cmp.Or(pull, confgen.DefaultPull)
-			return nil
-		}},
 		{"logging", func(key string) error {
 			for _, layer := range []map[string]any{deploy, defaults} {
 				if value, set := layer[key]; set {

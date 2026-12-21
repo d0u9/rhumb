@@ -1,2 +1,0 @@
-instance "host-a/app": pull sometimes is not one of always, missing, never
-error: 1 problem found

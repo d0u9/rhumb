@@ -382,7 +382,6 @@ func TestCompose_CheckPullsAsTheContainerDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Container.Pull = "never"
 	m.Container.Check = []string{"example", "check"}
 	for name, render := range map[string]func() ([]byte, error){
 		"compose":       func() ([]byte, error) { return Compose(m) },

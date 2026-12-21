@@ -107,7 +107,6 @@ type Container struct {
 	Name        string            `yaml:"name"`
 	Hostname    string            `yaml:"hostname"`
 	Image       string            `yaml:"image"`
-	Pull        string            `yaml:"pull,omitempty"` // compose pull_policy
 	Logging     *logging.Logging  `yaml:"logging,omitempty" json:"Logging,omitempty"`
 	Restart     string            `yaml:"restart,omitempty"`
 	User        string            `yaml:"user,omitempty"`

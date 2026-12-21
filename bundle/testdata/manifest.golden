@@ -53,7 +53,6 @@ container:
   name: example-01
   hostname: host-a
   image: example:1
-  pull: never
   logging:
     driver: json-file
     options:

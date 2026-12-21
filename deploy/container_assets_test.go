@@ -69,7 +69,7 @@ func TestContainerAssetsInstallAndRecreate(t *testing.T) {
 	if compose(newer) == compose(version) {
 		t.Fatal("release digest did not change compose")
 	}
-	env := []string{"COMPOSE=" + fakeCompose(t, installed)}
+	env := []string{"COMPOSE=" + fakeCompose(t, installed), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}
 	for _, dst := range []string{old, newer} {
 		if out, err := ctlRun(t, dst, env, "install", "--accept-external-storage"); err != nil {
 			t.Fatalf("install: %v\n%s", err, out)

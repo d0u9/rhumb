@@ -1111,7 +1111,7 @@ configure the program, and reach it through its rendered files.
 
 For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
-container `name` and `hostname`, `image`, `pull`, `logging`, `restart`, `user`, `dns`,
+container `name` and `hostname`, `image`, `logging`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
 `create` and any `owner` for the ones inside `dir` that installing makes), named `volumes`,
 `privileges`, `reload`, `restart_on` and `setup`, with no expression
@@ -1224,8 +1224,13 @@ placements and custom Compose layouts. Review read-only dependencies too.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
 `ctl install` and `ctl up` check live container mounts.
 Generated Compose also checks the local image for anonymous volumes before
-startup. An unavailable image or an always-pull policy leaves the next
-image unverified. Check actual mounts after startup. For custom Compose,
+startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
+not on the machine, so the check reads the image that runs. `ctl install` keeps an image
+already there unless `--pull` is given or the user answers yes to its prompt;
+without a terminal it keeps it. The compose file sets `pull_policy: never`,
+so compose never pulls an image the check has not read. Custom Compose skips
+the image check; its `ctl install` asks the same question before it changes
+anything and runs `compose pull` on yes. Check actual mounts after startup. For custom Compose,
 review all services, including inactive profiles, by hand.
 
 `ctl down` and `ctl uninstall` check storage before stopping containers or

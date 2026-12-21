@@ -65,11 +65,12 @@ func TestRebuildPreservesUntrackedFilesAndRejectsUnsafeOwnership(t *testing.T) {
 func TestVolumeLifecycle(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "app")
-	b := storageBundle(t, root, dir, false)
+	b := storageBundle(t, root, dir)
 	bin := t.TempDir()
 	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
 "image inspect") [ "$IMAGE" != unknown ] || exit 1; printf '%s\n' "$IMAGE" ;;
+"pull "*) ;;
 "container ls") echo srv.app ;;
 "container inspect") printf '%s\n' "$LIVE" ;;
 *) exit 1 ;;
@@ -102,24 +103,51 @@ esac
 	}
 }
 
-func TestPullAlwaysNeedsStorageReview(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "app")
-	b := storageBundle(t, root, dir, true)
-	env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}
-	log, e := ctlRun(t, b, env, "install")
-	if e == nil || !strings.Contains(log, "next pull") || exists(dir) {
-		t.Fatal(e, log)
+// An image already here is kept unless asked for; a missing one is pulled
+// before storage is reviewed, so the review reads the image that runs.
+func TestCtl_PullsMissingImagesAndNewerOnlyWhenAsked(t *testing.T) {
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"image inspect") [ -n "$HAVE" ] || [ -f "$PULLS" ] ;;
+"pull "*) echo "$2" >>"$PULLS" ;;
+"container ls") ;;
+esac
+`), 0755)
+	for _, tc := range []struct {
+		name, have, verb, flag, want string
+	}{
+		{"missing image", "", "install", "", "example:1\n"},
+		{"missing image on up", "", "up", "", "example:1\n"},
+		{"present image kept", "yes", "install", "", ""},
+		{"present image on up", "yes", "up", "--pull", ""},
+		{"present image pulled", "yes", "install", "--pull", "example:1\n"},
+	} {
+		root := t.TempDir()
+		b := storageBundle(t, root, filepath.Join(root, "app"))
+		pulls := filepath.Join(root, "pulls")
+		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "HAVE=" + tc.have, "PULLS=" + pulls}
+		args := []string{tc.verb, "--accept-external-storage"}
+		if tc.flag != "" {
+			args = append(args, tc.flag)
+		}
+		if log, err := ctlRun(t, b, env, args...); err != nil {
+			t.Fatalf("%s: %v %s", tc.name, err, log)
+		}
+		got := ""
+		if exists(pulls) {
+			got = readString(t, pulls)
+		}
+		if got != tc.want {
+			t.Errorf("%s: pulled %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
-func storageBundle(t *testing.T, root, dir string, always bool) string {
+func storageBundle(t *testing.T, root, dir string) string {
 	t.Helper()
 	src, b := t.TempDir(), filepath.Join(root, "bundle")
 	man := strings.Replace(placedManifest(dir, []string{"mnt/etc/app"}), dir+"/data", dir+"/mnt/data", 1)
-	if always {
-		man = strings.Replace(man, "  image:", "  pull: always\n  image:", 1)
-	}
 	writeGoldenInput(t, filepath.Join(src, "fa"), []byte("test"), 0600)
 	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(man), 0600)
 	if err := Build(src, b, Options{}); err != nil {

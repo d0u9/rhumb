@@ -35,14 +35,7 @@ const (
 // that holds a DockerFilename, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read.
-var DeployKeys = []string{"image", "pull", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
-
-// PullPolicies are the values `pull` takes: compose's pull_policy for the
-// container's image. DefaultPull is the one an instance gets without it,
-// so each install runs the image its tag names now.
-var PullPolicies = []string{"always", "missing", "never"}
-
-const DefaultPull = "always"
+var DeployKeys = []string{"image", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
 
 // Privileges are the compose service keys a service may grant its
 // container beyond what every container gets.
@@ -405,13 +398,10 @@ func (d Docker) checkCompose() error {
 }
 
 // CheckDeploy refuses what an instance's `deploy`, or a service's docker
-// defaults, may not hold: a key not in DeployKeys, or a `pull` that is not
-// one of PullPolicies, or invalid logging settings. Both pull and logging
-// are literal, so they are checked here, before anything renders.
+// defaults, may not hold: a key not in DeployKeys, or invalid logging
+// settings. Logging is literal, so it is checked here, before anything
+// renders.
 func CheckDeploy(where string, m map[string]any) error {
-	if err := checkPull(where, m); err != nil {
-		return err
-	}
 	if value, set := m["logging"]; set {
 		if _, err := logging.Parse(value); err != nil {
 			return fmt.Errorf("%s: %w", where, err)
@@ -428,17 +418,6 @@ func CheckDeploy(where string, m map[string]any) error {
 	}
 	slices.Sort(bad)
 	return fmt.Errorf("%s: unknown %s; a container's deploy takes %s", where, strings.Join(bad, ", "), strings.Join(DeployKeys, ", "))
-}
-
-func checkPull(where string, m map[string]any) error {
-	v, ok := m["pull"]
-	if !ok {
-		return nil
-	}
-	if s, isText := v.(string); isText && slices.Contains(PullPolicies, s) {
-		return nil
-	}
-	return fmt.Errorf("%s: pull %v is not one of %s", where, v, strings.Join(PullPolicies, ", "))
 }
 
 func (d Docker) checkAssets() error {

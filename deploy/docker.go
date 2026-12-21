@@ -184,6 +184,8 @@ func composeService(c *bundle.Container) map[string]any {
 		"container_name": c.Name,
 		"hostname":       c.Hostname,
 		"image":          c.Image,
+		// ctl pulls before it reviews the image's storage; compose never does.
+		"pull_policy": "never",
 	}
 	if c.Command != nil {
 		args := make([]string, len(*c.Command))
@@ -191,9 +193,6 @@ func composeService(c *bundle.Container) map[string]any {
 			args[i] = strings.ReplaceAll(arg, "$", "$$")
 		}
 		svc["command"] = args
-	}
-	if c.Pull != "" {
-		svc["pull_policy"] = c.Pull
 	}
 	if c.Logging != nil {
 		settings := c.Logging.Clone()

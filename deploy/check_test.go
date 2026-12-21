@@ -260,6 +260,7 @@ func TestCtl_ReportsExistingAnonymousVolumeBeforeInstall(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
+"image inspect") ;;
 "container ls") echo srv.app ;;
 "container inspect") echo "volume /volumes/unknown /cache" ;;
 *) exit 1 ;;
@@ -275,5 +276,27 @@ esac
 	out := string(data)
 	if err == nil || !strings.Contains(out, "--accept-external-storage") || !strings.Contains(out, "/volumes/unknown /cache") || exists(dir) {
 		t.Fatalf("expected refusal before installation: %v %s", err, out)
+	}
+}
+
+// ./ctl check pulls a missing image first: compose never pulls one.
+func TestCtl_CheckPullsAMissingImage(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	bin, pulls := t.TempDir(), filepath.Join(root, "pulls")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"image inspect") [ -f "$PULLS" ] ;;
+"pull "*) echo "$2" >>"$PULLS" ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"COMPOSE=" + fakeCheckCompose(t, root, dir), "PATH=" + bin + ":" + os.Getenv("PATH"), "PULLS=" + pulls}
+	if out, err := ctlRun(t, checkBundle(t, dir, "good\n"), env, "check"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := readString(t, pulls); got != "example:1\n" {
+		t.Fatalf("pulled %q", got)
 	}
 }
