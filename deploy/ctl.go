@@ -632,6 +632,9 @@ inspect_storage() {
 	printf '%s\n' "$mounts" | while IFS= read -r mount; do
 		case "$mount" in
 		""|"bind $DIR/{{.RuntimeDir}}/"*) ;;
+{{- range .C.Mounts}}{{if .External}}
+		"bind "{{q .Source}}" "*) ;;
+{{- end}}{{end}}
 		*) printf 'Existing mount outside {{.RuntimeDir}}: %s\n' "$mount" ;;
 		esac
 	done

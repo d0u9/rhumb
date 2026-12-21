@@ -71,6 +71,7 @@ container:
       ro: true
       propagation: rslave
       create: true
+      external: true
       allow_empty: true
       mode: "0700"
       file_mode: "0600"

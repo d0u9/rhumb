@@ -154,6 +154,9 @@ type Mount struct {
 	ReadOnly    bool   `yaml:"ro,omitempty"`
 	Propagation string `yaml:"propagation,omitempty"`
 	Create      bool   `yaml:"create,omitempty"`
+	// External marks a source outside the instance's runtime directory by
+	// design, such as a share other programs use too. Storage checks skip it.
+	External bool `yaml:"external,omitempty" json:"External,omitempty"`
 	// AllowEmpty marks an output directory that may have no files to
 	// place. It still belongs in the staged configuration and at install.
 	// Its json omitempty keeps it out of a mount that cannot be empty, as

@@ -362,6 +362,9 @@ func (s composeSettings) composeVolumes(c *bundle.Container, serviceVolumes []ma
 		if mv.Source == "" {
 			continue
 		}
+		if root := path.Join(c.Dir, bundle.RuntimeDir); mv.External && (path.Clean(mv.Source) == root || strings.HasPrefix(path.Clean(mv.Source), root+"/")) {
+			return s.fail("volumes[%d]: external source %s is inside %s", i, mv.Source, root)
+		}
 		c.Mounts = append(c.Mounts, mv)
 	}
 
@@ -445,14 +448,15 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 	return nil
 }
 
-// volumeOf reads one entry of `volumes`: source, target, ro, propagation.
+// volumeOf reads one entry of `volumes`: source, target, ro, propagation,
+// external.
 // A source rendering empty drops the entry, which is how a mount is
 // conditional.
 func volumeOf(v any, view dockerView) (bundle.Mount, error) {
 	var mv bundle.Mount
 	entry, ok := v.(map[string]any)
 	if !ok {
-		return mv, fmt.Errorf("%v is not a mapping of source, target, ro, propagation", v)
+		return mv, fmt.Errorf("%v is not a mapping of source, target, ro, propagation, external", v)
 	}
 	for key, val := range entry {
 		switch key {
@@ -473,12 +477,16 @@ func volumeOf(v any, view dockerView) (bundle.Mount, error) {
 			default:
 				mv.Propagation = r
 			}
-		case "ro":
+		case "ro", "external":
 			b, ok := val.(bool)
 			if !ok {
-				return mv, fmt.Errorf("ro: %v is not true or false", val)
+				return mv, fmt.Errorf("%s: %v is not true or false", key, val)
 			}
-			mv.ReadOnly = b
+			if key == "ro" {
+				mv.ReadOnly = b
+			} else {
+				mv.External = b
+			}
 		default:
 			return mv, fmt.Errorf("unknown key %s", key)
 		}

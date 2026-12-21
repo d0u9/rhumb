@@ -1229,10 +1229,11 @@ For host commands `{conf}` expands to the runtime root. A declared output
 executables must be available on the destination. `ctl install` registers the
 service again.
 
-Build reports named volumes, external mounts, absolute external file
+Build reports named volumes, external mounts not marked `external: true`, absolute external file
 placements and custom Compose layouts. Review read-only dependencies too.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
-`ctl install` and `ctl up` check live container mounts.
+`ctl install` and `ctl up` check live container mounts, except
+binds marked `external: true`.
 Generated Compose also checks the local image for anonymous volumes before
 startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image

@@ -16,6 +16,7 @@ func TestStorageWarningsSeparateDependenciesFromData(t *testing.T) {
 			{Source: "/srv/app/mnt/etc", Target: "/etc/app"},
 			{Source: "/srv/app/mnt-other", Target: "/data"},
 			{Source: "/shared/rules", Target: "/rules", ReadOnly: true},
+			{Source: "/shared/media", Target: "/media", External: true},
 		},
 	}, Files: []bundle.File{{Place: "/shared/file"}}}
 	got := strings.Join(StorageWarnings(m), "\n")
@@ -24,7 +25,7 @@ func TestStorageWarningsSeparateDependenciesFromData(t *testing.T) {
 			t.Errorf("missing %q in %s", want, got)
 		}
 	}
-	if strings.Contains(got, "/mnt/etc") {
+	if strings.Contains(got, "/mnt/etc") || strings.Contains(got, "/shared/media") {
 		t.Fatal(got)
 	}
 }
@@ -154,4 +155,35 @@ func storageBundle(t *testing.T, root, dir string) string {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// A bind marked external is there by design: the live check passes it and
+// still reports any other mount outside mnt/.
+func TestCtl_LiveCheckSkipsExternalBinds(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	src, b := t.TempDir(), filepath.Join(root, "bundle")
+	man := strings.Replace(placedManifest(dir, []string{"mnt/etc/app"}), dir+"/data", dir+"/mnt/data", 1)
+	man = strings.Replace(man, "create: true}\n", "create: true}\n    - {source: /shared/media, target: /media, external: true}\n", 1)
+	writeGoldenInput(t, filepath.Join(src, "fa"), []byte("test"), 0600)
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(man), 0600)
+	if err := Build(src, b, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"image inspect") ;;
+"container ls") echo srv.app ;;
+"container inspect") printf '%s\n' "$LIVE" ;;
+esac
+`), 0755)
+	env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH")}
+	if log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media"), "install"); err != nil || strings.Contains(log, "WARNING") {
+		t.Fatalf("external bind warned: %v %s", err, log)
+	}
+	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o"), "up")
+	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || strings.Contains(log, "/shared/media") {
+		t.Fatalf("other bind not reported alone: %v %s", err, log)
+	}
 }

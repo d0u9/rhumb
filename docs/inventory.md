@@ -1311,7 +1311,10 @@ them: `image`,
 its compose project's name; `/srv/docker/<service>` by default),
 `container_name`, `hostname`, `account` (a name in the node's `accounts`, the
 container runs as its uid), `dns`, `logging`, and `volumes`. A volume is
-`{source, target, ro, propagation}`; one whose source is not the instance's own
+`{source, target, ro, propagation, external}`. `external: true` says a
+source outside the instance's `mnt/` is there by design, such as a shared
+disk; build and `ctl` storage checks skip it, and a source inside `mnt/`
+marked so is refused. A volume whose source is not the instance's own
 directory is never created, since creating a mount point on a machine whose
 disk is not mounted writes to the wrong disk. The service's `docker.yaml`
 gives the defaults, and an instance's `deploy` lays over them key by key — a

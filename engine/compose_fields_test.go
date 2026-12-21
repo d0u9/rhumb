@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"flag"
+	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -60,4 +61,38 @@ func TestComposeFieldsGolden(t *testing.T) {
 		expected[tc.name+".golden"] = append(data, '\n')
 	}
 	golden.CheckDir(t, "testdata/compose-fields", expected, *updateComposeFields)
+}
+
+// external is read as a flag, and refused where it would hide a source the
+// instance's own mnt/ already holds.
+func TestComposeVolumes_External(t *testing.T) {
+	r, _ := identityRenderer(t, "../derive/testdata/caller-identity")
+	const id = "host-b/gate-01"
+	inst := *r.programByID(id)
+	node, _ := r.Data.Resolved.Node("host-b", 0)
+	for _, tc := range []struct {
+		name    string
+		volume  map[string]any
+		wantErr string
+	}{
+		{"shared", map[string]any{"source": "/shared/media", "target": "/media", "external": true}, ""},
+		{"not a flag", map[string]any{"source": "/shared/media", "target": "/media", "external": "yes"}, "external: yes is not true or false"},
+		{"inside mnt", map[string]any{"source": "/srv/example/mnt/data", "target": "/data", "external": true}, "is inside /srv/example/mnt"},
+	} {
+		docker := confgen.Docker{Defaults: map[string]any{"image": "example:1", "dir": "/srv/example", "volumes": []any{tc.volume}}}
+		var manifest bundle.Manifest
+		err := r.containerFor(id, inst, node, docker, &manifest)
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%s: got %v, want %q", tc.name, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if ms := manifest.Container.Mounts; len(ms) != 1 || !ms[0].External {
+			t.Errorf("%s: mounts %+v", tc.name, ms)
+		}
+	}
 }
