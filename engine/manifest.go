@@ -42,6 +42,8 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 		})
 	}
 
+	man.Memberships = m.memberships(*inst, node)
+
 	if inst.Containerised() && len(node.Accounts) > 0 {
 		man.Accounts = map[string]bundle.Account{}
 		for name, a := range node.Accounts {
@@ -78,7 +80,22 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 		}
 	}
 
+	if len(inst.Networks) > 0 && (man.Container == nil || man.Container.Compose != "") {
+		return nil, fmt.Errorf("%s: writes networks, and service %s writes its own compose file: only a compose file generated from docker.yaml joins one", instance, t.Service)
+	}
+
 	return encodeManifest(instance, man)
+}
+
+// memberships is the networks inst's container is itself a member of.
+func (m Renderer) memberships(inst inventory.Program, node inventory.Node) []bundle.Membership {
+	var out []bundle.Membership
+	for _, name := range slices.Sorted(maps.Keys(inst.Networks)) {
+		network, join := m.Data.Inv.Network(name), inst.Networks[name]
+		out = append(out, bundle.Membership{Network: name, Subnet: network.Subnet, Gateway: network.Gateway,
+			Parent: node.Uplinks[name], IP: join.IP, MAC: join.MAC})
+	}
+	return out
 }
 
 func manifestFiles(files []artefact) []bundle.File {

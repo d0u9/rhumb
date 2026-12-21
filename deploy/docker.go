@@ -111,7 +111,7 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	cm := m
 	cm.Container = &cc
 	cm.Ports = nil
-	cm.Networks = nil
+	cm.Networks, cm.Memberships = nil, nil
 	doc, err := composeDoc(cm)
 	if err != nil {
 		return nil, err
@@ -277,6 +277,12 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 		}
 		joins[n.Name] = join
 		networks[n.Name] = map[string]any{"external": true, "name": n.Name}
+	}
+	for _, n := range m.Memberships {
+		// The default route leads to this network, so what the program
+		// sends by multicast leaves there and not on a container network.
+		joins[n.Network] = map[string]any{"ipv4_address": n.IP, "mac_address": n.MAC, "gw_priority": 1}
+		networks[n.Network] = map[string]any{"external": true, "name": n.Network}
 	}
 	return joins, networks
 }

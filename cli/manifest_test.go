@@ -152,8 +152,13 @@ func compareCompose(man bundle.Manifest, body string) []string {
 			problems = append(problems, fmt.Sprintf("network %s: compose address %q, manifest %q", n.Name, addr, n.Address))
 		}
 	}
-	if len(gotNets) > len(man.Networks) {
-		problems = append(problems, fmt.Sprintf("compose joins %d networks, manifest names %d", len(gotNets), len(man.Networks)))
+	for _, n := range man.Memberships {
+		if addr := gotNets[n.Network]; addr != n.IP {
+			problems = append(problems, fmt.Sprintf("network %s: compose address %q, manifest %q", n.Network, addr, n.IP))
+		}
+	}
+	if len(gotNets) > len(man.Networks)+len(man.Memberships) {
+		problems = append(problems, fmt.Sprintf("compose joins %d networks, manifest names %d", len(gotNets), len(man.Networks)+len(man.Memberships)))
 	}
 
 	// A service of one-shot containers (compose run --rm) names none, and

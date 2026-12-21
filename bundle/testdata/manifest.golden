@@ -28,6 +28,13 @@ networks:
     subnet: 10.0.0.0/24
     gateway: 10.0.0.1
     address: 10.0.0.2
+memberships:
+  - network: home
+    subnet: 10.1.0.0/24
+    gateway: 10.1.0.1
+    parent: lan0
+    ip: 10.1.0.21
+    mac: "02:00:00:00:00:21"
 accounts:
   alice:
     uid: 1001

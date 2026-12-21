@@ -57,6 +57,18 @@ networks() {
 		exit 1
 	fi
 {{- end}}
+{{- range .M.Memberships}}
+	if ! docker network inspect {{q .Network}} >/dev/null 2>&1; then
+		if [ ! -e {{q (print "/sys/class/net/" .Parent)}} ]; then
+			echo "this machine has no network device {{.Parent}}, through which containers get on network {{.Network}}: create it, then run again" >&2
+			exit 1
+		fi
+		docker network create -d macvlan -o parent={{q .Parent}} --subnet {{q .Subnet}} --gateway {{q .Gateway}} {{q .Network}} >/dev/null
+	elif [ "$(docker network inspect --format '{{"{{.Driver}} {{.Options.parent}}{{range .IPAM.Config}} {{.Subnet}} {{.Gateway}}{{end}}"}}' {{q .Network}})" != {{q (print "macvlan " .Parent " " .Subnet " " .Gateway)}} ]; then
+		echo "docker network {{.Network}} exists and is not macvlan on {{.Parent}} with subnet {{.Subnet}} and gateway {{.Gateway}}: stop its containers, remove it, then run again" >&2
+		exit 1
+	fi
+{{- end}}
 	:
 }
 

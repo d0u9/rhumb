@@ -1108,10 +1108,21 @@ ports:                    # by name; bind is the derived host mapping
   - {name: https, port: 443, bind: [10.0.30.10], published: server.example.com}
 networks:                 # container networks joined, with a fixed address
   - {name: tailnet, subnet: 172.29.250.0/24, address: 172.29.250.10}
+memberships:              # networks its container is itself a member of
+  - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21"}
 accounts: {}              # the node's accounts, containerised instances only
 deploy: {}                # deploy/defaults.yaml with the instance's deploy over it
 container: {}             # a docker.yaml service's container, resolved
 ```
+
+`memberships` is what an instance's
+[`networks`](inventory.md#a-container-on-a-network) becomes: a macvlan
+network on the node's uplink device, holding the container's `ip` and `mac`
+and its default route. `ctl install` creates it, and refuses a network of that
+name with another driver, device, subnet or gateway. The device must exist
+before the container starts, at boot too: Docker does not retry a container
+whose device was missing. It needs Docker 28 and Compose 2.33.1,
+the first with `gw_priority`. A service writing its own compose file cannot have one.
 
 `host_port` appears on a port only when the host publishes it under another
 number. `deploy` is carried as the templates see it and is not given a schema

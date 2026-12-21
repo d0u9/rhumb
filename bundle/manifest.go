@@ -41,12 +41,15 @@ type Manifest struct {
 	Routes  []string `yaml:"routes,omitempty"`
 	Root    string   `yaml:"root,omitempty"`
 	// Dir is where a host instance is installed on the machine.
-	Dir      string             `yaml:"dir,omitempty"`
-	Files    []File             `yaml:"files"`
-	Ports    []Port             `yaml:"ports,omitempty"`
-	Networks []Network          `yaml:"networks,omitempty"`
-	Accounts map[string]Account `yaml:"accounts,omitempty"`
-	Deploy   map[string]any     `yaml:"deploy,omitempty"`
+	Dir      string    `yaml:"dir,omitempty"`
+	Files    []File    `yaml:"files"`
+	Ports    []Port    `yaml:"ports,omitempty"`
+	Networks []Network `yaml:"networks,omitempty"`
+	// Memberships is the networks outside the node this container is itself
+	// a member of.
+	Memberships []Membership       `yaml:"memberships,omitempty"`
+	Accounts    map[string]Account `yaml:"accounts,omitempty"`
+	Deploy      map[string]any     `yaml:"deploy,omitempty"`
 	// Container is how a containerised instance of a service holding a
 	// docker.yaml is started.
 	Container *Container `yaml:"container,omitempty"`
@@ -79,6 +82,17 @@ type Network struct {
 	Subnet  string `yaml:"subnet"`
 	Gateway string `yaml:"gateway,omitempty"`
 	Address string `yaml:"address,omitempty"`
+}
+
+// Membership is a network a container has an address of its own on, reached
+// through Parent, a device of the machine.
+type Membership struct {
+	Network string `yaml:"network"`
+	Subnet  string `yaml:"subnet"`
+	Gateway string `yaml:"gateway"`
+	Parent  string `yaml:"parent"`
+	IP      string `yaml:"ip"`
+	MAC     string `yaml:"mac"`
 }
 
 // Account is a node's POSIX account, using numeric owners.

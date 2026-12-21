@@ -28,6 +28,8 @@ ports:
 networks:
   - {name: apps, subnet: 172.29.0.0/24}
   - {name: dmz, subnet: 172.31.0.0/24, gateway: 172.31.0.1, address: 172.31.0.10}
+memberships:
+  - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.254, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21"}
 container:
   dir: /srv/docker/app
   name: srv.app
@@ -96,6 +98,10 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 	if nets["dmz"].(map[string]any)["ipv4_address"] != "172.31.0.10" {
 		t.Errorf("dmz address: %v", nets["dmz"])
 	}
+	home := nets["home"].(map[string]any)
+	if home["ipv4_address"] != "10.0.0.21" || home["mac_address"] != "02:00:00:00:00:21" || home["gw_priority"] != 1 || doc.Networks["home"]["external"] != true {
+		t.Errorf("membership of home: %v", home)
+	}
 	if doc.Networks["apps"]["external"] != true {
 		t.Errorf("networks are external: %v", doc.Networks)
 	}
@@ -128,6 +134,8 @@ func TestBuild_DockerBundle(t *testing.T) {
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{
 		"docker network create --subnet '172.31.0.0/24' --gateway '172.31.0.1' 'dmz'",
+		"docker network create -d macvlan -o parent='lan0' --subnet '10.0.0.0/24' --gateway '10.0.0.254' 'home'",
+		"!= 'macvlan lan0 10.0.0.0/24 10.0.0.254' ]",
 		"make_parents '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
 		"place 'app.conf' '/srv/docker/app/conf/app.conf' 0600",
 		"compose exec 'srv.app' 'app' 'reload'",
