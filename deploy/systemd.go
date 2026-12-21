@@ -53,7 +53,6 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	h["SystemOwner"] = true
 	h["UnitRoot"] = unitRoot
 	h["SELinuxFS"] = selinuxFS
-	h["ChecksumTool"] = "sha256sum"
 	return executeHost(systemdCtl, h)
 }
 

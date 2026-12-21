@@ -6,7 +6,6 @@ const assetShell = `{{define "asset_preflight"}}{{if .AssetDigest}}asset_fail() 
 	printf 'Invalid bundle configuration: %s\n' "$1" >&2
 	exit 1
 }
-checksum_tool() { {{.ChecksumTool}} "$@"; }
 asset_preflight() {
 	if [ -d "$DIR" ]; then DIR=$(cd "$DIR" && pwd -P); fi
 	[ -f "$HERE/manifest.yaml" ] && [ ! -L "$HERE/manifest.yaml" ] || asset_fail 'missing manifest.yaml'

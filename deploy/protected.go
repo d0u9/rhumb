@@ -103,12 +103,12 @@ func restoreRecord(record, path string) error {
 
 // protectedShell binds each approved action to the observed target and backup.
 // Receipts live beside the target, outside the runtime and the replaceable bundle.
-const protectedShell = `{{define "protected"}}
+const protectedShell = checksumShell + `{{define "protected"}}
 pending_changes=
 approved_changes=
 record_dir() { printf '%s/.%s{{.RecordSuffix}}\n' "${1%/*}" "${1##*/}"; }
 guard_fail() { printf 'Refusing unsafe, changed or unapproved system file: %s\n' "$1" >&2; exit 1; }
-file_digest() { {{.ChecksumTool}} <"$1"; }
+{{template "checksum_tool" .}}file_digest() { checksum_tool <"$1"; }
 file_meta() { {{if .SystemOwner}}stat -c '%u:%g:%a'{{else}}stat -f '%u:%g:%Lp'{{end}} "$1"; }
 file_state() (
 	[ ! -L "$1" ] || guard_fail "$1"
@@ -154,7 +154,7 @@ observed() (
 )
 change_key() (
 	state=$(observed "$2") || exit 1
-	printf '%s\n' "$@" "$state" | {{.ChecksumTool}}
+	printf '%s\n' "$@" "$state" | checksum_tool
 )
 plan_write() {
 	change=$(change_key write "$@") || exit 1

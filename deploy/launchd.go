@@ -45,7 +45,6 @@ func (launchdManager) relabel() bool { return false }
 // defaultDir keeps the bundle where it was unpacked.
 func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
-	h["ChecksumTool"] = "shasum -a 256"
 	h["AgentDir"] = agentDir
 	return executeHost(launchdCtl, h)
 }
