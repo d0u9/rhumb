@@ -1065,6 +1065,20 @@ none anywhere. A written dial always wins. The resolved dial is an ordinary
 dial from then on — the render, the tree and a migration see it — except that
 a migration never writes it into the file.
 
+A service whose template reads a dialled instance's authored values requests
+them on that dial:
+
+```yaml
+dials:
+  rss: {service: freshrss, port: web, values: {}}
+```
+
+`(dial "rss").Values` is then the `values` mapping of the resolved target
+instance, whether the dial was inferred or written by the caller. Service
+defaults are excluded. The mapping is empty if the target writes no values.
+Each dial declares its own need independently of the route's `upstream` and
+of whether the dial uses a credential.
+
 ### Dialling a port that authenticates
 
 A dial into a port whose service authenticates per principal is the caller's
@@ -1103,7 +1117,7 @@ makes no difference.
 Renaming the caller renames its account and so rotates it, as renaming a
 link's `from` does.
 
-A caller that needs only the address, such as a program reading a service
+A caller that needs no account of its own, such as a program reading a service
 on each person's behalf with credentials it gets elsewhere, says so on the
 dial its service declares:
 

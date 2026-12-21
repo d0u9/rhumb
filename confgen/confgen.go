@@ -211,7 +211,7 @@ type Manifest struct {
 	Self SelfDecls `yaml:"self"`
 	// Dials is what an instance of this service calls off any route, by the
 	// name its templates use: a service, a port of it and whether the
-	// caller presents its own credential there. An instance that
+	// caller presents its own credential there or reads its values. An instance that
 	// writes no dial of that name gets the one instance of that service in
 	// the innermost scope it shares with it. See
 	// docs/inventory.md#dialling-a-service-by-type.
@@ -1052,8 +1052,10 @@ func checkManifestRouting(path string, m Manifest) error {
 type DialDecl struct {
 	Service string `yaml:"service"`
 	Port    string `yaml:"port"`
+	// Wants requests the target instance's authored values.
+	Wants UpstreamDecls `yaml:",inline"`
 	// Credential is CredentialOwn, the default, or CredentialNone for a
-	// caller whose templates use only the address. See
+	// caller whose templates do not use its own account. See
 	// docs/inventory.md#dialling-a-port-that-authenticates.
 	Credential string `yaml:"credential"`
 }
@@ -1068,10 +1070,16 @@ const (
 // a port that authenticates.
 func (d DialDecl) CarriesCredential() bool { return d.Credential != CredentialNone }
 
-// checkDials refuses a dial credential that is neither own nor none.
+// checkDials checks the credential and fields requested by each dial.
 func checkDials(path string, m Manifest) error {
 	for _, name := range slices.Sorted(maps.Keys(m.Dials)) {
-		switch c := m.Dials[name].Credential; c {
+		dial := m.Dials[name]
+		for _, field := range dial.Wants.Names() {
+			if field != UpstreamValues {
+				return fmt.Errorf("parsing %s: unknown dial %q field %q", path, name, field)
+			}
+		}
+		switch c := dial.Credential; c {
 		case "", CredentialOwn, CredentialNone:
 		default:
 			return fmt.Errorf("parsing %s: dial %q: credential %q is not %q or %q", path, name, c, CredentialOwn, CredentialNone)

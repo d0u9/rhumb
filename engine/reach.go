@@ -151,6 +151,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 		return nil, nil
 	}
 	out := make(map[string]render.Reach, len(dials))
+	manifest := m.Data.Manifests[from.Service]
 	for name, hop := range dials {
 		to, toNode, ok := m.Data.Resolved.Program(hop.Instance, resolve.IncludeBroken)
 		if !ok {
@@ -163,7 +164,7 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 		// A dial names its hop by its published name whatever network it
 		// crosses: it reaches a service, not a route's next hop.
 		spec := reachSpec{hop: hop, terminal: hop, address: addr, number: to.Ports[hop.Port].Number,
-			published: m.Data.Derived.PublishedName(hop.Instance, hop.Port)}
+			published: m.Data.Derived.PublishedName(hop.Instance, hop.Port), wants: manifest.Dials[name].Wants}
 		if access, ok := m.Data.Derived.DialAccess(instance, name, hop); ok {
 			spec.account = access.Principal.Name
 			spec.credential = new(AccessPath(access))

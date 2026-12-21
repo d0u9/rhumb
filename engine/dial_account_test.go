@@ -153,6 +153,45 @@ func TestDial_AccountOverLoopback(t *testing.T) {
 	}
 }
 
+func TestDial_TargetValues(t *testing.T) {
+	_, r, _ := dialAccountRoot(t, "per-principal", false, "")
+	nodePath := filepath.Join(r.RootPath, "nodes", "srv.yaml")
+	node, err := os.ReadFile(nodePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeText := strings.Replace(string(node), "    service: broker", "    service: broker\n    values: {acl: {srv-app-01: publish, srv-hub-01: read}}", 1)
+	nodeText = strings.Replace(nodeText, "  - id: hub-01\n    service: mqtt-client", "  - id: hub-01\n    service: mqtt-client\n    dials: {mqtt: broker-01:mqtt}", 1)
+	manifestPath := filepath.Join(r.RootPath, "services", "mqtt-client", "confgen.yaml")
+	manifest, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestText := strings.Replace(string(manifest), "port: mqtt}", "port: mqtt, values: {}}", 1)
+	for path, content := range map[string]string{
+		nodePath:     nodeText,
+		manifestPath: manifestText,
+		filepath.Join(r.RootPath, "services", "broker", "defaults.yaml"):                 "acl: {srv-app-01: default}\n",
+		filepath.Join(r.RootPath, "services", "mqtt-client", "templates", "client.tmpl"): `{{ with dial "mqtt" }}{{ $acl := .Values.acl }}{{ index $acl .Account }}{{ end }}`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Data, err = Load(r.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues := validate.Check(CheckInput(r.Data)); len(issues) != 0 {
+		t.Fatalf("issues = %v", issues)
+	}
+	for id, want := range map[string]string{"srv/app-01": "publish", "srv/hub-01": "read"} {
+		if got := renderOne(t, r, id); got != want {
+			t.Fatalf("%s: %q, want %q", id, got, want)
+		}
+	}
+}
+
 // A dial into a port that authenticates nobody grants nothing, and a
 // template reading its secret fails rather than rendering an empty one.
 func TestDial_NoAccountOnUnauthenticatedPort(t *testing.T) {

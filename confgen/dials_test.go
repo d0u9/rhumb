@@ -33,3 +33,19 @@ func TestManifestDialCredential(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestDialValues(t *testing.T) {
+	file := filepath.Join(t.TempDir(), ManifestFilename)
+	writeFile(t, file, "dials:\n  example: {service: example-server, port: web, values: {}}\n")
+	m, err := loadManifest(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Dials["example"].Wants.Wants(UpstreamValues) {
+		t.Fatal("dial does not request values")
+	}
+	writeFile(t, file, "dials:\n  example: {service: example-server, port: web, unknown: {}}\n")
+	if _, err := loadManifest(file); err == nil || !strings.Contains(err.Error(), `unknown dial "example" field "unknown"`) {
+		t.Fatalf("unknown field: %v", err)
+	}
+}
