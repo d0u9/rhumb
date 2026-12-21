@@ -362,8 +362,8 @@ func (s composeSettings) composeVolumes(c *bundle.Container, serviceVolumes []ma
 		if mv.Source == "" {
 			continue
 		}
-		if root := path.Join(c.Dir, bundle.RuntimeDir); mv.External && (path.Clean(mv.Source) == root || strings.HasPrefix(path.Clean(mv.Source), root+"/")) {
-			return s.fail("volumes[%d]: external source %s is inside %s", i, mv.Source, root)
+		if mv.External && c.InRuntime(mv.Source) {
+			return s.fail("volumes[%d]: external source %s is inside %s", i, mv.Source, path.Join(c.Dir, bundle.RuntimeDir))
 		}
 		c.Mounts = append(c.Mounts, mv)
 	}

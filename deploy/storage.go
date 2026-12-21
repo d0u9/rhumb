@@ -33,8 +33,7 @@ func StorageWarnings(m bundle.Manifest) []string {
 		}
 	}
 	for _, mount := range c.Mounts {
-		source := path.Clean(mount.Source)
-		if mount.External || source == root || strings.HasPrefix(source, root+"/") {
+		if mount.External || c.InRuntime(mount.Source) {
 			continue
 		}
 		kind := "Writable external mount"

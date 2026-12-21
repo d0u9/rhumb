@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -92,6 +93,13 @@ const RuntimeDir = "mnt"
 
 // RuntimePath maps a logical output to a slash-separated instance path.
 func RuntimePath(name string) string { return path.Join(RuntimeDir, name) }
+
+// InRuntime reports whether source lies in the container's runtime
+// directory, <dir>/mnt, or is that directory.
+func (c *Container) InRuntime(source string) bool {
+	root, s := path.Join(c.Dir, RuntimeDir), path.Clean(source)
+	return s == root || strings.HasPrefix(s, root+"/")
+}
 
 // Container is how a containerised instance is started, resolved
 // from its service's docker.yaml and its own `deploy`: everything the

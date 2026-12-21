@@ -145,10 +145,13 @@ esac
 	}
 }
 
-func storageBundle(t *testing.T, root, dir string) string {
+func storageBundle(t *testing.T, root, dir string, edits ...func(string) string) string {
 	t.Helper()
 	src, b := t.TempDir(), filepath.Join(root, "bundle")
 	man := strings.Replace(placedManifest(dir, []string{"mnt/etc/app"}), dir+"/data", dir+"/mnt/data", 1)
+	for _, edit := range edits {
+		man = edit(man)
+	}
 	writeGoldenInput(t, filepath.Join(src, "fa"), []byte("test"), 0600)
 	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(man), 0600)
 	if err := Build(src, b, Options{}); err != nil {
@@ -162,14 +165,9 @@ func storageBundle(t *testing.T, root, dir string) string {
 func TestCtl_LiveCheckSkipsExternalBinds(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "app")
-	src, b := t.TempDir(), filepath.Join(root, "bundle")
-	man := strings.Replace(placedManifest(dir, []string{"mnt/etc/app"}), dir+"/data", dir+"/mnt/data", 1)
-	man = strings.Replace(man, "create: true}\n", "create: true}\n    - {source: /shared/media, target: /media, external: true}\n", 1)
-	writeGoldenInput(t, filepath.Join(src, "fa"), []byte("test"), 0600)
-	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(man), 0600)
-	if err := Build(src, b, Options{}); err != nil {
-		t.Fatal(err)
-	}
+	b := storageBundle(t, root, dir, func(man string) string {
+		return strings.Replace(man, "create: true}\n", "create: true}\n    - {source: /shared/media, target: /media, external: true}\n", 1)
+	})
 	bin := t.TempDir()
 	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
