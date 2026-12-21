@@ -87,9 +87,6 @@ func ReportBundleAssets(out io.Writer, results []deploy.BuildResult) {
 		for _, change := range result.Plan {
 			fmt.Fprintf(out, "  %s: %s\n", result.Destination, change)
 		}
-		for _, warning := range result.Warnings {
-			fmt.Fprintf(out, "WARNING: %s: copying the runtime directory may omit data or dependencies: %s\n", result.Destination, warning)
-		}
 		for _, asset := range result.Assets {
 			fmt.Fprintf(out, "  %s: %s\n", result.Destination, asset.Reference(true))
 		}

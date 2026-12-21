@@ -1157,9 +1157,9 @@ Service definitions use logical paths such as `etc/app.conf`, without a
 - Treat the instance's whole directory as the unit of migration. `mnt/` holds
   the data, and `ctl` and its records beside it keep managing that data after
   the move. Moving it does not start the service or reproduce host
-  integrations. Report storage and
-  dependencies outside it at build time. Require explicit confirmation at
-  install and migration when there is a risk of missing data or dependencies.
+  integrations. Report storage and dependencies outside it in migration
+  plans. Require explicit confirmation at install and migration when there
+  is a risk of missing data or dependencies.
 
 **Resolve host dependencies per instance.** Container images supply their
 own application tools. For a host service, prefer a version selected by the
