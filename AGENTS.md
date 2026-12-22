@@ -302,9 +302,8 @@ The host runtime uses `managerFor` to read the `hostManagers` registry.
 
 ## Changing code
 
-- Read [inventory](docs/inventory.md), [links](docs/links.md),
-  [export](docs/export.md) and [the ctl program design](docs/ctl.md) before
-  changing their contracts. Update docs only
+- Read [inventory](docs/inventory.md), [links](docs/links.md) and
+  [export](docs/export.md) before changing their contracts. Update docs only
   for confirmed decisions; keep examples working.
 - Formats and APIs change in place: no aliases, shims or schema-version
   bumps for an old form.
