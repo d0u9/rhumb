@@ -272,9 +272,28 @@ func migrationMatchTable(matches []migrationTextMatch) string {
 	var b strings.Builder
 	b.WriteString("| File | Kind | Found | Line |\n|---|---|---|---|\n")
 	for _, match := range matches {
-		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", mdCode(fmt.Sprintf("%s:%d", match.Path, match.Line)), match.Kind, mdCode(match.Term), mdCode(match.Text))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", mdCode(fmt.Sprintf("%s:%d", match.Path, match.Line)), match.Kind, mdCode(match.Term), mdCode(excerpt(match.Text, match.Term)))
 	}
 	return b.String()
+}
+
+// excerpt is text, or the part of a long line around term: a generated file
+// can hold hundreds of kilobytes on one line.
+func excerpt(text, term string) string {
+	const before, after = 60, 140
+	if len(text) <= before+after {
+		return text
+	}
+	at := max(strings.Index(text, term), 0)
+	start, end := max(at-before, 0), min(at+after, len(text))
+	out := strings.ToValidUTF8(text[start:end], "")
+	if start > 0 {
+		out = "…" + out
+	}
+	if end < len(text) {
+		out += "…"
+	}
+	return out
 }
 
 func prefixLines(lines []string, prefix string) []string {

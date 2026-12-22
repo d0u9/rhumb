@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/d0u9/rhumb/cli"
 	"github.com/d0u9/rhumb/engine"
@@ -57,6 +58,27 @@ func TestMigrationReportMarksTemplateForReview(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in report:\n%s", want, got)
 		}
+	}
+}
+
+// A generated file can hold more than bufio.Scanner's 64 KiB on one line.
+func TestMigrationReportReadsLongLines(t *testing.T) {
+	root, secrets := testfixture.BuildExportableRoot(t)
+	path := filepath.Join(root, "services", "hysteria2", "templates", "long.json.tmpl")
+	testfixture.WriteFile(t, path, "first\r\n"+strings.Repeat("é", 100_000)+" on srv here "+strings.Repeat("y", 100_000)+"\nlast srv")
+	var out bytes.Buffer
+	err := cli.Call(nil, &out, io.Discard, []string{"migrate", "node"}, cli.Values{"node": {"from=srv,to=srv08"}}, cli.Settings{Root: root, Secrets: secrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{"long.json.tmpl:2` | 配置/模板内容 | `srv` | `…é", "é on srv here y", "y…` |", "long.json.tmpl:3` | 配置/模板内容 | `srv` | `last srv` |"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report has no %q", want)
+		}
+	}
+	if len(got) > 50_000 || !utf8.ValidString(got) {
+		t.Errorf("report is %d bytes, valid UTF-8 %t", len(got), utf8.ValidString(got))
 	}
 }
 

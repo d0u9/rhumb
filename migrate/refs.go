@@ -1,7 +1,6 @@
 package migrate
 
 import (
-	"bufio"
 	"cmp"
 	"fmt"
 	"io/fs"
@@ -115,9 +114,10 @@ func scanMigrationText(root, subtree string, terms map[string]bool, typed []reso
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		scanner := bufio.NewScanner(strings.NewReader(string(data)))
-		for line := 1; scanner.Scan(); line++ {
-			raw := scanner.Text()
+		line := 0
+		for raw := range strings.Lines(string(data)) {
+			line++
+			raw = strings.TrimRight(raw, "\r\n")
 			text := strings.TrimSpace(raw)
 			review := maskReferenceScalars(raw, scalars[line])
 			kind := "配置/模板内容"
@@ -130,7 +130,7 @@ func scanMigrationText(root, subtree string, terms map[string]bool, typed []reso
 				}
 			}
 		}
-		return scanner.Err()
+		return nil
 	})
 	if os.IsNotExist(err) {
 		err = nil
