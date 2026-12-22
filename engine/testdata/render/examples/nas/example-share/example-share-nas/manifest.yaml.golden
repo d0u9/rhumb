@@ -5,26 +5,56 @@ service: example-share
 runtime: docker
 files:
   - path: share.conf
+    place: mnt/share.conf
+    mode: "0644"
   - path: sharepasswd
-  - path: compose.yaml
+    place: mnt/sharepasswd
+    mode: "0600"
   - path: groups.txt
+    place: mnt/groups.txt
+    mode: "0644"
   - path: users.txt
-  - path: install.sh
+    place: mnt/users.txt
+    mode: "0644"
+  - path: setup.sh
     executable: true
-  - path: uninstall.sh
-    executable: true
+    place: setup.sh
+    mode: "0755"
 ports:
   - name: share
     port: 445
     bind:
       - 10.0.0.10
-deploy:
-  container_name: ser.example-share
+    transport: tcp
+container:
+  dir: /srv/docker/example-share
+  name: ser.example-share
+  hostname: ser.example-share
   image: registry.example.com/example/example-share:latest
-  paths:
-    container_config: /config
-    host_config: /srv/docker/example-share/config
   restart: unless-stopped
-  volumes:
+  environment:
+    CONFIG_FILE: /config/share.conf
+    GROUP_FILE: /config/groups.txt
+    PASSDB_FILE: /config/sharepasswd
+    USER_FILE: /config/users.txt
+  mounts:
+    - source: /srv/docker/example-share/mnt/share.conf
+      target: /config/share.conf
+      ro: true
+    - source: /srv/docker/example-share/mnt/sharepasswd
+      target: /config/sharepasswd
+      ro: true
+    - source: /srv/docker/example-share/mnt/groups.txt
+      target: /config/groups.txt
+      ro: true
+    - source: /srv/docker/example-share/mnt/users.txt
+      target: /config/users.txt
+      ro: true
     - source: /mnt/vault
       target: /mnt/vault
+  restart_on:
+    - share.conf
+    - sharepasswd
+    - groups.txt
+    - users.txt
+  setup: setup.sh

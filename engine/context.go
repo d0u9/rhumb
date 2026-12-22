@@ -26,7 +26,6 @@ type contextView struct {
 
 var (
 	programTemplate = contextView{credentials: true, downstreams: true}
-	deployTemplate  = contextView{downstreams: true, deployment: true}
 	composeTemplate = contextView{deployment: true, subnets: true, node: true}
 )
 
@@ -46,7 +45,7 @@ func (m Renderer) instanceContext(id string, spec renderSpec, view contextView, 
 		context.Instance["runtime"] = spec.program.RuntimeOr()
 		context.Instance["deploy"] = overlay
 	}
-	// Deployment templates see names and topology, never credentials or
+	// Deployment expressions see names and topology, never credentials or
 	// the secret-bearing links, dials and upstreams.
 	if !view.credentials {
 		return context, nil
@@ -121,8 +120,8 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 	return data
 }
 
-// deploymentInput is the context a deploy template or the compose file of a
-// containerised program is rendered with.
+// deploymentInput is the context the docker.yaml of a containerised program is
+// rendered with.
 func (m Renderer) deploymentInput(spec renderSpec, view contextView, defaults []byte) (render.Input, error) {
 	id := spec.program.ID
 	// An empty overlay keeps deployment defaults independent of program values.

@@ -27,7 +27,7 @@ const PublishLoopback = "127.0.0.1"
 // number, which is the port's own. There is no second number to choose
 // from — the program's own configuration is rendered from the same field,
 // so a mapping changing it would point at a listener that does not exist.
-// See docs/export.md#a-second-file-what-deploys-it.
+// See docs/export.md#where-a-containers-ports-are-published.
 type Mapping struct {
 	// Addresses is every address this port is published at, in the
 	// inventory's network preference order, with loopback first when it is
@@ -44,7 +44,7 @@ type Mapping struct {
 // Mappings is the host mapping of each of one instance's ports, by port
 // name, or nil for an unknown instance. It is derived
 // from `ports` and from the edges already resolved, and never written: a
-// port written twice is the second truth the deployment file exists to
+// port written twice is the second truth this derivation exists to
 // remove.
 //
 // The cases are the ones docs/export.md pins. An edge between two
@@ -58,7 +58,7 @@ type Mapping struct {
 // a node written at no address at all, publish on PublishEverywhere.
 //
 // It answers for every instance, containerised or not. What runs the
-// process decides whether a deployment file is rendered; where its ports
+// process decides whether a container is started; where its ports
 // are reached is the same question either way.
 func (m *Model) Mappings(instance string) map[string]Mapping {
 	g := m.g

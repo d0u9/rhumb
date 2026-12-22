@@ -896,28 +896,28 @@ func TestValidate_KnownRuntimeIsNotAnIssue(t *testing.T) {
 	}
 }
 
-// TestValidate_DeployWithoutADeployDirectory is rule 24: the values would
-// be read by nothing, since the service renders one file.
-func TestValidate_DeployWithoutADeployDirectory(t *testing.T) {
+// TestValidate_DeployWithoutADockerFile is rule 24: the values would be read
+// by nothing.
+func TestValidate_DeployWithoutADockerFile(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1"}
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
-	if !containsSubstring(got, `holds neither a deploy/ directory nor a docker.yaml`) {
-		t.Fatalf("Validate = %v, want a missing-deploy-directory issue", messages(got))
+	if !containsSubstring(got, `holds no docker.yaml to start it from`) {
+		t.Fatalf("Validate = %v, want a missing docker.yaml issue", messages(got))
 	}
 }
 
 // TestValidate_DeployOnAHostProcess is the other half of rule 24: a host
-// process renders no deployment file, so its deploy holds only dir.
+// process starts no container, so its deploy holds only dir.
 func TestValidate_DeployOnAHostProcess(t *testing.T) {
 	for _, tc := range []struct {
 		deploy map[string]any
 		want   string // "" when the mapping is fine
 	}{
 		{map[string]any{"dir": "/srv/example/app"}, ""},
-		{map[string]any{"image": "example:1"}, `deploy "image": a host process renders no deployment file`},
+		{map[string]any{"image": "example:1"}, `deploy "image": a host process starts no container`},
 		{map[string]any{"dir": "/srv/example/app", "restart": "always"}, `deploy "restart"`},
 		{map[string]any{"dir": "srv/example/app"}, `deploy dir srv/example/app is not an absolute path`},
 	} {
@@ -938,12 +938,12 @@ func TestValidate_DeployOnAHostProcess(t *testing.T) {
 }
 
 // TestValidate_DeployWritingPortsOrSecrets is rule 25: both are the second
-// spelling the deployment file exists to remove, and the error names the
+// spelling the derivation exists to remove, and the error names the
 // key that carries it.
 func TestValidate_DeployWritingPortsOrSecrets(t *testing.T) {
 	for key, want := range map[string]string{
 		"ports":   "a port mapping is derived",
-		"secrets": "carries no credential",
+		"secrets": "a credential belongs in the rendered configuration",
 	} {
 		inv := validInventory()
 		inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker

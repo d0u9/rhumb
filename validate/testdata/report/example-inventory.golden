@@ -1,5 +1,5 @@
-instance "host-a/example-container" writes deploy values, and service "example-service" holds neither a deploy/ directory nor a docker.yaml to start it from
-instance "host-a/example-container": deploy "ports": a port mapping is derived from ports and from the edges into it, and writing one here is the second truth the deployment file removes
+instance "host-a/example-container" writes deploy values, and service "example-service" holds no docker.yaml to start it from
+instance "host-a/example-container": deploy "ports": a port mapping is derived from ports and from the edges into it, and writing one here is a second truth
 instance "host-a/example-host": deploy dir example-relative is not an absolute path
 instance "host-a/example-host": principal "example-missing" is not a user
 instance "host-a/example-host": principal "example-missing" is unused because service "example-service" declares no upstream

@@ -102,41 +102,6 @@ func TestItemRequiresEach(t *testing.T) {
 	}
 }
 
-func TestCheckAndExportRefuseSharedOutputNames(t *testing.T) {
-	for _, tc := range []struct{ name, files, values, deployOutput string }{
-		{"fixed", "", "", "app.conf"},
-		{"empty each", "  - {template: site.tmpl, each: sites, output: 'sites/{key}.conf'}\n", "", "app.conf"},
-		{"expanded each", "  - {template: site.tmpl, each: sites, output: 'sites/{key}.conf'}\n", "    values: {sites: {alpha: {listen: apps}}}\n", "sites/alpha.conf"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := eachRenderer(t, "", "", "fixed").RootPath
-			for path, body := range map[string]string{
-				"services/app/confgen.yaml":        "auth: none\ndefaults: document\nfiles:\n  - {template: main.tmpl, output: app.conf}\n" + tc.files,
-				"services/app/deploy/confgen.yaml": "defaults: document\nfiles: [{template: deploy.tmpl, output: " + tc.deployOutput + "}]\n",
-				"services/app/deploy/deploy.tmpl":  "deploy\n",
-				"nodes/srv.yaml":                   "id: srv\nhost: host-a\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n" + tc.values,
-			} {
-				testfixture.WriteFile(t, filepath.Join(root, path), body)
-			}
-			loaded, err := engine.Load(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			r := engine.Renderer{Data: loaded, RootPath: root}
-			if _, err := r.RenderTarget(eachInstance); err != nil {
-				t.Fatalf("configuration preview: %v", err)
-			}
-			_, exportErr := r.RenderAll([]string{eachInstance})
-			want := eachInstance + ": output \"" + tc.deployOutput + "\" is written twice"
-			for _, got := range []error{engine.RefuseInvalid(loaded), exportErr} {
-				if got == nil || !strings.Contains(got.Error(), want) {
-					t.Errorf("error = %v, want %q", got, want)
-				}
-			}
-		})
-	}
-}
-
 // A file docker.yaml places through an each pattern alone, which no
 // instance renders, is reported: its key is likely misspelt.
 func TestCheckReportsDockerNameNoInstanceRenders(t *testing.T) {

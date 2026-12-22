@@ -103,7 +103,7 @@ data.
 
 | What | The names |
 | --- | --- |
-| Files | `services/`, `services/<service>/exports/`, `services/<service>/deploy/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
+| Files | `services/`, `services/<service>/exports/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
 | Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
@@ -1190,7 +1190,7 @@ overrides it.
 **A containerised instance binds `0.0.0.0`, and it is not written.** Inside a
 container every interface is the container's own, so no other bind is
 reachable, and what may actually arrive is decided by the host mapping, which
-is [derived](export.md#a-second-file-what-deploys-it). Writing another bind on
+is [derived](export.md#where-a-containers-ports-are-published). Writing another bind on
 a container is an error.
 
 **`ports` is the number reached from outside the container**, always, because
@@ -1201,10 +1201,11 @@ and the one the model needs is the outer one. Rule [14](#validation) reads
 these numbers: two instances on one node may not bind the same address, port
 and transport.
 
-A service declaring a [deploy template](export.md#a-second-file-what-deploys-it)
-renders the mapping from the same `ports` field the program's own
-configuration is rendered from, so the two cannot disagree. For a service that
-declares none, the mapping is a convention the inventory cannot check.
+A service holding a `docker.yaml` gets its
+[mapping](export.md#where-a-containers-ports-are-published) from the same
+`ports` field the program's own configuration is rendered from, so the two
+cannot disagree. For a service that holds none, or that writes its own compose
+file, the mapping is a convention the inventory cannot check.
 
 The connectivity graph badges a process
 box for it.
@@ -1268,7 +1269,7 @@ network — a node listing none — shares the host's network, and dials loopbac
 like a host process.
 
 **A container network is a scope inside the node.** Two instances sharing one
-dial each other by instance name, which the deploy template gives the
+dial each other by instance name, which the compose file gives the
 container as its alias on that network, and the edge between them never
 reaches the host: it publishes nothing. A reverse proxy and its backends in
 containers on one network is the case this exists for — the backends publish
@@ -1338,7 +1339,7 @@ write the same `networks`.
 ### What a container needs beyond the model
 
 `runtime` says a process runs in a container. It does not say which image, which
-volumes or which restart policy, and those are what a deployment file is mostly
+volumes or which restart policy, and those are what a compose file is mostly
 made of. They go in `deploy`:
 
 ```yaml
@@ -1392,30 +1393,25 @@ Driver names and option contents are passed to the container runtime as written,
 without template evaluation or a whitelist. Services writing their own Compose
 file do not inherit node logging.
 
-For a service holding a `deploy/` directory instead, `deploy` is opaque,
-exactly as [`values`](#an-instances-own-values) is: rhumb parses it as YAML,
-knows no key in it, and hands it to the service's
-[deploy templates](export.md#a-second-file-what-deploys-it). Either way it is a
-second mapping rather than a corner of `values` because the two have different
-readers — `values` configures the program, `deploy` starts it — and a key that
-reached both would be one more place a rename has to be chased.
+`deploy` is a second mapping rather than a corner of `values` because the two
+have different readers — `values` configures the program, `deploy` starts it —
+and a key that reached both would be one more place a rename has to be chased.
 
 **Ports are not in it.** The mapping a container publishes is derived from
 `ports` and from the edges the model already resolves: a port its own node
 enters publishes on loopback, and one entered from elsewhere publishes on this
 node's address on the network that edge resolved. Both at once is an ordinary
 port, and so is a node on two networks, so a port publishes on as many
-addresses as it is reached over. That derivation is the reason the second file
-is worth generating at all, so writing a port here would give back the second
-truth it removes. See
-[what deploys it](export.md#a-second-file-what-deploys-it).
+addresses as it is reached over. Writing a port here would be a second truth.
+See [where a container's ports are published](export.md#where-a-containers-ports-are-published).
 
 **Secrets are not in it either.** The deployment names the rendered
 configuration beside it; the credential stays in that file, and nothing about
 rotation changes.
 
-A service holding neither renders its configuration alone, and an instance of
-it writing `deploy` is an error rather than a mapping nothing reads.
+A service holding no `docker.yaml` renders its configuration alone, and a
+containerised instance of it writing `deploy` is an error rather than a mapping
+nothing reads.
 
 ### Names on a network
 
@@ -3141,9 +3137,10 @@ addresses:
 {{- end }}
 ```
 
-A deploy template is given this context with `mapping` added and `principals`,
-`self` and `upstream` withheld — it starts a program and holds no credential.
-See [what deploys it](export.md#a-second-file-what-deploys-it).
+An expression in `docker.yaml` is given this context with `mapping` added and
+`principals`, `self` and `upstream` withheld — it starts a program and holds no
+credential. See
+[how a container is started](export.md#how-a-container-is-started-dockeryaml).
 
 An export instance's `instance` carries its `export` and, for one of a
 device's [profiles](#a-device-with-several-profiles), its `profile`, beside
@@ -3277,12 +3274,12 @@ deploy build` reads an export, not the root, and checks only that.
 23. An instance's `runtime`, after it takes its node's, is `host`, `docker`
     or `podman`. The error lists the three.
 24. A `host` instance's `deploy` holds only `dir`, an absolute path: where its
-    bundle installs it. A host process renders no deployment file, so any
+    bundle installs it. A host process starts no container, so any
     other key starts nothing. Any other instance writing `deploy` names a
-    service holding a `docker.yaml` or a `deploy/` directory.
+    service holding a `docker.yaml`.
 25. No `deploy` mapping writes a port mapping or a secret. Both are derived or
-    live in the rendered configuration, and a second spelling of either is the
-    thing the second file exists to remove. The error names the key.
+    live in the rendered configuration, and a second spelling of either is a
+    second truth. The error names the key.
 26. An instance's `principal`, when written, names a user whose `default`
     credential opens every route the instance enters, and the instance's
     service declares an `upstream` value that consumes the credential. The
@@ -3409,7 +3406,7 @@ Rules 37 to 41 are explained in [links.md](links.md#validation).
   host or Compose bundles and their control scripts. The operator runs
   those scripts on the destination. Remote transfer and service restarts
   are outside export and bundle build. See
-  [what deploys an instance](export.md#a-second-file-what-deploys-it).
+  [how a container is started](export.md#how-a-container-is-started-dockeryaml).
 - **Grouping programs and containers.** A [process](#processes) can group
   instances that render as one program. Containers can share an explicit
   [container network](#container-networks) and dial by instance name.

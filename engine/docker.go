@@ -110,7 +110,7 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 	if err != nil {
 		return composeSettings{}, err
 	}
-	spec := m.deploymentSpec(inst, node, confgen.DefaultsDocument)
+	spec := m.deploymentSpec(inst, node)
 	input, err := m.deploymentInput(spec, composeTemplate, defaults)
 	if err != nil {
 		return composeSettings{}, err

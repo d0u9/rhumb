@@ -64,13 +64,13 @@ type renderSource interface {
 
 var renderSources = []renderSource{serviceSource{}, exportSource{}}
 
-// deploymentSpec is the render spec of a containerised program's deploy
-// files: its own program and node, which deployment always has, and the
+// deploymentSpec is the render spec of a containerised program's
+// docker.yaml: its own program and node, which deployment always has, and the
 // service's fan-out.
-func (m Renderer) deploymentSpec(inst inventory.Program, node inventory.Node, defaultsKind string) renderSpec {
+func (m Renderer) deploymentSpec(inst inventory.Program, node inventory.Node) renderSpec {
 	return renderSpec{
 		program: &inst, node: node, serviceName: inst.Service,
-		defaults: defaultsKind, fansOut: m.Data.Manifests[inst.Service].FansOut(),
+		defaults: confgen.DefaultsDocument, fansOut: m.Data.Manifests[inst.Service].FansOut(),
 	}
 }
 

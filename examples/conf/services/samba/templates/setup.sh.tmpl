@@ -1,0 +1,31 @@
+{{- $accounts := (instance).values.accounts -}}
+#!/bin/sh
+# Create the home directories Samba does not. ctl runs this on the machine
+# once the container is up, with CONTAINER set to its name.
+#
+# [homes] resolves its path when someone connects, and a person without a
+# directory is refused as soon as they open it. The path comes from the
+# smb.conf the container runs, through testparm, rather than being written
+# here a second time. An existing directory is left exactly as it is.
+set -eu
+
+# The entrypoint creates the POSIX accounts before smbd starts; wait for the
+# last one so install -o below has an owner to name.
+tries=0
+people="{{ range $person, $uid := $accounts.uids }}{{ $person }} {{ end }}"
+until docker exec "$CONTAINER" sh -c "for p in $people; do id \"\$p\" >/dev/null 2>&1 || exit 1; done"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || { echo "accounts never appeared in $CONTAINER" >&2; exit 1; }
+    sleep 1
+done
+
+home=$(docker exec "$CONTAINER" testparm -s --section-name=homes --parameter-name=path /config/smb.conf 2>/dev/null)
+case "$home" in
+    */%S) ;;
+    *) echo "[homes] path is ${home:-empty}, not one ending in %S; not creating home directories" >&2; exit 1 ;;
+esac
+for person in $people; do
+    dir=$(printf '%s' "$home" | sed "s|%S|$person|g")
+    docker exec "$CONTAINER" sh -c \
+        "[ -d '$dir' ] || install -d -o '$person' -g '{{ $accounts.owner.name }}' -m 0700 '$dir'"
+done

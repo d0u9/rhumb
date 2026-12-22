@@ -67,7 +67,7 @@ const ExportNone = "none"
 // Runtime values an instance's `runtime` may take: what delivers the
 // process. RuntimeHost is the default and is not written. A containerised
 // instance binds ContainerBind, joins a container network of its node, and is
-// what a deployment file is rendered for. See
+// what a docker.yaml describes. See
 // docs/inventory.md#what-runs-the-process.
 const (
 	RuntimeHost   = "host"
@@ -181,7 +181,7 @@ type Program struct {
 	Values map[string]any `yaml:"values"`
 	// Deploy is what starting this instance needs beyond the model: an
 	// image, volumes, a restart policy. rhumb reads no key of it, exactly as
-	// it reads no key of Values; the service's deploy template does. It is
+	// it reads no key of Values; the service's docker.yaml does. It is
 	// a second mapping rather than a corner of Values because the two have
 	// different readers — Values configures the program, Deploy starts it.
 	// Ports are not in it, and neither are secrets: the mapping is derived,
@@ -296,7 +296,7 @@ func (i Program) ContainerNames() []string {
 // Containerised reports whether this instance's process runs in a
 // container, which is every runtime but RuntimeHost. It is what decides
 // whether `bind` is a host's interfaces or a container's, and so what the
-// graph badges and what a deployment file is rendered for.
+// graph badges and what a docker.yaml describes.
 func (i Program) Containerised() bool { return i.RuntimeOr() != RuntimeHost }
 
 // IsUser reports whether a name is a user key, which is how a node group

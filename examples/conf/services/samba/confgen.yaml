@@ -42,5 +42,17 @@ files:
   # holds only what the protocol proves knowledge of.
   - template: templates/smbpasswd.tmpl
     output: smbpasswd
+  # The POSIX accounts are here rather than derived from grants on purpose:
+  # which accounts a machine has, and which numbers they carry, is that
+  # machine's fact. What is derived is who may log in, which is the account
+  # table's business.
+  - template: templates/groups.txt.tmpl
+    output: groups.txt
+  - template: templates/users.txt.tmpl
+    output: users.txt
+  # .sh is the declaration: an output named this way is written with the
+  # execute bit, and nothing says so a second time.
+  - template: templates/setup.sh.tmpl
+    output: setup.sh
 
 defaults: document

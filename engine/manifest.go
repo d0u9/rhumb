@@ -4,17 +4,15 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"path/filepath"
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/inventory"
-	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
 )
 
 // manifestFor renders instance's manifest from the same values its
-// configuration and deployment files were rendered from, given the files
+// configuration files were rendered from, given the files
 // already rendered for it. It returns nil for a file written for a person,
 // which is not deployed.
 func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([]byte, error) {
@@ -55,12 +53,6 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 				group = name
 			}
 			man.Accounts[name] = bundle.Account{UID: a.UID, GID: gid, Group: group}
-		}
-	}
-
-	if dir, ok := m.Data.DeployDirs[t.Service]; ok && inst.Containerised() {
-		if err := m.applyDeployDefaults(instance, dir, inst.Deploy, &man); err != nil {
-			return nil, err
 		}
 	}
 
@@ -125,28 +117,6 @@ func (m Renderer) manifestPorts(instance string, ports inventory.Ports) []bundle
 		out = append(out, p)
 	}
 	return out
-}
-
-func (m Renderer) applyDeployDefaults(instance, dir string, overlay map[string]any, man *bundle.Manifest) error {
-	defaults, err := readDefaults(filepath.Join(m.RootPath, dir), false)
-	if err != nil {
-		return err
-	}
-	if overlay == nil {
-		overlay = map[string]any{}
-	}
-	values, err := render.DeployValues(defaults, overlay)
-	if err != nil {
-		return fmt.Errorf("%s: %w", instance, err)
-	}
-	if root, ok := values["root"].(string); ok {
-		man.Root = root
-		delete(values, "root")
-	}
-	if len(values) > 0 {
-		man.Deploy = values
-	}
-	return nil
 }
 
 func encodeManifest(instance string, man bundle.Manifest) ([]byte, error) {

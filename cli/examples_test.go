@@ -221,87 +221,47 @@ func TestExamples_ContainerisedInstanceComposesFromItsManifest(t *testing.T) {
 	}
 }
 
-// TestExamples_AHostProcessRendersOneFile is the other side of it: every
-// other example instance runs on the host, and nothing renders a second file
-// for it. The containerised ones are named, so adding a container to the
-// examples without meaning to still fails here.
-func TestExamples_AHostProcessRendersOneFile(t *testing.T) {
-	containerised := []string{"samba-nas"}
-	files := renderExamples(t)
-	for path := range files {
-		if !strings.HasSuffix(path, "compose.yaml") {
-			continue
-		}
-		deployed := false
-		for _, instance := range containerised {
-			if strings.Contains(path, instance) {
-				deployed = true
-			}
-		}
-		if !deployed {
-			t.Errorf("%s rendered a deployment file for a host process", path)
-		}
-	}
-}
-
-// TestExamples_DeploymentWritesTheScriptThatPutsItInPlace is the rest of a
-// deployment: the compose file says what to start, and the script beside it
-// puts the rendered configuration where the runtime expects it and starts
-// it. Both come from one render, so the script reaches the same deploy
-// values as the compose file, and it is written executable because its
-// output name ends in .sh — nothing declares a mode. It is a deploy/
-// service's: one holding a docker.yaml renders neither file, see
-// TestExamples_ContainerisedInstanceComposesFromItsManifest.
-func TestExamples_DeploymentWritesTheScriptThatPutsItInPlace(t *testing.T) {
+// TestExamples_ScriptIsWrittenExecutable: the execute bit follows an output
+// name ending in .sh, and nothing declares a mode. A rendered configuration
+// carries credentials and keeps 0600.
+func TestExamples_ScriptIsWrittenExecutable(t *testing.T) {
 	root, secretsDir := examplesRoot(t)
 	dest := t.TempDir()
-
 	var out bytes.Buffer
 	if err := Call(strings.NewReader(""), &out, io.Discard, []string{"export", "*"}, Values{"to": {dest}, "yes": {"true"}}, Settings{Root: root, Secrets: secretsDir}); err != nil {
 		t.Fatalf("export: %v\n%s", err, out.String())
 	}
-
-	var script, compose string
+	modes := map[string]os.FileMode{}
 	for _, path := range filesUnder(t, dest) {
-		switch {
-		case strings.HasSuffix(path, "samba-nas/install.sh"):
-			script = path
-		case strings.HasSuffix(path, "samba-nas/compose.yaml"):
-			compose = path
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(path, "samba-nas/") {
+			modes[filepath.Base(path)] = info.Mode().Perm()
 		}
 	}
-	if script == "" {
-		t.Fatal("the containerised instance rendered no install script")
+	if modes["setup.sh"] != 0o700 || modes["smbpasswd"] != 0o600 {
+		t.Errorf("modes = %v, want setup.sh 0700 and smbpasswd 0600", modes)
 	}
+}
 
-	info, err := os.Stat(script)
-	if err != nil {
-		t.Fatal(err)
+// TestExamples_SambaRunsFromItsManifest: every file the container reads is
+// mounted, and the port is published at the address clients dial.
+func TestExamples_SambaRunsFromItsManifest(t *testing.T) {
+	files := renderExamples(t)
+	manifest := exampleFile(t, files, "samba-nas/manifest.yaml")
+	if !strings.Contains(manifest, "setup: setup.sh\n") {
+		t.Errorf("the manifest runs no setup script:\n%s", manifest)
 	}
-	if info.Mode().Perm()&0o100 == 0 {
-		t.Errorf("install.sh is mode %v, want the owner's execute bit", info.Mode().Perm())
-	}
-	// A rendered configuration carries credentials and keeps 0600: the
-	// execute bit follows the name, not every file of the export.
-	other, err := os.Stat(compose)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if other.Mode().Perm() != 0o600 {
-		t.Errorf("compose.yaml is mode %v, want 0600", other.Mode().Perm())
-	}
-
-	data, err := os.ReadFile(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(data)
+	got := composeFromManifest(t, manifest)
 	for _, want := range []string{
-		"#!/bin/sh",
-		"docker compose -f", // what starts it
+		"container_name: ser.samba", ":445:445/tcp", "PASSDB_FILE: /config/smbpasswd",
+		"target: /config/smb.conf", "target: /config/smbpasswd", "target: /config/groups.txt", "target: /config/users.txt",
+		"source: /mnt/vault",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("install.sh has no %q:\n%s", want, got)
+			t.Errorf("composed file has no %q:\n%s", want, got)
 		}
 	}
 }
@@ -365,7 +325,7 @@ func TestExamples_TheAccountTableHoldsNoPlaintext(t *testing.T) {
 	}
 
 	files := renderExamples(t)
-	for _, name := range []string{"samba-nas/smb.conf", "samba-nas/smbpasswd", "samba-nas/users.txt", "samba-nas/compose.yaml"} {
+	for _, name := range []string{"samba-nas/smb.conf", "samba-nas/smbpasswd", "samba-nas/users.txt", "samba-nas/manifest.yaml"} {
 		if strings.Contains(exampleFile(t, files, name), string(secret)) {
 			t.Errorf("%s carries the plaintext credential", name)
 		}

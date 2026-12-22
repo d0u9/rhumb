@@ -9,7 +9,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
@@ -58,7 +57,7 @@ func (m Renderer) providedValues(p inventory.Program, node inventory.Node, decla
 	if err != nil {
 		return nil, err
 	}
-	input, err := m.deploymentInput(m.deploymentSpec(p, node, confgen.DefaultsDocument), composeTemplate, defaults)
+	input, err := m.deploymentInput(m.deploymentSpec(p, node), composeTemplate, defaults)
 	if err != nil {
 		return nil, err
 	}

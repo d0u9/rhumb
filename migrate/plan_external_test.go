@@ -43,9 +43,9 @@ func TestMigrateNodePreviewShowsChangedEdgeWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestMigrationReportMarksTemplateAndDeployForReview(t *testing.T) {
+func TestMigrationReportMarksTemplateForReview(t *testing.T) {
 	root, secrets := testfixture.BuildExportableRoot(t)
-	path := filepath.Join(root, "services", "hysteria2", "deploy", "templates", "install.sh.tmpl")
+	path := filepath.Join(root, "services", "hysteria2", "templates", "setup.sh.tmpl")
 	testfixture.WriteFile(t, path, "# previous node srv\necho srv\n")
 	var out bytes.Buffer
 	err := cli.Call(nil, &out, io.Discard, []string{"migrate", "node"}, cli.Values{"node": {"from=srv,to=srv08"}}, cli.Settings{Root: root, Secrets: secrets})
@@ -53,7 +53,7 @@ func TestMigrationReportMarksTemplateAndDeployForReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"Old names in service files", "| `services/hysteria2/deploy/templates/install.sh.tmpl:1` | 注释 | `srv` | `# previous node srv` |", "| `services/hysteria2/deploy/templates/install.sh.tmpl:2` | 配置/模板内容 | `srv` | `echo srv` |"} {
+	for _, want := range []string{"Old names in service files", "| `services/hysteria2/templates/setup.sh.tmpl:1` | 注释 | `srv` | `# previous node srv` |", "| `services/hysteria2/templates/setup.sh.tmpl:2` | 配置/模板内容 | `srv` | `echo srv` |"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in report:\n%s", want, got)
 		}

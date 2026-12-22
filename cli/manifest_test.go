@@ -17,9 +17,9 @@ import (
 )
 
 // TestManifest_AgreesWithCompose is the proof that a manifest is enough:
-// for every containerised instance, the ports, networks, addresses,
-// container name and deploy volumes in the compose.yaml rendered beside it
-// are all in its manifest, and the reverse. A mismatch means the manifest
+// for every containerised instance, the ports, networks and addresses in the
+// compose.yaml generated from it, or rendered beside it by a service that
+// writes its own, are all in its manifest, and the reverse. A mismatch means the manifest
 // is missing a derived value a deployment needs.
 func TestManifest_AgreesWithCompose(t *testing.T) {
 	checkManifests(t, renderExamples(t), 2)
@@ -92,10 +92,8 @@ func checkManifests(t *testing.T, files map[string]string, wantAtLeast int) {
 
 type composeFile struct {
 	Services map[string]struct {
-		ContainerName string      `yaml:"container_name"`
-		Ports         []string    `yaml:"ports"`
-		Volumes       []yaml.Node `yaml:"volumes"`
-		Networks      yaml.Node   `yaml:"networks"`
+		Ports    []string  `yaml:"ports"`
+		Networks yaml.Node `yaml:"networks"`
 	} `yaml:"services"`
 }
 
@@ -105,17 +103,11 @@ func compareCompose(man bundle.Manifest, body string) []string {
 		return []string{err.Error()}
 	}
 	var problems []string
-	var gotPorts, volumes, names []string
-	named := false
+	var gotPorts []string
 	gotNets := map[string]string{}
-	for name, s := range c.Services {
-		names = append(names, name, s.ContainerName)
-		named = named || s.ContainerName != ""
+	for _, s := range c.Services {
 		for _, p := range s.Ports {
 			gotPorts = append(gotPorts, strings.TrimSuffix(strings.TrimSuffix(p, "/tcp"), "/udp"))
-		}
-		for _, v := range s.Volumes {
-			volumes = append(volumes, volumeString(v))
 		}
 		var nets map[string]struct {
 			IPv4 string `yaml:"ipv4_address"`
@@ -161,20 +153,6 @@ func compareCompose(man bundle.Manifest, body string) []string {
 		problems = append(problems, fmt.Sprintf("compose joins %d networks, manifest names %d", len(gotNets), len(man.Networks)+len(man.Memberships)))
 	}
 
-	// A service of one-shot containers (compose run --rm) names none, and
-	// its deploy values' container_name then has nothing to agree with.
-	if name, ok := man.Deploy["container_name"].(string); ok && named && !slices.Contains(names, name) {
-		problems = append(problems, "no container named "+name)
-	}
-	if vs, ok := man.Deploy["volumes"].([]any); ok {
-		for _, v := range vs {
-			var n yaml.Node
-			_ = n.Encode(v)
-			if !slices.Contains(volumes, volumeString(n)) {
-				problems = append(problems, fmt.Sprintf("deploy volume %v is not mounted", v))
-			}
-		}
-	}
 	return problems
 }
 
@@ -195,17 +173,6 @@ func composeFromManifest(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return string(out)
-}
-
-// volumeString is a compose volume as its short form, source:target, so a
-// long-form entry compares against the manifest the same way.
-func volumeString(n yaml.Node) string {
-	if n.Kind == yaml.ScalarNode {
-		return n.Value
-	}
-	var long struct{ Source, Target string }
-	_ = n.Decode(&long)
-	return long.Source + ":" + long.Target
 }
 
 // TestManifest_ExampleContent pins what one containerised and one host

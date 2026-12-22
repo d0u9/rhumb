@@ -75,7 +75,7 @@ func TestRenderTargetSharesPartials(t *testing.T) {
 }
 
 // Load checks every template a service has — its own with its partials,
-// its deployment's and its exports' — and a service with a problem refuses
+// its exports' — and a service with a problem refuses
 // to render, naming that problem rather than failing for another reason.
 func TestLoadChecksEveryTemplate(t *testing.T) {
 	for _, tc := range []struct {
@@ -87,10 +87,6 @@ func TestLoadChecksEveryTemplate(t *testing.T) {
 			`services/app/partials/line.tmpl: define "spare" is reached from no template`},
 		{"missing template", map[string]string{"services/app/b.tmpl": ""},
 			"services/app/b.tmpl: open: no such file or directory"},
-		{"deployment template", map[string]string{
-			"services/app/deploy/confgen.yaml": "defaults: document\nfiles:\n  - {template: run.tmpl, output: run.sh}\n",
-			"services/app/deploy/run.tmpl":     `{{ template "line" . }}`,
-		}, `services/app/deploy/run.tmpl:1:12: calls "line", which no define names`},
 		{"export template", map[string]string{
 			"services/app/exports/share/confgen.yaml": "defaults: document\ntemplate: share.tmpl\noutput: share.txt\n",
 			"services/app/exports/share/share.tmpl":   "{{ end",

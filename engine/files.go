@@ -9,7 +9,6 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/diag"
-	"github.com/d0u9/rhumb/resolve"
 	"github.com/d0u9/rhumb/target"
 )
 
@@ -29,36 +28,13 @@ type renderPlan struct {
 	outputs []fileRender
 }
 
-// targetPlan is a target's configuration and, for a containerised
-// instance, its deployment: their outputs share the instance's directory,
-// so they are checked together.
-type targetPlan struct {
-	config, deploy renderPlan
-}
-
-// planTarget plans everything a target writes: its configuration, and its
-// deployment when it is a containerised instance of a service with deploy/.
-func (m Renderer) planTarget(instance string, t targetRef) (targetPlan, error) {
-	config, err := m.planConfig(instance, t)
+// planTarget plans everything a target writes.
+func (m Renderer) planTarget(instance string, t targetRef) (renderPlan, error) {
+	plan, err := m.planConfig(instance, t)
 	if err != nil {
-		return targetPlan{}, err
+		return renderPlan{}, err
 	}
-	plan := targetPlan{config: config}
-	if decl, ok := m.Data.Deploys[t.Service]; ok && t.Export == "" {
-		if p := m.programByID(instance); p != nil && p.Containerised() {
-			node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
-			spec := m.deploymentSpec(*p, node, decl.Defaults)
-			spec.dir, spec.files = m.Data.DeployDirs[t.Service], decl.Files
-			plan.deploy, err = planRender(instance, spec, nil)
-			if err != nil {
-				return targetPlan{}, err
-			}
-		}
-	}
-	if err := checkPlanOutputs(instance, plan.config, plan.deploy); err != nil {
-		return targetPlan{}, err
-	}
-	return plan, nil
+	return plan, checkPlanOutputs(instance, plan)
 }
 
 // planConfig plans a target's configuration. Only the instance's own
@@ -94,15 +70,13 @@ func planRender(instance string, spec renderSpec, values map[string]any) (render
 	return renderPlan{spec: spec, outputs: files}, nil
 }
 
-// checkPlanOutputs refuses outputs of plans that land on one another, by
+// checkPlanOutputs refuses outputs of plan that land on one another, by
 // the rule a manifest's own outputs follow at load.
-func checkPlanOutputs(instance string, plans ...renderPlan) error {
+func checkPlanOutputs(instance string, plan renderPlan) error {
 	err := confgen.CheckOutputs(func(yield func(string) bool) {
-		for _, plan := range plans {
-			for _, file := range plan.outputs {
-				if !yield(file.Output) {
-					return
-				}
+		for _, file := range plan.outputs {
+			if !yield(file.Output) {
+				return
 			}
 		}
 	})
@@ -154,7 +128,7 @@ func (m Renderer) outputProblems() []diag.Problem {
 			problems = append(problems, diag.OutputProblem(m.declaredIn(t.Instance), err.Error()))
 			continue
 		}
-		for _, file := range plan.config.outputs {
+		for _, file := range plan.outputs {
 			rendered[t.Service] = append(rendered[t.Service], file.Output)
 		}
 	}
@@ -165,11 +139,9 @@ func (m Renderer) outputProblems() []diag.Problem {
 }
 
 // plansOutputs reports whether service has outputs only an instance can
-// settle: an each entry, or a deployment whose files share the instance's
-// directory with its configuration.
+// settle: an each entry.
 func (m Renderer) plansOutputs(service string) bool {
-	_, deploys := m.Data.Deploys[service]
-	return deploys || slices.ContainsFunc(m.Data.Manifests[service].Renders(), func(f confgen.File) bool { return f.Each != "" })
+	return slices.ContainsFunc(m.Data.Manifests[service].Renders(), func(f confgen.File) bool { return f.Each != "" })
 }
 
 // declaredIn is the file instance is written in, or empty for one no file

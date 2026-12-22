@@ -18,10 +18,6 @@ type Loaded struct {
 	Exports     map[string]confgen.Export
 	ExportDirs  map[string]string
 	ServiceDirs map[string]string
-	// Deploys and deployDirs hold the deployment half of the services that
-	// declare one, keyed by service name. Most services declare none.
-	Deploys    map[string]confgen.Deploy
-	DeployDirs map[string]string
 	// Dockers holds the docker.yaml of the services that declare one: how
 	// the deployment tool starts their containers.
 	Dockers        map[string]confgen.Docker
@@ -97,13 +93,11 @@ func Load(rootPath string) (Loaded, error) {
 }
 
 // addServices fills l's per-service maps from the services confgen read.
-// A service whose manifest will not load contributes only its deployment
-// halves; its problem is already among confgen's.
+// A service whose manifest will not load contributes only its
+// docker.yaml; its problem is already among confgen's.
 func (l *Loaded) addServices(services []confgen.Service) {
 	l.Manifests = map[string]confgen.Manifest{}
 	l.ServiceDirs = map[string]string{}
-	l.Deploys = map[string]confgen.Deploy{}
-	l.DeployDirs = map[string]string{}
 	l.Dockers = map[string]confgen.Docker{}
 	for _, svc := range services {
 		if svc.Docker != nil {
@@ -112,10 +106,6 @@ func (l *Loaded) addServices(services []confgen.Service) {
 		if !svc.Invalid {
 			l.Manifests[svc.Name] = svc.Manifest
 			l.ServiceDirs[svc.Name] = svc.Dir
-		}
-		if svc.Deploy != nil {
-			l.Deploys[svc.Name] = *svc.Deploy
-			l.DeployDirs[svc.Name] = svc.DeployDir
 		}
 	}
 }

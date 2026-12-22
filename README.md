@@ -55,9 +55,7 @@ directories, for a program that embeds the commands in its own.
 
 ## Status
 
-Rendering and export are in use. Deployment from the manifest is being
-built; until then, a service can render its own deployment files beside its
-configuration.
+Rendering, export and deployment bundles built from the manifest are in use.
 
 ## License
 

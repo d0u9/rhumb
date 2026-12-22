@@ -8,7 +8,6 @@ download: install
 profile: example-profile
 routes:
   - example-route
-root: /srv/example
 dir: /opt/example
 files:
   - path: run.sh
@@ -40,8 +39,6 @@ accounts:
     uid: 1001
     gid: 1002
     group: example
-deploy:
-  image: example:1
 container:
   assets:
     - github: example-org/project

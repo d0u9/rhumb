@@ -43,11 +43,11 @@ func ruleDeployShape(c *checkContext) {
 			continue
 		}
 		if !inst.Containerised() {
-			// A host process renders no deployment file, but a bundle
+			// A host process starts no container, but a bundle
 			// installs it, and `dir` is where: the one key it may write.
 			for _, key := range deployKeys(inst.Deploy) {
 				if key != "dir" {
-					c.add("instance %q: deploy %q: a %s process renders no deployment file, and its deploy takes only dir, where its bundle installs it",
+					c.add("instance %q: deploy %q: a %s process starts no container, and its deploy takes only dir, where its bundle installs it",
 						id, key, inventory.RuntimeHost)
 				}
 			}
@@ -59,16 +59,16 @@ func ruleDeployShape(c *checkContext) {
 			continue
 		}
 		if !c.manifests[inst.Service].Deploys {
-			c.add("instance %q writes deploy values, and service %q holds neither a %s/ directory nor a %s to start it from",
-				id, inst.Service, confgen.DeployDir, confgen.DockerFilename)
+			c.add("instance %q writes deploy values, and service %q holds no %s to start it from",
+				id, inst.Service, confgen.DockerFilename)
 		}
 		for _, key := range deployKeys(inst.Deploy) {
 			switch key {
 			case "port", "ports":
-				c.add("instance %q: deploy %q: a port mapping is derived from ports and from the edges into it, and writing one here is the second truth the deployment file removes",
+				c.add("instance %q: deploy %q: a port mapping is derived from ports and from the edges into it, and writing one here is a second truth",
 					id, key)
 			case "secret", "secrets":
-				c.add("instance %q: deploy %q: a deployment file carries no credential — it names the rendered configuration beside it",
+				c.add("instance %q: deploy %q: a credential belongs in the rendered configuration, never in deploy",
 					id, key)
 			}
 		}

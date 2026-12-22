@@ -45,9 +45,9 @@ share_defaults:
   recycle:versions: "yes"
 
 # `accounts` is deliberately absent. The POSIX accounts Samba maps onto, and
-# the group it writes as, are the machine's own facts, and the deployment that
-# creates them reads the instance rather than this file: a default here would
-# be a second truth that the rendered smb.conf followed and the rendered
+# the group it writes as, are the machine's own facts, and users.txt and
+# groups.txt read the instance rather than this file: a default here would be
+# a second truth that the rendered smb.conf followed and the rendered
 # users.txt did not. Every instance states it.
 
 # Samba's own [homes]: one section resolved per user when they connect. `%S`

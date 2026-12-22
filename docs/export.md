@@ -4,12 +4,6 @@
 [inventory](inventory.md) and secrets, and writes a chosen set of them to a
 folder or a zip archive.
 
-For deployments that declare `install.sh` and `uninstall.sh`, both are exported
-beside `compose.yaml` for the instance. `install.sh` starts or updates the
-service. `uninstall.sh` stops its runtime and removes disposable generated files
-while keeping persistent volumes, mounted data and backups. Run either
-script on the host that owns the instance; export itself does not run them.
-
 The templates and the values are in version control, the secrets they draw on are
 not, and the rendered result is plaintext that leaves the machine only when
 someone asks for it.
@@ -84,8 +78,8 @@ assumes them.
 service is one program, so a manifest describes one inbound contract and the
 files that program reads — one template and one output name for most of them,
 a [`files` list](#a-service-that-reads-more-than-one-file) for a program that
-reads several. A service that runs in a container holds a second template
-beside it, in [`deploy/`](#a-second-file-what-deploys-it):
+reads several. A service that runs in a container holds a
+[`docker.yaml`](#how-a-container-is-started-dockeryaml) beside it:
 
 ```yaml
 # services/ssserver/confgen.yaml
@@ -241,11 +235,6 @@ declared in, since that is where its values are; `check` lists them. A file
 that `docker.yaml` places, or restarts on, through an `each` pattern alone is
 reported when no instance renders it, since its key is then likely misspelt.
 
-A deployment's outputs share the instance's directory with its
-configuration, so the two are checked together, with or without `each`: a
-`deploy/` file and a configuration file of the same name are refused by
-`check` and by the export.
-
 When a key is removed, the new bundle omits its file. If the files are in a
 directory mount such as `sites`, install prunes the obsolete file. A
 `restart_on` entry of `sites/` covers changes and removals below that
@@ -310,8 +299,7 @@ pattern says so, not because nothing happened to list it.
 
 A tree is expanded when the root is loaded, so validation, the preview and the
 export see the same files. Only a service's own `files` takes `tree`: an
-export is one file by construction, and a `deploy/` directory writes the
-files a deployment tool reads.
+export is one file by construction.
 
 ### Shared defines
 
@@ -331,13 +319,13 @@ services/app/
     └── passwd.tmpl           {{ template "account-lines" . }}
 ```
 
-The directory is the declaration, as `exports/` and `deploy/` are: no key in
+The directory is the declaration, as `exports/` is: no key in
 the manifest lists it, so nothing can name a partial that is not there or miss
 one that is. Every partial is added to each of the service's own templates —
 `template`, every `files` entry and every template of a `tree` — before it
 runs, so a define in it reads the same functions and the same render context
-as the template calling it. An export's and a `deploy/` template are not the
-service's own and are given none, and nothing is shared between services. A
+as the template calling it. An export's template is not one of the
+service's own and is given none, and nothing is shared between services. A
 partial is never written: it is no output, and a `tree` may not be
 `partials/` or below it.
 
@@ -346,8 +334,7 @@ place, or with `include "name" ARG`, which returns it as a string, so a define
 can build data: it writes the value with `toYAML`, and the caller reads it back
 with `fromYAML`, an integer still an integer.
 
-Every template of a service — its own, its `deploy/` directory's and its
-exports' — is read once, when the root is loaded, and checked then, so `check`
+Every template of a service — its own and its exports' — is read once, when the root is loaded, and checked then, so `check`
 reports these without rendering anything, and a render uses the templates as
 they were loaded. A service's own templates are checked with its partials,
 the others with none: a template or partial that will not parse; a partial
@@ -661,9 +648,6 @@ records and parent directories must stay under trusted administrative control.
 Stop concurrent writers during installation. Path checks cannot protect a
 script that an attacker can replace or a directory swapped during a write.
 
-A service holds a `docker.yaml` or a [`deploy/`](#a-second-file-what-deploys-it),
-never both.
-
 **A service that writes its own compose file.** Some programs do not fit the
 shape above — several one-shot containers, each with its own mounts and
 network, started by a timer. Such a service renders its compose file like any
@@ -687,127 +671,17 @@ service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
 `env_file`, and any default but `dir` are refused beside `compose`: they
 would be ignored. Node `logging` is not inherited, and `deploy.logging` is refused.
 
-### A second file: what deploys it
+### Where a container's ports are published
 
-A service's configuration says how the program behaves. Something else says how
-the program is started, and under a container runtime that second file repeats
-the ports — the same numbers, in another spelling, maintained by hand. Two
-truths, and the model's own [one-to-one rule](inventory.md#what-runs-the-process)
-is only a convention until one of them is generated.
-
-So a service directory may hold a `deploy/`, laid out the way an export is. It
-is the older of the two ways and the one for a container that does not fit
-[`docker.yaml`](#how-a-container-is-started-dockeryaml); the example below
-predates it:
-
-```text
-services/microbin/
-├── confgen.yaml
-├── defaults.yaml
-├── templates/server.env.tmpl
-└── deploy/
-    ├── confgen.yaml          defaults, and one entry per file written
-    ├── defaults.yaml         what every instance of this service deploys with
-    └── templates/
-        ├── compose.yaml.tmpl
-        └── install.sh.tmpl
-```
-
-```yaml
-# services/microbin/deploy/confgen.yaml
-defaults: document
-files:
-  - template: templates/compose.yaml.tmpl
-    output: compose.yaml
-  - template: templates/install.sh.tmpl
-    output: install.sh
-```
-
-A deployment writes **more than the file its runtime reads**, and the second
-file is why `files` is a list rather than one template and one output. The
-compose file says what to start; it does not put the rendered configuration
-where the runtime expects it, and until something does, the export is two
-files and a paragraph someone follows by hand on every machine — which
-directory, which order, what starts it afterwards. That paragraph is a
-template like any other, rendered from the same view, so it says the instance's
-own port, path and image rather than a placeholder a reader fills in.
-
-Each entry is a template and an output name. `defaults` is the deployment's
-rather than the entry's: one `deploy/defaults.yaml` is merged once and handed
-to every file, so a script and the compose file beside it cannot disagree about
-what the instance deploys with. Two entries writing one output name is an
-error — the second would overwrite the first in a folder and duplicate an entry
-in a zip, and which survived would depend on the writer. A `deploy/` writing no
-file at all is an error where the manifest is, rather than once per instance at
-render time.
-
-**An output ending in `.sh` is written with the execute bit**, in a folder and
-in a zip alike. Nothing declares it: the name is the declaration, and a `mode`
-key saying it a second time is the kind of second truth this directory exists
-to remove. Every other rendered file keeps `0600`, because it may carry a
-credential and this one does not.
-
-**Where the script puts things is an ordinary deploy value.** The destination
-path is a property of the machine, not something rhumb derives, so it lays over
-`deploy/defaults.yaml` exactly as `image` and `restart` do, and an instance on a
-host that keeps its services elsewhere overrides it. rhumb deriving an install
-path would be rhumb holding an opinion about the filesystem of a machine it
-never opens a connection to.
-
-The directory is what declares it, the way `exports/<name>/` declares a way a
-service offers, so the service's own manifest grows no key. `deploy` is a fixed
-name and the only one read there; a service holding no `deploy/` renders its
-configuration alone, and an instance of it writing `deploy` values is an error.
-
-**It is not an export**, and the difference is who selects it and who reads it.
-An export is derived from a person's access, one file per route they hold, it
-carries their credential, and a node or a user names it with `export:`. A deploy
-file belongs to an instance written in a node file, is rendered because that
-instance's `runtime` is a container runtime, holds no credential, and nobody
-selects it. Putting it under `exports/` would put one name in two selection
-rules: `export: compose` would pass [rule 3](inventory.md#validation), whose
-error message lists the ways a person's services offer, and a reader would be
-told a lie about why their file is missing.
-
-What it does share is the shape — templates, a defaults kind, output names — so
-the renderer, the defaults merge and the target are the existing ones.
-`deploy/defaults.yaml` carries what every instance of the service deploys with,
-an image and its tag being the clear case, and an instance's `deploy` mapping
-lays over it key by key, exactly as `values` lays over `defaults.yaml`.
-
-It is the same renderer, the same target, the same directory. A target that
-renders a deployment writes its configuration and every file of that
-deployment side by side:
-
-```text
-node-1-server-linux-01/
-└── microbin/microbin-network-1-01/
-    ├── server.env
-    ├── compose.yaml
-    └── install.sh
-```
-
-**What a deploy template is given** — every file of the deployment is rendered
-from one view — is the instance's own, plus the two things only the model can
-resolve:
-
-```yaml
-node:         as elsewhere: id, networks
-instance:     as elsewhere, plus runtime and deploy
-mapping:      per port, the addresses the container runtime binds on the host
-              and the number, which is the port's own number. A template reads
-              one as `mapping "<port>"`, the way it reads `published "<port>"`,
-              and writes one published port per address
-downstreams:  as elsewhere, for a service declaring downstreams: many
-```
-
-`mapping` is the whole point of the file, and it is derived, never written:
+The addresses the container runtime binds a port at are derived, never
+written, and the manifest carries them. An expression in `docker.yaml` reads
+them as `mapping "<port>"`:
 
 - An edge between two instances sharing a
   [container network](inventory.md#container-networks) asks for nothing: it
   never reaches the host. A backend behind a proxy on a shared container
   network, entered by nothing else, publishes nowhere, and its mapping is
-  empty. A template writes no `ports` for it.
+  empty.
 - A port entered by hops from its own node, from outside its container
   network, publishes on `127.0.0.1`. A
   reverse proxy's backend is this case, and a backend published on every
@@ -847,11 +721,11 @@ field, so a mapping that changed it would point at a listener that does not
 exist. The [one-to-one rule](inventory.md#what-runs-the-process) stops being a
 convention here, because both spellings now come from one field.
 
-**A deploy file carries no secret**, script included. The credential the
-instance holds is in the file beside it, and a deploy template references that
-file by its `output` name — `env_file`, a mount, an argument. A rendered `docker-compose.yml` with a
-password inlined would put one in a file people paste into chat, and would make
-two files that must be rotated together out of one.
+**The manifest and the compose file carry no secret.** The credential the
+instance holds is in a rendered file, which `docker.yaml` names by its output:
+`env_file`, or a mount. A password inlined in a compose file would be in a file
+people paste into chat, and would make two files that must be rotated together
+out of one.
 
 **rhumb still does not deploy.** It renders these files and stops: it opens no
 connection to any machine, runs no container runtime, copies nothing anywhere,
@@ -859,9 +733,8 @@ and reads nothing back. Rendering is local and offline, and a rendered file
 carrying plaintext credentials is a reason to keep it that way: what leaves this
 machine, and how, stays the operator's decision and their transport. What is
 in that file beyond ports and mounts — the image and its tag, volumes, restart
-policy, health checks — is the instance's `deploy` values, which rhumb treats
-the way it treats [`values`](inventory.md#an-instances-own-values): as opaque
-YAML it hands to a template. [Deployment is not
+policy — is the service's `docker.yaml` and the instance's `deploy` over its
+defaults. [Deployment is not
 here](inventory.md#boundaries) is unchanged. Generating the file that a
 deployment tool consumes is not deploying, in the same way that rendering
 `config.json` has never been running the server.
@@ -998,7 +871,7 @@ they are flat:
 | `nthash` | The NT hash of a password, as 32 uppercase hexadecimal characters: the MD4 digest of its UTF-16 little-endian encoding, which is the value SMB proves knowledge of. It is not a password hash and nothing treats it as one — it is unsalted, and knowing it is knowing the password — so a file holding one is as sensitive as the password it stands for. |
 | `secret` | The instance's own secret of a given name, narrowed by further arguments: a key for a `set` name, a field for a name with `fields`, both for a name with both. Given fewer arguments than the name has levels, it returns the map of what is under it. |
 
-| `mapping` | Where a container runtime publishes one of this instance's ports on the machine it runs on: `.Addresses`, one per network it is reached over, and `.Number`. Both are derived, and it is read only in a [deploy template](#a-second-file-what-deploys-it) — every other render is handed none. |
+| `mapping` | Where a container runtime publishes one of this instance's ports on the machine it runs on: `.Addresses`, one per network it is reached over, and `.Number`. Both are derived, and it is read only in a [`docker.yaml` expression](#where-a-containers-ports-are-published) — every other render is handed none. |
 | `upstreams` | Every upstream of a program that is one process over several routes — a device profile that `runs` it — each resolved as `upstream` is, with `route` and `service` (what it authenticates against) beside. With one route, `upstream` is that one too; with more, `upstream` fails naming them, so a program that takes one says so where it is rendered. |
 | `replace` | Every occurrence of a string replaced, for a value two programs write differently — a port range `first-last` in the inventory is `first:last` to sing-box. |
 | `names` | Network DNS records: `.Name`, `.Type`, `.Value`, `.Source`; includes CNAMEs. See [names on a network](inventory.md#names-on-a-network). |
@@ -1102,10 +975,9 @@ instance: caddy-01
 service: caddy
 runtime: docker           # the instance's runtime, host when unset
 platform: linux/amd64     # the node's platform, when it writes one
-root: /srv/docker         # deploy values' root, lifted out of deploy
 files:                    # every file written for this instance, in order
   - path: Caddyfile
-  - path: install.sh
+  - path: setup.sh
     executable: true
 ports:                    # by name; bind is the derived host mapping
   - {name: https, port: 443, bind: [10.0.30.10], published: server.example.com}
@@ -1114,7 +986,6 @@ networks:                 # container networks joined, with a fixed address
 memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21"}
 accounts: {}              # the node's accounts, containerised instances only
-deploy: {}                # deploy/defaults.yaml with the instance's deploy over it
 container: {}             # a docker.yaml service's container, resolved
 ```
 

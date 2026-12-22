@@ -92,24 +92,6 @@ func TestLoadDocker_Refuses(t *testing.T) {
 	}
 }
 
-// A service starts its containers from docker.yaml or from deploy/, never
-// both: two descriptions of one container would disagree sooner or later.
-func TestLoad_RefusesDockerBesideDeploy(t *testing.T) {
-	root := t.TempDir()
-	svc := filepath.Join(root, ServicesDir, "app")
-	writeFile(t, filepath.Join(svc, ManifestFilename), "template: t.tmpl\ndefaults: document\noutput: app.conf\nauth: none\n")
-	writeFile(t, filepath.Join(svc, DeployDir, ManifestFilename), "defaults: document\nfiles: [{template: c.tmpl, output: compose.yaml}]\n")
-	writeFile(t, filepath.Join(svc, DockerFilename), "defaults: {image: example:1}\n")
-	r, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := r.Services[0]
-	if s.Docker != nil || !strings.Contains(problemMessage(r, s.Dir, DockerFilename), "also holds deploy/") {
-		t.Fatalf("Docker = %v, docker manifest problem = %q", s.Docker, problemMessage(r, s.Dir, DockerFilename))
-	}
-}
-
 func TestDockerAssetMountValidation(t *testing.T) {
 	const asset = `assets:
   - {github: example-org/project, version: latest, name: resources.tar.gz, destination: etc/resources}

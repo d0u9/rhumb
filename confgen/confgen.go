@@ -44,16 +44,8 @@ const (
 	ExportsDir  = "exports"
 )
 
-// DeployDir is the subdirectory of a service that declares how an instance
-// of it is started, rather than how the program behaves: a second template,
-// rendered for a containerised instance beside the configuration. The
-// directory is what declares it, the way an export's is, so the service's
-// own manifest grows no key. A service holding none renders one file. See
-// docs/export.md#a-second-file-what-deploys-it.
-const DeployDir = "deploy"
-
 // PartialsDir is the subdirectory of a service holding the defines its
-// templates share. Like DeployDir, the directory is what declares them, so
+// templates share. Like ExportsDir, the directory is what declares them, so
 // no list in the manifest can name a file that is not there or miss one
 // that is. A partial is never written: it is part of every template of the
 // service and an output of none. See docs/export.md#shared-defines.
@@ -189,12 +181,11 @@ type Manifest struct {
 	// own ExportsDir, so the directories that exist are the list, and the
 	// two cannot disagree.
 	Exports []string `yaml:"-"`
-	// Deploys is true when this service holds a DeployDir, and so renders a
-	// second file for each of its containerised instances. Like Exports, it
-	// is not written in confgen.yaml: Load fills it from the directory that
-	// is there, so the two cannot disagree. It is what rule 24 reads, since
-	// an instance writing `deploy` values for a service that deploys
-	// nothing has written a mapping nothing renders.
+	// Deploys is true when this service holds a DockerFilename. Like
+	// Exports, it is not written in confgen.yaml: Load fills it from the
+	// file that is there, so the two cannot disagree. It is what rule 24
+	// reads, since an instance writing `deploy` values for a service that
+	// deploys nothing has written a mapping nothing reads.
 	Deploys bool `yaml:"-"`
 	// Expanded is Files with every Tree replaced by the files it holds,
 	// filled by Load; nil when Files holds no Tree. Renders reads it.
@@ -470,29 +461,6 @@ type Export struct {
 	Upstream UpstreamDecls `yaml:"upstream"`
 }
 
-// Deploy is a service's deploy/confgen.yaml: how an instance of it is
-// started. It has an export's shape — a template, a defaults kind, an output
-// name — and for the same reason: the renderer, the defaults merge and the
-// target are the existing ones. It is not an export, and the difference is
-// who selects it and what it carries. An export is derived from a person's
-// access and carries their credential; this belongs to an instance written
-// in a node file, is rendered because that instance runs in a container, and
-// holds no credential at all. See
-// docs/export.md#a-second-file-what-deploys-it.
-type Deploy struct {
-	// Defaults is DefaultsDocument or DefaultsElement, and applies to
-	// every file: one deploy/defaults.yaml is merged once and handed to
-	// each template, so the compose file and the script that installs it
-	// cannot disagree about what the instance deploys with.
-	Defaults string `yaml:"defaults"`
-	// Files is what this deployment writes, in the order written. A
-	// container needs more than the file its runtime reads: the rendered
-	// configuration has to be in place before the runtime starts, and the
-	// step that puts it there is a second artefact of the same render
-	// rather than something maintained by hand.
-	Files []DeployFile `yaml:"files"`
-}
-
 // File is one artefact of a render: a template and the name it is written
 // under, both relative to the directory that declares them. A service uses
 // it for the same reason a deployment does — one program may read more than
@@ -533,11 +501,6 @@ func (f File) Executable() bool {
 	return f.SourceExecutable || strings.EqualFold(filepath.Ext(f.Output), ".sh")
 }
 
-// DeployFile is what a deployment's files list holds. It is File: the two
-// were one thing as soon as a service could write several files too, and a
-// separate type would have been the same fields under a second name.
-type DeployFile = File
-
 // Service is one subdirectory of the generator root that holds a
 // confgen.yaml.
 type Service struct {
@@ -551,12 +514,7 @@ type Service struct {
 	// renders it; the diagnostic is in Root.Problems.
 	Manifest Manifest
 	Invalid  bool
-	// Deploy is the parsed deployment manifest, if present and valid.
-	// DeployDir is relative to the generator root.
-	Deploy    *Deploy
-	DeployDir string
-	// Docker is the parsed DockerFilename, if present and valid. A service
-	// holds either it or a DeployDir.
+	// Docker is the parsed DockerFilename, if present and valid.
 	Docker *Docker
 	// Partials is every file of the service's PartialsDir, relative to the
 	// service directory as a File's Template is, in name order.
@@ -647,7 +605,7 @@ func Load(root string) (*Root, error) {
 		}
 		slices.Sort(svc.Manifest.Exports)
 
-		out.loadDeployment(root, &svc)
+		out.loadDocker(root, &svc)
 		out.loadPartials(root, &svc)
 
 		out.Services = append(out.Services, svc)
@@ -663,38 +621,21 @@ func Load(root string) (*Root, error) {
 	return out, nil
 }
 
-// loadDeployment reads the files that start the service, separately
-// from exports that a person or device can select.
-func (r *Root) loadDeployment(root string, svc *Service) {
-	deployDir := filepath.Join(svc.Dir, DeployDir)
-	deployFile := filepath.Join(deployDir, ManifestFilename)
-	deployPath := filepath.Join(root, deployFile)
-	if _, err := os.Stat(deployPath); err == nil {
-		svc.DeployDir = deployDir
-		svc.Manifest.Deploys = true
-		deploy, err := loadDeploy(deployPath)
-		if err != nil {
-			r.addDeploymentProblem(svc.Name, deployFile, err)
-		} else {
-			svc.Deploy = deploy
-		}
+// loadDocker reads the file that starts the service, separately from
+// exports that a person or device can select.
+func (r *Root) loadDocker(root string, svc *Service) {
+	file := filepath.Join(svc.Dir, DockerFilename)
+	path := filepath.Join(root, file)
+	if _, err := os.Stat(path); err != nil {
+		return
 	}
-
-	dockerFile := filepath.Join(svc.Dir, DockerFilename)
-	dockerPath := filepath.Join(root, dockerFile)
-	if _, err := os.Stat(dockerPath); err == nil {
-		svc.Manifest.Deploys = true
-		docker, err := loadDocker(dockerPath)
-		switch {
-		case err != nil:
-			r.addDeploymentProblem(svc.Name, dockerFile, err)
-		case svc.DeployDir != "":
-			err := fmt.Errorf("%s: the service also holds %s/; a container is started from one of the two", dockerPath, DeployDir)
-			r.addDeploymentProblem(svc.Name, dockerFile, err)
-		default:
-			svc.Docker = docker
-		}
+	svc.Manifest.Deploys = true
+	docker, err := loadDocker(path)
+	if err != nil {
+		r.Problems = append(r.Problems, diag.Problem{File: file, Message: fmt.Sprintf("service %s: %s", svc.Name, err), Kind: diag.File})
+		return
 	}
+	svc.Docker = docker
 }
 
 // loadPartials lists the service's PartialsDir: files only, each a
@@ -727,10 +668,6 @@ func (r *Root) loadPartials(root string, svc *Service) {
 		svc.Invalid = true
 		r.Problems = append(r.Problems, diag.FileProblem(filepath.Join(dir, entry.Name()), cause))
 	}
-}
-
-func (r *Root) addDeploymentProblem(service, file string, err error) {
-	r.Problems = append(r.Problems, diag.Problem{File: file, Message: fmt.Sprintf("service %s: %s", service, err), Kind: diag.File})
 }
 
 // ServiceDirectory finds a declared service using the same discovery as Load.
@@ -852,51 +789,19 @@ func checkUpstream(path string, d UpstreamDecls) error {
 	return nil
 }
 
-// loadDeploy parses one services/<service>/deploy/confgen.yaml. Unknown
-// keys are an error, as everywhere else: a deployment file renders and
-// listens on nothing, so `auth` or `ports` written here is reported rather
-// than ignored.
-func loadDeploy(path string) (*Deploy, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	var d Deploy
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
-	dec.KnownFields(true)
-	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", path, err)
-	}
-	// A deployment that writes nothing is a directory that exists for no
-	// reason, and it would otherwise be reported at render time, once per
-	// instance, rather than here where the file is.
-	if len(d.Files) == 0 {
-		return nil, fmt.Errorf("parsing %s: files is empty: a deployment writes at least one file", path)
-	}
-	if err := checkDefaultsKind(path, d.Defaults); err != nil {
-		return nil, err
-	}
-	if err := checkFiles(path, d.Files, false); err != nil {
-		return nil, err
-	}
-	return &d, nil
-}
-
 // checkFiles rejects a files list that names no template, no output, or one
 // output twice. Two files under one name would leave the second overwriting
 // the first in a folder and duplicating an entry in a zip, and which of the
 // two survived would depend on the writer. Every check is where the manifest
 // is rather than once per instance at render time.
-func checkFiles(path string, files []File, trees bool) error {
+func checkFiles(path string, files []File) error {
 	seen := map[string]bool{}
 	for i, f := range files {
-		if err := checkEach(f, trees); err != nil {
+		if err := checkEach(f, true); err != nil {
 			return fmt.Errorf("parsing %s: files[%d]: %w", path, i, err)
 		}
 		if f.Tree != "" || len(f.Exclude) > 0 {
 			switch {
-			case !trees:
-				return fmt.Errorf("parsing %s: files[%d]: tree is only for a service's own files", path, i)
 			case f.Tree == "":
 				return fmt.Errorf("parsing %s: files[%d]: exclude without tree", path, i)
 			case f.Template != "":
@@ -968,7 +873,7 @@ func loadManifest(path string) (*Manifest, error) {
 	if err := checkEach(File{Output: m.Output}, false); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	if err := checkFiles(path, m.Files, true); err != nil {
+	if err := checkFiles(path, m.Files); err != nil {
 		return nil, err
 	}
 	if err := checkUpstream(path, m.Upstream); err != nil {

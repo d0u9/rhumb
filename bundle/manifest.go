@@ -39,7 +39,6 @@ type Manifest struct {
 	// routes it was rendered with: its upstreams, each an outbound.
 	Profile string   `yaml:"profile,omitempty"`
 	Routes  []string `yaml:"routes,omitempty"`
-	Root    string   `yaml:"root,omitempty"`
 	// Dir is where a host instance is installed on the machine.
 	Dir      string    `yaml:"dir,omitempty"`
 	Files    []File    `yaml:"files"`
@@ -49,7 +48,6 @@ type Manifest struct {
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`
 	Accounts    map[string]Account `yaml:"accounts,omitempty"`
-	Deploy      map[string]any     `yaml:"deploy,omitempty"`
 	// Container is how a containerised instance of a service holding a
 	// docker.yaml is started.
 	Container *Container `yaml:"container,omitempty"`

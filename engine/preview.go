@@ -32,11 +32,8 @@ func (m Renderer) RenderTarget(instance string) ([]artefact, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := m.planConfig(instance, t)
+	plan, err := m.planTarget(instance, t)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkPlanOutputs(instance, plan); err != nil {
 		return nil, err
 	}
 	return m.renderConfig(instance, plan)
@@ -478,37 +475,6 @@ type artefact struct {
 	// Copied is set for a file copied byte for byte rather than rendered,
 	// which nothing reformats.
 	Copied bool
-}
-
-// renderDeployment is what a containerised instance writes beside its
-// configuration: the file a deployment tool reads, and whatever else has to
-// be in place before that tool runs — the step that puts the rendered
-// configuration where the runtime expects it being the case this exists for.
-// It renders nothing for a plan with no outputs: a host process, a file
-// written out for a person, or an instance of a service holding no deploy/.
-//
-// Every file of one deployment is rendered from one view: the instance's
-// own, plus the two things only the model can resolve — the host mapping of
-// each port, and the downstreams of a service that fans out — and one
-// merged deploy/defaults.yaml, so a script and the compose file beside it
-// cannot disagree about what the instance deploys with. No secret reaches
-// any of them: the credential is in the file beside them, and a deploy
-// template names that file rather than repeating what is in it. See
-// docs/export.md#a-second-file-what-deploys-it.
-func (m Renderer) renderDeployment(plan renderPlan) ([]artefact, error) {
-	if len(plan.outputs) == 0 {
-		return nil, nil
-	}
-	spec := plan.spec
-	defaults, err := readDefaults(filepath.Join(m.RootPath, spec.dir), false)
-	if err != nil {
-		return nil, err
-	}
-	input, err := m.deploymentInput(spec, deployTemplate, defaults)
-	if err != nil {
-		return nil, err
-	}
-	return m.renderFiles(plan, input)
 }
 
 // setNames supplies the raw and flattened tables for each network, including

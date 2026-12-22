@@ -152,20 +152,6 @@ func TestLoad_RefusesATreeThatIsASymlink(t *testing.T) {
 	}
 }
 
-func TestLoad_DeployDirectoryTakesNoTree(t *testing.T) {
-	root := t.TempDir()
-	svc := filepath.Join(root, ServicesDir, "app")
-	writeFile(t, filepath.Join(svc, ManifestFilename), "auth: none\ndefaults: document\ntemplate: t\noutput: a\n")
-	writeFile(t, filepath.Join(svc, DeployDir, ManifestFilename), "defaults: document\nfiles: [{tree: b}]\n")
-	r, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := problemMessage(r, r.Services[0].Dir, DeployDir, ManifestFilename); !strings.Contains(got, "only for a service's own files") {
-		t.Fatalf("deployment manifest problem = %q", got)
-	}
-}
-
 func TestMatchExclude(t *testing.T) {
 	for _, tc := range []struct {
 		pattern, rel string

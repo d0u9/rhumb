@@ -18,7 +18,7 @@ type File struct {
 	Path  string
 	Bytes []byte
 	// Executable is set for a file whose name says it is run rather than
-	// read — a deployment's install script. It is derived from the output
+	// read, such as a setup script. It is derived from the output
 	// name, so a template author writes no mode.
 	Executable bool
 }
@@ -57,7 +57,7 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		if err != nil {
 			return nil, err
 		}
-		rendered, err := m.renderConfig(instance, plan.config)
+		rendered, err := m.renderConfig(instance, plan)
 		if err != nil {
 			return nil, err
 		}
@@ -73,27 +73,10 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 			})
 		}
 
-		// A containerised instance of a service that declares a deploy/
-		// writes a second file beside the first: what starts the program,
-		// next to how the program behaves. Both are rendered from one
-		// `ports` field, which is what makes the port mapping in it derived
-		// rather than maintained by hand.
-		deploy, err := m.renderDeployment(plan.deploy)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range deploy {
-			files = append(files, File{
-				Path:       filepath.Join(t.Node, kind, inventory.LocalName(instance), d.Output),
-				Bytes:      d.Bytes,
-				Executable: d.Executable,
-			})
-		}
-
 		// Every node instance, containerised or not, also writes the
 		// manifest: the derived values a deployment tool needs, so that the
 		// tool never reads the inventory.
-		manifest, err := m.manifestFor(instance, t, append(rendered, deploy...))
+		manifest, err := m.manifestFor(instance, t, rendered)
 		if err != nil {
 			return nil, err
 		}

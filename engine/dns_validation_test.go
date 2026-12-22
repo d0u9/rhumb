@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -12,14 +13,13 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
-		"networks.yaml":                             "networks: [{name: home}]\nuniversal: home\n",
-		"hosts.yaml":                                "hosts:\n  host-a:\n    endpoints:\n      home: {address: origin.example.net}\n",
-		"nodes/node-a.yaml":                         "id: node-a\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    runtime: docker\n    ports:\n      main: {port: 53, published: service.example.test}\n",
-		"services/dns/confgen.yaml":                 "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n",
-		"services/dns/templates/dns.tmpl":           template,
-		"services/dns/deploy/confgen.yaml":          "defaults: document\nfiles:\n  - {template: templates/deploy.tmpl, output: deploy.txt}\n",
-		"services/dns/deploy/templates/deploy.tmpl": template,
-		"names.yaml":                                "names: {service.example.test: missing.example.test}\n",
+		"networks.yaml":                   "networks: [{name: home}]\nuniversal: home\n",
+		"hosts.yaml":                      "hosts:\n  host-a:\n    endpoints:\n      home: {address: origin.example.net}\n",
+		"nodes/node-a.yaml":               "id: node-a\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    runtime: docker\n    ports:\n      main: {port: 53, published: service.example.test}\n",
+		"services/dns/confgen.yaml":       "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n",
+		"services/dns/templates/dns.tmpl": template,
+		"services/dns/docker.yaml":        "defaults: {image: example:1}\nports: {main: udp}\nenvironment: {EXAMPLE: " + strconv.Quote(template) + "}\n",
+		"names.yaml":                      "names: {service.example.test: missing.example.test}\n",
 	}
 	for path, content := range files {
 		path = filepath.Join(root, path)
@@ -37,18 +37,17 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 	return Renderer{Data: loaded, RootPath: root}
 }
 
-func testDNSDeployment(t *testing.T, r Renderer) ([]artefact, error) {
+// testDNSDeployment renders the instance's manifest alone, which holds what
+// docker.yaml's expressions became.
+func testDNSDeployment(t *testing.T, r Renderer) (string, error) {
 	t.Helper()
 	const instance = "node-a/resolver"
 	ref, err := r.findTarget(instance)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := r.planTarget(instance, ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r.renderDeployment(plan.deploy)
+	manifest, err := r.manifestFor(instance, ref, nil)
+	return string(manifest), err
 }
 
 func TestDNSInvalidGraphStopsInstanceAndDeployRendering(t *testing.T) {
@@ -74,7 +73,7 @@ func TestDNSInvalidGraphDoesNotStopUnrelatedRendering(t *testing.T) {
 		t.Fatalf("instance files=%v error=%v", files, err)
 	}
 	deploy, err := testDNSDeployment(t, renderer)
-	if err != nil || len(deploy) != 1 || string(deploy[0].Bytes) != "ordinary configuration" {
+	if err != nil || !strings.Contains(deploy, "EXAMPLE: ordinary configuration") {
 		t.Fatalf("deploy files=%v error=%v", deploy, err)
 	}
 }

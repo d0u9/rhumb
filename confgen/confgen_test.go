@@ -342,134 +342,36 @@ output: config.toml
 	}
 }
 
-// TestLoad_DeployDirectoryIsReadAndIsNotAnExport pins what declares a
-// deployment file: the directory being there. It is not an export, so it is
-// not in the service's export list and nobody can select it by name.
-func TestLoad_DeployDirectoryIsReadAndIsNotAnExport(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), `
-template: templates/server.env.tmpl
-defaults: document
-output: server.env
-auth: none
-`)
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), `
-defaults: document
-files:
-  - template: templates/compose.yaml.tmpl
-    output: compose.yaml
-  - template: templates/install.sh.tmpl
-    output: install.sh
-`)
-
-	got, err := Load(root)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if len(got.Services) != 1 {
-		t.Fatalf("Load = %d services, want 1", len(got.Services))
-	}
-	svc := got.Services[0]
-	if problemMessage(got, svc.Dir, DeployDir, ManifestFilename) != "" {
-		t.Fatalf("deploy: %s", problemMessage(got, svc.Dir, DeployDir, ManifestFilename))
-	}
-	if svc.Deploy == nil {
-		t.Fatal("Load read no deploy manifest")
-	}
-	if len(svc.Deploy.Files) != 2 {
-		t.Fatalf("deploy = %+v, want both files", *svc.Deploy)
-	}
-	if svc.Deploy.Files[0].Output != "compose.yaml" || svc.Deploy.Files[0].Template != "templates/compose.yaml.tmpl" {
-		t.Fatalf("deploy files[0] = %+v, want the compose template and output", svc.Deploy.Files[0])
-	}
-	// A deployment writes the file its runtime reads and whatever puts
-	// that file in place, in the order written, and the name is what says
-	// which of the two is run rather than read.
-	if svc.Deploy.Files[1].Output != "install.sh" || !svc.Deploy.Files[1].Executable() {
-		t.Fatalf("deploy files[1] = %+v, want an executable install.sh", svc.Deploy.Files[1])
-	}
-	if svc.Deploy.Files[0].Executable() {
-		t.Fatal("compose.yaml is executable, want only a .sh output to be")
-	}
-	if !svc.Manifest.Deploys {
-		t.Fatal("Deploys = false, want true for a service holding a deploy directory")
-	}
-	if len(svc.Manifest.Exports) != 0 || len(got.Exports) != 0 {
-		t.Fatalf("deploy was read as an export: exports = %v", svc.Manifest.Exports)
-	}
-}
-
-// TestLoad_ServiceWithoutADeployDirectoryHasNone is the ordinary case, and
-// the one rule 24 reads.
-func TestLoad_ServiceWithoutADeployDirectoryHasNone(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
-
-	got, err := Load(root)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if got.Services[0].Deploy != nil || got.Services[0].Manifest.Deploys {
-		t.Fatalf("Load = %+v, want no deploy half", got.Services[0])
-	}
-}
-
-// TestLoad_BrokenDeployManifestIsReportedNotFatal: an unknown key there is
-// reported like any other, rather than leaving a setting at a default
-// nobody wrote.
-func TestLoad_BrokenDeployManifestIsReportedNotFatal(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), "files:\n  - {template: t, output: o}\nauth: none\n")
-
-	got, err := Load(root)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename) == "" {
-		t.Fatal("deployment manifest problem is empty, want the unknown-key error")
-	}
-	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "auth") {
-		t.Fatalf("deployment manifest problem = %q, want it to name the key", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
-	}
-}
-
-// TestLoad_DeployManifestWritingOneOutputTwiceIsBroken: the second file
-// would overwrite the first in a folder and duplicate an entry in a zip, and
-// which survived would depend on the writer rather than on the manifest.
-func TestLoad_DeployManifestWritingOneOutputTwiceIsBroken(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), `
-defaults: document
-files:
-  - {template: a.tmpl, output: compose.yaml}
-  - {template: b.tmpl, output: compose.yaml}
-`)
-
-	got, err := Load(root)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "compose.yaml") {
-		t.Fatalf("deployment manifest problem = %q, want it to name the output written twice", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
-	}
-}
-
-// TestLoad_DeployManifestWritingNoFileIsBroken: a deployment that writes
-// nothing is reported where the file is, rather than once per instance at
-// render time.
-func TestLoad_DeployManifestWritingNoFileIsBroken(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
-	writeFile(t, filepath.Join(root, ServicesDir, "microbin", DeployDir, ManifestFilename), "defaults: document\n")
-
-	got, err := Load(root)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if !strings.Contains(problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename), "files") {
-		t.Fatalf("deployment manifest problem = %q, want it to say no file is written", problemMessage(got, got.Services[0].Dir, DeployDir, ManifestFilename))
+// TestLoad_DeploysFollowsTheDockerFile is what rule 24 reads: a service
+// deploys when it holds a docker.yaml, even one that will not load.
+func TestLoad_DeploysFollowsTheDockerFile(t *testing.T) {
+	for _, tc := range []struct {
+		name, docker    string
+		deploys, loaded bool
+	}{
+		{"none", "", false, false},
+		{"valid", "defaults: {image: example:1}\n", true, true},
+		{"broken", "[", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			svc := filepath.Join(root, ServicesDir, "app")
+			writeFile(t, filepath.Join(svc, ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
+			if tc.docker != "" {
+				writeFile(t, filepath.Join(svc, DockerFilename), tc.docker)
+			}
+			got, err := Load(root)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			s := got.Services[0]
+			if s.Manifest.Deploys != tc.deploys || (s.Docker != nil) != tc.loaded {
+				t.Errorf("Deploys = %t, Docker = %v", s.Manifest.Deploys, s.Docker)
+			}
+			if problem := problemMessage(got, s.Dir, DockerFilename); (problem != "") != (tc.name == "broken") {
+				t.Errorf("problem = %q", problem)
+			}
+		})
 	}
 }
 
@@ -693,7 +595,6 @@ func TestLoad_DefaultsKind(t *testing.T) {
 	const (
 		service = "auth: none\n"
 		renders = "template: t\noutput: app.conf\n"
-		deploy  = "files: [{template: c.tmpl, output: compose.yaml}]\n"
 		export  = "template: t\noutput: client.conf\n"
 	)
 	for _, tc := range []struct {
@@ -711,9 +612,8 @@ func TestLoad_DefaultsKind(t *testing.T) {
 			files := [][]string{{ManifestFilename}}
 			writeFile(t, filepath.Join(dir, ManifestFilename), service+tc.defaults+tc.body)
 			if tc.extras {
-				writeFile(t, filepath.Join(dir, DeployDir, ManifestFilename), tc.defaults+deploy)
 				writeFile(t, filepath.Join(dir, ExportsDir, "client", ManifestFilename), tc.defaults+export)
-				files = append(files, []string{DeployDir, ManifestFilename}, []string{ExportsDir, "client", ManifestFilename})
+				files = append(files, []string{ExportsDir, "client", ManifestFilename})
 			}
 			got, err := Load(root)
 			if err != nil {

@@ -40,7 +40,6 @@ func TestCheckGolden(t *testing.T) {
 		{"routed-broken-names", "names.yaml", "["},
 		{"broken-node", "nodes/host-a.yaml", "["},
 		{"broken-service", "services/example-app/confgen.yaml", "["},
-		{"broken-deploy", "services/example-app/deploy/confgen.yaml", "["},
 		{"broken-docker", "services/example-app/docker.yaml", "["},
 		{"broken-export", "services/example-app/exports/share/confgen.yaml", "["},
 		{"broken-partial", "services/example-app/partials/shared.tmpl", `{{ define "unused" }}{{ end }}`},

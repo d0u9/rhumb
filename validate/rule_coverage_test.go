@@ -45,7 +45,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	21: `^route .* ends on .* which forwards`,
 	22: `dispatches by port, and its port .* has different successors`,
 	23: `^instance .*: runtime .* is not "host", "docker" or "podman"`,
-	24: `deploy dir .* is not an absolute path|writes deploy values, and service .* holds neither`,
+	24: `deploy dir .* is not an absolute path|writes deploy values, and service .* holds no docker`,
 	25: `a port mapping is derived from ports and from the edges into it`,
 	26: `^instance .*: principal .* (is not a user|is unused because service)`,
 	27: `^network .*: subnet .* is not a CIDR prefix`,

@@ -45,11 +45,8 @@ func (l *Loaded) loadTemplates(root string, services []confgen.Service, exports 
 			st.partials, problems = render.ParseService(partials, own)
 			st.problems = append(st.problems, problems...)
 		}
-		// A deployment's and an export's templates share no partials, so
-		// each is checked alone, as soon as it is read.
-		if svc.Deploy != nil {
-			st.checkAlone(root, svc.DeployDir, fileTemplates(svc.Deploy.Files))
-		}
+		// An export's template shares no partials, so it is checked
+		// alone, as soon as it is read.
 		for _, def := range exports {
 			if def.Service == svc.Name && !def.Invalid && def.Export.Template != "" {
 				st.checkAlone(root, def.Dir, []string{def.Export.Template})
