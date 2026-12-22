@@ -135,3 +135,53 @@ func TestLaunchdRejectsPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A bundle rebuilt for another tool leaves the plist alone on link; whatever
+// writes the plist next gives it the new key.
+func TestLaunchdPlistKeyFollowsTheToolWhenWritten(t *testing.T) {
+	for _, tc := range []struct{ setup, write []string }{
+		{[]string{"enable"}, []string{"enable"}},
+		{[]string{"enable"}, []string{"start"}},
+		{[]string{"start"}, []string{"reload"}},
+	} {
+		t.Run(strings.Join(tc.setup, "+")+" then "+strings.Join(tc.write, "+"), func(t *testing.T) {
+			dst, home, src := t.TempDir(), t.TempDir(), writeExport(t)
+			build := func(tool string) func(string, bool) {
+				t.Helper()
+				if err := Build(src, dst, Options{Platform: "darwin/arm64", Services: testDefs, Binary: "/bin/sh", Tool: tool, LabelPrefix: "example"}); err != nil {
+					t.Fatal(err)
+				}
+				return mockLaunchd(t, dst, home)
+			}
+			run := build("rhumb")
+			for _, action := range tc.setup {
+				run(action, true)
+			}
+			const label = "example.laptop.laptop-sea-01-ss-example-server-json-browser.plist"
+			plist := filepath.Join(dst, label)
+			if tc.setup[0] == "enable" {
+				plist = filepath.Join(home, "Library", "LaunchAgents", label)
+			}
+			old, err := os.ReadFile(plist)
+			if err != nil || !strings.Contains(string(old), "<key>RhumbBundle</key>") {
+				t.Fatalf("first plist: %v\n%s", err, old)
+			}
+			run = build("example")
+			run("link", true)
+			if now, err := os.ReadFile(plist); err != nil || string(now) != string(old) {
+				t.Fatalf("link changed the plist: %v", err)
+			}
+			for _, action := range tc.write {
+				run(action, true)
+			}
+			now, err := os.ReadFile(plist)
+			if err != nil || string(now) != strings.Replace(string(old), "RhumbBundle", "ExampleBundle", 1) {
+				t.Fatalf("plist after %v: %v\n%s", tc.write, err, now)
+			}
+			run("uninstall", true)
+			if _, err := os.Stat(plist); !os.IsNotExist(err) {
+				t.Fatalf("uninstall left the plist: %v", err)
+			}
+		})
+	}
+}

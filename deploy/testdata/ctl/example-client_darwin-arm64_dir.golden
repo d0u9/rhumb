@@ -770,8 +770,7 @@ disable)
 reload) if loaded; then start reload; fi ;;
 status) status; if loaded; then notice; fi ;;
 logs) tail -n 100 "$ROOT"/var/log/*.log ;;
-link)
-	link ;;
+link) link ;;
 unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 bin) shift; bin_main "$@" ;;
 run)

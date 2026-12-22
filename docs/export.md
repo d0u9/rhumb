@@ -1399,13 +1399,13 @@ A custom tool writes `written by <tool>`. Tool identity is independent of
 markers and plist keys. An empty tool selects `rhumb`.
 
 To change the tool name, run the old bundle's `ctl unlink` or remove its
-shims before rebuilding. Then run the new bundle's `ctl link`. On macOS,
-linking with a custom tool also renames the bundle key in existing
-agent and session plists while leaving the running service alone.
+shims before rebuilding. Then run the new bundle's `ctl link`. On macOS, a
+plist keeps the old tool's key until `ctl enable`, `ctl reload` or a
+`ctl start` of a stopped service writes it again; `link` does not touch it,
+and `start` changes nothing while the service runs.
 The new `unlink` and garbage collector ignore the old markers, and
 `link` refuses to replace an old shim. For rollback, unlink with the
-current tool, rebuild with the previous name and relink. On macOS,
-`ctl enable` or the next `ctl start` regenerates the plist as needed.
+current tool, rebuild with the previous name and relink.
 
 ### Release assets
 

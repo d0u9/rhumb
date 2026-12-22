@@ -770,26 +770,7 @@ disable)
 reload) if loaded; then start reload; fi ;;
 status) status; if loaded; then notice; fi ;;
 logs) tail -n 100 "$ROOT"/var/log/*.log ;;
-link)
-	# Only relabel plists identifying this installation. A different tool
-	# may have created them before this bundle changed names.
-	update_agent= update_session=
-	for p in "$AGENT" "$SESSION"; do
-		check_parent "$p"
-		[ ! -L "$p" ] || fail_file "$p"
-		[ -f "$p" ] || continue
-		key=$(sed -n 's|^	<key>[A-Za-z0-9_-]*Bundle</key><string>\(.*\)</string>$|\1|p' "$p")
-		[ "$key" = "$(printf %s "$DIR" | xml)" ] || continue
-		plan_write "$p" 0644 current
-		if [ "$p" = "$AGENT" ]; then update_agent=1; else update_session=1; fi
-	done
-	link
-	for p in "$AGENT" "$SESSION"; do
-		if [ "$p" = "$AGENT" ]; then [ -n "${update_agent:-}" ] || continue
-		else [ -n "${update_session:-}" ] || continue; fi
-		content=$(sed 's|^\(	<key>\)[A-Za-z0-9_-]*Bundle\(</key><string>\)|\1AcmeBundle\2|' "$p")
-		printf '%s\n' "$content" | guard_write "$p" 0644 current
-	done ;;
+link) link ;;
 unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 bin) shift; bin_main "$@" ;;
 run)

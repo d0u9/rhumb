@@ -221,26 +221,12 @@ func TestCtl_ToolLinkAndUnlink(t *testing.T) {
 	if err := Build(src, dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh", Services: defs, Tool: "example", LabelPrefix: "example"}); err != nil {
 		t.Fatal(err)
 	}
-	agent := filepath.Join(home, "Library", "LaunchAgents", "example.host-a.app-01.plist")
-	if err := os.MkdirAll(filepath.Dir(agent), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(agent, []byte("<dict>\n\t<key>RhumbBundle</key><string>"+dst+"</string>\n\t\t<key>PATH</key><string>/opt/example/bin</string>\n</dict>\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	run := mockLaunchd(t, dst, home)
 	run("link", true)
 	shim := filepath.Join(home, ".local", "bin", "demo")
 	data, err := os.ReadFile(shim)
 	if err != nil || !strings.Contains(string(data), "# example-bundle: "+dst) {
 		t.Fatal("link did not write custom marker")
-	}
-	data, err = os.ReadFile(agent)
-	if err != nil || !strings.Contains(string(data), "<key>ExampleBundle</key>") || strings.Contains(string(data), "RhumbBundle") {
-		t.Fatal("link did not update existing plist")
-	}
-	if !strings.Contains(string(data), "<string>/opt/example/bin</string>") {
-		t.Fatal("link changed plist beyond its bundle key")
 	}
 	run("unlink", true)
 	if _, err := os.Stat(shim); !os.IsNotExist(err) {
