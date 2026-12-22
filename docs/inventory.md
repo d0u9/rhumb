@@ -1604,9 +1604,8 @@ to that tool; rhumb neither calls providers nor performs DNS lookups.
 when a route enters on that bridge and its ingress instance has a fixed address
 there. A dynamically assigned address contributes no record. Routes select
 their [ingress names](#route-scopes), including a proxied site's dispatch name.
-**Behavior change:** `names` and `flatnames` on a container network no longer
-include names without a route entering on that network. Physical network
-tables are unchanged. To keep a name in a bridge's table, add the bridge to
+`names` and `flatnames` on a container network leave out names without a route
+entering on that network. To put a name in a bridge's table, add the bridge to
 the `also` of the route that publishes it, for example
 `also: [edge]` on a `lan` route whose entry joins `edge` with a fixed
 address. A resolver on a node reads its own node's

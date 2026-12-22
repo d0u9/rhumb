@@ -267,7 +267,7 @@ type InstanceContext struct {
 	Service string
 	// Instance is the render context's instance datasource: id, service,
 	// role, ports, bind. It is also what Defaults merges with or hands to
-	// the template, replacing what used to be a separate values file.
+	// the template.
 	Instance map[string]any
 	// Upstream is the next hop, resolved: address, port, the account name
 	// this instance connects as, and its secret. When this target's own

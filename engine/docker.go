@@ -24,8 +24,7 @@ import (
 const DefaultDockerRoot = "/srv/docker"
 
 // dockerView renders the expressions of one instance's docker.yaml: each
-// string value is a template executed with the instance's deployment view,
-// the same one a deploy template used to see.
+// string value is a template executed with the instance's deployment view.
 type dockerView struct {
 	in render.Input
 }
