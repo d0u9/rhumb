@@ -1,8 +1,8 @@
 # Configuration: The program of a host service
 
-**Status: implemented, not yet tried on a real host.** This page goes when
-systemd, SELinux and launchd have run it and its prose is folded into
-[export.md](export.md).
+**Status: implemented.** It has run on a real host under systemd with SELinux
+enforcing, not yet under launchd. After that this page goes, and its prose is
+folded into [export.md](export.md).
 
 ## Why it changes
 
