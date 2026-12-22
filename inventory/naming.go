@@ -71,6 +71,17 @@ func (n Naming) Name(alias, zone string) (string, error) {
 	return name, nil
 }
 
+// ContainerName is the DNS name of the container that owner, an instance or
+// process ID, runs in, as a member of a network; empty when ContainerZone is
+// unset or the parts build no DNS name.
+func (n Naming) ContainerName(owner string) string {
+	if n.ContainerZone == "" {
+		return ""
+	}
+	name, _ := n.Name(LocalName(owner), n.ContainerZone)
+	return name
+}
+
 // InDomain reports whether name belongs to domain, excluding more specific
 // DNS domains declared in the naming configuration.
 func (n Naming) InDomain(name, domain string) bool {

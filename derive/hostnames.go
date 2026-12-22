@@ -65,13 +65,10 @@ func endpointName(inv *inventory.Root, host, network string) string {
 // addContainerNames adds each container on a network to that network's
 // table: its instance's or process's name on the node, in the container zone.
 func (t *nameTables) addContainerNames(inv *inventory.Root) {
-	if inv.Naming.ContainerZone == "" {
-		return
-	}
 	for _, m := range inv.ContainerMembers() {
-		name, err := inv.Naming.Name(inventory.LocalName(m.Owner), inv.Naming.ContainerZone)
-		if err != nil {
-			continue // reported by validation.
+		name := inv.Naming.ContainerName(m.Owner)
+		if name == "" {
+			continue // unnamed, or reported by validation.
 		}
 		if record, ok := addressName(name, m.Address, strings.TrimSuffix(m.Source, ".ip")); ok {
 			t.add(m.Network, record)
