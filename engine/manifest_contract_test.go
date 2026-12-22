@@ -32,7 +32,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			node := "id: srv\nhost: host-a\nplatform: linux/amd64\ndownload: install\nruntime: " + runtime + "\n"
 			if runtime == "docker" {
 				node += "containers: [{name: example-net, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]\naccounts: {alice: {uid: 1001, gid: 1002, group: example}}\nuplinks: {home: lan0}\n"
-				if err := os.WriteFile(filepath.Join(m.RootPath, "networks.yaml"), []byte("networks: [{name: internet}, {name: home, subnet: 10.1.0.0/24, gateway: 10.1.0.1}]\nuniversal: internet\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(m.RootPath, "networks.yaml"), []byte("networks: [{name: internet}, {name: home, subnet: 10.1.0.5/24, gateway: 10.1.0.1}]\nuniversal: internet\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

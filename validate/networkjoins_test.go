@@ -6,16 +6,16 @@ import (
 	"github.com/d0u9/rhumb/inventory"
 )
 
-// joinedInventory puts ss-srv in a container that is a member of home.
+// joinedInventory adds hub, whose container is a member of home.
 func joinedInventory() *inventory.Root {
 	inv := validInventory()
 	inv.NetworkInfo = map[string]inventory.Network{"home": {Name: "home", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1"}}
 	srv := &inv.Nodes[0]
 	srv.Containers = []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}}
 	srv.Uplinks = map[string]string{"home": "lan0"}
-	srv.Instances[0].Runtime = inventory.RuntimeDocker
-	srv.Instances[0].Containers = map[string]string{"apps": ""}
-	srv.Instances[0].Networks = map[string]inventory.NetworkJoin{"home": {IP: "10.0.0.21", MAC: "02:00:00:00:00:21"}}
+	srv.Instances = append([]inventory.Instance{{ID: "hub", Service: "ssserver", Runtime: inventory.RuntimeDocker,
+		Containers: map[string]string{"apps": ""},
+		Networks:   map[string]inventory.NetworkJoin{"home": {IP: "10.0.0.21", MAC: "02:00:00:00:00:21"}}}}, srv.Instances...)
 	return inv
 }
 
@@ -44,6 +44,10 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		}, "one default route"},
 		{"no subnet", func(r *inventory.Root) { r.NetworkInfo = nil }, "needs a subnet and a gateway"},
 		{"gateway address", join("10.0.0.1", mac), "is the network's gateway"},
+		{"container network over the network", func(r *inventory.Root) { r.Nodes[0].Containers[0].Subnet = "10.0.0.128/25" }, `container network "apps" overlaps it`},
+		{"published on the node", func(r *inventory.Root) {
+			r.Nodes[0].Instances[0].Ports = inventory.PortsOf(map[string]int{"web": 8123})
+		}, `port "web" is published on 203.0.113.10`},
 		{"not an address", join("10.0.0", mac), "is not an IPv4 address"},
 		{"IPv6", join("2001:db8::21", mac), "is not an IPv4 address"},
 		{"outside the subnet", join("10.0.1.21", mac), "is outside 10.0.0.0/24"},
@@ -60,11 +64,8 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		{"undeclared zone", func(r *inventory.Root) { r.Naming.ContainerZone = "vdev" }, `container_zone "vdev" is not one of zones`},
 		{"id not a label", func(r *inventory.Root) {
 			r.Naming = inventory.Naming{Domain: "example.com", Zones: map[string]inventory.Zone{"vdev": {}}, ContainerZone: "vdev"}
-			r.Nodes[0].Instances[0].ID = "srv/ss_srv"
-			r.Routes = nil
-			r.Users = nil
-			r.Nodes[2].Overrides = nil
-		}, `"ss_srv" is not a DNS label`},
+			r.Nodes[0].Instances[0].ID = "srv/the_hub"
+		}, `"the_hub" is not a DNS label`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,7 +98,7 @@ func TestValidate_NetworkJoinOfAProcess(t *testing.T) {
 	if got := check(); containsSubstring(got, "differ in networks") || containsSubstring(got, "is held by") {
 		t.Fatalf("Validate = %v", messages(got))
 	}
-	srv.Instances[1].Networks = nil
+	srv.Instances[len(srv.Instances)-1].Networks = nil
 	if got := check(); !containsSubstring(got, "differ in networks") {
 		t.Fatalf("Validate = %v, want members to differ", messages(got))
 	}

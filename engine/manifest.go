@@ -92,7 +92,9 @@ func (m Renderer) memberships(inst inventory.Program, node inventory.Node) []bun
 	var out []bundle.Membership
 	for _, name := range slices.Sorted(maps.Keys(inst.Networks)) {
 		network, join := m.Data.Inv.Network(name), inst.Networks[name]
-		out = append(out, bundle.Membership{Network: name, Subnet: network.Subnet, Gateway: network.Gateway,
+		// Masked, since ctl compares it with what Docker holds.
+		prefix, _ := network.Prefix()
+		out = append(out, bundle.Membership{Network: name, Subnet: prefix.Masked().String(), Gateway: network.Gateway,
 			Parent: node.Uplinks[name], IP: join.IP, MAC: join.MAC})
 	}
 	return out

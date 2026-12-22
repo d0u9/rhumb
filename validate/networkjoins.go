@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -59,6 +60,7 @@ func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventor
 	if len(inst.Networks) > 1 {
 		c.add("instance %q writes %d networks: a container has one default route, so it is a member of one", inst.ID, len(inst.Networks))
 	}
+	c.checkPublishedJoin(inst.ID)
 	for _, network := range slices.Sorted(maps.Keys(inst.Networks)) {
 		where := fmt.Sprintf("instance %q on network %q", inst.ID, network)
 		if _, ok := node.Uplinks[network]; !ok {
@@ -68,6 +70,7 @@ func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventor
 		if declared.Subnet == "" || declared.Gateway == "" {
 			c.add("%s: the network needs a subnet and a gateway", where)
 		}
+		c.checkJoinOverlap(where, declared, node.JoinedContainers(inst.Program))
 		ip, err := netip.ParseAddr(join.IP)
 		gateway, _ := netip.ParseAddr(declared.Gateway)
 		switch {
@@ -78,6 +81,35 @@ func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventor
 		}
 		if !stationMAC(join.MAC) {
 			c.add("%s: mac %q is not one device's hardware address", where, join.MAC)
+		}
+	}
+}
+
+// checkPublishedJoin reports a port of a container on a network that is also
+// published on its node's address: a client there would get its answer from
+// the container's own address, by the default route, and drop it. Loopback
+// is the node itself, which the container answers on its container network.
+func (c *checkContext) checkPublishedJoin(id string) {
+	mappings := c.model.Mappings(id)
+	for _, port := range slices.Sorted(maps.Keys(mappings)) {
+		for _, address := range mappings[port].Addresses {
+			if address != derive.PublishLoopback {
+				c.add("instance %q writes networks, and its port %q is published on %s: its answers leave by its own network, so only a program on a container network it joins, or on its node, can enter it", id, port, address)
+			}
+		}
+	}
+}
+
+// checkJoinOverlap reports a container network the container joins whose
+// range overlaps the network's: one address would have two ways out.
+func (c *checkContext) checkJoinOverlap(where string, network inventory.Network, joined []inventory.ContainerNetwork) {
+	outer, err := netip.ParsePrefix(network.Subnet)
+	if err != nil {
+		return // reported with the network.
+	}
+	for _, j := range joined {
+		if inner, err := netip.ParsePrefix(j.Subnet); err == nil && inner.Overlaps(outer) {
+			c.add("%s: container network %q overlaps it: %s and %s", where, j.Name, j.Subnet, network.Subnet)
 		}
 	}
 }

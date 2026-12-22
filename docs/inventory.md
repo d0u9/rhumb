@@ -1324,8 +1324,11 @@ names the zone of these containers: `hub-01` above is
 have no name. Two nodes' containers of one id on one network are a duplicate
 name.
 
-A container has one default route, and it leads to this network, so an
-instance is a member of one at most. Members of one process share the
+A container has one default route, and it leads to this network. So an
+instance is a member of one at most; no container network it joins overlaps
+that network; and none of its ports is published on its node's address, since
+the answer would leave by the other way. Programs on its container networks
+and on its node still enter it, and devices reach it at its own address. Members of one process share the
 container and write the same `networks`.
 
 ### What a container needs beyond the model
@@ -3370,7 +3373,8 @@ deploy build` reads an export, not the root, and checks only that.
 48. A node's `uplinks` name declared networks, each with its own network
     device. An instance writing `networks` runs in a container on at least
     one container network, and names one network its node has an uplink for,
-    which declares a subnet and a gateway. Its `ip` is an IPv4 address other
+    which declares a subnet and a gateway and overlaps none of its container
+    networks. No port of it is published beyond loopback. Its `ip` is an IPv4 address other
     than the gateway, and its `mac` one device's hardware address.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
