@@ -21,7 +21,9 @@ bin_finish() {
 	for f in "" .record; do
 		[ ! -e "$BIN_STORE/outgoing$f" ] || mv -f "$BIN_STORE/outgoing$f" "$BIN_STORE/previous$f"
 	done
-	rm -f "$BIN_STORE/next" "$BIN_STORE/next.record"
+	if program_matches "$TARGET" "$BIN_STORE/next.record"; then
+		rm -f "$BIN_STORE/next" "$BIN_STORE/next.record"
+	fi
 	mv -f "$BIN_STORE/incoming.record" "$BIN_STORE/current.record"
 }
 
@@ -53,6 +55,12 @@ bin_lookup() {
 bin_download() {
 	command -v curl >/dev/null 2>&1 || bin_die "downloading $NAME needs curl"
 	bin_lookup
+	for SLOT in current next; do
+		if bin_valid "$SLOT" && [ "$(bin_field "$SLOT" source) $(bin_field "$SLOT" version)" = "$BIN_URL $version" ]; then
+			echo "$NAME $version is already here"
+			return
+		fi
+	done
 	BINARY_TMP=$(mktemp -d)
 	file="$BINARY_TMP/archive"
 	echo "downloading $NAME $version"
@@ -99,4 +107,80 @@ bin_prepare() {
 	fi
 	PAYLOAD="$BIN_STORE/$1"
 	cp "$BIN_STORE/$1.record" "$BIN_STORE/incoming.record"
+}
+
+# bin_open readies the slots for a command that may change them.
+bin_open() {
+	program_access
+	check_owned
+	instance_dir
+	[ ! -L "$BIN_STORE" ] || fail_file "$BIN_STORE"
+	(umask 077; mkdir -p "$BIN_STORE")
+	bin_finish
+}
+
+bin_status() {
+	program_access
+	echo "declared: $BIN_VERSION"
+	for slot in current next previous; do
+		case $slot in current) label=installed ;; next) label=downloaded ;; *) label=previous ;; esac
+		if bin_valid "$slot"; then
+			echo "$label: $(bin_field "$slot" version)"
+		elif [ "$slot" = current ] && program_matches "$TARGET" "$BIN_STORE/incoming.record"; then
+			echo "$label: $(bin_field incoming version)"
+		elif [ -e "$(bin_path "$slot")" ]; then
+			echo "$label: not recorded by ctl, or changed since"
+		else
+			echo "$label: none"
+		fi
+	done
+}
+
+bin_rollback() {
+	bin_open
+	bin_valid previous || bin_die "there is no previous $NAME"
+	bin_prepare previous
+	stage_binary
+	publish_binary
+	echo "a running service uses it after ./ctl reload"
+}
+
+bin_usage() {
+	cat <<'USAGE'
+usage: ./ctl bin COMMAND
+
+  status      the declared, installed, downloaded and previous versions
+  download    fetch the declared program; change nothing in use
+  rollback    put the previous program back; use no network
+
+./ctl install puts a downloaded program in use.
+USAGE
+}
+
+bin_main() {
+	for arg; do
+		case $arg in -h | --help) bin_usage; return ;; esac
+	done
+	if [ $# -gt 1 ]; then
+		echo "ctl bin $1 takes no arguments" >&2
+		exit 2
+	fi
+	case ${1:-help} in
+	help) bin_usage ;;
+	status) bin_status ;;
+	download)
+		binary_cleanup
+		bin_open
+		bin_download
+		;;
+	rollback)
+		binary_cleanup
+		bin_rollback
+		;;
+	*)
+		echo "ctl bin has no command $1" >&2
+		bin_usage >&2
+		exit 2
+		;;
+	esac
 }

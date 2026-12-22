@@ -312,3 +312,120 @@ func TestHostDownload_InterruptedReplacementRecovers(t *testing.T) {
 		})
 	}
 }
+
+// ctl runs a bin command of dst.
+func (h *downloadHost) ctl(dst string, args ...string) (string, error) {
+	h.t.Helper()
+	return ctlRun(h.t, dst, h.env, append([]string{"bin"}, args...)...)
+}
+
+func (h *downloadHost) status(dst, want string) {
+	h.t.Helper()
+	if out, err := h.ctl(dst, "status"); err != nil || strings.Join(strings.Split(strings.TrimSpace(out), "\n"), ", ") != want {
+		h.t.Errorf("status: %v\n%s\nwant %s", err, out, want)
+	}
+}
+
+func TestHostBin_DownloadThenInstallThenRollBack(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.github = "example/client"
+	h.serve("1.0.0")
+	h.serve("1.1.0")
+	h.tag("v1.0.0")
+	dst := h.build("latest", "one")
+	h.status(dst, "declared: latest, installed: none, downloaded: none, previous: none")
+	if _, err := os.Stat(h.installed); !os.IsNotExist(err) {
+		t.Errorf("status created the instance: %v", err)
+	}
+	h.mustInstall(dst)
+
+	h.tag("v1.1.0")
+	if out, err := h.ctl(h.installed, "download"); err != nil {
+		t.Fatalf("download: %v\n%s", err, out)
+	}
+	h.check("1.0.0", "one")
+	h.status(h.installed, "declared: latest, installed: 1.0.0, downloaded: 1.1.0, previous: none")
+	if out, err := h.ctl(h.installed, "download"); err != nil || !strings.Contains(out, "already here") {
+		t.Errorf("second download: %v\n%s", err, out)
+	}
+
+	h.mustInstall(h.installed)
+	h.check("1.1.0", "one")
+	h.status(h.installed, "declared: latest, installed: 1.1.0, downloaded: none, previous: 1.0.0")
+
+	if err := os.RemoveAll(h.served); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.ctl(h.installed, "rollback"); err != nil || !strings.Contains(out, "./ctl reload") {
+		t.Fatalf("rollback: %v\n%s", err, out)
+	}
+	h.check("1.0.0", "one")
+	h.status(h.installed, "declared: latest, installed: 1.0.0, downloaded: none, previous: 1.1.0")
+}
+
+// A download can precede the first install, and a rollback keeps a program
+// that is downloaded and not yet installed.
+func TestHostBin_DownloadedProgramWaits(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
+		h.serve(v)
+	}
+	first := h.build("1.0.0", "one")
+	if out, err := h.ctl(first, "download"); err != nil {
+		t.Fatalf("download: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(h.bin); !os.IsNotExist(err) {
+		t.Errorf("download installed the program: %v", err)
+	}
+	h.mustInstall(first)
+	h.mustInstall(h.build("1.1.0", "one"))
+	third := h.build("1.2.0", "one")
+	for _, command := range []string{"download", "rollback"} {
+		if out, err := h.ctl(third, command); err != nil {
+			t.Fatalf("%s: %v\n%s", command, err, out)
+		}
+	}
+	h.status(third, "declared: 1.2.0, installed: 1.0.0, downloaded: 1.2.0, previous: 1.1.0")
+}
+
+func TestHostBin_FailuresChangeNothing(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.serve("1.0.0")
+	h.mustInstall(h.build("1.0.0", "one"))
+	dst := h.build("1.1.0", "two")
+	for command, want := range map[string]string{"download": "downloading example-client 1.1.0 failed", "rollback": "no previous example-client"} {
+		if out, err := h.ctl(dst, command); err == nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %v\n%s", command, err, out)
+		}
+	}
+	h.check("1.0.0", "one")
+	writeGoldenInput(t, h.bin, []byte("#!/bin/sh\necho local\n"), 0o755)
+	h.status(dst, "declared: 1.1.0, installed: not recorded by ctl, or changed since, downloaded: none, previous: none")
+}
+
+func TestHostBin_Usage(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	dst := h.build("1.0.0", "one")
+	for _, args := range [][]string{nil, {"help"}, {"--help"}, {"download", "--help"}} {
+		if out, err := h.ctl(dst, args...); err != nil || !strings.HasPrefix(out, "usage: ./ctl bin COMMAND") {
+			t.Errorf("bin %q: %v\n%s", args, err, out)
+		}
+	}
+	for want, args := range map[string][]string{"no command downlaod": {"downlaod"}, "takes no arguments": {"download", "1.0.0"}} {
+		if out, err := h.ctl(dst, args...); err == nil || !strings.Contains(out, want) {
+			t.Errorf("bin %q: %v\n%s", args, err, out)
+		}
+	}
+	if out, _ := ctlRun(t, dst, h.env, "help"); !strings.Contains(out, "./ctl bin") {
+		t.Errorf("ctl does not list bin:\n%s", out)
+	}
+	h.carried = filepath.Join(t.TempDir(), "example-client")
+	writeGoldenInput(t, h.carried, []byte("#!/bin/sh\n"), 0o755)
+	if strings.Contains(readString(t, filepath.Join(h.build("1.0.0", "one"), "ctl")), "bin_main") {
+		t.Error("a bundle that carries its program has the bin commands")
+	}
+}

@@ -1,8 +1,8 @@
 # Configuration: The program of a host service
 
-**Status: partly implemented.** `ctl install` chooses, records and replaces the
-program as described here. The `ctl bin` commands do not exist yet. This page
-goes when they do and its prose is folded into [export.md](export.md).
+**Status: implemented, not yet tried on a real host.** This page goes when
+systemd, SELinux and launchd have run it and its prose is folded into
+[export.md](export.md).
 
 ## Why it changes
 
@@ -29,7 +29,8 @@ ctl install         install the bundle, with the program chosen below
 
 Every other command stays as it is. `ctl bin` alone prints its usage.
 `bin rollback` replaces the file and does not touch the service; it prints
-that `ctl reload` restarts the service with it.
+that `ctl reload` restarts the service with it. A program that is
+downloaded and not installed stays downloaded.
 
 ## Three slots
 

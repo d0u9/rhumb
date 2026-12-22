@@ -238,6 +238,14 @@ BIN_STORE="$DIR/.rhumb-bin"
 instance_dir() {
 	install -d -o root -g "$GROUP" -m 0710 "$DIR"
 }
+program_access() { as_root; }
+# binary_cleanup removes the temporary files of a replacement on every exit.
+binary_cleanup() {
+	PAYLOAD=
+	BINARY_TMP=
+	PUBLISH_TMP=
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+}
 program_digest() { file_digest "$1" | cut -d' ' -f1; }
 # program_matches FILE RECORD says whether FILE is the program RECORD describes.
 program_matches() {
@@ -257,10 +265,7 @@ check_owned() {
 	[ -f "$DIR/.rhumb-managed" ] && grep -Fxq -e "$owned" -e "$owned.gz" "$DIR/.rhumb-managed" || fail_file "$TARGET"
 }
 prepare_binary() {
-	PAYLOAD=
-	BINARY_TMP=
-	PUBLISH_TMP=
-	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+	binary_cleanup
 	if [ -z "$TARGET" ]; then install_binary; return; fi
 	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$INPUT/bin/$NAME" ]; then
 		PAYLOAD="$INPUT/bin/$NAME"

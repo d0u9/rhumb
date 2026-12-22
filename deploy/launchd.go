@@ -61,7 +61,8 @@ const ctlDarwin = `#!/bin/sh
 #   ./ctl reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
 #   ./ctl run          run in the foreground, for debugging
-#
+{{if .BinModule}}#   ./ctl bin          show, download or roll back the program
+{{end}}#
 # The bundle may be unpacked anywhere. With a dir in its manifest, install
 # copies it there and keeps {{.RuntimeDir}}/var/; without, it stays where it is.
 set -eu
@@ -271,7 +272,8 @@ link){{if ne .Tool "rhumb"}}
 		printf '%s\n' "$content" | guard_write "$p" 0644 current
 	done{{end}} ;;
 unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
-run)
+{{if .BinModule}}bin) shift; bin_main "$@" ;;
+{{end}}run)
 {{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
 {{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"; export PATH="{{.RuntimePath}}"
 	set -- {{.Args}}; exec "$@" ;;

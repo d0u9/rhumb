@@ -71,14 +71,16 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 #   ./ctl trigger      run once through the service manager
 #   ./ctl link | unlink    put commands on the owner's $PATH
 #   ./ctl run          run once in the foreground, for debugging
-#
+{{if .BinModule}}#   ./ctl bin          show, download or roll back the program
+{{end}}#
 {{else}}#   ./ctl install      copy into the install dir, register with systemd,
 #                      link commands, start
 #   ./ctl uninstall    stop, unregister, unlink; --purge also deletes {{.RuntimeDir}}/var/
 #   ./ctl start | stop | reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
-#
+{{if .BinModule}}#   ./ctl bin          show, download or roll back the program
+{{end}}#
 {{end}}# The bundle may be unpacked anywhere. install copies managed files
 # into DIR, preserving other files, including DIR/{{.RuntimeDir}}/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
@@ -441,7 +443,8 @@ reload) as_root "$@"; verify_action "$1"; plan_systemd "$@"; write_unit; systemc
 status) systemctl --no-pager status "$LABEL" || true; notice ;;
 {{end}}logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
 link) as_root "$@"; link ;;
-unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
+{{if .BinModule}}bin) shift; bin_main "$@" ;;
+{{end}}unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
 	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
 {{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"

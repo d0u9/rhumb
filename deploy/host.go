@@ -504,6 +504,14 @@ instance_dir() {
 {{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$DIR"
 {{else}}	mkdir -p "$DIR"
 {{end}}}
+program_access() { {{if .SystemOwner}}as_root{{else}}:{{end}}; }
+# binary_cleanup removes the temporary files of a replacement on every exit.
+binary_cleanup() {
+	PAYLOAD=
+	BINARY_TMP=
+	PUBLISH_TMP=
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; [ -z "${ASSET_STAGE:-}" ] || rm -rf "$ASSET_STAGE"{{end}}' EXIT
+}
 program_digest() { file_digest "$1" | cut -d' ' -f1; }
 # program_matches FILE RECORD says whether FILE is the program RECORD describes.
 program_matches() {
@@ -524,15 +532,8 @@ check_owned() {
 }
 {{with .BinModule}}{{.}}
 {{end}}prepare_binary() {
-	PAYLOAD=
-	BINARY_TMP=
-	PUBLISH_TMP=
-	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; rm -rf "$ASSET_STAGE"{{end}}' EXIT
-{{if .BinModule}}	check_owned
-	instance_dir
-	[ ! -L "$BIN_STORE" ] || fail_file "$BIN_STORE"
-	(umask 077; mkdir -p "$BIN_STORE")
-	bin_finish
+	binary_cleanup
+{{if .BinModule}}	bin_open
 	bin_select
 	bin_prepare "$SLOT"
 {{else}}	if [ -z "$TARGET" ]; then install_binary; return; fi
@@ -568,7 +569,8 @@ publish_binary() {
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
 {{if .BinModule}}	bin_finish
-{{end}}}{{end}}
+{{if .SystemOwner}}	label_programs
+{{end}}{{end}}}{{end}}
 {{define "self_signed"}}self_signed() {
 	{{.SelfSigned}}
 }{{end}}
