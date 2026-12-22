@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,7 +96,7 @@ func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zi
 				plural(len(existing), "file"), exists(len(existing)), them(len(existing)))
 		}
 		ok, err := Confirm(in, out, fmt.Sprintf("%s already %s. Overwrite %s and write the rest? [y/N] ",
-			plural(len(existing), "file"), exists(len(existing)), them(len(existing))))
+			plural(len(existing), "file"), exists(len(existing)), them(len(existing))), "--overwrite --yes")
 		if err != nil {
 			return err
 		}
@@ -105,7 +106,7 @@ func confirmExport(in io.Reader, out io.Writer, files []engine.File, destDir, zi
 		}
 		overwrite = true
 	} else if !flags.Bool("yes") {
-		ok, err := Confirm(in, out, "Write them? [y/N] ")
+		ok, err := Confirm(in, out, "Write them? [y/N] ", "--yes")
 		if err != nil {
 			return err
 		}
@@ -293,14 +294,23 @@ type envelopeFile struct {
 	Content  string `yaml:"content"`
 }
 
-// Confirm reads one line and accepts only an explicit yes. Anything else,
-// including end of input, is no: writing credentials to disk is not a thing
-// to do because a pipe was empty.
-func Confirm(in io.Reader, out io.Writer, prompt string) (bool, error) {
+// Confirm reads one line and accepts only an explicit yes; any other answer
+// is no. It waits only on a terminal: a file or pipe as input is an error at
+// once, and so is input that ends, which covers the null device, so a script
+// that forgot --yes neither waits forever nor looks as if it had succeeded.
+// The error names approve, the options that answer this question unasked.
+func Confirm(in io.Reader, out io.Writer, prompt, approve string) (bool, error) {
+	noAnswer := fmt.Errorf("confirmation needs a terminal; pass %s to approve without being asked", approve)
+	if file, ok := in.(*os.File); ok {
+		if info, err := file.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return false, noAnswer
+		}
+	}
 	fmt.Fprint(out, prompt)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && line == "" {
-		return false, nil
+		fmt.Fprintln(out)
+		return false, noAnswer
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes", nil

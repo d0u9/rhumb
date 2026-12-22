@@ -607,7 +607,8 @@ in place. An existing external `.bak` blocks replacement: install stops before
 changing anything, so move that backup away first. While install places files it
 lists them in `.<tool>-placing`, which lets a retry replace what an interrupted
 install left. When an installed instance lacks a declared data directory,
-install reports that it starts empty and asks before continuing.
+install reports that it starts empty and stops until that is approved with
+`--accept-empty-data` or on a terminal.
 Before placing files, install checks for a file where it needs a directory
 or a directory where it needs a file. It refuses a conflict with an untracked
 path and clears obsolete placements before writing their replacements. This
@@ -1211,10 +1212,34 @@ automatically remove shared system packages.
 
 Build reports prospective registrations, external executables and system
 packages. On the target, review the paths, owner, mode and backup location
-printed by `ctl`. A host change needs an affirmative answer on a terminal.
-The storage acknowledgement does not approve host changes. System packages
-have a separate prompt. A refusal stops that step. Earlier completed steps,
-including package transactions, may remain in place.
+printed by `ctl`. A host change needs an affirmative answer on a terminal, or
+`--yes`. `--accept-external-storage` does not approve host changes. System
+packages have a separate prompt.
+
+`--yes`, or `-y`, after a `ctl` command approves what that command would ask
+about, so a script can run it without a terminal: `./ctl install --yes`.
+Each plan is still printed, and every check that refuses still refuses. It
+chooses nothing: `uninstall` deletes `mnt/var/` only with `--purge`, and
+`install` keeps an image already there unless `--pull` is given. Review the
+plan before scripting it.
+
+`--yes` does not approve what can lose data. In a container bundle, `install`
+and `up` stop in these cases. Each is approved by its own option, or by
+answering on a terminal when `--yes` is not given:
+
+| Found | Option |
+| --- | --- |
+| A data directory of an installed instance does not exist, because it was lost or an update adds the mount | `--accept-empty-data` |
+| The instance's container exists, but its directory holds no installed instance, because its disk is not mounted or `dir` changed | `--accept-empty-data` |
+| The directory belongs to another instance, such as before a rename | `--accept-takeover` |
+
+Pass these for that one run. Do not keep them in a script. `ctl` cannot see
+every loss: a data directory that is itself a mount point still exists, empty,
+when its disk is not mounted, and once the container is removed as well, a lost
+instance looks like a first install.
+
+A refusal stops that step. Earlier completed steps, including package
+transactions, may remain in place.
 
 Before replacing an existing regular file, `ctl` keeps its first copy in
 `.<filename>.rhumb-managed/original` beside the target. This private
@@ -1256,7 +1281,7 @@ Generated Compose also checks the local image for anonymous volumes before
 startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image
 already there unless `--pull` is given or the user answers yes to its prompt;
-without a terminal it keeps it. The compose file sets `pull_policy: never`,
+with `--yes` or without a terminal it keeps it. The compose file sets `pull_policy: never`,
 so compose never pulls an image the check has not read. Custom Compose skips
 the image check; its `ctl install` asks the same question before it changes
 anything and runs `compose pull` on yes. Check actual mounts after startup. For custom Compose,
@@ -1268,7 +1293,8 @@ alone. Save anonymous volume IDs before removal. A new container may attach
 a fresh volume even when the original volume still exists.
 
 When storage is external or uncertain, these commands ask `Continue? [y/N]`.
-Non-interactive approval requires `--accept-external-storage` after the verb.
+Without a terminal, approve with `--accept-external-storage`, which answers
+only this question, or `--yes`, after the verb.
 Approval does not copy external data.
 Migration previews flag declared storage on both sides. Applying the plan
 requires confirmation and does not transfer runtime data.
@@ -1611,9 +1637,11 @@ An explicit local binary override skips its main package only.
 Exact installed versions need no action. A different installed version
 stops installation. For missing packages the installer prints the command,
 simulates the transaction, refuses upgrades, downgrades and removals,
-then asks for terminal confirmation (default no). It repeats the simulation
-before running the command and stops if the plan differs. The package
-manager may prompt again. The installer verifies installed versions
+then asks for confirmation (default no), or takes `--yes` as the answer. It
+repeats the simulation before running the command and stops if the plan differs. The package
+manager may prompt again; under `--yes` it is run
+with `-y`, which with DNF also imports the signing keys the configured
+repositories name, without asking. The installer verifies installed versions
 afterward. No index refresh is requested. DNF uses cache-only mode and
 needs cached metadata and packages. Uninstall leaves system packages in
 place. Package scripts may affect the whole machine.
@@ -1780,6 +1808,8 @@ nothing at all, including the files that were not in the way: a bundle written
 half from this export and half from the last one is not a thing anyone asked
 for.
 
+On a terminal these commands wait for the answer. Without one, a file or pipe
+included, they stop with an error at once instead of asking.
 `--yes` answers that question only when nothing is in the way. Replacing a file
 from a script is `--overwrite`, because `--yes` means "do not ask me what I
 already told you" and not "whatever is there, discard it".

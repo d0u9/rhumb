@@ -92,7 +92,7 @@ func TestHostCtlUsage(t *testing.T) {
 	}
 }
 
-func systemdHarness(t *testing.T, root, service string) func(string, bool) (string, error) {
+func systemdHarness(t *testing.T, root, service string) func(string, bool, ...string) (string, error) {
 	t.Helper()
 	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: service, platform: "linux/amd64"})
 	prefix, verbs, ok := strings.Cut(ctl, "case \"${1:-}\" in\n")
@@ -147,12 +147,12 @@ systemctl() {
 ` + "\ncheck_home\ncase \"${1:-}\" in\n" + verbs
 	script := filepath.Join(root, "ctl")
 	writeGoldenInput(t, script, []byte(harness), 0o700)
-	return func(verb string, fail bool) (string, error) {
+	return func(verb string, fail bool, options ...string) (string, error) {
 		t.Helper()
 		if err := os.Remove(filepath.Join(root, "calls")); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("sh", script, verb)
+		cmd := exec.Command("sh", append([]string{script, verb}, options...)...)
 		cmd.Env = append(os.Environ(), "PATH="+scheduleTestPath(t), "TEST_CALLS="+filepath.Join(root, "calls"))
 		if fail {
 			cmd.Env = append(cmd.Env, "FAIL_CALENDAR=1")

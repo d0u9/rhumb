@@ -269,7 +269,7 @@ esac
 		t.Fatal(err)
 	}
 	b := checkBundle(t, dir, "good\n")
-	cmd := exec.Command("sh", filepath.Join(b, "ctl"), "install")
+	cmd := exec.Command("sh", filepath.Join(b, "ctl"), "install", "--accept-empty-data")
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "COMPOSE=false")
 	cmd.Stdin = strings.NewReader("y\n")
 	data, err := cmd.CombinedOutput()

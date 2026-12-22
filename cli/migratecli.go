@@ -38,7 +38,7 @@ func migrateNode(in io.Reader, out io.Writer, _ io.Writer, args []string, flags 
 	if in == nil {
 		in = strings.NewReader("")
 	}
-	o.Confirm = func(prompt string) (bool, error) { return Confirm(in, out, prompt) }
+	o.Confirm = func(prompt string) (bool, error) { return Confirm(in, out, prompt, "--yes") }
 	if flags.Bool("yes") {
 		o.Confirm = func(string) (bool, error) { return true, nil }
 	}

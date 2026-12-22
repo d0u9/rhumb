@@ -3,6 +3,8 @@ package deploy
 var aptManager = packageManager{
 	name: "apt", install: "apt-get", query: "dpkg-query", separator: "=",
 	functions: `
+# A package's own questions take their defaults under --yes.
+if [ -n "$YES" ]; then export DEBIAN_FRONTEND=noninteractive; fi
 package_version() {
  record=$(dpkg-query -W -f='${Status} ${Version}' "$1" 2>/dev/null) || { [ "$?" = 1 ] && return 0; return 1; }
  case "$record" in

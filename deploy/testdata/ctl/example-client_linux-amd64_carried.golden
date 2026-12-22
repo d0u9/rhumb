@@ -7,12 +7,30 @@
 #   ./ctl start | stop | reload | status | logs
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
+#   --yes, or -y, after a command approves what it would ask about, for scripts
 #
 # The bundle may be unpacked anywhere. install copies managed files
 # into DIR, preserving other files, including DIR/mnt/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
 # as the owner of the unpacked bundle, with DIR/mnt/var as its working directory.
 set -eu
+
+ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
+for arg in "$@"; do
+	case $arg in
+	--accept-external-storage) ACCEPT=$arg ;;
+	--accept-empty-data) EMPTY=$arg ;;
+	--accept-takeover) TAKEOVER=$arg ;;
+	--pull) PULL=$arg ;;
+	--purge) PURGE=$arg ;;
+	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
+	esac
+done
+ask() {
+	printf '%s [y/N] ' "$1" >&2
+	IFS= read -r answer || return 1
+	case "$answer" in y|Y|yes|Yes|YES) ;; *) return 1 ;; esac
+}
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-client'
@@ -47,13 +65,11 @@ confirm_storage() (
     [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
     if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
     if [ ! -t 0 ]; then
-        echo 'Non-interactive install requires --accept-external-storage.' >&2
+        echo 'Without a terminal, approve this with --accept-external-storage or --yes.' >&2
         exit 1
     fi
-    printf 'Continue? [y/N] '
  } >&2
- IFS= read -r answer || exit 1
- case "$answer" in y|Y|yes|YES|Yes) ;; *) exit 1 ;; esac
+ ask 'Continue?' || exit 1
 )
 
 LABEL=rhumb.node-1.example-client-01
@@ -155,9 +171,9 @@ plan_purge() {
 	pending_changes="$pending_changes|purge|"
 }
 confirm_changes() {
-	printf 'Apply these host changes? [y/N] ' >&2
-	[ -t 0 ] && IFS= read -r reply || return 1
-	case "$reply" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+	[ -z "$YES" ] || return 0
+	[ -t 0 ] || { echo 'Without a terminal, approve these host changes with --yes.' >&2; return 1; }
+	ask 'Apply these host changes?'
 }
 approve_changes() {
 	[ -n "$pending_changes" ] || return 0
@@ -579,7 +595,7 @@ plan_systemd() {
 	fi
 	if [ "$1" = uninstall ]; then
 		plan_unlink_shims
-		if [ "${2:-}" = --purge ]; then
+		if [ -n "$PURGE" ]; then
 			plan_purge
 		fi
 	else
@@ -617,7 +633,7 @@ remove_units() {
 		resume_unit "$UNIT" "$service_before"
 	fi
 	unlink_shims
-	if [ "${2:-}" = --purge ]; then purge_runtime; fi
+	if [ -n "$PURGE" ]; then purge_runtime; fi
 }
 
 render_unit() {
@@ -690,7 +706,7 @@ unlink_shims() {
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+install) as_root "$@"; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;

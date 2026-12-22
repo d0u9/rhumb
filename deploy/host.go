@@ -364,7 +364,7 @@ func selfSigned(m bundle.Manifest, svc Service) string {
 	}, "\n\t")
 }
 
-const hostShell = protectedShell + assetShell + hostAssetShell + `{{define "requires"}}{{template "protected" .}}
+const hostShell = optionShell + protectedShell + assetShell + hostAssetShell + `{{define "requires"}}{{template "protected" .}}
 {{.PackageScript}}
 requires() {
 	for p in {{.Requires}}; do

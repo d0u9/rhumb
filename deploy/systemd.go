@@ -72,7 +72,8 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 #   ./ctl link | unlink    put commands on the owner's $PATH
 #   ./ctl run          run once in the foreground, for debugging
 {{if .BinModule}}#   ./ctl bin          show, download or roll back the program
-{{end}}#
+{{end}}#   --yes, or -y, after a command approves what it would ask about, for scripts
+#
 {{else}}#   ./ctl install      copy into the install dir, register with systemd,
 #                      link commands, start
 #   ./ctl uninstall    stop, unregister, unlink; --purge also deletes {{.RuntimeDir}}/var/
@@ -80,13 +81,15 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
 {{if .BinModule}}#   ./ctl bin          show, download or roll back the program
-{{end}}#
+{{end}}#   --yes, or -y, after a command approves what it would ask about, for scripts
+#
 {{end}}# The bundle may be unpacked anywhere. install copies managed files
 # into DIR, preserving other files, including DIR/{{.RuntimeDir}}/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
 # as the owner of the unpacked bundle, with DIR/{{.RuntimeDir}}/var as its working directory.
 set -eu
 
+{{template "options" .}}
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
 ROOT="$DIR/{{.RuntimeDir}}"
@@ -292,7 +295,7 @@ plan_systemd() {
 	fi
 {{end}}	if [ "$1" = uninstall ]; then
 		plan_unlink_shims
-		if [ "${2:-}" = --purge ]; then
+		if [ -n "$PURGE" ]; then
 			plan_purge
 		fi
 	else
@@ -336,7 +339,7 @@ remove_units() {
 {{if .Schedule}}		resume_unit "$TIMER" "$timer_before"
 {{end}}	fi
 	unlink_shims
-	if [ "${2:-}" = --purge ]; then purge_runtime; fi
+	if [ -n "$PURGE" ]; then purge_runtime; fi
 }
 
 {{if .Schedule}}validate_schedule() {
@@ -417,7 +420,7 @@ case "${1:-}" in
 {{if .Schedule}}install)
 	as_root "$@"
 	validate_schedule
-	check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
+	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
 	case "$service_state" in
@@ -435,7 +438,7 @@ stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL.timer"; systemctl
 reload) as_root "$@"; verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
-{{else}}install) as_root "$@"; check_label; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) as_root "$@"; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;

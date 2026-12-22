@@ -24,6 +24,56 @@ func TestSystemPackageDeclarations(t *testing.T) {
 	}
 }
 
+// --yes approves without reading an answer, passes the approval on to the
+// package manager, and still stops when the plan changed.
+func TestSystemPackagesApprovedByOption(t *testing.T) {
+	for _, m := range packageManagers {
+		for state, want := range map[string]string{"accepted": "installed: 1.2", "changed": "Package plan changed", "unsafe": "install-only"} {
+			t.Run(m.name+"/"+state, func(t *testing.T) {
+				bin := fakePackageTools(t, m.name)
+				svc := Service{Packages: map[string]SystemPackage{"dep": {m.name: {Name: "example", Version: "1.2"}}}}
+				cmd := exec.Command("sh", "-ec", "YES=--yes\n"+askShell+packageScript(svc, pathSource{})+"\ninstall_packages")
+				cmd.Env = []string{"PATH=" + bin, "STATE=" + state, "LOG=" + filepath.Join(bin, "changes")}
+				out, err := cmd.CombinedOutput()
+				if (err == nil) != (state == "accepted") || !strings.Contains(string(out), want) || strings.Contains(string(out), "[y/N]") {
+					t.Fatalf("%v: %s", err, out)
+				}
+				if state != "accepted" {
+					if exists(filepath.Join(bin, "changes")) {
+						t.Fatal("ran a transaction that was not the approved one")
+					}
+					return
+				}
+				if got := readString(t, filepath.Join(bin, "changes")); !strings.HasPrefix(got, "-y ") {
+					t.Fatalf("package manager would ask again: %q", got)
+				}
+			})
+		}
+	}
+}
+
+// fakePackageTools is a PATH holding only one fake package manager.
+func fakePackageTools(t *testing.T, manager string) string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, name := range []string{"grep", "sed"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range packageManagers {
+		if m.name == manager {
+			writeGoldenInput(t, filepath.Join(bin, m.query), []byte(fakePackageQuery), 0755)
+			writeGoldenInput(t, filepath.Join(bin, m.install), []byte(fakePackageTransaction), 0755)
+		}
+	}
+	return bin
+}
+
 func TestSystemPackageSafety(t *testing.T) {
 	for _, tc := range []struct {
 		manager, state, want string
@@ -31,7 +81,7 @@ func TestSystemPackageSafety(t *testing.T) {
 	}{
 		{"apt", "exact", "installed: 1.2", true}, {"dnf", "exact", "installed: 1.2", true},
 		{"apt", "older", "Refusing to change", false}, {"dnf", "older", "Refusing to change", false},
-		{"apt", "missing", "interactive terminal", false}, {"dnf", "missing", "interactive terminal", false},
+		{"apt", "missing", "approve package installation with --yes", false}, {"dnf", "missing", "approve package installation with --yes", false},
 		{"apt", "unsafe", "install-only", false}, {"dnf", "unsafe", "install-only", false},
 		{"apt", "accepted", "installed: 1.2", true}, {"dnf", "accepted", "installed: 1.2", true},
 		{"apt", "changed", "Package plan changed", false}, {"dnf", "changed", "Package plan changed", false},
@@ -39,25 +89,9 @@ func TestSystemPackageSafety(t *testing.T) {
 		{"apt", "absent", "still missing", false}, {"dnf", "absent", "still missing", false},
 	} {
 		t.Run(tc.manager+"/"+tc.state, func(t *testing.T) {
-			bin := t.TempDir()
-			for _, name := range []string{"grep", "sed"} {
-				path, err := exec.LookPath(name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, m := range packageManagers {
-				if m.name != tc.manager {
-					continue
-				}
-				writeGoldenInput(t, filepath.Join(bin, m.query), []byte(fakePackageQuery), 0755)
-				writeGoldenInput(t, filepath.Join(bin, m.install), []byte(fakePackageTransaction), 0755)
-			}
+			bin := fakePackageTools(t, tc.manager)
 			svc := Service{Packages: map[string]SystemPackage{"dep": {tc.manager: {Name: "example", Version: "1.2"}}}}
-			script := packageScript(svc, pathSource{}) + "\ninstall_packages"
+			script := "YES=\n" + askShell + packageScript(svc, pathSource{}) + "\ninstall_packages"
 			installed := tc.state == "accepted" || tc.state == "wrong" || tc.state == "absent"
 			if installed || tc.state == "changed" {
 				// Simulate a terminal only inside this isolated fake-manager script.
@@ -100,6 +134,7 @@ case "$1" in
   echo 'Operation aborted.'
   exit 1 ;;
  *) echo "$*" >> "$LOG"
+    [ "$1" != -y ] || shift
     case "$*" in
      "--no-upgrade --no-remove --no-install-recommends install example=1.2"|"--cacheonly --setopt=install_weak_deps=False install example-1.2") exit 0 ;;
      *) exit 1 ;;

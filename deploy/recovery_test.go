@@ -79,8 +79,40 @@ func TestMissingDataDirectoryNeedsConsent(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "data")); err != nil {
 		t.Fatal(err)
 	}
-	if log, err := ctlRun(t, b, installEnv(t), "install"); err == nil || !strings.Contains(log, "starts empty") {
-		t.Fatal("started without its data", err, log)
+	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"up", "--yes"}, {"install", "--accept-external-storage"}, {"install", "--yes", "--accept-takeover"}} {
+		log, err := ctlRun(t, b, installEnv(t), args...)
+		if err == nil || !strings.Contains(log, "starts empty") || !strings.Contains(log, "--accept-empty-data") || exists(filepath.Join(dir, "data")) {
+			t.Fatal("started without its data", args, err, log)
+		}
+	}
+	if log, err := ctlRun(t, b, installEnv(t), "install", "--yes", "--accept-empty-data"); err != nil || !exists(filepath.Join(dir, "data")) {
+		t.Fatal(err, log)
+	}
+	if log, err := ctlRun(t, b, installEnv(t), "install", "--yes"); err != nil {
+		t.Fatal("asked again with the data directory there", err, log)
+	}
+}
+
+func TestTakingOverAnotherInstanceNeedsConsent(t *testing.T) {
+	dir := t.TempDir()
+	b := buildPlaced(t, dir, []string{"a"})
+	if log, err := ctlRun(t, b, installEnv(t), "install", "--yes"); err != nil {
+		t.Fatal(err, log)
+	}
+	// The directory now says it belongs to another instance.
+	ctl := filepath.Join(dir, "ctl")
+	lines := strings.SplitN(readString(t, ctl), "\n", 3)
+	lines[1] = "# ctl for node-1/other (srv), written by rhumb."
+	other := strings.Join(lines, "\n")
+	writeGoldenInput(t, ctl, []byte(other), 0755)
+	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"install", "--yes", "--accept-empty-data"}} {
+		log, err := ctlRun(t, b, installEnv(t), args...)
+		if err == nil || !strings.Contains(log, "node-1/other") || !strings.Contains(log, "--accept-takeover") || readString(t, ctl) != other {
+			t.Fatal(args, err, log)
+		}
+	}
+	if log, err := ctlRun(t, b, installEnv(t), "install", "--yes", "--accept-takeover"); err != nil || readString(t, ctl) == other {
+		t.Fatal(err, log)
 	}
 }
 
@@ -185,5 +217,36 @@ func TestGCRestoresWhatALostBundleReplaced(t *testing.T) {
 		if exists(file) != (original != "") || original != "" && readString(t, file) != original {
 			t.Fatal("original not restored")
 		}
+	}
+}
+
+// A container without its instance's directory means that directory was lost,
+// such as with an unmounted disk; without the container it is a first install.
+func TestLostInstanceDirectoryNeedsConsent(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	b := storageBundle(t, root, dir)
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$1 $2\" in\n\"image inspect\") ;;\n\"container ls\") echo \"$NAME\" ;;\n\"container inspect\") ;;\n*) exit 1 ;;\nesac\n"), 0755)
+	run := func(container string, args ...string) (string, error) {
+		return ctlRun(t, b, []string{"NAME=" + container, "COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH")}, args...)
+	}
+	if log, err := run("srv.app-other", "install", "--yes"); err != nil {
+		t.Fatal("first install refused", err, log)
+	}
+	if log, err := run("srv.app", "install", "--yes"); err != nil {
+		t.Fatal("update refused", err, log)
+	}
+	if err := os.Rename(dir, filepath.Join(root, "away")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"up", "--yes"}} {
+		log, err := run("srv.app", args...)
+		if err == nil || !strings.Contains(log, "Is its disk mounted?") || !strings.Contains(log, "--accept-empty-data") || exists(dir) {
+			t.Fatal("started without its directory", args, err, log)
+		}
+	}
+	if log, err := run("srv.app", "install", "--yes", "--accept-empty-data"); err != nil {
+		t.Fatal(err, log)
 	}
 }

@@ -123,16 +123,17 @@ install_packages() (
  set -f
  set -- "$@" $missing
  echo 'Global changes may install dependencies and run package scripts. Uninstall keeps packages.'
- printf 'Command: %s %s\n' "$manager" "$*"
+ printf 'Command: %s %s\n' "$manager${YES:+ -y}" "$*"
  approved=$(package_plan "$@") || { echo 'Cannot verify an install-only plan.' >&2; exit 1; }
  printf '%s\n' "$approved"
- [ -t 0 ] || { echo 'Package installation requires an interactive terminal.' >&2; exit 1; }
- printf 'Install these system packages? [y/N] ' >&2
- IFS= read -r answer || exit 1
- case "$answer" in y|Y|yes|Yes|YES) ;; *) exit 1 ;; esac
+ if [ -z "$YES" ]; then
+  [ -t 0 ] || { echo 'Without a terminal, approve package installation with --yes.' >&2; exit 1; }
+  ask 'Install these system packages?' || exit 1
+ fi
  live=$(package_plan "$@") || exit 1
  [ "$approved" = "$live" ] || { echo 'Package plan changed. Run install again.' >&2; exit 1; }
- "$manager" "$@" || exit 1
+ # Every supported manager takes -y before its command.
+ "$manager" ${YES:+-y} "$@" || exit 1
  checking=after
  check_versions
 )

@@ -269,6 +269,9 @@ The host runtime uses `managerFor` to read the `hostManagers` registry.
   `install_binary`, `prepare_binary`, `self_signed`, `command_line`,
   `copy_in`, `unlink_shims`, `link`; from `deploy/protected.go`, `protected`,
   which guards every file registered outside the instance; and, from `deploy/asset_ctl.go`, `asset_preflight`.
+- `deploy/options_ctl.go` owns the options every ctl shares, `--yes` among
+  them. A new prompt in a ctl honours `YES`, or an option of its own when a yes
+  can lose data, so a script can always answer it.
 - `deploy/ctl_bin.sh` owns downloading, recording and choosing a program that
   ctl fetches on the machine; `deploy/ctl_bin.go` writes it into ctl with its
   variables. It names no service manager.

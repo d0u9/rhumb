@@ -56,7 +56,7 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 	fmt.Fprintln(out, "\nAdding a credential is a change on the server side: every instance it\nreaches has to be rendered again and deployed before anything connects with it.")
 
 	if !flags.Bool("yes") {
-		ok, err := Confirm(in, out, "Generate them? [y/N] ")
+		ok, err := Confirm(in, out, "Generate them? [y/N] ", "--yes")
 		if err != nil {
 			return err
 		}

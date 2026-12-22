@@ -51,7 +51,7 @@ func TestGuardChecksBackupBeforeRestoringShim(t *testing.T) {
 	}
 	writeGoldenInput(t, file, []byte("original"), 0700)
 	out, err := ctlRun(t, dir, []string{"HOME=" + home}, "link")
-	if err == nil || !strings.Contains(out, "[y/N]") || readString(t, file) != "original" {
+	if err == nil || !strings.Contains(out, "--yes") || readString(t, file) != "original" {
 		t.Fatalf("unexpected noninteractive link: %v %s", err, out)
 	}
 	run := mockLaunchd(t, dir, home)

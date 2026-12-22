@@ -62,11 +62,13 @@ const ctlDarwin = `#!/bin/sh
 #   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
 #   ./ctl run          run in the foreground, for debugging
 {{if .BinModule}}#   ./ctl bin          show, download or roll back the program
-{{end}}#
+{{end}}#   --yes, or -y, after a command approves what it would ask about, for scripts
+#
 # The bundle may be unpacked anywhere. With a dir in its manifest, install
 # copies it there and keeps {{.RuntimeDir}}/var/; without, it stays where it is.
 set -eu
 
+{{template "options" .}}
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
 ROOT="$DIR/{{.RuntimeDir}}"
@@ -204,7 +206,7 @@ status() {
 check_home
 case "${1:-}" in
 install)
-	requires; confirm_storage "$DIR" '' "${2:-}" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}prepare_binary; stage_binary; copy_in; publish_binary; self_signed
 	if loaded; then
 		echo "installed; the service still runs as before, ./ctl reload restarts it with this"
 	else
@@ -217,13 +219,13 @@ uninstall)
 	plan_restore "$AGENT"
 	plan_restore "$SESSION"
 	plan_unlink_shims
-	[ "${2:-}" != --purge ] || plan_purge
+	[ -z "$PURGE" ] || plan_purge
 	approve_changes
 	stop
 	guard_restore "$AGENT"
 	guard_restore "$SESSION"
 	unlink_shims
-	if [ "${2:-}" = --purge ]; then purge_runtime; fi
+	if [ -n "$PURGE" ]; then purge_runtime; fi
 	;;
 start) start start; notice ;;
 stop) stop ;;

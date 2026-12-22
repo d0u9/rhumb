@@ -193,9 +193,9 @@ plan_purge() {
 	pending_changes="$pending_changes|purge|"
 }
 confirm_changes() {
-	printf 'Apply these host changes? [y/N] ' >&2
-	[ -t 0 ] && IFS= read -r reply || return 1
-	case "$reply" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+	[ -z "$YES" ] || return 0
+	[ -t 0 ] || { echo 'Without a terminal, approve these host changes with --yes.' >&2; return 1; }
+	ask 'Apply these host changes?'
 }
 approve_changes() {
 	[ -n "$pending_changes" ] || return 0

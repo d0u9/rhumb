@@ -81,13 +81,11 @@ confirm_storage() (
     [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
     if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
     if [ ! -t 0 ]; then
-        echo 'Non-interactive install requires --accept-external-storage.' >&2
+        echo 'Without a terminal, approve this with --accept-external-storage or --yes.' >&2
         exit 1
     fi
-    printf 'Continue? [y/N] '
  } >&2
- IFS= read -r answer || exit 1
- case "$answer" in y|Y|yes|YES|Yes) ;; *) exit 1 ;; esac
+ ask 'Continue?' || exit 1
 )
 `
 

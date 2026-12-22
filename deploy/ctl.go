@@ -22,6 +22,11 @@ const ctlDocker = `#!/bin/sh
 {{- end}}
 #   ./ctl uninstall    stop and remove the container; {{.C.Dir}} is kept
 #
+# --yes, or -y, after a command approves what it would ask about, for scripts,
+# except what can lose data: starting with a data directory missing takes
+# --accept-empty-data, installing over another instance --accept-takeover. A
+# newer image is a choice, not an approval: --yes keeps the one here.
+#
 # install copies this bundle into {{.C.Dir}}, so the directory holds
 # everything that manages the instance and can be moved as one. The bundle it
 # came from may then be deleted.
@@ -38,13 +43,7 @@ LABEL={{.Label}}
 DIR={{q .C.Dir}}
 COMPOSE=${COMPOSE:-docker compose}
 compose() { $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" "$@"; }
-ACCEPT= PULL=
-for arg in "$@"; do
-	case $arg in
-	--accept-external-storage) ACCEPT=$arg ;;
-	--pull) PULL=$arg ;;
-	esac
-done
+{{template "options" .}}
 
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
@@ -599,13 +598,12 @@ image_storage() {
 }
 
 # want_pull says whether to pull a newer copy of WHAT, already here: yes
-# with --pull, no without a terminal, otherwise what the user answers.
+# with --pull, no with --yes or without a terminal, otherwise what the user
+# answers.
 want_pull() {
 	[ -z "$PULL" ] || return 0
-	[ -t 0 ] || return 1
-	printf 'Pull newer %s? [y/N] ' "$1" >&2
-	IFS= read -r answer || return 1
-	case "$answer" in y|Y|yes|YES|Yes) ;; *) return 1 ;; esac
+	[ -z "$YES" ] && [ -t 0 ] || return 1
+	ask "Pull newer $1?"
 }
 {{- if not .C.Compose}}
 
@@ -621,6 +619,7 @@ ensure_image() {
 }
 {{- end}}
 
+container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 installed_storage() {
 {{- if .C.Compose}}
 	[ -f "$DIR/compose.yaml" ] || return 0
@@ -628,7 +627,7 @@ installed_storage() {
 	for id in $ids; do inspect_storage "$id"; done
 {{- else}}
 	name={{q .C.Name}}
-	names=$(docker container ls -a --format '{{"{{.Names}}"}}') || {
+	names=$(container_names) || {
 		echo "Cannot verify existing container storage."
 		return
 	}
@@ -651,23 +650,46 @@ inspect_storage() {
 		esac
 	done
 }
-# new_storage reports data directories an existing instance does not have
-# yet: its program would start empty there.
-new_storage() {
-	[ -f "$PLACED" ] || return 0
-	if [ -f "$DIR/ctl" ] && ! in_place && ! sed -n 2p "$DIR/ctl" | grep -Fq '# ctl for {{.M.Node}}/{{.M.Instance}} ('; then
-		printf 'Install takes over the directory of another instance: %s\n' "$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")"
+# accept_loss OPTION VALUE asks about something that can lose data. --yes does
+# not answer it: a script would then start a program empty on the day its data
+# disk is not mounted.
+accept_loss() {
+	[ -z "$2" ] || return 0
+	if [ -n "$YES" ] || [ ! -t 0 ]; then
+		echo "Stopped. If this is intended, approve it with $1; --yes does not." >&2
+		exit 1
 	fi
+	ask 'Continue?' || exit 1
+}
+# review_instance stops before an installed instance is taken over by another,
+# or starts without data it should have. A container whose directory holds no
+# record of an install has lost that directory, so this is no first install.
+review_instance() {
+	if [ ! -f "$PLACED" ]; then
+{{- with .C.Name}}
+		if container_names 2>/dev/null | grep -Fxq -- {{q .}}; then
+			printf 'Container %s exists, but %s holds no installed instance and starts empty. Is its disk mounted?\n' {{q .}} "$DIR" >&2
+			accept_loss --accept-empty-data "$EMPTY"
+		fi
+{{- end}}
+		return 0
+	fi
+	if [ -f "$DIR/ctl" ] && ! in_place && ! sed -n 2p "$DIR/ctl" | grep -Fq '# ctl for {{.M.Node}}/{{.M.Instance}} ('; then
+		printf 'Install takes over the directory of another instance: %s\n' "$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")" >&2
+		accept_loss --accept-takeover "$TAKEOVER"
+	fi
+	missing=
 {{- range .C.Mounts}}
 {{- if and .Create (not .ReadOnly)}}
-	[ -e {{q .Source}} ] || printf 'Data directory is missing and starts empty: %s\n' {{q .Source}}
+	[ -e {{q .Source}} ] || { missing=yes; printf 'Data directory is missing and starts empty: %s\n' {{q .Source}} >&2; }
 {{- end}}
 {{- end}}
-	:
+	[ -z "$missing" ] || accept_loss --accept-empty-data "$EMPTY"
 }
 review_storage() {
+	if [ "$1" = install ] || [ "$1" = up ]; then review_instance; fi
 	extra_warnings=$(installed_storage
-		if [ "$1" = install ] || [ "$1" = up ]; then image_storage; new_storage; fi)
+		if [ "$1" = install ] || [ "$1" = up ]; then image_storage; fi)
 	confirm_storage "$DIR" "$extra_warnings" "$ACCEPT" "$1"
 }
 

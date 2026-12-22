@@ -86,20 +86,20 @@ esac
 		{"down", "", "volume /volumes/random /records", "/records"},
 		{"uninstall", "", "volume /volumes/random /records", "/records"},
 	} {
-		log, e := ctlRun(t, b, append(env, "IMAGE="+tc.image, "LIVE="+tc.live), tc.verb)
+		log, e := ctlRun(t, b, append(env, "IMAGE="+tc.image, "LIVE="+tc.live), tc.verb, "--accept-empty-data")
 		if e == nil || !strings.Contains(log, tc.want) || !strings.Contains(log, "--accept-external-storage") || exists(dir) || exists(filepath.Join(root, "calls")) {
 			t.Fatalf("%s changed state or missed warning: %v %s", tc.verb, e, log)
 		}
 	}
-	if log, e := ctlRun(t, b, append(env, "IMAGE=/data"), "install"); e != nil {
+	if log, e := ctlRun(t, b, append(env, "IMAGE=/data"), "install", "--accept-empty-data"); e != nil {
 		t.Fatal(e, log)
 	}
-	for _, verb := range []string{"down", "uninstall"} {
-		if log, e := ctlRun(t, b, append(env, "LIVE=volume /volumes/random /records"), verb, "--accept-external-storage"); e != nil || !strings.Contains(log, "/records") {
-			t.Fatal(e, log)
+	for _, tc := range []struct{ verb, flag string }{{"install", "--yes"}, {"down", "--accept-external-storage"}, {"uninstall", "-y"}} {
+		if log, e := ctlRun(t, b, append(env, "IMAGE=/data", "LIVE=volume /volumes/random /records"), tc.verb, tc.flag); e != nil || !strings.Contains(log, "/records") {
+			t.Fatal(tc, e, log)
 		}
 	}
-	if got := readString(t, filepath.Join(root, "calls")); got != "up -d\ndown\ndown\n" {
+	if got := readString(t, filepath.Join(root, "calls")); got != "up -d\nup -d\ndown\ndown\n" {
 		t.Fatal(got)
 	}
 }
@@ -122,13 +122,17 @@ esac
 		{"missing image on up", "", "up", "", "example:1\n"},
 		{"present image kept", "yes", "install", "", ""},
 		{"present image on up", "yes", "up", "--pull", ""},
+		{"present image kept with --yes", "yes", "install", "--yes", ""},
 		{"present image pulled", "yes", "install", "--pull", "example:1\n"},
 	} {
 		root := t.TempDir()
 		b := storageBundle(t, root, filepath.Join(root, "app"))
 		pulls := filepath.Join(root, "pulls")
 		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "HAVE=" + tc.have, "PULLS=" + pulls}
-		args := []string{tc.verb, "--accept-external-storage"}
+		args := []string{tc.verb}
+		if tc.flag != "--yes" {
+			args = append(args, "--accept-external-storage")
+		}
 		if tc.flag != "" {
 			args = append(args, tc.flag)
 		}
@@ -177,7 +181,7 @@ case "$1 $2" in
 esac
 `), 0755)
 	env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH")}
-	if log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media"), "install"); err != nil || strings.Contains(log, "WARNING") {
+	if log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media"), "install", "--accept-empty-data"); err != nil || strings.Contains(log, "WARNING") {
 		t.Fatalf("external bind warned: %v %s", err, log)
 	}
 	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o"), "up")
