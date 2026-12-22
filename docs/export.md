@@ -1310,7 +1310,8 @@ A bundle directory without `.rhumb-managed` is not rebuilt in place. Build into
 a new directory, stop the service and move its data to `mnt/` before installing.
 
 On macOS the bundle stays where it was unpacked unless `deploy.dir` says
-otherwise, and install only puts the program in place: nothing starts. `ctl start` runs it under launchd until `ctl stop` or logout;
+otherwise, and install only puts the program in place: nothing starts, and a
+running service keeps the old one until `ctl reload`. `ctl start` runs it under launchd until `ctl stop` or logout;
 `ctl enable` makes it a LaunchAgent that starts at every login, and `ctl
 disable` takes that back. Either way launchd restarts it when it exits.
 

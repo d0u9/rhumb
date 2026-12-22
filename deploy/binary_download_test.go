@@ -429,3 +429,21 @@ func TestHostBin_Usage(t *testing.T) {
 		t.Error("a bundle that carries its program has the bin commands")
 	}
 }
+
+// On macOS install starts and restarts nothing, so it names the command that
+// puts the new files in use: start for a stopped service, reload for a running one.
+func TestHostInstall_NamesTheCommandThatRunsIt(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ launchctl, want, not string }{
+		{"exit 1", "./ctl start", "./ctl reload"},
+		{"exit 0", "./ctl reload", "./ctl start"},
+	} {
+		h := newDownloadHost(t)
+		h.serve("1.0.0")
+		writeGoldenInput(t, filepath.Join(filepath.Dir(h.served), "tools", "launchctl"), []byte("#!/bin/sh\n"+c.launchctl+"\n"), 0o755)
+		out, err := h.install(h.build("1.0.0", "one"))
+		if err != nil || !strings.Contains(out, c.want) || strings.Contains(out, c.not) {
+			t.Errorf("launchctl %q: %v\n%s", c.launchctl, err, out)
+		}
+	}
+}

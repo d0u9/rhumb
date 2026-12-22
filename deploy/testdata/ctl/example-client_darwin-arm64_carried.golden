@@ -527,7 +527,11 @@ check_home
 case "${1:-}" in
 install)
 	requires; confirm_storage "$DIR" '' "${2:-}" install; check_files; prepare_binary; stage_binary; copy_in; publish_binary; self_signed
-	echo "installed; ./ctl start runs it now, ./ctl enable at every login"
+	if loaded; then
+		echo "installed; the service still runs as before, ./ctl reload restarts it with this"
+	else
+		echo "installed; ./ctl start runs it now, ./ctl enable at every login"
+	fi
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
 	;;
 uninstall)
