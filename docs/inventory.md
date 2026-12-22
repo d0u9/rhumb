@@ -583,7 +583,8 @@ Actual interface IPs are owned once per network. A MAC is counted once per
 participating interface/network, regardless of the number of its IPs. Different
 interfaces claiming the same MAC in that scope conflict. One MAC/network can
 reserve at most one IPv4; additional static IPs remain valid. A MAC-only interface
-creates no reservation. Reservation rows always identify `host/interface/address`,
+creates no reservation. Reservation rows identify `host/interface/address`, or
+`node/instance` for [a container on a network](#a-container-on-a-network), which is always reserved,
 independently of node identity or the number of interfaces. IPv6 literals do not enable DHCPv6.
 
 A referenced IP change affects its endpoint, host DNS and reservation. Switching
@@ -1326,10 +1327,13 @@ name.
 
 A container has one default route, and it leads to this network. So an
 instance is a member of one at most; no container network it joins overlaps
-that network; and none of its ports is published on its node's address, since
-the answer would leave by the other way. Programs on its container networks
-and on its node still enter it, and devices reach it at its own address. Members of one process share the
-container and write the same `networks`.
+that network; and nothing enters it at its node's address, since the answer
+would leave by the other way. A route from another node, a route starting at
+it and a published name leading to it are errors: they go through a proxy on
+its container network. Programs on its container networks and on its node
+still enter it, and devices reach it at its own address, so a port no edge
+enters is published nowhere. Members of one process share the container and
+write the same `networks`.
 
 ### What a container needs beyond the model
 
@@ -3374,8 +3378,9 @@ deploy build` reads an export, not the root, and checks only that.
     device. An instance writing `networks` runs in a container on at least
     one container network, and names one network its node has an uplink for,
     which declares a subnet and a gateway and overlaps none of its container
-    networks. No port of it is published beyond loopback. Its `ip` is an IPv4 address other
-    than the gateway, and its `mac` one device's hardware address.
+    networks. No port of it is published beyond
+    loopback, and no published name enters at it. Its `ip` is an IPv4 address
+    other than the gateway, and its `mac` one device's hardware address.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

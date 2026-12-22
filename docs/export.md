@@ -820,7 +820,9 @@ downstreams:  as elsewhere, for a service declaring downstreams: many
   the second case, on every network this node answers on: it is reached from
   outside, and nothing here says from where. A node with no address anywhere
   publishes on `0.0.0.0`, since there is no interface to name and publishing
-  nothing renders a container nobody can reach.
+  nothing renders a container nobody can reach. A container that is
+  [a member of a network](inventory.md#a-container-on-a-network) publishes
+  nothing here: outside reaches it at its own address.
 - A port some route starts at is reached from outside too, whatever else
   enters it, and publishes the same way. A web interface behind a proxy on
   its own node, kept reachable directly as a way in when the proxy is down,
@@ -1119,7 +1121,12 @@ container: {}             # a docker.yaml service's container, resolved
 [`networks`](inventory.md#a-container-on-a-network) becomes: a macvlan
 network on the node's uplink device, holding the container's `ip` and `mac`
 and its default route. `ctl install` creates it, and refuses a network of that
-name with another driver, device, subnet or gateway. The device must exist
+name with another driver, device, subnet or gateway. The device is
+a physical one of its own, or one end of a veth pair whose other end is a port
+of the bridge that leads to the network. A bridge itself is a poor choice, with
+kernel faults reported, and a bridge's port is refused as busy. With a veth
+pair the node and its containers also reach each other at their own addresses,
+which macvlan prevents on a shared device. The device must exist
 before the container starts, at boot too: Docker does not retry a container
 whose device was missing. It needs Docker 28 and Compose 2.33.1,
 the first with `gw_priority`. A service writing its own compose file cannot have one.

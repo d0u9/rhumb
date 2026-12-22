@@ -89,9 +89,15 @@ func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventor
 // published on its node's address: a client there would get its answer from
 // the container's own address, by the default route, and drop it. Loopback
 // is the node itself, which the container answers on its container network.
+// A name that enters at the container leads to that same address.
 func (c *checkContext) checkPublishedJoin(id string) {
 	mappings := c.model.Mappings(id)
 	for _, port := range slices.Sorted(maps.Keys(mappings)) {
+		for _, entry := range c.model.Entrances(id, port) {
+			if entry.Name != "" && entry.Hop.Instance == id {
+				c.add("instance %q writes networks, and its port %q is published as %s, which leads to its node's address: publish it through a proxy, or use the container's own name", id, port, entry.Name)
+			}
+		}
 		for _, address := range mappings[port].Addresses {
 			if address != derive.PublishLoopback {
 				c.add("instance %q writes networks, and its port %q is published on %s: its answers leave by its own network, so only a program on a container network it joins, or on its node, can enter it", id, port, address)

@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,14 +32,11 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			}
 			node := "id: srv\nhost: host-a\nplatform: linux/amd64\ndownload: install\nruntime: " + runtime + "\n"
 			if runtime == "docker" {
-				node += "containers: [{name: example-net, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]\naccounts: {alice: {uid: 1001, gid: 1002, group: example}}\nuplinks: {home: lan0}\n"
-				if err := os.WriteFile(filepath.Join(m.RootPath, "networks.yaml"), []byte("networks: [{name: internet}, {name: home, subnet: 10.1.0.5/24, gateway: 10.1.0.1}]\nuniversal: internet\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				node += "containers: [{name: example-net, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]\naccounts: {alice: {uid: 1001, gid: 1002, group: example}}\n"
 			}
 			node += "instances:\n  - id: app-01\n    service: app\n    ports: {web: {port: 8443, published: web.example.com}}\n"
 			if runtime == "docker" {
-				node += "    containers: {example-net: 10.0.0.2}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA}}\n"
+				node += "    containers: {example-net: 10.0.0.2}\n"
 				docker := treeDocker + `
 ports: {web: tcp}
 environment: {EXAMPLE: value}
@@ -84,7 +82,6 @@ state: {cache: {target: /cache, named: true}}
 			} else {
 				want.Ports[0].Transport = "tcp"
 				want.Networks = []bundle.Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}}
-				want.Memberships = []bundle.Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:aa"}}
 				want.Accounts = map[string]bundle.Account{"alice": {UID: 1001, GID: 1002, Group: "example"}}
 				for i := range want.Files {
 					f := &want.Files[i]
@@ -129,23 +126,41 @@ state: {cache: {target: /cache, named: true}}
 	}
 }
 
-// A service writing its own compose file would leave the membership out.
-func TestManifestRefusesANetworkInAnOwnComposeFile(t *testing.T) {
-	m := treeRoot(t, "compose: input.json\n")
-	for name, body := range map[string]string{
-		"networks.yaml":  "networks: [{name: internet}, {name: home, subnet: 10.1.0.0/24, gateway: 10.1.0.1}]\nuniversal: internet\n",
-		"nodes/srv.yaml": "id: srv\nhost: host-a\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    networks: {home: {ip: 10.1.0.21, mac: '02:00:00:00:00:21'}}\n",
-	} {
-		if err := os.WriteFile(filepath.Join(m.RootPath, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+// An instance's networks reach the manifest with the network's own range, and
+// its unentered port no host mapping. A service writing its own compose file
+// would leave the membership out, and is refused.
+func TestManifestMembership(t *testing.T) {
+	render := func(docker string) ([]File, error) {
+		m := treeRoot(t, docker)
+		for name, body := range map[string]string{
+			"networks.yaml":  "networks: [{name: internet}, {name: home, subnet: 10.1.0.5/24, gateway: 10.1.0.1}]\nuniversal: internet\n",
+			"nodes/srv.yaml": "id: srv\nhost: host-a\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    ports: {web: 8443}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA}}\n",
+		} {
+			if err := os.WriteFile(filepath.Join(m.RootPath, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
+		l, err := Load(m.RootPath)
+		if err != nil || len(l.Problems) != 0 {
+			t.Fatal(err, l.Problems)
+		}
+		m.Data = l
+		return m.RenderAll([]string{"srv/app-01"})
 	}
-	l, err := Load(m.RootPath)
-	if err != nil || len(l.Problems) != 0 {
-		t.Fatal(err, l.Problems)
+	if _, err := render("compose: input.json\n"); err == nil || !strings.Contains(err.Error(), "its own compose file") {
+		t.Fatalf("own compose file: err = %v", err)
 	}
-	m.Data = l
-	if _, err := m.RenderAll([]string{"srv/app-01"}); err == nil || !strings.Contains(err.Error(), "its own compose file") {
-		t.Fatalf("err = %v", err)
+	files, err := render(treeDocker + "\nports: {web: tcp}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f File) bool { return path.Base(f.Path) == bundle.ManifestFile })
+	got, err := bundle.Parse(files[i].Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []bundle.Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:aa"}}
+	if !reflect.DeepEqual(got.Memberships, want) || len(got.Ports) != 1 || len(got.Ports[0].Bind) != 0 {
+		t.Fatalf("memberships %+v, ports %+v", got.Memberships, got.Ports)
 	}
 }

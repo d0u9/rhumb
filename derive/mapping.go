@@ -149,9 +149,11 @@ func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, na
 	// else enters it: a web interface behind a proxy beside it, kept
 	// reachable directly as well, is dialled at loopback by the proxy
 	// and at this node's address by a browser the route leaves
-	// unmodelled.
+	// unmodelled. A port nothing enters is reached from outside as well,
+	// except on a container that is a member of a network: outside reaches
+	// that one at its own address.
 	scopes, entrance := m.entranceScopes(instance, name)
-	if !entered || entrance {
+	if entrance || !entered && len(inst.Networks) == 0 {
 		addresses = append(addresses, outsideAddresses(inv, inst, node, scopes)...)
 	}
 	return collapse(addresses)

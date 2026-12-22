@@ -45,9 +45,20 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		{"no subnet", func(r *inventory.Root) { r.NetworkInfo = nil }, "needs a subnet and a gateway"},
 		{"gateway address", join("10.0.0.1", mac), "is the network's gateway"},
 		{"container network over the network", func(r *inventory.Root) { r.Nodes[0].Containers[0].Subnet = "10.0.0.128/25" }, `container network "apps" overlaps it`},
-		{"published on the node", func(r *inventory.Root) {
+		{"port only devices reach", func(r *inventory.Root) {
 			r.Nodes[0].Instances[0].Ports = inventory.PortsOf(map[string]int{"web": 8123})
+		}, ""},
+		{"port a route starts at", func(r *inventory.Root) {
+			r.Nodes[0].Instances[0].Ports = inventory.PortsOf(map[string]int{"web": 8123})
+			r.Routes["hub"] = inventory.Route{Hops: []string{"hub:web"}}
 		}, `port "web" is published on 203.0.113.10`},
+		{"port entered from another node", func(r *inventory.Root) {
+			r.Nodes[0].Instances[0].Ports = inventory.PortsOf(map[string]int{"web": 8123})
+			r.Routes["hub"] = inventory.Route{Hops: []string{"ss-relay:main", "hub:web"}}
+		}, `port "web" is published on 203.0.113.10`},
+		{"name on the node", func(r *inventory.Root) {
+			r.Nodes[0].Instances[0].Ports = inventory.Ports{"web": {Number: 8123, Published: "hub.example.com", Names: []string{"hub.example.com"}}}
+		}, `is published as hub.example.com, which leads to its node's address`},
 		{"not an address", join("10.0.0", mac), "is not an IPv4 address"},
 		{"IPv6", join("2001:db8::21", mac), "is not an IPv4 address"},
 		{"outside the subnet", join("10.0.1.21", mac), "is outside 10.0.0.0/24"},
