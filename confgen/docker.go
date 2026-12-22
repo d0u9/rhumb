@@ -190,12 +190,6 @@ func loadDocker(path string) (*Docker, error) {
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil {
-		if strings.Contains(err.Error(), "field restart_on_change not found") {
-			return nil, fmt.Errorf("parsing %s: %w: restart_on_change is now restart_on, a list of the outputs whose change restarts the program (a path, or a directory ending in /)", path, err)
-		}
-		if strings.Contains(err.Error(), "field files not found in type confgen.DockerMount") {
-			return nil, fmt.Errorf("parsing %s: %w: a mount no longer lists its files; it holds every output below its directory, so write each output as <mount>/<file>", path, err)
-		}
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if err := d.check(); err != nil {
