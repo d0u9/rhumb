@@ -217,9 +217,31 @@ requires() {
 install_binary() {
 	:
 }
+TARGET='/bin/sh'
+NAME='sh'
+BIN_STORE="$DIR/.rhumb-bin"
+instance_dir() {
+	mkdir -p "$DIR"
+}
+program_digest() { file_digest "$1" | cut -d' ' -f1; }
+# program_matches FILE RECORD says whether FILE is the program RECORD describes.
+program_matches() {
+	[ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] && [ -f "$2" ] || return 1
+	[ "$(program_digest "$1")" = "$(sed -n 's/^sha256 //p' "$2")" ]
+}
+# program_recorded says whether ctl downloaded the installed program. An
+# interrupted replacement leaves its record as incoming.
+program_recorded() {
+	program_matches "$TARGET" "$BIN_STORE/current.record" || program_matches "$TARGET" "$BIN_STORE/incoming.record"
+}
+# check_owned refuses to replace a program ctl did not put there.
+check_owned() {
+	[ -e "$TARGET" ] || [ -L "$TARGET" ] || return 0
+	program_recorded && return 0
+	owned="mnt/bin/$NAME"
+	[ -f "$DIR/.rhumb-managed" ] && grep -Fxq -e "$owned" -e "$owned.gz" "$DIR/.rhumb-managed" || fail_file "$TARGET"
+}
 prepare_binary() {
-	TARGET='/bin/sh'
-	NAME='sh'
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
@@ -246,10 +268,7 @@ prepare_binary() {
 }
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
-	if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
-		owned="mnt/bin/$NAME"
-		grep -Fxq -- "$owned" "$DIR/$list" || grep -Fxq -- "$owned.gz" "$DIR/$list" || fail_file "$TARGET"
-	fi
+	check_owned
 	mkdir -p "$ROOT/bin"
 	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
 	install -m 755 "$PAYLOAD" "$PUBLISH_TMP"
@@ -335,7 +354,7 @@ check_files() {
 		if [ ! -f "$HERE/$f" ]; then
 			fail_file "$HERE/$f"
 		fi
-		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ]; then
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ] && ! { [ "$DIR/$f" = "$TARGET" ] && program_recorded; }; then
 			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
 		fi
 	done <"$HERE/$list"
@@ -353,6 +372,7 @@ copy_one() {
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	KEPT=
+	instance_dir
 	mkdir -p "$ROOT"
 	# Claim the incoming paths first, so an interrupted copy can be retried.
 	claim=$(mktemp "$DIR/.install.XXXXXXXX")

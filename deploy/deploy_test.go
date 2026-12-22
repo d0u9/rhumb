@@ -234,7 +234,7 @@ command: ["{bin}/example-client"]
 		t.Error("the bundle carries the binary")
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	for _, want := range []string{"api.github.com/repos/o/r/releases/latest", `'https://github.com/o/r/releases/download/v'"$VERSION"'/ss-v'"$VERSION"'-x86_64.tar.gz'`} {
+	for _, want := range []string{"api.github.com/repos/o/r/releases/latest", "BIN_VERSION='latest'", "BIN_URL='https://github.com/o/r/releases/download/v{version}/ss-v{version}-x86_64.tar.gz'"} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q:\n%s", want, ctl)
 		}

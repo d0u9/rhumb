@@ -1,6 +1,8 @@
 package deploy
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,9 @@ type downloadHost struct {
 	t                                 *testing.T
 	src, defs, served, installed, bin string
 	env                               []string
+	// github makes the release a GitHub one; carried is a program the
+	// bundle carries instead.
+	github, carried string
 }
 
 func newDownloadHost(t *testing.T) *downloadHost {
@@ -58,12 +63,22 @@ func (h *downloadHost) serve(version string) {
 	}
 }
 
+// tag publishes the tag of the latest release.
+func (h *downloadHost) tag(tag string) {
+	h.t.Helper()
+	writeGoldenInput(h.t, filepath.Join(h.served, "latest"), []byte(`{"tag_name": "`+tag+`"}`), 0o600)
+}
+
 // build makes a bundle that declares version and carries config.
 func (h *downloadHost) build(version, config string) string {
 	h.t.Helper()
+	github := ""
+	if h.github != "" {
+		github = "\n    github: " + h.github
+	}
 	writeGoldenInput(h.t, filepath.Join(h.defs, "example-client.yaml"), []byte(`binary:
   name: example-client
-  release:
+  release:`+github+`
     version: "`+version+`"
     url: https://example.test/client-{version}.tar.gz
     targets: {darwin/arm64: darwin}
@@ -71,7 +86,7 @@ command: ['{bin}/example-client']
 `), 0o600)
 	writeGoldenInput(h.t, filepath.Join(h.src, "config.json"), []byte(config), 0o600)
 	dst := filepath.Join(h.t.TempDir(), "bundle")
-	if err := Build(h.src, dst, Options{Services: h.defs, Platform: "darwin/arm64"}); err != nil {
+	if err := Build(h.src, dst, Options{Services: h.defs, Platform: "darwin/arm64", Binary: h.carried}); err != nil {
 		h.t.Fatal(err)
 	}
 	return dst
@@ -80,6 +95,26 @@ command: ['{bin}/example-client']
 func (h *downloadHost) install(dst string) (string, error) {
 	h.t.Helper()
 	return ctlRun(h.t, dst, h.env, "install", "--accept-external-storage")
+}
+
+func (h *downloadHost) mustInstall(dst string) {
+	h.t.Helper()
+	if out, err := h.install(dst); err != nil {
+		h.t.Fatalf("install: %v\n%s", err, out)
+	}
+}
+
+// slot is the version a file of .rhumb-bin/ prints, or "" without one.
+func (h *downloadHost) slot(name string) string {
+	h.t.Helper()
+	out, err := exec.Command(filepath.Join(h.installed, ".rhumb-bin", name)).CombinedOutput()
+	if errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		h.t.Fatalf("%s: %v", name, err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // check compares the version of the program in use and the configuration.
@@ -95,6 +130,7 @@ func (h *downloadHost) check(version, config string) {
 }
 
 func TestHostDownload_FirstInstallFetchesTheProgram(t *testing.T) {
+	t.Parallel()
 	h := newDownloadHost(t)
 	h.serve("1.0.0")
 	if out, err := h.install(h.build("1.0.0", "one")); err != nil {
@@ -104,6 +140,7 @@ func TestHostDownload_FirstInstallFetchesTheProgram(t *testing.T) {
 }
 
 func TestHostDownload_FailureChangesNothing(t *testing.T) {
+	t.Parallel()
 	for name, archive := range map[string][]byte{"unreachable": nil, "damaged": []byte("not an archive")} {
 		t.Run(name, func(t *testing.T) {
 			h := newDownloadHost(t)
@@ -132,6 +169,7 @@ func TestHostDownload_FailureChangesNothing(t *testing.T) {
 }
 
 func TestHostDownload_SameVersionInstallsOffline(t *testing.T) {
+	t.Parallel()
 	h := newDownloadHost(t)
 	h.serve("1.0.0")
 	if out, err := h.install(h.build("1.0.0", "one")); err != nil {
@@ -144,4 +182,133 @@ func TestHostDownload_SameVersionInstallsOffline(t *testing.T) {
 		t.Fatalf("install without a network: %v\n%s", err, out)
 	}
 	h.check("1.0.0", "two")
+}
+
+func TestHostDownload_ChangedVersionReplacesTheProgram(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.serve("1.0.0")
+	h.serve("1.1.0")
+	h.mustInstall(h.build("1.0.0", "one"))
+	h.mustInstall(h.build("1.1.0", "two"))
+	h.check("1.1.0", "two")
+	if got := h.slot("previous"); got != "1.0.0" {
+		t.Errorf("previous = %q", got)
+	}
+	// The replaced program is at hand, so going back needs no network.
+	if err := os.RemoveAll(h.served); err != nil {
+		t.Fatal(err)
+	}
+	h.mustInstall(h.build("1.0.0", "three"))
+	h.check("1.0.0", "three")
+}
+
+func TestHostDownload_FailedUpgradeKeepsProgramAndConfiguration(t *testing.T) {
+	t.Parallel()
+	for name, archive := range map[string][]byte{"unreachable": nil, "damaged": []byte("not an archive")} {
+		t.Run(name, func(t *testing.T) {
+			h := newDownloadHost(t)
+			h.serve("1.0.0")
+			if archive != nil {
+				writeGoldenInput(t, filepath.Join(h.served, "client-1.1.0.tar.gz"), archive, 0o600)
+			}
+			h.mustInstall(h.build("1.0.0", "one"))
+			if out, err := h.install(h.build("1.1.0", "two")); err == nil || !strings.Contains(out, "the program in use is unchanged") {
+				t.Fatalf("failed upgrade: %v\n%s", err, out)
+			}
+			h.check("1.0.0", "one")
+		})
+	}
+}
+
+func TestHostDownload_RefusesAProgramItDidNotInstall(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.serve("1.0.0")
+	h.serve("1.1.0")
+	h.mustInstall(h.build("1.0.0", "one"))
+	writeGoldenInput(t, h.bin, []byte("#!/bin/sh\necho local\n"), 0o755)
+	if out, err := h.install(h.build("1.1.0", "two")); err == nil || !strings.Contains(out, h.bin) {
+		t.Fatalf("replaced a changed program: %v\n%s", err, out)
+	}
+	h.check("local", "one")
+}
+
+func TestHostDownload_LatestKeepsWhatIsInstalled(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.github = "example/client"
+	h.serve("1.0.0")
+	h.serve("1.1.0")
+	h.tag("v1.0.0")
+	h.mustInstall(h.build("latest", "one"))
+	h.tag("v1.1.0")
+	h.mustInstall(h.build("latest", "two"))
+	h.check("1.0.0", "two")
+}
+
+func TestHostDownload_LatestRefusesAnUnsafeTag(t *testing.T) {
+	t.Parallel()
+	for _, tag := range []string{"v1/../2", "v1;true", "1.0.0", ""} {
+		h := newDownloadHost(t)
+		h.github = "example/client"
+		h.tag(tag)
+		if out, err := h.install(h.build("latest", "one")); err == nil || !strings.Contains(out, "cannot look up") {
+			t.Errorf("tag %q: %v\n%s", tag, err, out)
+		}
+	}
+}
+
+// A bundle that carries its program and one that downloads it replace each
+// other's, and either way the old program is kept or can be built again.
+func TestHostDownload_AlternatesWithACarriedProgram(t *testing.T) {
+	t.Parallel()
+	h := newDownloadHost(t)
+	h.serve("1.0.0")
+	h.mustInstall(h.build("1.0.0", "one"))
+	h.carried = filepath.Join(t.TempDir(), "example-client")
+	writeGoldenInput(t, h.carried, []byte("#!/bin/sh\necho carried\n"), 0o755)
+	h.mustInstall(h.build("1.0.0", "two"))
+	h.check("carried", "two")
+	h.carried = ""
+	h.mustInstall(h.build("1.0.0", "three"))
+	h.check("1.0.0", "three")
+	if got := h.slot("previous"); got != "carried" {
+		t.Errorf("previous = %q", got)
+	}
+}
+
+// An install that stops around the replacement leaves a program in use, the
+// other one at hand, and is finished by the next install.
+func TestHostDownload_InterruptedReplacementRecovers(t *testing.T) {
+	t.Parallel()
+	const replace = `	mv -f "$PUBLISH_TMP" "$TARGET"` + "\n"
+	for name, c := range map[string]struct{ stop, inUse string }{
+		"before": {"	exit 9\n" + replace, "1.0.0"},
+		"after":  {replace + "	exit 9\n", "1.1.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newDownloadHost(t)
+			h.serve("1.0.0")
+			h.serve("1.1.0")
+			h.mustInstall(h.build("1.0.0", "one"))
+			dst := h.build("1.1.0", "two")
+			ctl := filepath.Join(dst, "ctl")
+			whole := readString(t, ctl)
+			if strings.Count(whole, replace) != 1 {
+				t.Fatal("ctl replaces the program somewhere else")
+			}
+			writeGoldenInput(t, ctl, []byte(strings.Replace(whole, replace, c.stop, 1)), 0o755)
+			if out, err := h.install(dst); err == nil {
+				t.Fatalf("the interruption did not happen:\n%s", out)
+			}
+			h.check(c.inUse, "two")
+			writeGoldenInput(t, ctl, []byte(whole), 0o755)
+			h.mustInstall(dst)
+			h.check("1.1.0", "two")
+			if got := h.slot("previous"); got != "1.0.0" {
+				t.Errorf("previous = %q", got)
+			}
+		})
+	}
 }

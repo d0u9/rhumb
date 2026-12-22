@@ -34,9 +34,9 @@ type binarySource interface {
 	target(svc Service) string
 	// install is the body of ctl's install_binary.
 	install(svc Service, platform string) string
-	// installsOnMachine says ctl install fetches a program the bundle
-	// does not carry.
-	installsOnMachine() bool
+	// module is the part of ctl that downloads the program on the machine,
+	// or "" when nothing is downloaded there.
+	module(svc Service, platform string) string
 }
 
 // binarySources is every source a service definition can write, by name.
@@ -79,7 +79,7 @@ func (carried) checkBundle(string, Service) error    { return nil }
 func (carried) binDir(Service) string                { return `"$ROOT/bin"` }
 func (carried) target(svc Service) string            { return `"$ROOT/bin/"` + shQuote(svc.Binary.Name) }
 func (carried) install(Service, string) string       { return ":" }
-func (carried) installsOnMachine() bool              { return false }
+func (carried) module(Service, string) string        { return "" }
 
 // localBinary is a program given with --bin, carried like a release.
 type localBinary struct {

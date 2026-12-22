@@ -1,15 +1,15 @@
 # Configuration: The program of a host service
 
-**Status: design, not implemented.** [export.md](export.md) describes what
-`ctl` does today. This page goes when the design is implemented and its prose
-is folded in there.
+**Status: partly implemented.** `ctl install` chooses, records and replaces the
+program as described here. The `ctl bin` commands do not exist yet. This page
+goes when they do and its prose is folded into [export.md](export.md).
 
 ## Why it changes
 
-When a release is downloaded on the machine, `ctl install` keeps any
-executable already in `mnt/bin/`. It compares nothing and says nothing: a
-definition that moves from `1.0.0` to `1.1.0` still runs `1.0.0`, and `latest`
-never moves. `ctl` keeps no record of what it installed, so it cannot tell.
+When a release was downloaded on the machine, `ctl install` kept any executable
+already in `mnt/bin/`. It compared nothing and said nothing: a definition that
+moved from `1.0.0` to `1.1.0` still ran `1.0.0`, and `latest` never moved.
+`ctl` kept no record of what it installed, so it could not tell.
 
 ## Scope
 

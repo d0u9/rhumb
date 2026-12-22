@@ -46,8 +46,8 @@ func TestBinarySourceForEachSource(t *testing.T) {
 			if carries := strings.HasPrefix(s.target(svc), `"$ROOT/bin/"`); carries != c.carries && c.ctlSource != "install-time release" {
 				t.Errorf("target = %s", s.target(svc))
 			}
-			if s.installsOnMachine() != (c.ctlSource == "install-time release") {
-				t.Error("installsOnMachine disagrees with the source")
+			if (s.module(svc, linux) != "") != (c.ctlSource == "install-time release") {
+				t.Error("module disagrees with the source")
 			}
 		})
 	}

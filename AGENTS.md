@@ -269,6 +269,9 @@ The host runtime uses `managerFor` to read the `hostManagers` registry.
   `install_binary`, `prepare_binary`, `self_signed`, `command_line`,
   `copy_in`, `unlink_shims`, `link`; from `deploy/protected.go`, `protected`,
   which guards every file registered outside the instance; and, from `deploy/asset_ctl.go`, `asset_preflight`.
+- `deploy/ctl_bin.sh` owns downloading, recording and choosing a program that
+  ctl fetches on the machine; `deploy/ctl_bin.go` writes it into ctl with its
+  variables. It names no service manager.
 - `deploy/systemd.go` owns systemd refusals, its ctl template, its unit
   files, and schedules and timers. `deploy/launchd.go` owns launchd
   refusals, its ctl template and plist, and discovery and bootout of its

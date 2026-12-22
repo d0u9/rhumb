@@ -50,11 +50,7 @@ func (releaseAtInstall) artifact(Service, string, Options, string, *releaseResol
 	return "", nil
 }
 
-func (releaseAtInstall) install(svc Service, platform string) string {
-	return releaseOnMachine(svc, platform)
-}
-
-func (releaseAtInstall) installsOnMachine() bool { return true }
+func (releaseAtInstall) module(svc Service, platform string) string { return binModule(svc, platform) }
 
 func (r releaseNow) tool(b Binary, platform string, opt Options, work string, releases *releaseResolver) (string, error) {
 	return r.artifact(Service{Binary: b}, platform, opt, work, releases)

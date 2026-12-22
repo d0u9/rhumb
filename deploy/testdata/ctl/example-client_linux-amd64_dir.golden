@@ -225,51 +225,155 @@ notice() {
 	"$@" || true
 }
 install_binary() {
-	command -v curl >/dev/null 2>&1 || { echo "downloading the release needs curl" >&2; exit 1; }
-	VERSION='1.0.0'
-	[ -n "$VERSION" ] || { echo "could not look up the latest release" >&2; exit 1; }
-	tmp=$BINARY_TMP
-	curl -fsSL 'https://github.com/example/client/releases/download/v'"$VERSION"'/client-'"$VERSION"'.linux-amd64.tar.gz' -o "$tmp/archive"
-	tar -xf "$tmp/archive" -C "$tmp" 'example-client'
-	chmod 755 "$tmp/"'example-client'
-	PAYLOAD="$tmp/"'example-client'
+	:
+}
+TARGET="$ROOT/bin/"'example-client'
+NAME='example-client'
+BIN_STORE="$DIR/.rhumb-bin"
+instance_dir() {
+	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+}
+program_digest() { file_digest "$1" | cut -d' ' -f1; }
+# program_matches FILE RECORD says whether FILE is the program RECORD describes.
+program_matches() {
+	[ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] && [ -f "$2" ] || return 1
+	[ "$(program_digest "$1")" = "$(sed -n 's/^sha256 //p' "$2")" ]
+}
+# program_recorded says whether ctl downloaded the installed program. An
+# interrupted replacement leaves its record as incoming.
+program_recorded() {
+	program_matches "$TARGET" "$BIN_STORE/current.record" || program_matches "$TARGET" "$BIN_STORE/incoming.record"
+}
+# check_owned refuses to replace a program ctl did not put there.
+check_owned() {
+	[ -e "$TARGET" ] || [ -L "$TARGET" ] || return 0
+	program_recorded && return 0
+	owned="mnt/bin/$NAME"
+	[ -f "$DIR/.rhumb-managed" ] && grep -Fxq -e "$owned" -e "$owned.gz" "$DIR/.rhumb-managed" || fail_file "$TARGET"
+}
+BIN_VERSION='1.0.0'
+BIN_URL='https://github.com/example/client/releases/download/v{version}/client-{version}.linux-amd64.tar.gz'
+BIN_MEMBER='example-client'
+BIN_TAG='v{version}'
+BIN_LATEST='https://api.github.com/repos/example/client/releases/latest'
+# bin manages the program file; it knows nothing about the service. It has
+# three slots: next is downloaded, current is in use, previous is what current
+# replaced. A slot counts only while its file matches the SHA-256 in its record.
+bin_die() {
+	printf '%s; the program in use is unchanged\n' "$1" >&2
+	exit 1
+}
+bin_path() { if [ "$1" = current ]; then echo "$TARGET"; else echo "$BIN_STORE/$1"; fi; }
+bin_field() { sed -n "s/^$2 //p" "$BIN_STORE/$1.record"; }
+bin_valid() { program_matches "$(bin_path "$1")" "$BIN_STORE/$1.record"; }
+bin_declared() {
+	bin_valid "$1" && [ "$(bin_field "$1" source)" = "$BIN_URL" ] || return 1
+	[ "$BIN_VERSION" = latest ] || [ "$(bin_field "$1" version)" = "$BIN_VERSION" ]
+}
+bin_record() { printf 'version %s\nsource %s\nsha256 %s\n' "$1" "$2" "$(program_digest "$3")"; }
+
+# bin_finish completes a replacement: the old program becomes previous, then
+# the new record is committed. The next command finishes an interrupted one.
+bin_finish() {
+	program_matches "$TARGET" "$BIN_STORE/incoming.record" || return 0
+	for f in "" .record; do
+		[ ! -e "$BIN_STORE/outgoing$f" ] || mv -f "$BIN_STORE/outgoing$f" "$BIN_STORE/previous$f"
+	done
+	rm -f "$BIN_STORE/next" "$BIN_STORE/next.record"
+	mv -f "$BIN_STORE/incoming.record" "$BIN_STORE/current.record"
+}
+
+# bin_put FILE RECORD SLOT changes the slot only once its copy is complete.
+bin_put() {
+	cp -p "$1" "$BIN_STORE/$3.part"
+	mv -f "$BIN_STORE/$3.part" "$BIN_STORE/$3"
+	cp "$2" "$BIN_STORE/$3.part"
+	mv -f "$BIN_STORE/$3.part" "$BIN_STORE/$3.record"
+}
+
+bin_curl() { curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 2 "$@"; }
+bin_fill() { printf %s "$1" | sed "s|{version}|$version|g"; }
+
+# bin_lookup sets version to the declared one, looking latest up.
+bin_lookup() {
+	version=$BIN_VERSION
+	[ "$version" = latest ] || return 0
+	tag=$(bin_curl "$BIN_LATEST" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+	prefix=${BIN_TAG%%"{version}"*} suffix=${BIN_TAG#*"{version}"}
+	version=${tag#"$prefix"}
+	version=${version%"$suffix"}
+	[ "$tag" = "$prefix$version$suffix" ] || version=
+	# The version becomes part of an address and of a path.
+	case $version in '' | *[!A-Za-z0-9._+-]*) bin_die "cannot look up the latest version of $NAME" ;; esac
+}
+
+# bin_download fills next and touches nothing in use.
+bin_download() {
+	command -v curl >/dev/null 2>&1 || bin_die "downloading $NAME needs curl"
+	bin_lookup
+	BINARY_TMP=$(mktemp -d)
+	file="$BINARY_TMP/archive"
+	echo "downloading $NAME $version"
+	bin_curl "$(bin_fill "$BIN_URL")" -o "$file" || bin_die "downloading $NAME $version failed"
+	if [ -n "$BIN_MEMBER" ]; then
+		member=$(bin_fill "$BIN_MEMBER")
+		mkdir "$BINARY_TMP/out"
+		tar -xf "$file" -C "$BINARY_TMP/out" "$member" || bin_die "the archive of $NAME $version holds no $member"
+		file="$BINARY_TMP/out/$member"
+	fi
+	[ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ] || bin_die "the download of $NAME $version is not a program"
+	chmod 755 "$file"
+	bin_record "$version" "$BIN_URL" "$file" >"$BINARY_TMP/record"
+	bin_put "$file" "$BINARY_TMP/record" next
+}
+
+# bin_select sets SLOT to the one install uses. The network comes last.
+bin_select() {
+	for SLOT in next current previous; do
+		if bin_declared "$SLOT"; then return; fi
+	done
+	bin_download
+	SLOT=next
+}
+
+# bin_prepare SLOT makes a slot the PAYLOAD that stage_binary and
+# publish_binary put in use, and keeps a copy of the program it replaces.
+bin_prepare() {
+	echo "$NAME $(bin_field "$1" version)"
+	[ "$1" != current ] || return 0
+	rm -f "$BIN_STORE/outgoing" "$BIN_STORE/outgoing.record" "$BIN_STORE/incoming.record"
+	if program_matches "$TARGET" "$BIN_STORE/$1.record"; then
+		cp "$BIN_STORE/$1.record" "$BIN_STORE/incoming.record"
+		bin_finish
+		return
+	fi
+	if bin_valid current; then
+		bin_put "$TARGET" "$BIN_STORE/current.record" outgoing
+	elif [ -f "$TARGET" ]; then
+		# An earlier bundle carried this one, without a record.
+		bin_record unknown unknown "$TARGET" >"$BIN_STORE/unknown.record"
+		bin_put "$TARGET" "$BIN_STORE/unknown.record" outgoing
+		rm -f "$BIN_STORE/unknown.record"
+	fi
+	PAYLOAD="$BIN_STORE/$1"
+	cp "$BIN_STORE/$1.record" "$BIN_STORE/incoming.record"
 }
 prepare_binary() {
-	TARGET="$ROOT/bin/"'example-client'
-	NAME='example-client'
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
 	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
-	if [ -z "$TARGET" ]; then install_binary; return; fi
-	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$INPUT/bin/$NAME" ]; then
-		PAYLOAD="$INPUT/bin/$NAME"
-	elif [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$INPUT/bin/$NAME.gz" ]; then
-		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
-		BINARY_TMP=$(mktemp -d)
-		gzip -dc "$INPUT/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
-		chmod 755 "$BINARY_TMP/$NAME"
-		PAYLOAD="$BINARY_TMP/$NAME"
-	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
-		return
-	else
-		BINARY_TMP=$(mktemp -d)
-		install_binary
-	fi
-	if [ -d "$TARGET" ]; then
-		printf 'Executable path is a directory: %s\n' "$TARGET" >&2
-		exit 1
-	fi
-	[ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ] && [ -s "$PAYLOAD" ] && [ -x "$PAYLOAD" ] && return
-	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
-	exit 1
+	check_owned
+	instance_dir
+	[ ! -L "$BIN_STORE" ] || fail_file "$BIN_STORE"
+	(umask 077; mkdir -p "$BIN_STORE")
+	bin_finish
+	bin_select
+	bin_prepare "$SLOT"
 }
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
-	if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
-		owned="mnt/bin/$NAME"
-		grep -Fxq -- "$owned" "$DIR/$list" || grep -Fxq -- "$owned.gz" "$DIR/$list" || fail_file "$TARGET"
-	fi
+	check_owned
 	install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
 	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
 	install -m 750 -o root -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
@@ -278,6 +382,7 @@ publish_binary() {
 	[ -n "$PUBLISH_TMP" ] || return 0
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
+	bin_finish
 }
 self_signed() {
 	:
@@ -433,7 +538,7 @@ check_files() {
 		if [ ! -f "$HERE/$f" ]; then
 			fail_file "$HERE/$f"
 		fi
-		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ]; then
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ] && ! { [ "$DIR/$f" = "$TARGET" ] && program_recorded; }; then
 			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
 		fi
 	done <"$HERE/$list"
@@ -459,7 +564,7 @@ copy_one() {
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	KEPT=
-	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+	instance_dir
 	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
 	# Claim the incoming paths first, so an interrupted copy can be retried.
 	claim=$(mktemp "$DIR/.install.XXXXXXXX")

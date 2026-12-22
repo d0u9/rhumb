@@ -304,7 +304,7 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 		},
 		"Storage": storageScript(m), "RuntimeDir": bundle.RuntimeDir, "Metadata": assetMetadataDir, "Managed": HostManagedFile, "Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
 		"M": m, "Label": label, "Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
-		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "InstallsOnMachine": source.installsOnMachine(),
+		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "BinModule": source.module(svc, platform),
 		"Capabilities": strings.Join(svc.Capabilities, " "),
 		"Requires":     strings.Join(quoteAll(svc.Requires), " "),
 		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
@@ -361,43 +361,6 @@ func selfSigned(m bundle.Manifest, svc Service) string {
 		`ln "$pair/key" "$key" && ln "$pair/cert" "$cert" || exit 1)`,
 		`echo "made a self-signed certificate for ` + strings.Join(names, ", ") + `; its pin:"`,
 		`openssl x509 -in ` + cert + ` -noout -fingerprint -sha256 | cut -d= -f2`,
-	}, "\n\t")
-}
-
-// releaseOnMachine is the shell that downloads the release on the machine
-// and unpacks the binary into bin/. "latest" is looked up there, when
-// installing; a binary already in bin/ is kept.
-func releaseOnMachine(svc Service, platform string) string {
-	rel := *svc.Binary.Release
-	const mark = "@RHUMB_VERSION@"
-	version := shQuote(rel.Version)
-	if rel.Version == "latest" {
-		prefix, suffix, _ := strings.Cut(rel.TagPattern(), "{version}")
-		version = `$(TAG=$(curl -fsSL https://api.github.com/repos/` + rel.GitHub + `/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1); TAG=${TAG#` + shQuote(prefix) + `}; printf %s "${TAG%` + shQuote(suffix) + `}")`
-	}
-	rel.Version = mark
-	url, _ := rel.URLFor(platform) // Build validated this release and platform.
-	url = strings.ReplaceAll(shQuote(url), mark, `'"$VERSION"'`)
-	name := shQuote(svc.Binary.Name)
-	member := strings.ReplaceAll(shQuote(rel.MemberFor(platform, svc.Binary.Name)), mark, `'"$VERSION"'`)
-	unpack := `tar -xf "$tmp/archive" -C "$tmp" ` + member + ` || exit 1
-	mv "$tmp/"` + member + ` "$tmp/"` + name
-	if rel.Member == "" {
-		unpack = `tar -xf "$tmp/archive" -C "$tmp" ` + name
-	}
-	if !rel.Archive() {
-		unpack = `mv "$tmp/archive" "$tmp/"` + name
-	}
-	return strings.Join([]string{
-
-		`command -v curl >/dev/null 2>&1 || { echo "downloading the release needs curl" >&2; exit 1; }`,
-		`VERSION=` + version,
-		`[ -n "$VERSION" ] || { echo "could not look up the latest release" >&2; exit 1; }`,
-		`tmp=$BINARY_TMP`,
-		`curl -fsSL ` + url + ` -o "$tmp/archive"`,
-		unpack,
-		`chmod 755 "$tmp/"` + name,
-		`PAYLOAD="$tmp/"` + name,
 	}, "\n\t")
 }
 
@@ -479,7 +442,7 @@ check_files() {
 {{if .AssetDigest}}			asset_fail "missing or invalid carried executable or configuration"
 {{else}}			fail_file "$HERE/$f"
 {{end}}		fi
-		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ]; then
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ] && ! { [ "$DIR/$f" = "$TARGET" ] && program_recorded; }; then
 			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
 		fi
 	done <"$HERE/$list"
@@ -506,8 +469,8 @@ copy_one() {
 copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	KEPT=
-{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$DIR"
-	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
+	instance_dir
+{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
 {{else}}	mkdir -p "$ROOT"
 {{end}}	# Claim the incoming paths first, so an interrupted copy can be retried.
 	claim=$(mktemp "$DIR/.install.XXXXXXXX")
@@ -534,14 +497,45 @@ copy_in() {
 	copy_one "$HERE/$list" "$DIR/$list"
 	echo "installed into $DIR; $HERE may be deleted"
 }{{end}}
-{{define "prepare_binary"}}prepare_binary() {
-	TARGET={{.BinaryTarget}}
-	NAME={{.BinaryName}}
+{{define "prepare_binary"}}TARGET={{.BinaryTarget}}
+NAME={{.BinaryName}}
+BIN_STORE="$DIR/.rhumb-bin"
+instance_dir() {
+{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+{{else}}	mkdir -p "$DIR"
+{{end}}}
+program_digest() { file_digest "$1" | cut -d' ' -f1; }
+# program_matches FILE RECORD says whether FILE is the program RECORD describes.
+program_matches() {
+	[ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] && [ -f "$2" ] || return 1
+	[ "$(program_digest "$1")" = "$(sed -n 's/^sha256 //p' "$2")" ]
+}
+# program_recorded says whether ctl downloaded the installed program. An
+# interrupted replacement leaves its record as incoming.
+program_recorded() {
+	program_matches "$TARGET" "$BIN_STORE/current.record" || program_matches "$TARGET" "$BIN_STORE/incoming.record"
+}
+# check_owned refuses to replace a program ctl did not put there.
+check_owned() {
+	[ -e "$TARGET" ] || [ -L "$TARGET" ] || return 0
+	program_recorded && return 0
+	owned="{{.RuntimeDir}}/bin/$NAME"
+	[ -f "$DIR/{{.Managed}}" ] && grep -Fxq -e "$owned" -e "$owned.gz" "$DIR/{{.Managed}}" || fail_file "$TARGET"
+}
+{{with .BinModule}}{{.}}
+{{end}}prepare_binary() {
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
 	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; rm -rf "$ASSET_STAGE"{{end}}' EXIT
-	if [ -z "$TARGET" ]; then install_binary; return; fi
+{{if .BinModule}}	check_owned
+	instance_dir
+	[ ! -L "$BIN_STORE" ] || fail_file "$BIN_STORE"
+	(umask 077; mkdir -p "$BIN_STORE")
+	bin_finish
+	bin_select
+	bin_prepare "$SLOT"
+{{else}}	if [ -z "$TARGET" ]; then install_binary; return; fi
 	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ "$HERE" != "$DIR" ] && [ -e "$INPUT/bin/$NAME" ]; then
 		PAYLOAD="$INPUT/bin/$NAME"
 	elif [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$INPUT/bin/$NAME.gz" ]; then
@@ -552,10 +546,7 @@ copy_in() {
 		PAYLOAD="$BINARY_TMP/$NAME"
 	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
 		return
-{{if .InstallsOnMachine}}	else
-		BINARY_TMP=$(mktemp -d)
-		install_binary
-{{end}}	fi
+	fi
 	if [ -d "$TARGET" ]; then
 		printf 'Executable path is a directory: %s\n' "$TARGET" >&2
 		exit 1
@@ -563,13 +554,10 @@ copy_in() {
 	[ -n "$PAYLOAD" ] && [ -f "$PAYLOAD" ] && [ -s "$PAYLOAD" ] && [ -x "$PAYLOAD" ] && return
 	printf 'Missing executable. Put it at %s and run ./ctl install again.\n' "$TARGET" >&2
 	exit 1
-}
+{{end}}}
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
-	if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
-		owned="{{.RuntimeDir}}/bin/$NAME"
-		grep -Fxq -- "$owned" "$DIR/$list" || grep -Fxq -- "$owned.gz" "$DIR/$list" || fail_file "$TARGET"
-	fi
+	check_owned
 	{{if .SystemOwner}}install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
 {{else}}mkdir -p "$ROOT/bin"
 {{end}}	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
@@ -579,7 +567,8 @@ publish_binary() {
 	[ -n "$PUBLISH_TMP" ] || return 0
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
-}{{end}}
+{{if .BinModule}}	bin_finish
+{{end}}}{{end}}
 {{define "self_signed"}}self_signed() {
 	{{.SelfSigned}}
 }{{end}}
