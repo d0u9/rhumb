@@ -15,10 +15,9 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// deviceName is a network device's name as Linux allows it, less the
-// characters a container runtime reads as something else: a dot asks Docker
-// for a VLAN device it makes itself.
-var deviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,14}$`)
+// deviceName is what every system allows in a network device's name. The
+// narrower rules of one system or runtime are its deployment's to check.
+var deviceName = regexp.MustCompile(`^[^\s/[:cntrl:]]+$`)
 
 // ruleNetworkJoins checks each node's uplinks and each container that is a
 // member of a network. That the address is inside the subnet and held once

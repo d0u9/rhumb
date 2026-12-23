@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 // containerLayer is what manages a container's instance: the entries of its
@@ -28,16 +30,23 @@ type containerRuntime struct{}
 
 func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
 
-// runtimeDocker is the one container runtime a bundle can start.
-const runtimeDocker = "docker"
+// deviceName is a network device as Linux names it, less the characters
+// Docker reads as something else: a dot asks it for a VLAN device it makes
+// itself.
+var deviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,14}$`)
 
 // checkContainer returns why no bundle can start m's container, or nil.
 func checkContainer(m bundle.Manifest) error {
-	if m.Runtime != runtimeDocker {
-		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, runtimeDocker)
+	if m.Runtime != platform.Docker {
+		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, platform.Docker)
 	}
-	if goos, _, _ := strings.Cut(m.Platform, "/"); len(m.Memberships) > 0 && goos != "" && goos != "linux" {
-		return fmt.Errorf("network %s: a container is a member of a network on a Linux machine only, and this node is %s", m.Memberships[0].Network, m.Platform)
+	for _, n := range m.Memberships {
+		if goos := platform.OS(m.Platform); goos != "" && goos != "linux" {
+			return fmt.Errorf("network %s: a container is a member of a network on a Linux machine only, and this node is %s", n.Network, m.Platform)
+		}
+		if !deviceName.MatchString(n.Parent) {
+			return fmt.Errorf("network %s: Docker cannot use the uplink device %q: a name is at most 15 letters, digits, - and _", n.Network, n.Parent)
+		}
 	}
 	return cmp.Or(checkContainerLimits(m), m.CheckContainerAssets())
 }
@@ -432,7 +441,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(optionShell + dockerLimitShell + dockerUsageShell + checksumShell + assetShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(optionShell + systemPathShell + dockerShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -503,6 +512,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
 		"PreservedDirs": strings.Join(preservedDirs, "|"),
 		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
+		"MinDocker": minDocker, "MinCompose": minCompose,
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),

@@ -173,12 +173,15 @@ func TestContainerBundleRefusesWhatItCannotStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ runtime, platform, want string }{
-		{"podman", "", "runtime podman: a container bundle runs on docker only"},
-		{"docker", "darwin/arm64", "network home: a container is a member of a network on a Linux machine only"},
+	for _, tc := range []struct{ runtime, platform, device, want string }{
+		{"podman", "", "lan0", "runtime podman: a container bundle runs on docker only"},
+		{"docker", "darwin/arm64", "lan0", "network home: a container is a member of a network on a Linux machine only"},
+		{"docker", "linux/amd64", "lan0.5", `network home: Docker cannot use the uplink device "lan0.5"`},
 	} {
 		changed := m
 		changed.Runtime, changed.Platform = tc.runtime, tc.platform
+		changed.Memberships = slices.Clone(m.Memberships)
+		changed.Memberships[0].Parent = tc.device
 		data, err := bundle.Encode(changed)
 		if err != nil {
 			t.Fatal(err)

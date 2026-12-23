@@ -38,6 +38,7 @@ container:
 const changesSetup = `[ ! -f fail-setup ] || exit 1
 cat "$CHANGED" > seen.txt
 echo "args: $*" >> seen.txt
+echo "runtime: $RUNTIME" >> seen.txt
 `
 
 func buildChangesBundle(t *testing.T, dir, mountExtra, containerExtra string) string {
@@ -118,7 +119,7 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	if !strings.Contains(out, "changed conf/a.conf") || !strings.Contains(out, "changed setup.sh") {
 		t.Errorf("first install does not report its files:\n%s", out)
 	}
-	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nconf/b.conf\nsetup.sh\nargs: \n" {
+	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nconf/b.conf\nsetup.sh\nargs: \nruntime: docker\n" {
 		t.Errorf("first setup saw %q", got)
 	}
 	if exists(filepath.Join(dir, ".rhumb-changed")) {
@@ -148,7 +149,7 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	if _, err := ctlRun(t, b, env, "setup", "query", "x"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nargs: query x\n" {
+	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nargs: query x\nruntime: docker\n" {
 		t.Errorf("ctl setup saw %q", got)
 	}
 	if !exists(filepath.Join(dir, ".rhumb-changed")) {
@@ -157,7 +158,7 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 
 	edit("conf/b.conf", "b3\n")
 	install(false)
-	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nconf/b.conf\nargs: \n" {
+	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "conf/a.conf\nconf/b.conf\nargs: \nruntime: docker\n" {
 		t.Errorf("setup after a failed one saw %q", got)
 	}
 	if strings.Contains(readString(t, calls), "restart") {
@@ -166,7 +167,7 @@ func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	if _, err := ctlRun(t, b, env, "setup"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "args: \n" {
+	if got := readString(t, filepath.Join(dir, "seen.txt")); got != "args: \nruntime: docker\n" {
 		t.Errorf("with nothing pending setup saw %q", got)
 	}
 }

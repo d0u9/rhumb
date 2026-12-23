@@ -36,37 +36,35 @@ const ctlDocker = `#!/bin/sh
 # full path.
 # install prints each output it changed or removed{{if .C.Setup}}; setup reads
 # them, one per line, from the file CHANGED names{{end}}.
-# COMPOSE overrides the compose command, docker compose by default.
+# COMPOSE overrides the compose command.
 set -eu
 umask 077
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 LABEL={{.Label}}
 DIR={{q .C.Dir}}
-COMPOSE=${COMPOSE:-docker compose}
-compose() { $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" "$@"; }
-{{template "options" .}}
+{{template "runtime" .}}{{template "options" .}}
 {{template "limits_preflight" .}}
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
 networks() {
 {{- range .M.Networks}}
-	if ! docker network inspect {{q .Name}} >/dev/null 2>&1; then
-		docker network create --subnet {{q .Subnet}}{{with .Gateway}} --gateway {{q .}}{{end}} {{q .Name}} >/dev/null
-	elif ! docker network inspect {{q .Name}} | grep -q '"Subnet": "{{.Subnet}}"'; then
-		echo "docker network {{.Name}} exists without subnet {{.Subnet}}: stop its containers, remove it, then run again" >&2
+	if ! network_exists {{q .Name}}; then
+		network_create {{q .Name}} {{q .Subnet}}{{with .Gateway}} {{q .}}{{end}}
+	elif ! network_fits {{q .Name}} {{q .Subnet}}; then
+		echo "container network {{.Name}} exists without subnet {{.Subnet}}: stop its containers, remove it, then run again" >&2
 		exit 1
 	fi
 {{- end}}
 {{- range .M.Memberships}}
-	if ! docker network inspect {{q .Network}} >/dev/null 2>&1; then
-		if [ ! -e {{q (print "/sys/class/net/" .Parent)}} ]; then
+	if ! network_exists {{q .Network}}; then
+		if ! device_exists {{q .Parent}}; then
 			echo "this machine has no network device {{.Parent}}, through which containers get on network {{.Network}}: create it, then run again" >&2
 			exit 1
 		fi
-		docker network create -d macvlan -o parent={{q .Parent}} --subnet {{q .Subnet}} --gateway {{q .Gateway}} {{q .Network}} >/dev/null
-	elif [ "$(docker network inspect --format '{{"{{.Driver}} {{.Options.parent}}{{range .IPAM.Config}} {{.Subnet}} {{.Gateway}}{{end}}"}}' {{q .Network}})" != {{q (print "macvlan " .Parent " " .Subnet " " .Gateway)}} ]; then
-		echo "docker network {{.Network}} exists and is not macvlan on {{.Parent}} with subnet {{.Subnet}} and gateway {{.Gateway}}: stop its containers, remove it, then run again" >&2
+		member_network_create {{q .Network}} {{q .Subnet}} {{q .Gateway}} {{q .Parent}}
+	elif ! member_network_fits {{q .Network}} {{q .Subnet}} {{q .Gateway}} {{q .Parent}}; then
+		echo "container network {{.Network}} exists and does not lead through device {{.Parent}} with subnet {{.Subnet}} and gateway {{.Gateway}}: stop its containers, remove it, then run again" >&2
 		exit 1
 	fi
 {{- end}}
@@ -301,14 +299,13 @@ refuse_path() {
 	return 1
 }
 
-safe_path() (
+{{template "system_link" .}}safe_path() (
 	case "$1" in /*) ;; *) refuse_path "$1"; exit 1 ;; esac
 	case "$1/" in */../*|*/./*|*//*) refuse_path "$1"; exit 1 ;; esac
 	p=$1
 	while [ -n "$p" ]; do
 		if [ -L "$p" ]; then
-			# Darwin's system temporary directory is rooted at /private/var.
-			[ "$p" = /var ] && [ "$p" -ef /private/var ] || { refuse_path "$p"; exit 1; }
+			system_link "$p" || { refuse_path "$p"; exit 1; }
 		fi
 		# Links above the instance are the administrator's choice.
 		[ "$p" != "$DIR" ] || exit 0
@@ -528,7 +525,7 @@ run_check() {
 	printf 'the check cannot read the state at %s: another mount lies inside it\n' {{q .}}
 {{- end}}
 	ok=0
-	$COMPOSE --project-directory "$DIR" -f "$ASSET_STAGE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
+	compose_with "$ASSET_STAGE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
 	rm -rf "$STAGE"
 	if [ "$ok" != 0 ]; then
 		echo "the check failed; nothing was installed" >&2
@@ -623,7 +620,7 @@ image_storage() {
 	:
 {{- else}}
 	image={{q .C.Image}}
-	targets=$(docker image inspect --format '{{"{{range $path, $_ := .Config.Volumes}}{{println $path}}{{end}}"}}' "$image") || {
+	targets=$(image_volumes "$image") || {
 		echo "Cannot verify image volumes for $image before startup."
 		return
 	}
@@ -650,15 +647,19 @@ want_pull() {
 # reads the image that runs; compose itself never pulls.
 ensure_image() {
 	image={{q .C.Image}}
-	if ! docker image inspect "$image" >/dev/null 2>&1; then
-		docker pull "$image"
+	if ! image_exists "$image"; then
+		image_pull "$image"
 	elif [ "$1" = install ] && want_pull "$image"; then
-		docker pull "$image"
+		image_pull "$image"
 	fi
 }
 {{- end}}
 
-{{template "usage" .}}
+# usage never fails the status.
+usage() {
+	ids=$(compose ps -q) || return 0
+	[ -z "$ids" ] || container_usage $ids
+}
 # registered says whether the compose project in DIR has a container that this
 # instance's compose file would leave behind.
 registered() {
@@ -666,7 +667,6 @@ registered() {
 	services=$(compose ps -a --format '{{"{{.Service}}"}}') || exit 1
 	printf '%s\n' "$services" | grep -v '^$' | grep -Fxvq -- {{q .C.Name}}
 }
-container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 installed_storage() {
 {{- if .C.Compose}}
 	[ -f "$DIR/compose.yaml" ] || return 0
@@ -683,7 +683,7 @@ installed_storage() {
 {{- end}}
 }
 inspect_storage() {
-	mounts=$(docker container inspect --format '{{"{{range .Mounts}}{{println .Type .Source .Destination}}{{end}}"}}' "$1") || {
+	mounts=$(container_mounts "$1") || {
 		echo "Cannot verify existing mounts for $1."
 		return
 	}
@@ -757,6 +757,7 @@ install)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+	runtime_preflight
 	limits_preflight
 {{- if .C.Compose}}
 	# Asked before anything changes, so an interrupted prompt changes nothing.
@@ -797,7 +798,7 @@ install)
 	compose exec {{q .C.Name}} {{.Reload}}
 {{- end}}
 {{- with .C.Setup}}
-	(cd "$DIR" && as_user CHANGED="$(changed_env)" {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
+	(cd "$DIR" && as_user CHANGED="$(changed_env)" RUNTIME="$RUNTIME" {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
 	rm -f "$CHANGED_LIST"
 {{- end}}
 {{- if .C.OneShot}}
@@ -809,7 +810,7 @@ install)
 {{- with .C.Setup}}
 setup)
 	shift
-	(cd "$DIR" && CHANGED=$(changed_env) {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
+	(cd "$DIR" && CHANGED=$(changed_env) RUNTIME=$RUNTIME {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}} "$@")
 	;;
 {{- end}}
 {{- if .C.Check}}
@@ -826,6 +827,7 @@ check)
 	;;
 {{- end}}
 up)
+	runtime_preflight
 	limits_preflight
 {{- if not .C.Compose}}
 	ensure_image up
@@ -839,7 +841,7 @@ logs) shift; compose logs "$@" ;;
 uninstall)
 	review_storage "$@"
 {{- with .C.Teardown}}
-	(cd "$DIR" && sh ./{{q .}})
+	(cd "$DIR" && RUNTIME=$RUNTIME sh ./{{q .}})
 {{- end}}
 	compose down
 	echo "stopped; $DIR and what the container kept in it are left in place"

@@ -137,9 +137,9 @@ func TestBuild_DockerBundle(t *testing.T) {
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{
-		"docker network create --subnet '172.31.0.0/24' --gateway '172.31.0.1' 'dmz'",
-		"docker network create -d macvlan -o parent='lan0' --subnet '10.0.0.0/24' --gateway '10.0.0.254' 'home'",
-		"!= 'macvlan lan0 10.0.0.0/24 10.0.0.254' ]",
+		"network_create 'dmz' '172.31.0.0/24' '172.31.0.1'",
+		"member_network_create 'home' '10.0.0.0/24' '10.0.0.254' 'lan0'",
+		"! member_network_fits 'home' '10.0.0.0/24' '10.0.0.254' 'lan0'",
 		"make_parents '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
 		"place 'app.conf' '/srv/docker/app/conf/app.conf' 0600",
 		"compose exec 'srv.app' 'app' 'reload'",
@@ -213,10 +213,10 @@ container:
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	install := string(ctl)[strings.Index(string(ctl), "install)"):strings.Index(string(ctl), "up)")]
 	for _, want := range []string{
-		"docker network create --subnet '172.29.0.0/24' 'apps'",
+		"network_create 'apps' '172.29.0.0/24'\n",
 		"place 'run' '/srv/docker/job/run' 0700",
-		"(cd \"$DIR\" && as_user CHANGED=\"$(changed_env)\" sh ./'setup.sh')",
-		"(cd \"$DIR\" && sh ./'teardown.sh')\n\tcompose down",
+		"(cd \"$DIR\" && as_user CHANGED=\"$(changed_env)\" RUNTIME=\"$RUNTIME\" sh ./'setup.sh')",
+		"(cd \"$DIR\" && RUNTIME=$RUNTIME sh ./'teardown.sh')\n\tcompose down",
 	} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)
