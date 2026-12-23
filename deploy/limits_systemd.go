@@ -82,14 +82,15 @@ swap_accounting() {
 	for f in {{.CgroupFS}}/*/memory.swap.max; do [ ! -e "$f" ] || return 0; done
 	return 1
 }
-limits_preflight() {
+{{end}}limits_preflight() {
 {{- range .Limits}}{{if .Finite}}
 	require_limit {{.Key}} {{.Controller}} {{.Property}}
 {{- if eq .Key "swap"}}
 	swap_accounting || refuse_limit swap "its kernel does not account for swap"
 {{- end}}{{end}}{{end}}
+	:
 }
-{{end}}{{end}}`
+{{end}}`
 
 // addSystemdLimits gives the ctl template what systemdLimitShell and the
 // unit read.

@@ -28,36 +28,41 @@ const MilliCPU = 1000
 // A nil field declares nothing about that resource.
 type Limits struct {
 	// Memory and Swap are bytes. Swap is swap space alone, without Memory.
-	Memory *Limit
-	Swap   *Limit
+	Memory *Limit `yaml:"memory,omitempty"`
+	Swap   *Limit `yaml:"swap,omitempty"`
 	// CPUs is thousandths of a CPU.
-	CPUs *Limit
+	CPUs *Limit `yaml:"cpus,omitempty"`
 	// PIDs counts processes and threads.
-	PIDs *Limit
+	PIDs *Limit `yaml:"pids,omitempty"`
 }
 
-// Limit is one declared limit. Max means nothing when Unlimited.
+// Limit is one declared limit, as Written. Max means nothing when that is
+// Unlimited.
 type Limit struct {
-	Max       int64
-	Unlimited bool
+	Max     int64
+	Written string
 }
 
 // Finite reports whether l sets a limit something has to enforce.
-func (l *Limit) Finite() bool { return l != nil && !l.Unlimited }
+func (l *Limit) Finite() bool { return l != nil && l.Written != Unlimited }
+
+// MarshalYAML writes the limit back as the user did.
+func (l Limit) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Value: l.Written}, nil
+}
 
 // field is one key of the written block.
 type field struct {
-	key    string
-	at     func(*Limits) **Limit
-	parse  func(string) (int64, error)
-	format func(int64) string
+	key   string
+	at    func(*Limits) **Limit
+	parse func(string) (int64, error)
 }
 
 var fields = []field{
-	{"memory", func(l *Limits) **Limit { return &l.Memory }, parsePositiveSize, formatSize},
-	{"swap", func(l *Limits) **Limit { return &l.Swap }, parseSize, formatSize},
-	{"cpus", func(l *Limits) **Limit { return &l.CPUs }, parseCPUs, formatCPUs},
-	{"pids", func(l *Limits) **Limit { return &l.PIDs }, parseCount, formatCount},
+	{"memory", func(l *Limits) **Limit { return &l.Memory }, parsePositiveSize},
+	{"swap", func(l *Limits) **Limit { return &l.Swap }, parseSize},
+	{"cpus", func(l *Limits) **Limit { return &l.CPUs }, parseCPUs},
+	{"pids", func(l *Limits) **Limit { return &l.PIDs }, parseCount},
 }
 
 // Finite is the keys of the limits something has to enforce, in a fixed order.
@@ -129,31 +134,13 @@ func parseLimit(f field, value yaml.Node) (*Limit, error) {
 		return nil, errors.New("must be a value")
 	}
 	if value.Value == Unlimited {
-		return &Limit{Unlimited: true}, nil
+		return &Limit{Written: Unlimited}, nil
 	}
 	limit, err := f.parse(value.Value)
 	if err != nil {
 		return nil, fmt.Errorf("%q is not %w, or %s", value.Value, err, Unlimited)
 	}
-	return &Limit{Max: limit}, nil
-}
-
-// MarshalYAML writes the block back as a user would.
-func (l Limits) MarshalYAML() (any, error) {
-	out := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for _, f := range fields {
-		limit := *f.at(&l)
-		if limit == nil {
-			continue
-		}
-		text := Unlimited
-		if limit.Finite() {
-			text = f.format(limit.Max)
-		}
-		out.Content = append(out.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Value: f.key}, &yaml.Node{Kind: yaml.ScalarNode, Value: text})
-	}
-	return out, nil
+	return &Limit{Max: limit, Written: value.Value}, nil
 }
 
 // Each form's error completes "is not ...".
@@ -164,7 +151,6 @@ var (
 	errCount      = errors.New("a whole number above 0")
 	sizeForm      = regexp.MustCompile(`^([0-9]+)([kmgt])$`)
 	cpusForm      = regexp.MustCompile(`^([0-9]+)(?:\.([0-9]{1,3}))?$`)
-	countForm     = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // units are the size suffixes, each bytesPerK times the one before.
@@ -204,18 +190,6 @@ func parseSize(s string) (int64, error) {
 	return n, nil
 }
 
-func formatSize(n int64) string {
-	unit := ""
-	for _, u := range units {
-		if n == 0 || n%bytesPerK != 0 {
-			break
-		}
-		n /= bytesPerK
-		unit = string(u)
-	}
-	return strconv.FormatInt(n, 10) + unit
-}
-
 func parseCPUs(s string) (int64, error) {
 	parts := cpusForm.FindStringSubmatch(s)
 	if parts == nil {
@@ -228,21 +202,10 @@ func parseCPUs(s string) (int64, error) {
 	return n, nil
 }
 
-func formatCPUs(n int64) string {
-	whole := strconv.FormatInt(n/MilliCPU, 10)
-	rest := strings.TrimRight(fmt.Sprintf("%03d", n%MilliCPU), "0")
-	if rest == "" {
-		return whole
-	}
-	return whole + "." + rest
-}
-
 func parseCount(s string) (int64, error) {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n == 0 || !countForm.MatchString(s) {
+	n, err := strconv.ParseUint(s, 10, 63)
+	if err != nil || n == 0 {
 		return 0, errCount
 	}
-	return n, nil
+	return int64(n), nil
 }
-
-func formatCount(n int64) string { return strconv.FormatInt(n, 10) }

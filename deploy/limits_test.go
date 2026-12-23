@@ -127,8 +127,8 @@ func TestComposeLimits(t *testing.T) {
 func TestCtl_ContainerLimitsPreflight(t *testing.T) {
 	for _, tc := range []struct{ name, answers, want string }{
 		{"enforced", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;; NCPU) echo 2 ;;", ""},
-		{"unsupported", "MemoryLimit) echo false ;;", "limits.memory: this machine's container runtime cannot enforce it"},
-		{"no answer", "", "docker info MemoryLimit: no answer"},
+		{"unsupported", "CPUCfsQuota) echo true ;; NCPU) echo 2 ;; MemoryLimit) echo false ;;", "limits.memory: this machine's container runtime cannot enforce it"},
+		{"no answer", "", "docker info CPUCfsQuota: no answer"},
 		{"too few CPUs", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;; NCPU) echo 1 ;;", "limits.cpus: this machine's container runtime has fewer CPUs: 1"},
 		{"no CPU count", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;;", "does not say how many CPUs"},
 	} {
@@ -198,7 +198,7 @@ func TestSystemdLimitSettings(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s %s: %q, want %q", service, limits, got, want)
 			}
-			if finite := slices.ContainsFunc(want, func(s string) bool { return !strings.HasSuffix(s, "=infinity") }); strings.Contains(ctl, "limits_preflight") != finite {
+			if finite := slices.ContainsFunc(want, func(s string) bool { return !strings.HasSuffix(s, "=infinity") }); strings.Contains(ctl, "require_limit ") != finite {
 				t.Errorf("%s %s: wrong check of the machine", service, limits)
 			}
 		}

@@ -12,8 +12,8 @@ import (
 )
 
 func TestRuleLimits(t *testing.T) {
-	finite := &limits.Limits{Memory: &limits.Limit{Max: 1 << 30}}
-	unlimited := &limits.Limits{Memory: &limits.Limit{Unlimited: true}}
+	finite := &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}}
+	unlimited := &limits.Limits{Memory: &limits.Limit{Written: limits.Unlimited}}
 	manifests := map[string]confgen.Manifest{
 		"generated": {Limits: finite}, "own": {Limits: finite}, "rendered": {Limits: finite},
 	}

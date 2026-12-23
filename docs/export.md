@@ -1104,9 +1104,10 @@ percents, so `cpus` has at most two decimals. `ctl reload` asks the machine too.
 **launchd.** With `unlimited`, or with nothing written, launchd still favours the
 programs a person is using over a background one. That is a priority, not a limit.
 
-**What it uses.** `ctl status` shows, for a running container or unit, the
-memory, processor time and processes in use, the limits in force and how often
-it was restarted, which is how a program that keeps running out of memory shows.
+**What it uses.** `ctl status` shows, for a running container or unit, what it
+uses, the limits in force and how often it was restarted, which is how a program
+that keeps running out of memory shows. The values are as Docker and systemd
+report them, so an older systemd may leave some out.
 
 ### Bundle ownership and host dependencies
 

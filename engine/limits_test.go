@@ -13,8 +13,8 @@ func TestManifestLimits(t *testing.T) {
 	const id = "host-b/gate-01"
 	inst := r.programByID(id)
 	manifest := r.Data.Manifests[inst.Service]
-	service := &limits.Limits{Memory: &limits.Limit{Max: 1 << 30}, PIDs: &limits.Limit{Max: 512}}
-	own := &limits.Limits{PIDs: &limits.Limit{Unlimited: true}}
+	service := &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}, PIDs: &limits.Limit{Max: 512, Written: "512"}}
+	own := &limits.Limits{PIDs: &limits.Limit{Written: limits.Unlimited}}
 	for _, tc := range []struct {
 		name               string
 		service, own, want *limits.Limits
@@ -22,7 +22,7 @@ func TestManifestLimits(t *testing.T) {
 		{"none", nil, nil, nil},
 		{"service", service, nil, service},
 		{"instance", nil, own, own},
-		{"both", service, own, &limits.Limits{Memory: &limits.Limit{Max: 1 << 30}, PIDs: &limits.Limit{Unlimited: true}}},
+		{"both", service, own, &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}, PIDs: &limits.Limit{Written: limits.Unlimited}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest.Limits, inst.Limits = tc.service, tc.own

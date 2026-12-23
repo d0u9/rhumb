@@ -402,7 +402,7 @@ How the shared rules on facts and kinds apply here.
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script |
 | `limits_cgroup.go` | What no Linux cgroup can keep, for both below |
 | `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
-| `usage_ctl.go` | What `ctl status` shows of use and limits |
+| `usage_ctl.go` | What `ctl status` shows of a container's use and limits |
 | `build.go`, `describe.go`, `gc.go` | Generic steps: no manager or GOOS name. Move code rather than weaken the guard |
 
 - Refusals are defined once, in each manager's `check`; Build and Describe call it

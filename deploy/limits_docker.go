@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
@@ -68,30 +70,12 @@ func composeLimits(l *limits.Limits) map[string]any {
 	return keys
 }
 
-// dockerLimit is one limit ctl asks the machine about: Docker drops one its
-// kernel cannot enforce with only a warning.
-type dockerLimit struct {
-	Key string
-	// Field is what `docker info` calls the support.
-	Field string
-}
-
-func dockerLimits(l *limits.Limits) []dockerLimit {
+// dockerLimits is each limit ctl asks the machine about, and what `docker
+// info` calls the support.
+func dockerLimits(l *limits.Limits) map[string]string {
 	fields := map[string]string{"memory": "MemoryLimit", "swap": "SwapLimit", "cpus": "CPUCfsQuota", "pids": "PidsLimit"}
-	var out []dockerLimit
-	for _, key := range l.Finite() {
-		out = append(out, dockerLimit{Key: key, Field: fields[key]})
-	}
-	return out
-}
-
-// dockerMilliCPUs is what the machine must have for its CPU limit, which
-// Docker refuses above the CPUs there are; 0 without one.
-func dockerMilliCPUs(l *limits.Limits) int64 {
-	if l == nil || !l.CPUs.Finite() {
-		return 0
-	}
-	return l.CPUs.Max
+	maps.DeleteFunc(fields, func(key, _ string) bool { return !slices.Contains(l.Finite(), key) })
+	return fields
 }
 
 // dockerLimitShell is ctl's check that the machine enforces the limits,
@@ -106,11 +90,11 @@ require_limit() {
 		exit 1
 	}
 }
-limits_preflight() {
-{{- range .Limits}}
-	require_limit {{.Key}} {{.Field}}
+{{end}}limits_preflight() {
+{{- range $key, $field := .Limits}}
+	require_limit {{$key}} {{$field}}
 {{- end}}
-{{- with .MilliCPUs}}
+{{- if .Limits.cpus}}
 	cpus=$(docker info --format '{{"{{.NCPU}}"}}') || cpus=
 	case "$cpus" in
 	""|*[!0-9]*)
@@ -118,10 +102,11 @@ limits_preflight() {
 		exit 1
 		;;
 	esac
-	[ "$((cpus * {{$.MilliCPU}}))" -ge {{.}} ] || {
+	[ "$((cpus * {{.MilliCPU}}))" -ge {{.M.Limits.CPUs.Max}} ] || {
 		echo "limits.cpus: this machine's container runtime has fewer CPUs: $cpus. Nothing was changed." >&2
 		exit 1
 	}
 {{- end}}
+	:
 }
-{{end}}{{end}}`
+{{end}}`

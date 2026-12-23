@@ -724,9 +724,7 @@ install)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
-{{- if .Limits}}
 	limits_preflight
-{{- end}}
 {{- if .C.Compose}}
 	# Asked before anything changes, so an interrupted prompt changes nothing.
 	pull_images=
@@ -786,9 +784,7 @@ check)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
-{{- if .Limits}}
 	limits_preflight
-{{- end}}
 {{- if not .C.Compose}}
 	ensure_image check
 {{- end}}
@@ -797,9 +793,7 @@ check)
 	;;
 {{- end}}
 up)
-{{- if .Limits}}
 	limits_preflight
-{{- end}}
 {{- if not .C.Compose}}
 	ensure_image up
 {{- end}}

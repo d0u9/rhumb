@@ -60,7 +60,7 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	return executeHost(systemdCtl, h)
 }
 
-var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + systemdLimitShell + systemdUsageShell)).Parse(ctlLinux))
+var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + systemdLimitShell)).Parse(ctlLinux))
 
 const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
 		echo "[Unit]"
@@ -282,7 +282,7 @@ plan_unit() {
 		printf 'Register %s with systemd (%s)\n' "$1" "$2" >&2
 	fi
 }
-{{template "limits_preflight" .}}{{template "usage" .}}plan_systemd() {
+{{template "limits_preflight" .}}plan_systemd() {
 	service_state= service_before=
 	if [ "$1" != uninstall ] || has_record "$UNIT"; then
 		service_state=$(unit_state "$UNIT")
@@ -424,8 +424,8 @@ check_home
 case "${1:-}" in
 {{if .Schedule}}install)
 	as_root "$@"
-{{if .FiniteLimits}}	limits_preflight
-{{end}}	validate_schedule
+	limits_preflight
+	validate_schedule
 	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
@@ -441,15 +441,15 @@ case "${1:-}" in
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.timer"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
-reload) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
-status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; usage; notice ;;
+reload) as_root "$@"; limits_preflight; verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
+status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
-{{else}}install) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;
-reload) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
-status) systemctl --no-pager status "$LABEL" || true; usage; notice ;;
+reload) as_root "$@"; limits_preflight; verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
+status) systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 {{end}}logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
 link) as_root "$@"; link ;;
 {{if .BinModule}}bin) shift; bin_main "$@" ;;

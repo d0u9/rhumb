@@ -468,7 +468,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
-		"Limits": dockerLimits(m.Limits), "MilliCPUs": dockerMilliCPUs(m.Limits), "MilliCPU": limits.MilliCPU, "MaxPIDs": maxLinuxPIDs,
+		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})
 	return out.Bytes(), err

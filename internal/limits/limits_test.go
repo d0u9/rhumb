@@ -32,7 +32,7 @@ func decode(t *testing.T, text string) *Limits {
 
 func TestDecode(t *testing.T) {
 	got := decode(t, "{memory: 2g, swap: 0, cpus: 1.5, pids: unlimited}")
-	want := &Limits{Memory: &Limit{Max: 2 << 30}, Swap: &Limit{}, CPUs: &Limit{Max: 1500}, PIDs: &Limit{Unlimited: true}}
+	want := &Limits{Memory: &Limit{Max: 2 << 30, Written: "2g"}, Swap: &Limit{Written: "0"}, CPUs: &Limit{Max: 1500, Written: "1.5"}, PIDs: &Limit{Written: Unlimited}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
@@ -80,9 +80,6 @@ func TestEncodeRoundTrip(t *testing.T) {
 		if err != nil || string(out) != text {
 			t.Errorf("got %q, %v; want %q", out, err, text)
 		}
-	}
-	if out, _ := yaml.Marshal(decode(t, "{memory: 1024m}")); string(out) != "memory: 1g\n" {
-		t.Errorf("got %q", out)
 	}
 }
 
