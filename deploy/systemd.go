@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 // DefaultInstallRoot is where a Linux host bundle is installed when its
@@ -24,10 +25,40 @@ type systemdManager struct{}
 
 func (systemdManager) name(svc Service) string {
 	if svc.Schedule != "" {
-		return "systemd timer (" + svc.Schedule + ")"
+		return platform.Systemd + " timer (" + svc.Schedule + ")"
 	}
-	return "systemd"
+	return platform.Systemd
 }
+
+// systemdRun is there while systemd runs the machine: sd_booted(3).
+const systemdRun = "/run/systemd/system"
+
+func (systemdManager) present() string { return "[ -d " + systemdRun + " ]" }
+
+// linuxMachines is what uname -m prints on a machine that runs programs of a
+// GOARCH, where that is not the GOARCH itself. It does not say whether a 64-bit
+// kernel also runs 32-bit programs, nor the byte order of a MIPS.
+var linuxMachines = map[string]machineCheck{
+	"386":      {Runs: "i?86", Maybe: "x86_64"},
+	"amd64":    {Runs: "x86_64"},
+	"arm":      {Runs: "arm*", Maybe: "aarch64"},
+	"arm64":    {Runs: "aarch64"},
+	"loong64":  {Runs: "loongarch64"},
+	"mips":     {Maybe: "mips*"},
+	"mipsle":   {Maybe: "mips*"},
+	"mips64":   {Maybe: "mips64*"},
+	"mips64le": {Maybe: "mips64*"},
+}
+
+func (systemdManager) machine(arch string) machineCheck {
+	check, ok := linuxMachines[arch]
+	if !ok {
+		check.Runs = arch
+	}
+	check.Command = "uname -m"
+	return check
+}
+
 func (systemdManager) check(m bundle.Manifest, svc Service, platform string) error {
 	if err := checkSystemdLimits(m.Limits); err != nil {
 		return err
@@ -54,7 +85,10 @@ func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
 }
 func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	h["SystemOwner"] = true
+	h["FileMeta"] = "stat -c '%u:%g:%a'"
 	h["UnitRoot"] = unitRoot
+	// The state of a replaced unit, kept in the record beside it.
+	h["ManagerState"] = platform.Systemd
 	h["SELinuxFS"] = selinuxFS
 	addSystemdLimits(h, h["M"].(bundle.Manifest).Limits)
 	return executeHost(systemdCtl, h)
@@ -94,7 +128,7 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 set -eu
 
 {{template "options" .}}
-HERE=$(cd "$(dirname "$0")" && pwd -P)
+{{template "check_manager" .}}HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
 ROOT="$DIR/{{.RuntimeDir}}"
 INPUT="$HERE/{{.RuntimeDir}}"
@@ -248,7 +282,7 @@ EOF
 	printf '%s %s\n' "$enabled" "$active"
 )
 previous_state() (
-	file="$(record_dir "$1")/systemd"
+	file="$(record_dir "$1")/{{.ManagerState}}"
 	[ -f "$file" ] && [ ! -L "$file" ] || exit 1
 	IFS= read -r state <"$file" || exit 1
 	case "$state" in
@@ -323,7 +357,7 @@ plan_unit() {
 {{end}}}
 publish_unit() (
 	guard_write "$1" 0644 root:root
-	file="$(record_dir "$1")/systemd"
+	file="$(record_dir "$1")/{{.ManagerState}}"
 	if [ ! -e "$file" ]; then
 		umask 077
 		set -C

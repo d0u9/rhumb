@@ -106,6 +106,8 @@ func systemdHarnessOf(t *testing.T, root, ctl string) func(string, bool, ...stri
 	// The home check runs once the harness has set DIR.
 	prefix = strings.TrimSuffix(prefix, "check_home\n")
 	prefix = strings.ReplaceAll(prefix, "/etc/systemd/system", root)
+	prefix = strings.ReplaceAll(prefix, systemdRun, root)
+	prefix = strings.Replace(prefix, "$(uname -m)", "x86_64", 1)
 	verbs = strings.ReplaceAll(verbs, "/etc/systemd/system", root)
 	// All writes are inside the temporary root; side-effecting helpers and
 	// host commands record calls instead of installing or starting anything.

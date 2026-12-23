@@ -238,7 +238,7 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 	writeGoldenInput(t, filepath.Join(installed, HostManagedFile), []byte("mnt/config.json\n"), 0600)
 	writeGoldenInput(t, old, []byte("old configuration"), 0600)
 	ctl := filepath.Join(dst, "ctl")
-	script := readString(t, ctl)
+	script := strings.NewReplacer(systemdRun, t.TempDir(), "$(uname -m)", "x86_64").Replace(readString(t, ctl))
 	script = strings.Replace(script, "set -eu", "set -eu\nstat() { printf '%s\\n' owner; }\ngetent() { echo 'owner:x:0:0::/tmp:/bin/sh'; }\nsha256sum() { shasum -a 256 \"$@\"; }", 1)
 	script = strings.Replace(script, "case \"${1:-}\" in", "as_root() { :; }\nfind() { if [ \"$1\" != \"$HERE\" ]; then command find \"$@\"; fi; }\nprepare_binary() { echo unexpected-prepare; exit 91; }\nsystemctl() { echo unexpected-systemctl; exit 92; }\ncase \"${1:-}\" in", 1)
 	writeGoldenInput(t, ctl, []byte(script), 0755)

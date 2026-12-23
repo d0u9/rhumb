@@ -5,7 +5,9 @@ binary:
     version: 1.0.0
     url: client-{version}.{target}.tar.gz
     targets:
+      darwin/amd64: darwin-amd64
       darwin/arm64: darwin-arm64
       linux/amd64: linux-amd64
+      linux/arm64: linux-arm64
 command: ["{bin}/example-client", "-c", "{conf}/config.json"]
 expose: [example-client]

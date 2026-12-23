@@ -12,16 +12,17 @@ import (
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/relpath"
 )
 
 type hostRuntime struct{}
 
-func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == "host" }
+func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == platform.Host }
 
 func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
-	platform, mgr, err := targetFor(m, opt)
+	target, mgr, err := targetFor(m, opt)
 	if err != nil {
 		return err
 	}
@@ -29,10 +30,10 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	if err := mgr.check(m, svc, platform); err != nil {
+	if err := mgr.check(m, svc, target); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
-	source, err := binarySourceFor(m, svc, opt, platform)
+	source, err := binarySourceFor(m, svc, opt, target)
 	if err != nil {
 		return err
 	}
@@ -43,7 +44,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err := checkReplace(staged.destination, m, label, opt.Relabel && mgr.relabel()); err != nil {
 		return err
 	}
-	tools, err := planTools(svc, platform, opt)
+	tools, err := planTools(svc, target, opt)
 	if err != nil {
 		return err
 	}
@@ -52,7 +53,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	defer os.RemoveAll(work)
-	artifact, err := source.artifact(svc, platform, opt, work, sources.releases)
+	artifact, err := source.artifact(svc, target, opt, work, sources.releases)
 	if err != nil {
 		return err
 	}
@@ -71,7 +72,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 			return err
 		}
 	}
-	if err := tools.stage(dst, work, platform, opt, sources.releases); err != nil {
+	if err := tools.stage(dst, work, target, opt, sources.releases); err != nil {
 		return err
 	}
 	assets, err := stageAssets(svc.Assets, filepath.Join(dst, bundle.RuntimeDir), sources.releases, sources.assets)
@@ -82,7 +83,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	h := newHostCtl(m, svc, label, source, platform, opt.InstallRoot, tool, mgr)
+	h := newHostCtl(m, svc, label, source, target, opt.InstallRoot, tool, mgr)
 	h["AssetIndex"], h["AssetDigest"], h["AssetCount"] = assetChecksums, indexDigest, count
 	if artifact != "" {
 		h["CarriedBinary"] = shQuote(filepath.Base(artifact))
@@ -121,23 +122,23 @@ func recordHostFiles(staged *stagedBundle) error {
 // targetFor is the platform a host bundle is for and its service manager.
 // The platform is given even when nothing manages services there.
 func targetFor(m bundle.Manifest, opt Options) (string, manager, error) {
-	platform, err := platformFor(m, opt)
+	target, err := platformFor(m, opt)
 	if err != nil {
 		return "", nil, err
 	}
-	mgr, err := managerFor(platform)
-	return platform, mgr, err
+	mgr, err := managerFor(target, m.ServiceManager)
+	return target, mgr, err
 }
 
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
 // choice, else the node's. The building machine's says nothing about the
 // machine the bundle is for, so without either there is no bundle.
 func platformFor(m bundle.Manifest, opt Options) (string, error) {
-	platform := cmp.Or(opt.Platform, m.Platform)
-	if platform == "" {
+	target := cmp.Or(opt.Platform, m.Platform)
+	if target == "" {
 		return "", fmt.Errorf("node %q does not say its platform: write platform in its file, as os/arch, or give one for this build", m.Node)
 	}
-	return platform, nil
+	return target, platform.Check(target)
 }
 
 // downloadFor is when a release is downloaded: the builder's choice, else
@@ -211,8 +212,8 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte)
 
 func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 	var d Description
-	platform, mgr, err := targetFor(m, opt)
-	d.Platform = platform
+	target, mgr, err := targetFor(m, opt)
+	d.Platform = target
 	if err != nil {
 		d.Err = err
 		return d
@@ -266,22 +267,35 @@ type manager interface {
 	// relabel reports whether Options.Relabel may replace a bundle built
 	// under another label prefix.
 	relabel() bool
+	// present is the shell condition that this manager runs the machine ctl
+	// is on. It changes nothing.
+	present() string
+	// machine is how ctl tells whether the machine runs programs for arch.
+	machine(arch string) machineCheck
 	// ctl renders the bundle's control script.
 	ctl(h hostCtl) ([]byte, error)
 }
 
+// machineCheck is the shell command that prints a machine's architecture, and
+// the case patterns of what it prints: Runs where a program runs, and Maybe
+// where the command cannot tell, which ctl says and then goes on.
+type machineCheck struct{ Command, Runs, Maybe string }
+
+// hostManagers is the only list of them: one for each name package platform
+// lets a node write.
 var hostManagers = map[string]manager{
-	"linux":  systemdManager{},
-	"darwin": launchdManager{},
+	platform.Systemd: systemdManager{},
+	platform.Launchd: launchdManager{},
 }
 
-// managerFor is the manager of platform's GOOS.
-func managerFor(platform string) (manager, error) {
-	goos, _, _ := strings.Cut(platform, "/")
-	if mgr, ok := hostManagers[goos]; ok {
-		return mgr, nil
+// managerFor is the manager of a machine of target: the one its node writes,
+// else the platform's default.
+func managerFor(target, written string) (manager, error) {
+	name, err := platform.ServiceManager(target, written)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("platform %s has no service manager rhumb registers with", platform)
+	return hostManagers[name], nil
 }
 
 // hostCtl holds the values shared by host control scripts, computed once.
@@ -310,7 +324,9 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 	if svc.Schedule != "" {
 		schedule = shQuote(svc.Schedule)
 	}
+	_, arch, _ := strings.Cut(platform, "/")
 	return hostCtl{
+		"Platform": platform, "Machine": mgr.machine(arch),
 		"PackageScript": packageScript(svc, source), "RecordSuffix": recordSuffix,
 		"RuntimePath": `$ROOT/bin:$PATH`,
 		"RuntimeEnv": map[string]string{
@@ -326,6 +342,7 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
 		"Schedule": schedule,
+		"Manager":  mgr.name(Service{}), "ManagerPresent": mgr.present(),
 	}
 }
 
@@ -378,7 +395,35 @@ func selfSigned(m bundle.Manifest, svc Service) string {
 	}, "\n\t")
 }
 
-const hostShell = optionShell + protectedShell + assetShell + hostAssetShell + `{{define "requires"}}{{template "protected" .}}
+const hostShell = optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
+# manager runs it. Nothing has changed yet.
+check_manager() {
+	{{.ManagerPresent}} && return 0
+	echo "this bundle registers with {{.Manager}}, which does not run this machine. Nothing was changed." >&2
+	echo "Correct platform or service_manager in the node's file, then build the bundle again." >&2
+	exit 1
+}
+# check_architecture stops an install whose program this machine cannot run.
+check_architecture() {
+	architecture=$({{.Machine.Command}})
+	case "$architecture" in
+{{- with .Machine.Runs}}
+	{{.}}) return 0 ;;
+{{- end}}
+{{- with .Machine.Maybe}}
+	{{.}})
+		echo "this bundle is for {{$.Platform}}. This machine is $architecture, and ctl cannot tell whether it runs such programs: if the service does not start, correct platform in the node's file." >&2
+		return 0
+		;;
+{{- end}}
+	esac
+	echo "this bundle is for {{.Platform}}, and this machine is $architecture. Nothing was changed." >&2
+	echo "Correct platform in the node's file, then build the bundle again." >&2
+	exit 1
+}
+case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+[ "${1:-}" != install ] || check_architecture
+{{end}}{{define "requires"}}{{template "protected" .}}
 {{.PackageScript}}
 requires() {
 	for p in {{.Requires}}; do

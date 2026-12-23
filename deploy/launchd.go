@@ -13,13 +13,16 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 const agentDir = "Library/LaunchAgents"
 
 type launchdManager struct{}
 
-func (launchdManager) name(Service) string { return "launchd" }
+func (launchdManager) name(Service) string { return platform.Launchd }
+
+func (launchdManager) present() string { return "command -v launchctl >/dev/null 2>&1" }
 
 // check refuses what a launchd agent cannot carry, in the order Build has
 // always checked it.
@@ -53,6 +56,7 @@ func (launchdManager) relabel() bool { return false }
 func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
 	h["AgentDir"] = agentDir
+	h["FileMeta"] = "stat -f '%u:%g:%Lp'"
 	return executeHost(launchdCtl, h)
 }
 
@@ -76,7 +80,7 @@ const ctlDarwin = `#!/bin/sh
 set -eu
 
 {{template "options" .}}
-HERE=$(cd "$(dirname "$0")" && pwd -P)
+{{template "check_manager" .}}HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
 ROOT="$DIR/{{.RuntimeDir}}"
 INPUT="$HERE/{{.RuntimeDir}}"
@@ -276,6 +280,17 @@ unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 `
+
+// machine asks the hardware: uname answers for the shell, which on Apple
+// silicon may itself be translated. Such a Mac runs amd64 programs only through
+// Rosetta, which it may not have, so ctl runs one.
+func (launchdManager) machine(arch string) machineCheck {
+	const appleSilicon = `[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]`
+	if arch == "amd64" {
+		return machineCheck{Runs: "x86_64", Command: "if ! " + appleSilicon + "; then uname -m; elif arch -x86_64 /usr/bin/true 2>/dev/null; then echo x86_64; else echo 'arm64 without Rosetta'; fi"}
+	}
+	return machineCheck{Runs: arch, Command: "if " + appleSilicon + "; then echo arm64; else uname -m; fi"}
+}
 
 // hostLeftovers is the launchd half of gc: agents under prefix in
 // ~/Library/LaunchAgents whose bundle is gone. A manager with leftovers of

@@ -123,7 +123,12 @@ func goldenCases() []goldenCase {
 			goldenCase{service: "example-client", platform: platform, carried: true},
 		)
 	}
-	return append(out, goldenCase{service: "example-client", platform: "plan9/386"})
+	// The other architectures of the systems above, and a system with no
+	// service manager.
+	for _, platform := range []string{"linux/arm64", "darwin/amd64", "plan9/386"} {
+		out = append(out, goldenCase{service: "example-client", platform: platform})
+	}
+	return out
 }
 
 func goldenManifest(c goldenCase) string {

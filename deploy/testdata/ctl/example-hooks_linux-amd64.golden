@@ -57,6 +57,26 @@ review_takeover() {
 	accept_loss --accept-takeover "$TAKEOVER"
 }
 
+# check_manager stops a command that acts on the machine when another service
+# manager runs it. Nothing has changed yet.
+check_manager() {
+	[ -d /run/systemd/system ] && return 0
+	echo "this bundle registers with systemd, which does not run this machine. Nothing was changed." >&2
+	echo "Correct platform or service_manager in the node's file, then build the bundle again." >&2
+	exit 1
+}
+# check_architecture stops an install whose program this machine cannot run.
+check_architecture() {
+	architecture=$(uname -m)
+	case "$architecture" in
+	x86_64) return 0 ;;
+	esac
+	echo "this bundle is for linux/amd64, and this machine is $architecture. Nothing was changed." >&2
+	echo "Correct platform in the node's file, then build the bundle again." >&2
+	exit 1
+}
+case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+[ "${1:-}" != install ] || check_architecture
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-hooks'
 ROOT="$DIR/mnt"
@@ -121,12 +141,13 @@ file_state() (
 	sum=$(file_digest "$1") || exit 1
 	printf '%s %s\n' "$meta" "$sum"
 )
+system_link() { [ "$1" = /var ] && [ "$1" -ef /private/var ]; }
 check_parent() (
 	case "$1" in /*) ;; *) guard_fail "$1" ;; esac
 	p=${1%/*}
 	while [ -n "$p" ]; do
 		if [ -L "$p" ]; then
-			[ "$p" = /var ] && [ "$p" -ef /private/var ] || guard_fail "$p"
+			system_link "$p" || guard_fail "$p"
 		fi
 		p=${p%/*}
 	done

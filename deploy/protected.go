@@ -32,10 +32,15 @@ func hostPlan(svc Service, source binarySource, mgr manager, label string) []str
 	return plan
 }
 
+// recordPath is where ctl keeps the receipt of a file it registered.
+func recordPath(file string) string {
+	return filepath.Join(filepath.Dir(file), "."+filepath.Base(file)+recordSuffix)
+}
+
 // openRecord finds the receipt ctl left beside a leftover, or "" for none.
 // It refuses a receipt of another bundle and a file or backup changed since.
 func openRecord(l Leftover) (string, error) {
-	record := filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+recordSuffix)
+	record := recordPath(l.Path)
 	info, err := os.Lstat(record)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -103,13 +108,13 @@ func restoreRecord(record, path string) error {
 
 // protectedShell binds each approved action to the observed target and backup.
 // Receipts live beside the target, outside the runtime and the replaceable bundle.
-const protectedShell = checksumShell + `{{define "protected"}}
+const protectedShell = checksumShell + systemPathShell + `{{define "protected"}}
 pending_changes=
 approved_changes=
 record_dir() { printf '%s/.%s{{.RecordSuffix}}\n' "${1%/*}" "${1##*/}"; }
 guard_fail() { printf 'Refusing unsafe, changed or unapproved system file: %s\n' "$1" >&2; exit 1; }
 {{template "checksum_tool" .}}file_digest() { checksum_tool <"$1"; }
-file_meta() { {{if .SystemOwner}}stat -c '%u:%g:%a'{{else}}stat -f '%u:%g:%Lp'{{end}} "$1"; }
+file_meta() { {{.FileMeta}} "$1"; }
 file_state() (
 	[ ! -L "$1" ] || guard_fail "$1"
 	if [ ! -e "$1" ]; then echo absent; exit 0; fi
@@ -118,12 +123,12 @@ file_state() (
 	sum=$(file_digest "$1") || exit 1
 	printf '%s %s\n' "$meta" "$sum"
 )
-check_parent() (
+{{template "system_link" .}}check_parent() (
 	case "$1" in /*) ;; *) guard_fail "$1" ;; esac
 	p=${1%/*}
 	while [ -n "$p" ]; do
 		if [ -L "$p" ]; then
-			[ "$p" = /var ] && [ "$p" -ef /private/var ] || guard_fail "$p"
+			system_link "$p" || guard_fail "$p"
 		fi
 		p=${p%/*}
 	done
@@ -242,7 +247,7 @@ guard_restore() (
 		rm -f "$1"
 	fi
 	rm -f "$rec/owner" "$rec/installed" "$rec/baseline"
-{{if .SystemOwner}}	rm -f "$rec/systemd"
+{{with .ManagerState}}	rm -f "$rec/{{.}}"
 {{end}}	rmdir "$rec"
 )
 {{end}}`

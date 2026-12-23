@@ -1,11 +1,102 @@
 package deploy
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
+
+// The tests install launchd bundles for darwin/arm64 on any machine. Elsewhere
+// a launchctl that knows no service, and a sysctl that tells of such a Mac,
+// stand in for its own.
+func TestMain(m *testing.M) {
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		os.Exit(m.Run())
+	}
+	dir, err := os.MkdirTemp("", "rhumb-mac-")
+	if err != nil {
+		panic(err)
+	}
+	for name, body := range map[string]string{"launchctl": "exit 1", "sysctl": "echo 1"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			panic(err)
+		}
+	}
+	if err := os.Setenv("PATH", dir+":"+os.Getenv("PATH")); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// A machine another service manager runs is left as it was.
+func TestHostCtlRefusesAMachineItsManagerDoesNotRun(t *testing.T) {
+	defs := goldenDefs(t)
+	for _, tc := range []struct{ platform, manager, present string }{
+		{"linux/arm64", "systemd", systemdManager{}.present()},
+		{"darwin/amd64", "launchd", launchdManager{}.present()},
+	} {
+		dir := filepath.Join(t.TempDir(), "installed")
+		ctl := goldenBuild(t, defs, goldenCase{service: "example-client", platform: tc.platform, dir: dir})
+		if !strings.Contains(ctl, tc.present+" && return 0") {
+			t.Fatalf("%s: ctl does not look for its manager", tc.platform)
+		}
+		b := t.TempDir()
+		writeGoldenInput(t, filepath.Join(b, "ctl"), []byte(strings.Replace(ctl, tc.present, "false", 1)), 0o755)
+		for _, verb := range []string{"install", "uninstall", "start", "stop", "reload", "status", "logs", "link", "unlink"} {
+			out, err := ctlRun(t, b, []string{"HOME=" + b}, verb, "--yes")
+			if err == nil || !strings.Contains(out, "registers with "+tc.manager+", which does not run this machine. Nothing was changed.") {
+				t.Errorf("%s %s: %v\n%s", tc.platform, verb, err, out)
+			}
+		}
+		if entries, err := os.ReadDir(b); err != nil || len(entries) != 1 || exists(dir) {
+			t.Errorf("%s: changed the machine: %v, %v", tc.platform, entries, err)
+		}
+	}
+}
+
+func TestServiceManagerOfTheNode(t *testing.T) {
+	defs := goldenDefs(t)
+	for _, tc := range []struct{ platform, manager, want string }{
+		{"linux/amd64", "systemd", ""},
+		{"darwin/arm64", "launchd", ""},
+		{"linux/amd64", "launchd", "service_manager launchd does not run on platform linux/amd64"},
+		{"linux/amd64", "example-init", `service_manager "example-init" is not one of launchd, systemd`},
+		{"linux/x86_64", "", `"x86_64" is no architecture`},
+	} {
+		src := goldenSrc(t, goldenCase{service: "example-client", platform: tc.platform})
+		m, err := bundle.Read(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Platform, m.ServiceManager = tc.platform, tc.manager
+		data, err := bundle.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+		opt := Options{Services: defs, Download: DownloadInstall}
+		described := Describe(m, opt)
+		built := Build(src, filepath.Join(t.TempDir(), "b"), opt)
+		if tc.want == "" {
+			if described.Err != nil || built != nil || described.Manager != tc.manager {
+				t.Errorf("%s %s: %+v, %v", tc.platform, tc.manager, described, built)
+			}
+			continue
+		}
+		for _, err := range []error{described.Err, built} {
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s %s: got %v, want %q", tc.platform, tc.manager, err, tc.want)
+			}
+		}
+	}
+}
 
 // runtimeShell is the runtime block of a container ctl, with docker and
 // compose answering as given.
@@ -56,6 +147,59 @@ func TestNetworkFitsItsSubnet(t *testing.T) {
 	for subnet, want := range map[string]string{"172.29.0.0/24": "fits\n", "2001:db8::/64": "fits\n", "72.29.0.0/24": "no\n", "172.29.0.0/2": "no\n", "172.29.0.0/16": "no\n"} {
 		if out, err := runShell(t, script+"if network_fits apps "+shQuote(subnet)+"; then echo fits; else echo no; fi", env); err != nil || out != want {
 			t.Errorf("%s: %v, %q", subnet, err, out)
+		}
+	}
+}
+
+// A program is installed only where it runs, and where ctl cannot tell, it
+// says so.
+func TestHostInstallChecksTheArchitecture(t *testing.T) {
+	defs := goldenDefs(t)
+	// mac is what sysctl and arch answer: Apple silicon, and with Rosetta.
+	type mac struct{ silicon, rosetta string }
+	for _, tc := range []struct {
+		platform, uname string
+		mac             mac
+		want            string // "" runs, "?" may run, else the machine refused
+	}{
+		{"linux/amd64", "x86_64", mac{}, ""},
+		{"linux/amd64", "aarch64", mac{}, "aarch64"},
+		{"linux/386", "i686", mac{}, ""},
+		{"linux/386", "x86_64", mac{}, "?"},
+		{"linux/arm64", "aarch64", mac{}, ""},
+		{"linux/arm64", "x86_64", mac{}, "x86_64"},
+		{"linux/arm", "armv7l", mac{}, ""},
+		{"linux/arm", "aarch64", mac{}, "?"},
+		{"linux/loong64", "loongarch64", mac{}, ""},
+		{"linux/mipsle", "mips", mac{}, "?"},
+		{"linux/mips64le", "mips64", mac{}, "?"},
+		{"linux/mips64le", "x86_64", mac{}, "x86_64"},
+		{"linux/riscv64", "riscv64", mac{}, ""},
+		{"linux/ppc64le", "ppc64le", mac{}, ""},
+		{"darwin/arm64", "arm64", mac{"1", "0"}, ""},
+		{"darwin/arm64", "x86_64", mac{"1", "0"}, ""}, // a translated shell
+		{"darwin/arm64", "x86_64", mac{"0", "1"}, "x86_64"},
+		{"darwin/amd64", "x86_64", mac{"0", "1"}, ""},
+		{"darwin/amd64", "arm64", mac{"1", "0"}, ""},
+		{"darwin/amd64", "arm64", mac{"1", "1"}, "arm64 without Rosetta"},
+	} {
+		ctl := goldenBuild(t, defs, goldenCase{service: "example-path", platform: tc.platform})
+		if !strings.Contains(ctl, "\n[ \"${1:-}\" != install ] || check_architecture\n") {
+			t.Fatalf("%s: install does not ask for the architecture", tc.platform)
+		}
+		fakes := "uname() { echo " + tc.uname + "; }\nsysctl() { echo " + tc.mac.silicon + "; }\narch() { return " + cmp.Or(tc.mac.rosetta, "1") + "; }\n"
+		out, err := runShell(t, "set -eu\n"+fakes+shellFunction(t, ctl, "check_architecture")+"\ncheck_architecture", nil)
+		var ok bool
+		switch tc.want {
+		case "":
+			ok = err == nil && out == ""
+		case "?":
+			ok = err == nil && strings.Contains(out, "this bundle is for "+tc.platform+". This machine is "+tc.uname+", and ctl cannot tell")
+		default:
+			ok = err != nil && strings.Contains(out, "this bundle is for "+tc.platform+", and this machine is "+tc.want+". Nothing was changed.")
+		}
+		if !ok {
+			t.Errorf("%s on %s %v: %v, %q", tc.platform, tc.uname, tc.mac, err, out)
 		}
 	}
 }

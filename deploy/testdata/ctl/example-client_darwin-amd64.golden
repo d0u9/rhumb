@@ -1,0 +1,834 @@
+#!/bin/sh
+# ctl for node-1/example-client-01 (example-client), written by rhumb deploy.
+#
+#   ./ctl install      put the program in place; nothing starts
+#   ./ctl start | stop     run under launchd until stopped or logged out
+#   ./ctl enable | disable start at every login, or no longer
+#   ./ctl uninstall    stop, disable, unlink; --purge also deletes mnt/var/
+#   ./ctl reload | status | logs
+#   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
+#   ./ctl run          run in the foreground, for debugging
+#   ./ctl bin          show, download or roll back the program
+#   --yes, or -y, after a command approves what it would ask about, for scripts
+#
+# The bundle may be unpacked anywhere. With a dir in its manifest, install
+# copies it there and keeps mnt/var/; without, it stays where it is.
+set -eu
+
+ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
+for arg in "$@"; do
+	case $arg in
+	--accept-external-storage) ACCEPT=$arg ;;
+	--accept-empty-data) EMPTY=$arg ;;
+	--accept-takeover) TAKEOVER=$arg ;;
+	--pull) PULL=$arg ;;
+	--purge) PURGE=$arg ;;
+	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
+	esac
+done
+ask() {
+	printf '%s [y/N] ' "$1" >&2
+	IFS= read -r answer || return 1
+	case "$answer" in y|Y|yes|Yes|YES) ;; *) return 1 ;; esac
+}
+# accept_loss OPTION VALUE asks about something that can lose data. --yes does
+# not answer it: a script would then start a program empty on the day its data
+# disk is not mounted.
+accept_loss() {
+	[ -z "$2" ] || return 0
+	if [ -n "$YES" ] || [ ! -t 0 ]; then
+		echo "Stopped. If this is intended, approve it with $1; --yes does not." >&2
+		exit 1
+	fi
+	ask 'Continue?' || exit 1
+}
+# review_takeover stops before an install replaces another instance in DIR. One
+# still registered would go on running from the files of the new one, so it is
+# uninstalled first, which keeps its data. registered LABEL is the manager's.
+review_takeover() {
+	[ -f "$DIR/ctl" ] || return 0
+	holder=$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")
+	[ "$holder" != 'node-1/example-client-01' ] || return 0
+	printf 'Install takes over the directory of another instance: %s\n' "$holder" >&2
+	if registered "$(sed -n 's/^LABEL=//p' "$DIR/ctl" | head -n 1)"; then
+		printf 'It is still registered here. Run %s/ctl uninstall first; it keeps the data.\n' "$DIR" >&2
+		exit 1
+	fi
+	accept_loss --accept-takeover "$TAKEOVER"
+}
+
+# check_manager stops a command that acts on the machine when another service
+# manager runs it. Nothing has changed yet.
+check_manager() {
+	command -v launchctl >/dev/null 2>&1 && return 0
+	echo "this bundle registers with launchd, which does not run this machine. Nothing was changed." >&2
+	echo "Correct platform or service_manager in the node's file, then build the bundle again." >&2
+	exit 1
+}
+# check_architecture stops an install whose program this machine cannot run.
+check_architecture() {
+	architecture=$(if ! [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then uname -m; elif arch -x86_64 /usr/bin/true 2>/dev/null; then echo x86_64; else echo 'arm64 without Rosetta'; fi)
+	case "$architecture" in
+	x86_64) return 0 ;;
+	esac
+	echo "this bundle is for darwin/amd64, and this machine is $architecture. Nothing was changed." >&2
+	echo "Correct platform in the node's file, then build the bundle again." >&2
+	exit 1
+}
+case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+[ "${1:-}" != install ] || check_architecture
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+DIR="$HERE"
+ROOT="$DIR/mnt"
+INPUT="$HERE/mnt"
+
+# escaping_links lists links below $1 that lead out of the instance $2.
+escaping_links() (
+ home=$(cd "$2" && pwd -P) || exit 1
+ { find "$1" -type l -print 2>/dev/null || :; } | while IFS= read -r link; do
+    target=$(readlink "$link") || continue
+    case "$target" in /*) ;; *) target=${link%/*}/$target ;; esac
+    dir=$(cd "${target%/*}/" 2>/dev/null && pwd -P) || dir=
+    case "$dir/" in "$home/"*) ;; *) printf '%s\n' "$link" ;; esac
+ done
+)
+confirm_storage() (
+ root=$1/'mnt'
+ warnings=''
+ extra=${2:-}
+ links=
+ if [ -L "$root" ]; then
+    links="$root"
+ elif [ "${4:-}" = install ] && [ -d "$root" ]; then
+    links=$(escaping_links "$root" "$1") || exit 1
+ fi
+ [ -n "$warnings$extra$links" ] || exit 0
+ {
+    echo 'WARNING: Copying the runtime directory may omit data or dependencies.'
+    [ -z "$warnings" ] || printf '%s\n' "$warnings"
+    [ -z "$extra" ] || printf '%s\n' "$extra"
+    [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
+    if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
+    if [ ! -t 0 ]; then
+        echo 'Without a terminal, approve this with --accept-external-storage or --yes.' >&2
+        exit 1
+    fi
+ } >&2
+ ask 'Continue?' || exit 1
+)
+
+LABEL=rhumb.node-1.example-client-01
+# Enabled, the plist is in LaunchAgents and launchd loads it at login;
+# started only, it is beside ctl and nothing loads it again.
+AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
+SESSION="$DIR/$LABEL.plist"
+# The program comes from its install-time release source; BIN is its directory.
+BIN="$ROOT/bin"
+# requires fails install when a program the bundle runs with is missing.
+
+pending_changes=
+approved_changes=
+record_dir() { printf '%s/.%s.rhumb-managed\n' "${1%/*}" "${1##*/}"; }
+guard_fail() { printf 'Refusing unsafe, changed or unapproved system file: %s\n' "$1" >&2; exit 1; }
+checksum_tool() {
+	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+}
+file_digest() { checksum_tool <"$1"; }
+file_meta() { stat -f '%u:%g:%Lp' "$1"; }
+file_state() (
+	[ ! -L "$1" ] || guard_fail "$1"
+	if [ ! -e "$1" ]; then echo absent; exit 0; fi
+	[ -f "$1" ] || guard_fail "$1"
+	meta=$(file_meta "$1") || exit 1
+	sum=$(file_digest "$1") || exit 1
+	printf '%s %s\n' "$meta" "$sum"
+)
+system_link() { [ "$1" = /var ] && [ "$1" -ef /private/var ]; }
+check_parent() (
+	case "$1" in /*) ;; *) guard_fail "$1" ;; esac
+	p=${1%/*}
+	while [ -n "$p" ]; do
+		if [ -L "$p" ]; then
+			system_link "$p" || guard_fail "$p"
+		fi
+		p=${p%/*}
+	done
+)
+has_record() {
+	[ -d "$(record_dir "$1")" ] &&	[ ! -L "$(record_dir "$1")" ] &&
+	[ ! -L "$(record_dir "$1")/owner" ] &&
+	[ -f "$(record_dir "$1")/owner" ] &&
+	[ "$(cat "$(record_dir "$1")/owner")" = "$LABEL:$DIR" ]
+}
+# Include the backup in every check. Never trust a missing or edited original.
+observed() (
+	check_parent "$1" || exit 1
+	rec=$(record_dir "$1")
+	now=$(file_state "$1") || exit 1
+	if [ -L "$rec" ] || [ -e "$rec" ]; then
+		has_record "$1" || guard_fail "$rec"
+		for key in owner installed baseline; do
+			[ -f "$rec/$key" ] && [ ! -L "$rec/$key" ] || guard_fail "$rec"
+		done
+		base=$(file_state "$rec/original") || exit 1
+		[ "$base" = "$(cat "$rec/baseline")" ] || guard_fail "$rec/original"
+		[ "$now" = "$(cat "$rec/installed")" ] || guard_fail "$1"
+		printf 'managed %s %s\n' "$now" "$base"
+	else
+		printf 'unmanaged %s\n' "$now"
+	fi
+)
+change_key() (
+	state=$(observed "$2") || exit 1
+	printf '%s\n' "$@" "$state" | checksum_tool
+)
+plan_write() {
+	change=$(change_key write "$@") || exit 1
+	if [ -e "$1" ]; then
+		printf 'REPLACE %s (mode %s, owner %s)\n' "$1" "$2" "$3" >&2
+		if ! has_record "$1"; then printf 'BACKUP %s/original\n' "$(record_dir "$1")" >&2
+		else printf 'Preserve existing baseline in %s\n' "$(record_dir "$1")" >&2; fi
+	else
+		printf 'CREATE %s (mode %s, owner %s)\n' "$1" "$2" "$3" >&2
+	fi
+	printf 'RECORD %s (private, mode 0700)\n' "$(record_dir "$1")" >&2
+	pending_changes="$pending_changes|$change|"
+}
+plan_restore() {
+	has_record "$1" || return 0
+	change=$(change_key restore "$1") || exit 1
+	if [ -f "$(record_dir "$1")/original" ]; then
+		printf 'RESTORE %s from %s/original (original owner and mode)\n' "$1" "$(record_dir "$1")" >&2
+	else
+		printf 'REMOVE %s\n' "$1" >&2
+	fi
+	pending_changes="$pending_changes|$change|"
+}
+verify_registration() {
+	has_record "$1" || guard_fail "$1"
+	observed "$1" >/dev/null || guard_fail "$1"
+}
+purge_runtime() {
+	check_parent "$ROOT/var/data"
+	rm -rf "$ROOT/var"
+}
+plan_purge() {
+	check_parent "$ROOT/var/data"
+	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/var" ] || guard_fail "$ROOT/var"
+	printf 'DELETE all application data under %s/var\n' "$ROOT" >&2
+	pending_changes="$pending_changes|purge|"
+}
+confirm_changes() {
+	[ -z "$YES" ] || return 0
+	[ -t 0 ] || { echo 'Without a terminal, approve these host changes with --yes.' >&2; return 1; }
+	ask 'Apply these host changes?'
+}
+approve_changes() {
+	[ -n "$pending_changes" ] || return 0
+	printf 'Host registration for %s (%s)\n' "$LABEL" "$DIR" >&2
+	confirm_changes || { echo 'Host changes cancelled.' >&2; exit 1; }
+	approved_changes=$pending_changes
+	pending_changes=
+}
+require_approval() {
+	key=$(change_key "$@") || exit 1
+	case "$approved_changes" in *"|$key|"*) ;; *) guard_fail "$2" ;; esac
+}
+guard_write() (
+	set -eu
+	umask 077
+	require_approval write "$@"
+	rec=$(record_dir "$1")
+	tmp=$(mktemp "${1%/*}/.rhumb-new.XXXXXXXX")
+	trap 'rm -f "$tmp"' EXIT
+	cat >"$tmp"
+	if [ "$3" != current ]; then chown "$3" "$tmp"; fi
+	chmod "$2" "$tmp"
+	require_approval write "$@"
+	if ! has_record "$1"; then
+		mkdir -m 700 "$rec"
+		printf '%s\n' "$LABEL:$DIR" >"$rec/owner"
+		if [ -e "$1" ]; then cp -p "$1" "$rec/original"; fi
+		file_state "$rec/original" >"$rec/baseline"
+		[ "$(cat "$rec/baseline")" = "$(file_state "$1")" ] || guard_fail "$1"
+	fi
+	[ ! -e "$rec/next" ] && [ ! -L "$rec/next" ] || guard_fail "$rec/next"
+	(set -C; file_state "$tmp" >"$rec/next")
+	mv -f "$tmp" "$1"
+	mv -f "$rec/next" "$rec/installed"
+)
+guard_restore() (
+	set -eu
+	has_record "$1" || exit 0
+	require_approval restore "$1"
+	rec=$(record_dir "$1")
+	if [ -f "$rec/original" ]; then
+		mv -f "$rec/original" "$1"
+	else
+		rm -f "$1"
+	fi
+	rm -f "$rec/owner" "$rec/installed" "$rec/baseline"
+	rmdir "$rec"
+)
+
+install_packages() { :; }
+requires() {
+	for p in ; do
+		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+	done
+}
+install_binary() {
+	:
+}
+TARGET="$ROOT/bin/"'example-client'
+NAME='example-client'
+BIN_STORE="$DIR/.rhumb-bin"
+instance_dir() {
+	mkdir -p "$DIR"
+}
+program_access() { :; }
+# binary_cleanup removes the temporary files of a replacement on every exit.
+binary_cleanup() {
+	PAYLOAD=
+	BINARY_TMP=
+	PUBLISH_TMP=
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+}
+program_digest() { file_digest "$1" | cut -d' ' -f1; }
+# program_matches FILE RECORD says whether FILE is the program RECORD describes.
+program_matches() {
+	[ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] && [ -f "$2" ] || return 1
+	[ "$(program_digest "$1")" = "$(sed -n 's/^sha256 //p' "$2")" ]
+}
+# program_recorded says whether ctl downloaded the installed program. An
+# interrupted replacement leaves its record as incoming.
+program_recorded() {
+	program_matches "$TARGET" "$BIN_STORE/current.record" || program_matches "$TARGET" "$BIN_STORE/incoming.record"
+}
+# check_owned refuses to replace a program ctl did not put there.
+check_owned() {
+	[ -e "$TARGET" ] || [ -L "$TARGET" ] || return 0
+	program_recorded && return 0
+	owned="mnt/bin/$NAME"
+	[ -f "$DIR/.rhumb-managed" ] && grep -Fxq -e "$owned" -e "$owned.gz" "$DIR/.rhumb-managed" || fail_file "$TARGET"
+}
+BIN_VERSION='1.0.0'
+BIN_URL='https://github.com/example/client/releases/download/v{version}/client-{version}.darwin-amd64.tar.gz'
+BIN_MEMBER='example-client'
+BIN_TAG='v{version}'
+BIN_LATEST='https://api.github.com/repos/example/client/releases/latest'
+# bin manages the program file; it knows nothing about the service. It has
+# three slots: next is downloaded, current is in use, previous is what current
+# replaced. A slot counts only while its file matches the SHA-256 in its record.
+bin_die() {
+	printf '%s; the program in use is unchanged\n' "$1" >&2
+	exit 1
+}
+bin_path() { if [ "$1" = current ]; then echo "$TARGET"; else echo "$BIN_STORE/$1"; fi; }
+bin_field() { sed -n "s/^$2 //p" "$BIN_STORE/$1.record"; }
+bin_valid() { program_matches "$(bin_path "$1")" "$BIN_STORE/$1.record"; }
+bin_declared() {
+	bin_valid "$1" && [ "$(bin_field "$1" source)" = "$BIN_URL" ] || return 1
+	[ "$BIN_VERSION" = latest ] || [ "$(bin_field "$1" version)" = "$BIN_VERSION" ]
+}
+bin_record() { printf 'version %s\nsource %s\nsha256 %s\n' "$1" "$2" "$(program_digest "$3")"; }
+
+# bin_finish completes a replacement: the old program becomes previous, then
+# the new record is committed. The next command finishes an interrupted one.
+bin_finish() {
+	program_matches "$TARGET" "$BIN_STORE/incoming.record" || return 0
+	for f in "" .record; do
+		[ ! -e "$BIN_STORE/outgoing$f" ] || mv -f "$BIN_STORE/outgoing$f" "$BIN_STORE/previous$f"
+	done
+	if program_matches "$TARGET" "$BIN_STORE/next.record"; then
+		rm -f "$BIN_STORE/next" "$BIN_STORE/next.record"
+	fi
+	mv -f "$BIN_STORE/incoming.record" "$BIN_STORE/current.record"
+}
+
+# bin_put FILE RECORD SLOT changes the slot only once its copy is complete.
+bin_put() {
+	cp -p "$1" "$BIN_STORE/$3.part"
+	mv -f "$BIN_STORE/$3.part" "$BIN_STORE/$3"
+	cp "$2" "$BIN_STORE/$3.part"
+	mv -f "$BIN_STORE/$3.part" "$BIN_STORE/$3.record"
+}
+
+bin_curl() { curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 30 --retry 2 "$@"; }
+bin_fill() { printf %s "$1" | sed "s|{version}|$version|g"; }
+
+# bin_lookup sets version to the declared one, looking latest up.
+bin_lookup() {
+	version=$BIN_VERSION
+	[ "$version" = latest ] || return 0
+	tag=$(bin_curl "$BIN_LATEST" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+	prefix=${BIN_TAG%%"{version}"*} suffix=${BIN_TAG#*"{version}"}
+	version=${tag#"$prefix"}
+	version=${version%"$suffix"}
+	[ "$tag" = "$prefix$version$suffix" ] || version=
+	# The version becomes part of an address and of a path.
+	case $version in '' | *[!A-Za-z0-9._+-]*) bin_die "cannot look up the latest version of $NAME" ;; esac
+}
+
+# bin_download fills next and touches nothing in use.
+bin_download() {
+	command -v curl >/dev/null 2>&1 || bin_die "downloading $NAME needs curl"
+	bin_lookup
+	for SLOT in current next; do
+		if bin_valid "$SLOT" && [ "$(bin_field "$SLOT" source) $(bin_field "$SLOT" version)" = "$BIN_URL $version" ]; then
+			echo "$NAME $version is already here"
+			return
+		fi
+	done
+	BINARY_TMP=$(mktemp -d)
+	file="$BINARY_TMP/archive"
+	echo "downloading $NAME $version"
+	bin_curl "$(bin_fill "$BIN_URL")" -o "$file" || bin_die "downloading $NAME $version failed"
+	if [ -n "$BIN_MEMBER" ]; then
+		member=$(bin_fill "$BIN_MEMBER")
+		mkdir "$BINARY_TMP/out"
+		tar -xf "$file" -C "$BINARY_TMP/out" "$member" || bin_die "the archive of $NAME $version holds no $member"
+		file="$BINARY_TMP/out/$member"
+	fi
+	[ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ] || bin_die "the download of $NAME $version is not a program"
+	chmod 755 "$file"
+	bin_record "$version" "$BIN_URL" "$file" >"$BINARY_TMP/record"
+	bin_put "$file" "$BINARY_TMP/record" next
+}
+
+# bin_select sets SLOT to the one install uses. The network comes last.
+bin_select() {
+	for SLOT in next current previous; do
+		if bin_declared "$SLOT"; then return; fi
+	done
+	bin_download
+	SLOT=next
+}
+
+# bin_prepare SLOT makes a slot the PAYLOAD that stage_binary and
+# publish_binary put in use, and keeps a copy of the program it replaces.
+bin_prepare() {
+	echo "$NAME $(bin_field "$1" version)"
+	[ "$1" != current ] || return 0
+	rm -f "$BIN_STORE/outgoing" "$BIN_STORE/outgoing.record" "$BIN_STORE/incoming.record"
+	if program_matches "$TARGET" "$BIN_STORE/$1.record"; then
+		cp "$BIN_STORE/$1.record" "$BIN_STORE/incoming.record"
+		bin_finish
+		return
+	fi
+	if bin_valid current; then
+		bin_put "$TARGET" "$BIN_STORE/current.record" outgoing
+	elif [ -f "$TARGET" ]; then
+		# An earlier bundle carried this one, without a record.
+		bin_record unknown unknown "$TARGET" >"$BIN_STORE/unknown.record"
+		bin_put "$TARGET" "$BIN_STORE/unknown.record" outgoing
+		rm -f "$BIN_STORE/unknown.record"
+	fi
+	PAYLOAD="$BIN_STORE/$1"
+	cp "$BIN_STORE/$1.record" "$BIN_STORE/incoming.record"
+}
+
+# bin_open readies the slots for a command that may change them.
+bin_open() {
+	program_access
+	check_owned
+	instance_dir
+	[ ! -L "$BIN_STORE" ] || fail_file "$BIN_STORE"
+	(umask 077; mkdir -p "$BIN_STORE")
+	bin_finish
+}
+
+bin_status() {
+	program_access
+	echo "declared: $BIN_VERSION"
+	for slot in current next previous; do
+		case $slot in current) label=installed ;; next) label=downloaded ;; *) label=previous ;; esac
+		if bin_valid "$slot"; then
+			echo "$label: $(bin_field "$slot" version)"
+		elif [ "$slot" = current ] && program_matches "$TARGET" "$BIN_STORE/incoming.record"; then
+			echo "$label: $(bin_field incoming version)"
+		elif [ -e "$(bin_path "$slot")" ]; then
+			echo "$label: not recorded by ctl, or changed since"
+		else
+			echo "$label: none"
+		fi
+	done
+}
+
+bin_rollback() {
+	bin_open
+	bin_valid previous || bin_die "there is no previous $NAME"
+	bin_prepare previous
+	stage_binary
+	publish_binary
+	echo "a running service uses it after ./ctl reload"
+}
+
+bin_usage() {
+	cat <<'USAGE'
+usage: ./ctl bin COMMAND
+
+  status      the declared, installed, downloaded and previous versions
+  download    fetch the declared program; change nothing in use
+  rollback    put the previous program back; use no network
+
+./ctl install puts a downloaded program in use.
+USAGE
+}
+
+bin_main() {
+	for arg; do
+		case $arg in -h | --help) bin_usage; return ;; esac
+	done
+	if [ $# -gt 1 ]; then
+		echo "ctl bin $1 takes no arguments" >&2
+		exit 2
+	fi
+	case ${1:-help} in
+	help) bin_usage ;;
+	status) bin_status ;;
+	download)
+		binary_cleanup
+		bin_open
+		bin_download
+		;;
+	rollback)
+		binary_cleanup
+		bin_rollback
+		;;
+	*)
+		echo "ctl bin has no command $1" >&2
+		bin_usage >&2
+		exit 2
+		;;
+	esac
+}
+prepare_binary() {
+	binary_cleanup
+	bin_open
+	bin_select
+	bin_prepare "$SLOT"
+}
+stage_binary() {
+	[ -n "$PAYLOAD" ] || return 0
+	check_owned
+	mkdir -p "$ROOT/bin"
+	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
+	install -m 755 "$PAYLOAD" "$PUBLISH_TMP"
+}
+publish_binary() {
+	[ -n "$PUBLISH_TMP" ] || return 0
+	mv -f "$PUBLISH_TMP" "$TARGET"
+	PUBLISH_TMP=
+	bin_finish
+}
+OWNER=$(id -un)
+GROUP=$(id -gn)
+self_signed() {
+	:
+}
+DOMAIN="gui/$(id -u)"
+SHIMS="$HOME/.local/bin"
+EXPOSE="example-client"
+# A shim carries this line, which is how unlink and rhumb deploy gc know it
+# is this bundle's.
+MARK="# rhumb-bundle: $DIR"
+
+# notice tells what only the running program knows; it never fails ctl.
+notice() {
+	set -- 
+	[ $# -gt 0 ] && [ -x "$1" ] || return 0
+	"$@" || true
+}
+command_line() { set -- "$BIN"'/example-client' '-c' "$ROOT"'/config.json'; for a; do printf '%s\n' "$a"; done; }
+
+xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+fail_file() {
+	printf 'Refusing unsafe or unmanaged path: %s\n' "$1" >&2
+	exit 1
+}
+check_path() {
+	case "$2" in
+		mnt/var|mnt/var/*) fail_file "$2";;
+		mnt/*|.rhumb-release/*) ;;
+		*/*|.rhumb-managed) fail_file "$2";;
+	esac
+	case "/$2/" in */../*|*/./*|*//*) fail_file "$2";; esac
+	path="$1/$2"
+	while [ "$path" != "$1" ]; do
+		[ ! -L "$path" ] || fail_file "$path"
+		path=${path%/*}
+	done
+}
+# An installed instance found away from DIR was moved. Running there would act
+# on DIR, and install would start a new, empty instance.
+check_home() {
+	if [ -d "$HERE/mnt/var" ] && ! [ "$HERE" -ef "$DIR" ]; then
+		printf 'This instance belongs in %s but is in %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
+		exit 1
+	fi
+}
+# keep_changed copies a managed file that differs from the incoming one, or
+# has none, before it is replaced or removed. Executables are not kept.
+keep_changed() {
+	case "$1" in mnt/bin/*) return 0 ;; mnt/*) ;; *) return 0 ;; esac
+	[ -f "$DIR/$1" ] || return 0
+	if [ -n "$2" ] && cmp -s "$2" "$DIR/$1"; then return 0; fi
+	if [ -z "$KEPT" ]; then
+		check_parent "$DIR/.rhumb-backup/x"
+		mkdir -p "$DIR/.rhumb-backup"
+		chmod 700 "$DIR/.rhumb-backup"
+		KEPT=$(mktemp -d "$DIR/.rhumb-backup/XXXXXXXX")
+		echo "Replaced configuration is kept in $KEPT"
+	fi
+	mkdir -p "$KEPT/$(dirname "$1")"
+	cp -p "$DIR/$1" "$KEPT/$1"
+}
+check_files() {
+	check_parent "$ROOT/var/data"
+	[ "$HERE" = "$DIR" ] || review_takeover
+	list=.rhumb-managed
+	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
+	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"
+
+	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/bin" ] && [ ! -L "$ROOT/var" ] || fail_file "$ROOT"
+	while IFS= read -r f; do
+		check_path "$HERE" "$f"
+		check_path "$DIR" "$f"
+		if [ ! -f "$HERE/$f" ]; then
+			fail_file "$HERE/$f"
+		fi
+		if [ -e "$DIR/$f" ] && [ "$DIR" != "$HERE" ] && ! { [ "$DIR/$f" = "$TARGET" ] && program_recorded; }; then
+			[ -f "$DIR/$f" ] && grep -Fxq -- "$f" "$DIR/$list" || fail_file "$DIR/$f"
+		fi
+	done <"$HERE/$list"
+}
+copy_one() {
+	parent=${2%/*}
+	if [ ! -d "$parent" ]; then
+		mkdir -p "$parent"
+	fi
+	tmp=$(mktemp "${2%/*}/.install.XXXXXXXX")
+	cp -p "$1" "$tmp"
+	chmod go-rwx "$tmp"
+	mv -f "$tmp" "$2"
+}
+copy_in() {
+	[ "$HERE" != "$DIR" ] || return 0
+	KEPT=
+	instance_dir
+	mkdir -p "$ROOT"
+	# Claim the incoming paths first, so an interrupted copy can be retried.
+	claim=$(mktemp "$DIR/.install.XXXXXXXX")
+	{ cat "$HERE/$list"; [ ! -f "$DIR/$list" ] || cat "$DIR/$list"; } | sort -u >"$claim"
+	copy_one "$claim" "$DIR/$list"
+	rm -f "$claim"
+	while IFS= read -r f; do
+		case "$DIR/$f" in "$TARGET"|"$TARGET.gz") continue;; esac
+		from="$HERE/$f"
+		keep_changed "$f" "$from"
+		copy_one "$from" "$DIR/$f"
+	done <"$HERE/$list"
+	if [ -f "$DIR/$list" ]; then
+		while IFS= read -r f; do
+			check_path "$DIR" "$f"
+			[ "$DIR/$f" != "$TARGET" ] || continue
+			if ! grep -Fxq -- "$f" "$HERE/$list"; then
+				keep_changed "$f" ''
+				[ ! -f "$DIR/$f" ] || rm -f "$DIR/$f"
+			fi
+		done <"$DIR/$list"
+	fi
+	copy_one "$HERE/$list" "$DIR/$list"
+	echo "installed into $DIR; $HERE may be deleted"
+}
+
+enabled() { has_record "$AGENT"; }
+
+# launchd opens these logs itself. Reject links before stopping a service
+# or changing any plist.
+plan_plist() {
+	for path in "$ROOT" "$ROOT/var" "$ROOT/var/log"; do
+		[ ! -L "$path" ] && { [ ! -e "$path" ] || [ -d "$path" ]; } || fail_file "$path"
+	done
+	for path in "$ROOT/var/log/out.log" "$ROOT/var/log/err.log"; do
+		[ ! -L "$path" ] && { [ ! -e "$path" ] || [ -f "$path" ]; } || fail_file "$path"
+	done
+	plan_write "$1" 0644 current
+}
+
+# plist is the file launchd loads this program from.
+plist() { if enabled; then echo "$AGENT"; else echo "$SESSION"; fi; }
+
+write_plist() {
+	PLIST=$1
+	mkdir -p "$ROOT/var/log" "${PLIST%/*}"
+	content=$(
+		cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>$LABEL</string>
+	<key>RhumbBundle</key><string>$(printf %s "$DIR" | xml)</string>
+	<key>ProgramArguments</key>
+	<array>
+EOF
+		command_line | while IFS= read -r a; do
+			printf '\t\t<string>%s</string>\n' "$(printf %s "$a" | xml)"
+		done
+		cat <<EOF
+	</array>
+	<key>WorkingDirectory</key><string>$(printf %s "$ROOT/var" | xml)</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key><string>$(printf %s "$ROOT/bin:$PATH" | xml)</string>
+		<key>HOME</key><string>$(printf %s "$ROOT/var" | xml)</string>
+		<key>XDG_CACHE_HOME</key><string>$(printf %s "$ROOT/var/cache" | xml)</string>
+		<key>XDG_CONFIG_HOME</key><string>$(printf %s "$ROOT/var/config" | xml)</string>
+		<key>XDG_DATA_HOME</key><string>$(printf %s "$ROOT/var/share" | xml)</string>
+		<key>XDG_STATE_HOME</key><string>$(printf %s "$ROOT/var/state" | xml)</string>
+	</dict>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>StandardOutPath</key><string>$(printf %s "$ROOT/var/log/out.log" | xml)</string>
+	<key>StandardErrorPath</key><string>$(printf %s "$ROOT/var/log/err.log" | xml)</string>
+</dict>
+</plist>
+EOF
+	)
+	printf '%s\n' "$content" | guard_write "$PLIST" 0644 current
+}
+
+# registered says whether launchd has the instance labelled LABEL.
+registered() { [ -e "$HOME/Library/LaunchAgents/$1.plist" ] || launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
+loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
+
+start() {
+	[ -f "$DIR/ctl" ] || { echo "not installed; run ./ctl install" >&2; exit 1; }
+	if loaded; then
+		check_loaded
+		[ "$1" = reload ] || return 0
+	fi
+	selected=$(plist)
+	plan_plist "$selected"
+	approve_changes
+	if [ "$1" = reload ]; then stop; fi
+	write_plist "$selected"
+	launchctl bootstrap "$DOMAIN" "$selected"
+}
+
+# A matching launchd label alone does not establish ownership.
+check_loaded() {
+	verify_registration "$(plist)"
+}
+
+# bootout returns before the service is gone. Wait for it: a start right after
+# would still see it loaded and do nothing, and reload would leave it stopped.
+stop() {
+	loaded || return 0
+	check_loaded
+	launchctl bootout "$DOMAIN/$LABEL"
+	n=0
+	while loaded && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+}
+
+status() {
+	if loaded; then
+		launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'
+	elif [ -f "$DIR/ctl" ]; then
+		echo "installed, stopped"
+	else
+		echo "not installed"
+	fi
+	if enabled; then echo "starts at login"; else echo "does not start at login"; fi
+}
+
+link() {
+ shim_owner=current
+ for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
+ approve_changes
+ [ -n "$EXPOSE" ] || return 0
+ if [ ! -d "$SHIMS" ]; then
+	mkdir -p "$SHIMS"
+ fi
+ for name in $EXPOSE; do
+  printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
+ done
+}
+
+plan_unlink_shims() {
+ for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+}
+unlink_shims() {
+ for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
+}
+
+check_home
+case "${1:-}" in
+install)
+	requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	if loaded; then
+		echo "installed; the service still runs as before, ./ctl reload restarts it with this"
+	else
+		echo "installed; ./ctl start runs it now, ./ctl enable at every login"
+	fi
+	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
+	;;
+uninstall)
+	[ ! -L "$ROOT" ] || fail_file "$ROOT"
+	plan_restore "$AGENT"
+	plan_restore "$SESSION"
+	plan_unlink_shims
+	[ -z "$PURGE" ] || plan_purge
+	approve_changes
+	stop
+	guard_restore "$AGENT"
+	guard_restore "$SESSION"
+	unlink_shims
+	if [ -n "$PURGE" ]; then purge_runtime; fi
+	;;
+start) start start; notice ;;
+stop) stop ;;
+enable)
+	was=$(loaded && echo 1 || true)
+	plan_plist "$AGENT"
+	plan_restore "$SESSION"
+	approve_changes
+	stop
+	write_plist "$AGENT"
+	guard_restore "$SESSION"
+	# Enabling does not start what was stopped.
+	[ -z "$was" ] || launchctl bootstrap "$DOMAIN" "$AGENT"
+	echo "starts at every login; ./ctl start runs it now"
+	;;
+disable)
+	was=$(loaded && echo 1 || true)
+	plan_restore "$AGENT"
+	if [ -n "$was" ]; then plan_plist "$SESSION"; fi
+	approve_changes
+	stop
+	guard_restore "$AGENT"
+	if [ -n "$was" ]; then
+		write_plist "$SESSION"
+		launchctl bootstrap "$DOMAIN" "$SESSION"
+	fi
+	echo "no longer starts at login"
+	;;
+reload) if loaded; then start reload; fi ;;
+status) status; if loaded; then notice; fi ;;
+logs) tail -n 100 "$ROOT"/var/log/*.log ;;
+link) link ;;
+unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
+bin) shift; bin_main "$@" ;;
+run)
+	export HOME="$ROOT/var"
+	export XDG_CACHE_HOME="$ROOT/var/cache"
+	export XDG_CONFIG_HOME="$ROOT/var/config"
+	export XDG_DATA_HOME="$ROOT/var/share"
+	export XDG_STATE_HOME="$ROOT/var/state"
+	mkdir -p "$ROOT/var"; cd "$ROOT/var"; export PATH="$ROOT/bin:$PATH"
+	set -- "$BIN"'/example-client' '-c' "$ROOT"'/config.json'; exec "$@" ;;
+*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
