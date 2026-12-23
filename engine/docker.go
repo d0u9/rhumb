@@ -19,10 +19,6 @@ import (
 	"github.com/d0u9/rhumb/render"
 )
 
-// DefaultDockerRoot is where an instance's directory is when its `deploy`
-// names no `dir`: one directory per service under it.
-const DefaultDockerRoot = "/srv/docker"
-
 // dockerView renders the expressions of one instance's docker.yaml: each
 // string value is a template executed with the instance's deployment view.
 type dockerView struct {
@@ -79,11 +75,15 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if err != nil {
 		return err
 	}
-	dir, err := settings.text("dir")
+	dir, err := docker.WrittenDir(inst.Service, inst.Deploy)
 	if err != nil {
+		return settings.fail("%v", err)
+	}
+	if dir, err = settings.view.str(dir); err != nil {
 		return err
 	}
-	dir = cmp.Or(dir, path.Join(DefaultDockerRoot, inst.Service))
+	// An expression may choose no directory of its own.
+	dir = cmp.Or(dir, confgen.DefaultDir(inst.Service))
 	if !path.IsAbs(dir) {
 		return settings.fail("dir %q is not absolute", dir)
 	}

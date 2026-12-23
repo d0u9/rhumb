@@ -12,6 +12,40 @@ import (
 	"github.com/d0u9/rhumb/resolve"
 )
 
+// LoopbackTargets is every port program dials at its own node's loopback, on a
+// route or by a dial, its members' included: each once, in order.
+func (m *Model) LoopbackTargets(program string) []resolve.Hop {
+	runs := func(instance string) bool {
+		runner, _, ok := m.g.Runner(instance, resolve.SkipBroken)
+		return ok && runner.ID == program
+	}
+	var out []resolve.Hop
+	for _, e := range m.edges {
+		if e.Address == PublishLoopback && runs(e.DialerOr()) {
+			out = append(out, e.To)
+		}
+	}
+	for instance, hops := range m.dials {
+		if !runs(instance) {
+			continue
+		}
+		from, fromNode, _ := m.g.Program(instance, resolve.SkipBroken)
+		for _, hop := range hops {
+			to, toNode, ok := m.g.Program(hop.Instance, resolve.SkipBroken)
+			if !ok {
+				continue
+			}
+			if address, _, err := m.ResolveAddress(*from, fromNode, *to, toNode); err == nil && address == PublishLoopback {
+				out = append(out, hop)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b resolve.Hop) int {
+		return cmp.Or(cmp.Compare(a.Instance, b.Instance), cmp.Compare(a.Port, b.Port))
+	})
+	return slices.Compact(out)
+}
+
 // serviceDial is the one instance of decl.Service a caller dials when it
 // names none: the candidates in the innermost scope the two share — one
 // container network, then one node, then each network in preference order the

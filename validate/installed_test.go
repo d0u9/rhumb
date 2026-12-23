@@ -1,0 +1,120 @@
+package validate
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/resolve"
+)
+
+func TestRuleInstalledPrograms(t *testing.T) {
+	container := func(name, service string) inventory.Instance {
+		return inventory.Instance{ID: "host-a/" + name, Name: name, Service: service, Runtime: "docker"}
+	}
+	with := func(inst inventory.Instance, set func(*inventory.Instance)) inventory.Instance {
+		set(&inst)
+		return inst
+	}
+	dir := func(d string) func(*inventory.Instance) {
+		return func(i *inventory.Instance) { i.Deploy = map[string]any{"dir": d} }
+	}
+	port := func(protocol string) func(*inventory.Instance) {
+		return func(i *inventory.Instance) {
+			i.Ports = inventory.Ports{"main": {Number: 53, Protocol: protocol}}
+		}
+	}
+	dockers := map[string]confgen.Docker{
+		"udp": {Ports: map[string]string{"main": "udp"}}, "both": {Ports: map[string]string{"main": "both"}},
+		"expression": {Defaults: map[string]any{"dir": "/srv/{{ (instance).name }}"}},
+		"own":        {Compose: "compose.yaml"},
+		"placed":     {Defaults: map[string]any{"dir": "/srv/placed"}},
+	}
+	network := []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}}
+	for _, tc := range []struct {
+		name  string
+		insts []inventory.Instance
+		nets  []inventory.ContainerNetwork
+		want  []string
+	}{
+		{"one default directory", []inventory.Instance{container("a", "both"), container("b", "both")}, nil,
+			[]string{`node "host-a": instances "host-a/a" and "host-a/b" are both installed in /srv/docker/both: give one a deploy.dir of its own`}},
+		{"an empty dir is the default, whatever the service's", []inventory.Instance{with(container("a", "placed"), dir("")), container("b", "placed")}, nil, nil},
+		{"a dir that is no string", []inventory.Instance{with(container("a", "both"), func(i *inventory.Instance) { i.Deploy = map[string]any{"dir": 1} })}, nil,
+			[]string{`instance "host-a/a": deploy dir: 1 is not a string`}},
+		{"a directory each", []inventory.Instance{container("a", "both"), with(container("b", "both"), dir("/srv/b"))}, nil, nil},
+		{"an expression", []inventory.Instance{container("a", "expression"), container("b", "expression")}, nil, nil},
+		{"protocol left out", []inventory.Instance{with(container("a", "udp"), port(""))}, nil,
+			[]string{`instance "host-a/a": port "main" is tcp, and service "udp" publishes it as udp in docker.yaml: write protocol: udp on the port`}},
+		{"protocol agrees", []inventory.Instance{with(container("a", "udp"), port("udp"))}, nil, nil},
+		{"both", []inventory.Instance{with(container("a", "both"), port(""))}, nil, nil},
+		{"dials its own node", []inventory.Instance{
+			with(container("a", "expression"), func(i *inventory.Instance) { i.Dials = map[string]string{"dns": "host-a/b:main"} }),
+			with(container("b", "both"), port(""))}, nil,
+			[]string{`instance "host-a/a" dials host-a/b:main at loopback, and its generated container has a network of its own: list a container network in the node's containers`}},
+		{"dials over a container network", []inventory.Instance{
+			with(container("a", "expression"), func(i *inventory.Instance) {
+				i.Dials, i.Containers = map[string]string{"dns": "host-a/b:main"}, map[string]string{"apps": ""}
+			}),
+			with(container("b", "both"), func(i *inventory.Instance) { port("")(i); i.Containers = map[string]string{"apps": ""} })}, network, nil},
+		{"own compose may share the node's network", []inventory.Instance{
+			with(container("a", "own"), func(i *inventory.Instance) { i.Dials = map[string]string{"dns": "host-a/b:main"} }),
+			with(container("b", "both"), port(""))}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := installedContext(t, inventory.Node{ID: "host-a", Containers: tc.nets, Instances: tc.insts}, dockers)
+			ruleInstalledPrograms(c)
+			if got := messages(c.issues); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A container publishing a port on both transports takes both on its node.
+func TestBindConflictsSeeBothTransports(t *testing.T) {
+	c := installedContext(t, inventory.Node{ID: "host-a", Instances: []inventory.Instance{
+		{ID: "host-a/a", Name: "a", Service: "both", Runtime: "docker", Bind: "0.0.0.0", Ports: inventory.Ports{"main": {Number: 53}}},
+		{ID: "host-a/b", Name: "b", Service: "other", Bind: "0.0.0.0", Ports: inventory.Ports{"dns": {Number: 53, Protocol: "udp"}}},
+	}}, map[string]confgen.Docker{"both": {Ports: map[string]string{"main": "both"}}})
+	ruleBindConflicts(c)
+	want := []string{`node "host-a": host-a/a:main, host-a/b:dns bind the same address, port and protocol (0.0.0.0:53/udp)`}
+	if got := messages(c.issues); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func installedContext(t *testing.T, node inventory.Node, dockers map[string]confgen.Docker) *checkContext {
+	t.Helper()
+	g := resolve.Resolve(&inventory.Root{Nodes: []inventory.Node{node}})
+	manifests := map[string]confgen.Manifest{}
+	model, err := derive.Derive(g, manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCheckContext(g, manifests, nil, model, nil)
+	c.dockers = dockers
+	return c
+}
+
+// One process is one program: the transports of its members' ports are its
+// service's, and what a member dials it dials.
+func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
+	c := installedContext(t, inventory.Node{ID: "host-a", ProcessDecls: map[string]inventory.ProcessDecl{"p": {Service: "both"}}, Instances: []inventory.Instance{
+		{ID: "host-a/x", Name: "x", Process: "p", Runtime: "docker", Ports: inventory.Ports{"a": {Number: 53}}, Dials: map[string]string{"web": "host-a/z:web"}},
+		{ID: "host-a/y", Name: "y", Process: "p", Runtime: "docker", Ports: inventory.Ports{"b": {Number: 53, Protocol: "udp"}}},
+		{ID: "host-a/z", Name: "z", Service: "other", Ports: inventory.Ports{"web": {Number: 80}}},
+	}}, map[string]confgen.Docker{"both": {Ports: map[string]string{"a": "both", "b": "udp"}}})
+	c.manifests["both"] = confgen.Manifest{Template: "a.tmpl", Output: "a"}
+	ruleProcesses(c)
+	ruleInstalledPrograms(c)
+	want := []string{
+		`process "host-a/p": host-a/x:a and host-a/y:b both listen on 53/udp`,
+		`instance "host-a/p" dials host-a/z:web at loopback, and its generated container has a network of its own: list a container network in the node's containers`,
+	}
+	if got := messages(c.issues); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -158,8 +158,10 @@ func ruleBindConflicts(c *checkContext) {
 					binds = mappings[portName].Addresses
 				}
 				for _, bind := range binds {
-					b := bound{bind: canonicalAddress(bind), port: port.Number, protocol: port.ProtocolOr()}
-					seen[b] = append(seen[b], fmt.Sprintf("%s:%s", inst.ID, portName))
+					for _, protocol := range c.protocols(inst.ID, portName, port) {
+						b := bound{bind: canonicalAddress(bind), port: port.Number, protocol: protocol}
+						seen[b] = append(seen[b], fmt.Sprintf("%s:%s", inst.ID, portName))
+					}
 				}
 			}
 		}

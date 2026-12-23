@@ -72,6 +72,15 @@ func processOf(node inventory.Node, name string) Process {
 // none for a broken node.
 func (g *Graph) Processes(node string) []Process { return g.nodeProcesses[node] }
 
+// Runner is the program that runs instance id: the process it belongs to, or
+// itself. A process runs itself.
+func (g *Graph) Runner(id string, policy BrokenPolicy) (*inventory.Program, inventory.Node, bool) {
+	if inst, node, ok := g.Instance(id, policy); ok {
+		id = node.RunsAs(*inst)
+	}
+	return g.Program(id, policy)
+}
+
 // Programs yields what runs on n: its authored instances, then its
 // processes that name a service, in that order.
 func (g *Graph) Programs(n inventory.Node) iter.Seq[*inventory.Program] {

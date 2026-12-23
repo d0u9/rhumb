@@ -334,6 +334,10 @@ row names where it names them. A missing guard is not permission.
 | Declare, resolve, validate or rename a reference | its kind in `resolve/refs.go`; `validate/references.go` resolves each target kind | parsing the field again |
 | Find a container network's local instance and address | `Graph.ContainerRouter`, `Graph.ContainerRouterProblems` | a second lookup |
 | Know what a program may use | `confgen.Manifest.LimitsFor` with what the program writes; in `deploy`, the manifest's `limits`, final | merging a service's limits again |
+| Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
+| Know where a container instance is installed | `confgen.Docker.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
+| Know the transports a port listens on | `confgen.Docker.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
+| Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
 | Know published names and where they receive connections | `derive.Entrances` | reading routes |
 | Answer from resolved hops when a root does not derive | `derive.Successors`, `derive.ExportServices` | deriving part of a root |
@@ -394,7 +398,7 @@ How the shared rules on facts and kinds apply here.
 | `host.go` | The manager interface, `managerFor`, `hostCtl` data and the shared shell blocks: `requires`, `notice`, `install_binary`, `prepare_binary`, `self_signed`, `command_line`, `copy_in`, `unlink_shims`, `link` |
 | `protected.go` | `protected`, which guards every file registered outside the instance |
 | `asset_ctl.go` | `asset_preflight` |
-| `options_ctl.go` | The options every ctl shares, `--yes` among them |
+| `options_ctl.go` | The options every ctl shares, `--yes` among them; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |
 | `ctl_bin.sh`, `ctl_bin.go` | Downloading, recording and choosing a program ctl fetches on the machine; its variables. Names no service manager |
 | `systemd.go` | systemd refusals, ctl template, units, schedules and timers |
 | `launchd.go` | launchd refusals, ctl template and plist, and bootout of its leftover entries |
@@ -474,3 +478,10 @@ A change that cannot keep a rule adds its line here. These break
   and `deploy/ctl.go` calls `docker` directly, with no adapter for another runtime.
 - `validate/networkjoins.go` checks device names by Linux's and Docker's rules.
 - `/srv/docker` and `/srv/rhumb` are default locations in code.
+- `env_files` have no launchd adapter, and systemd, Compose and `ctl run` each read
+  the format their own way.
+- `deploy/host.go` gives a service the `PATH` of whoever installed it.
+- `deploy/systemd.go` checks SELinux for the program in `mnt/bin` only, not for a hook
+  elsewhere, and `deploy/ctl.go` checks nothing for a container's mounts.
+- `inventory.ContainerBind` and `derive.PublishEverywhere` are IPv4 addresses.
+- `deploy/source_go.go` passes the builder's `GOARM` and `GOAMD64` on to the target.

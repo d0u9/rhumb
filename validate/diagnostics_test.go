@@ -78,6 +78,8 @@ func containerDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[s
 		{ID: "host-a", Containers: []inventory.ContainerNetwork{
 			{}, {Name: "example-net", Subnet: "192.0.2.0/24", Gateway: "198.51.100.1"},
 		}, Instances: []inventory.Instance{
+			{ID: "host-a/example-d", Service: "example-server", Deploy: map[string]any{"dir": "/srv/example"}},
+			{ID: "host-a/example-e", Service: "example-server", Deploy: map[string]any{"dir": "/srv/example/"}},
 			{ID: "host-a/example-a", Service: "example-server", Runtime: "docker",
 				Bind: "127.0.0.1", Containers: map[string]string{"example-net": "example.invalid"}},
 			{ID: "host-a/example-b", Service: "example-server", Runtime: "docker",

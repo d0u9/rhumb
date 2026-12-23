@@ -84,11 +84,13 @@ func checkProcessMembers(c *checkContext) {
 						c.add("process %q: port %q is both %s's and %s's", id, port, other, mb.ID)
 					}
 					ports[port] = mb.ID
-					b := bound{p.Number, p.ProtocolOr()}
-					if other, ok := numbers[b]; ok && other != mb.ID+":"+port {
-						c.add("process %q: %s and %s:%s both listen on %d/%s", id, other, mb.ID, port, p.Number, p.ProtocolOr())
+					for _, protocol := range c.protocols(id, port, p) {
+						b := bound{p.Number, protocol}
+						if other, ok := numbers[b]; ok && other != mb.ID+":"+port {
+							c.add("process %q: %s and %s:%s both listen on %d/%s", id, other, mb.ID, port, p.Number, protocol)
+						}
+						numbers[b] = mb.ID + ":" + port
 					}
-					numbers[b] = mb.ID + ":" + port
 				}
 			}
 		}

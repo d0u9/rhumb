@@ -1,9 +1,11 @@
 package confgen
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +38,36 @@ const (
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read.
 var DeployKeys = []string{"image", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
+
+// DefaultDir is where an instance of service is installed when neither its
+// `deploy` nor the service's defaults write a dir: one place per service, so
+// two instances on one machine need a dir each.
+func DefaultDir(service string) string { return path.Join("/srv/docker", service) }
+
+// WrittenDir is the directory an instance of service is installed in, as the
+// files write it: its `deploy`'s dir, else the defaults', else DefaultDir. It
+// is the one place that decides which; an expression in it is not rendered. A
+// dir written empty is DefaultDir.
+func (d Docker) WrittenDir(service string, deploy map[string]any) (string, error) {
+	value, written := deploy["dir"]
+	if !written {
+		value = d.Defaults["dir"]
+	}
+	dir, ok := value.(string)
+	if !ok && value != nil {
+		return "", fmt.Errorf("deploy dir: %v is not a string", value)
+	}
+	return cmp.Or(dir, DefaultDir(service)), nil
+}
+
+// Transports is every transport a port listens on: both when its service's
+// container publishes both, and otherwise protocol, what the port itself says.
+func (d Docker) Transports(port, protocol string) []string {
+	if d.Ports[port] == TransportBoth {
+		return []string{TransportTCP, TransportUDP}
+	}
+	return []string{protocol}
+}
 
 // Privileges are the compose service keys a service may grant its
 // container beyond what every container gets.

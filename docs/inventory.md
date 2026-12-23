@@ -1184,7 +1184,8 @@ instances:
 A node may also write `platform`, its GOOS/GOARCH such as `linux/amd64`. Nothing
 in the model reads it; it is carried into each instance's
 [manifest](export.md#the-manifest), where a deployment picks the program's
-release and the service manager by it. `download` rides along the same way:
+release and the service manager by it; a host instance's bundle needs it, or a
+builder's own choice. `download` rides along the same way:
 `build` downloads a release when the bundle is built, for a machine that cannot
 reach it, and `install` on the machine, the default. A builder's own choice
 overrides it.
@@ -1309,7 +1310,9 @@ forwarding into the network, or a record naming it — and leave it to the
 runtime otherwise, since every dial the model makes is by name. Every network
 named is one the node lists. A host process joins none. A container on no
 network — a node listing none — shares the host's network, and dials loopback
-like a host process.
+like a host process. That is the service's own compose file to arrange: a
+generated one gives the container a network of its own, so such a container may
+publish ports but dials nothing on its node ([rule 50](#validation)).
 
 **A container network is a scope inside the node.** Two instances sharing one
 dial each other by instance name, which the compose file gives the
@@ -3292,7 +3295,9 @@ deploy build` reads an export, not the root, and checks only that.
     socket behavior is inferred.
     A container on a container network binds in its own network namespace,
     so what it holds on the node is the host mapping derived for it, and a
-    port published on no host address holds nothing.
+    port published on no host address holds nothing. A port its service's
+    `docker.yaml` publishes as `both` takes the number on TCP and on UDP, here
+    and in rules 18 and 43.
 15. Every secret the inventory implies exists, and every file in the secrets
     tree is implied by it. Both directions are reported; neither is fixed here.
 16. No `.previous` file is older than seven days.
@@ -3436,6 +3441,13 @@ deploy build` reads an export, not the root, and checks only that.
     `runs`, and a containerised instance with a finite one, its service's
     included, names a service holding a `docker.yaml` that does not write its
     own compose file.
+50. Two programs on one node are not installed in one directory, as far as the
+    files say: a `deploy.dir` or a default holding an expression is not
+    compared, nor is a host program without a `deploy.dir`. A container on no
+    container network, whose compose file rhumb generates, dials nothing on its
+    own node: the model gives it loopback there, and the generated container has
+    a network of its own. Each port of a generated container has the `protocol`
+    its service's `docker.yaml` publishes, unless that is `both`.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

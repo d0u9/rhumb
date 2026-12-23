@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/inventory"
@@ -66,7 +67,7 @@ func rulePublishedConflicts(c *checkContext) {
 				p := inst.Ports[name]
 				byName[published] = append(byName[published], publishedAt{
 					node: node.ID, instance: id, port: name,
-					endpoint: fmt.Sprintf("%d/%s", p.Number, p.ProtocolOr()),
+					endpoint: fmt.Sprintf("%d/%s", p.Number, strings.Join(c.protocols(id, name, p), "+")),
 					fronted:  fronted[id+":"+name],
 				})
 			}
