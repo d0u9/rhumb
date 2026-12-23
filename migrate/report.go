@@ -13,10 +13,13 @@ type migrationReport struct {
 	OldID, NewID, Root, Inventory string
 	Apply                         bool
 
-	Edits          []migrationChangeRow
-	Edges          []migrationEdgeChange
-	Targets        []migrationTargetChange
-	Storage        []string
+	Edits   []migrationChangeRow
+	Edges   []migrationEdgeChange
+	Targets []migrationTargetChange
+	Storage []string
+	// External is what definitions declare to be outside an instance's
+	// directory by design. It is listed apart from the Storage warnings.
+	External       []string
 	Secrets        []string
 	DNS            []migrationDNSItem
 	ServiceMatches []migrationTextMatch
@@ -76,6 +79,13 @@ func (r *migrationReport) markdown() []byte {
 		b.WriteString("> **WARNING: Moving an instance's directory may miss data outside it.** Back up external storage separately. Check live mounts and symlinks before moving. Apply does not move runtime data.\n")
 		for _, warning := range r.Storage {
 			fmt.Fprintf(&b, "> - %s\n", warning)
+		}
+		b.WriteString("\n")
+	}
+	if len(r.External) != 0 {
+		b.WriteString("> External by design. These paths do not move with an instance's directory. Provide them on the machine it runs on.\n")
+		for _, declared := range r.External {
+			fmt.Fprintf(&b, "> - %s\n", declared)
 		}
 		b.WriteString("\n")
 	}

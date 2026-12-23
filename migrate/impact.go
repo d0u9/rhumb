@@ -295,7 +295,8 @@ func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) 
 	rep.Secrets = changes
 }
 
-// checkStorage includes unchanged workloads. A machine replacement moves
+// checkStorage collects storage warnings and declared external paths. It
+// includes unchanged workloads. A machine replacement moves
 // their data even when both renders produce the same files.
 func (r *migrationReport) checkStorage(side string, item target.Target, files []engine.File) {
 	if !item.Deploys() || (item.Node != r.OldID && item.Node != r.NewID) {
@@ -309,10 +310,17 @@ func (r *migrationReport) checkStorage(side string, item target.Target, files []
 		}
 		if m, err := bundle.Parse(f.Bytes); err == nil {
 			warnings = deploy.StorageWarnings(m)
+			for _, declared := range deploy.DeclaredExternal(m) {
+				r.External = append(r.External, storageLine(side, item, declared))
+			}
 		}
 		break
 	}
 	for _, warning := range warnings {
-		r.Storage = append(r.Storage, fmt.Sprintf("%s %s: %s", side, mdCode(item.Instance), mdCode(warning)))
+		r.Storage = append(r.Storage, storageLine(side, item, warning))
 	}
+}
+
+func storageLine(side string, item target.Target, text string) string {
+	return fmt.Sprintf("%s %s: %s", side, mdCode(item.Instance), mdCode(text))
 }

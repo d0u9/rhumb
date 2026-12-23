@@ -1267,9 +1267,9 @@ service again.
 Build reports named volumes, external mounts and absolute external file
 placements not marked `external: true`, and custom Compose layouts without
 `compose_storage`. Review read-only dependencies too. A declaration changes only
-these reports, never how a file is placed, tracked or removed. Migration
-previews leave out what it covers as well, so provide those paths on a new
-machine yourself.
+these reports, never how a file is placed, tracked or removed. A migration
+preview lists what it covers apart from the warnings, since those paths do not
+move with the instance's directory.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
 `ctl install`, `ctl up`, `ctl down` and `ctl uninstall` check live container
 mounts, except binds marked `external: true` or listed in `compose_storage`.

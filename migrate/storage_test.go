@@ -29,6 +29,56 @@ func TestStorageReviewIncludesUnchangedVolumesAndUnknownStorage(t *testing.T) {
 	}
 }
 
+// What a definition declares external is listed for the machine move, and is
+// not among the warnings.
+func TestStorageReviewListsDeclaredExternalApart(t *testing.T) {
+	r := migrationReport{OldID: "node-a", NewID: "node-b"}
+	item := target.Target{Node: r.OldID, Service: "example", Instance: "sample"}
+	review := func(m bundle.Manifest) string {
+		t.Helper()
+		m.Schema, m.Node, m.Service, m.Instance = bundle.Schema, item.Node, item.Service, item.Instance
+		data, err := bundle.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Storage, r.External = nil, nil
+		r.checkStorage("Before", item, []engine.File{{Path: engine.ManifestPath(item.Node, item.Service, item.Instance), Bytes: data}})
+		return string(r.markdown())
+	}
+	const note, warning = "> External by design.", "> **WARNING: Moving an instance's directory"
+	generated := bundle.Manifest{
+		Files: []bundle.File{{Path: "page", Place: "/srv/www/page", External: true}},
+		Container: &bundle.Container{Dir: "/srv/sample", Mounts: []bundle.Mount{
+			{Source: "/srv/sample/mnt/data", Target: "/data"},
+			{Source: "/shared/media", Target: "/media", External: true},
+			{Source: "/shared/rules", Target: "/rules", External: true, ReadOnly: true},
+		}},
+	}
+	got := review(generated)
+	for _, want := range []string{note,
+		"Before `sample`: `External file: /srv/www/page`",
+		"Before `sample`: `Writable external mount: /shared/media -> /media`",
+		"Before `sample`: `Read-only external dependency: /shared/rules -> /rules`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, warning) || strings.Contains(got, "mnt/data") {
+		t.Errorf("declared storage is reported as a warning:\n%s", got)
+	}
+	own := &bundle.Container{Dir: "/srv/sample", Compose: "own.yaml", ComposeStorage: &bundle.ComposeStorage{External: []string{"/srv/news"}}}
+	if got := review(bundle.Manifest{Container: own}); !strings.Contains(got, "`Mounted by the custom Compose file: /srv/news`") || strings.Contains(got, warning) {
+		t.Errorf("compose_storage is not listed alone:\n%s", got)
+	}
+	generated.Files[0].External = false
+	if got := review(generated); !strings.Contains(got, warning) || strings.Count(got, "/srv/www/page") != 1 {
+		t.Errorf("an undeclared file is not a warning alone:\n%s", got)
+	}
+	if got := review(bundle.Manifest{Container: &bundle.Container{Dir: "/srv/sample"}}); strings.Contains(got, note) {
+		t.Errorf("a note without declarations:\n%s", got)
+	}
+}
+
 func TestProcedureMovesWholeManagedDirectory(t *testing.T) {
 	r := migrationReport{OldID: "node-a", NewID: "node-b"}
 	r.Procedure = migrationProcedure{

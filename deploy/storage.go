@@ -35,13 +35,44 @@ func StorageWarnings(m bundle.Manifest) []string {
 		if mount.External || c.InRuntime(mount.Source) {
 			continue
 		}
-		kind := "Writable external mount"
-		if mount.ReadOnly {
-			kind = "Read-only external dependency"
-		}
-		warnings = append(warnings, fmt.Sprintf("%s: %s -> %s", kind, mount.Source, mount.Target))
+		warnings = append(warnings, describeExternalMount(mount))
 	}
 	return warnings
+}
+
+// DeclaredExternal lists what a definition declares to be outside the runtime
+// tree by design, which StorageWarnings leaves out. It is no warning, but
+// another machine needs those paths too.
+func DeclaredExternal(m bundle.Manifest) []string {
+	c := m.Container
+	if c == nil {
+		return nil
+	}
+	var declared []string
+	for _, file := range m.Files {
+		if file.External {
+			declared = append(declared, "External file: "+file.Place)
+		}
+	}
+	for _, mount := range c.Mounts {
+		if mount.External {
+			declared = append(declared, describeExternalMount(mount))
+		}
+	}
+	if c.ComposeStorage != nil {
+		for _, source := range c.ComposeStorage.External {
+			declared = append(declared, "Mounted by the custom Compose file: "+source)
+		}
+	}
+	return declared
+}
+
+func describeExternalMount(mount bundle.Mount) string {
+	kind := "Writable external mount"
+	if mount.ReadOnly {
+		kind = "Read-only external dependency"
+	}
+	return fmt.Sprintf("%s: %s -> %s", kind, mount.Source, mount.Target)
 }
 
 func storageScript(m bundle.Manifest) string {
