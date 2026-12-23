@@ -20,7 +20,8 @@ func TestRepoNamesNoConsumer(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" {
+			// A worktree is the checkout of another branch.
+			if entry.Name() == ".git" || path == filepath.Join(root, ".claude", "worktrees") {
 				return filepath.SkipDir
 			}
 			return nil

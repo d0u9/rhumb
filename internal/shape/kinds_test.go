@@ -18,7 +18,7 @@ func TestInstanceKindsDoNotDependOnServiceSentinels(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() && (entry.Name() == ".git" || path == filepath.Join(root, "inventory")) {
+		if entry.IsDir() && (outsideCheckout(root, path) || path == filepath.Join(root, "inventory")) {
 			return filepath.SkipDir
 		}
 		if entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
@@ -46,6 +46,12 @@ func TestInstanceKindsDoNotDependOnServiceSentinels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// outsideCheckout reports a directory below root that holds no file of this
+// checkout: Git's own, and the worktrees of other branches.
+func outsideCheckout(root, dir string) bool {
+	return filepath.Base(dir) == ".git" || dir == filepath.Join(root, ".claude", "worktrees")
 }
 
 func isService(expr ast.Expr) bool {
