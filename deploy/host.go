@@ -31,7 +31,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	if err := mgr.check(svc, platform); err != nil {
+	if err := mgr.check(m, svc, platform); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	source, err := binarySourceFor(m, svc, opt, platform)
@@ -210,7 +210,7 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 		return d
 	}
 	d.Manager = mgr.name(svc)
-	if err := mgr.check(svc, d.Platform); err != nil {
+	if err := mgr.check(m, svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	if d.Err == nil {
@@ -243,9 +243,9 @@ type manager interface {
 	registrations(Service, string) []string
 	// name is Description.Manager.
 	name(svc Service) string
-	// check returns why the manager cannot run svc on platform, or nil.
+	// check returns why the manager cannot run m's svc on platform, or nil.
 	// It is the one list of refusals; Build and Describe both use it.
-	check(svc Service, platform string) error
+	check(m bundle.Manifest, svc Service, platform string) error
 	// defaultDir is the shell word ctl sets DIR to when the manifest names
 	// no dir; root is Options.InstallRoot.
 	defaultDir(m bundle.Manifest, root string) string

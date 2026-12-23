@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 )
@@ -48,6 +49,9 @@ type Manifest struct {
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`
 	Accounts    map[string]Account `yaml:"accounts,omitempty"`
+	// Limits is what the whole program may use at most, the service's
+	// defaults already merged in. A build refuses one it cannot enforce.
+	Limits *limits.Limits `yaml:"limits,omitempty"`
 	// Container is how a containerised instance of a service holding a
 	// docker.yaml is started.
 	Container *Container `yaml:"container,omitempty"`

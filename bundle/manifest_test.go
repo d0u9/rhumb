@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 )
@@ -24,6 +25,8 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Networks:    []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
 		Memberships: []Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
+		Limits: &limits.Limits{Memory: &limits.Limit{Max: 1 << 30}, Swap: &limits.Limit{},
+			CPUs: &limits.Limit{Max: 1500}, PIDs: &limits.Limit{Unlimited: true}},
 		Container: &Container{
 			Assets: []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}},
 			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
@@ -67,6 +70,9 @@ func TestManifestContract_AllFields(t *testing.T) {
 
 func assertManifestFieldsSet(t *testing.T, v reflect.Value) {
 	t.Helper()
+	if v.Type() == reflect.TypeFor[limits.Limit]() {
+		return // A limit of 0 and a limit that is not unlimited are values.
+	}
 	switch v.Kind() {
 	case reflect.Pointer:
 		if v.IsNil() {

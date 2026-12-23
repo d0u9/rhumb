@@ -995,9 +995,8 @@ Every instance on a node also writes `manifest.yaml` beside its files, whether
 it runs on the host or in a container. A file written for a person has none,
 because nothing deploys it -- unless it is a device profile that names, with
 `runs`, the service whose program reads it on the device. That manifest has
-`runtime: host`, the profile's `service` as `runs` names it, and `files`
-only: the program listens where the file says, so there are no ports,
-networks or accounts to carry. The manifest is what a deployment tool reads in
+`runtime: host`, the profile's `service` as `runs` names it, and its `files`: the program listens where the file says, so there are no ports,
+networks or accounts to carry. It has the profile's `limits` when there are any. The manifest is what a deployment tool reads in
 place of the inventory: the derived values a deployment needs, and nothing
 the tool would have to interpret.
 
@@ -1019,6 +1018,7 @@ networks:                 # container networks joined, with a fixed address
 memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts, containerised instances only
+limits: {memory: 1g}      # what it may use at most; see how limits are enforced
 container: {}             # a docker.yaml service's container, resolved
 ```
 
@@ -1058,6 +1058,22 @@ it contains the selected driver and optional string-valued options. Each port
 gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`. It is
 everything `rhumb deploy` needs, and all it reads.
+
+### How limits are enforced
+
+The manifest's `limits` is what an instance may use at most, as
+[the inventory writes it](inventory.md#what-a-program-may-use), with its
+service's defaults already merged in. It is omitted when nobody declares any.
+
+Each platform's adapter translates the values, and refuses what the platform
+cannot keep: a limit is never dropped or rounded silently. `unlimited` needs
+nothing enforced, so every platform accepts it.
+
+| Platform | Enforced by |
+| --- | --- |
+| Containers | not supported yet: building refuses a finite limit |
+| systemd | not supported yet: building refuses a finite limit |
+| launchd | nothing: its limits hold for one process or one user, never for a program with the processes it starts, so building refuses a finite limit |
 
 ### Bundle ownership and host dependencies
 

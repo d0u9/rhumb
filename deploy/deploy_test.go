@@ -20,7 +20,7 @@ func TestDeploy_ImportsNothingElseOfRhumb(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/limits" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
 			t.Errorf("deploy depends on %s", dep)
 		}
 	}

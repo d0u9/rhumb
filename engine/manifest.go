@@ -32,6 +32,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 		Download: node.Download,
 		Files:    manifestFiles(files),
 		Ports:    m.manifestPorts(instance, inst.Ports),
+		Limits:   m.Data.Manifests[t.Service].LimitsFor(inst.Limits),
 	}
 
 	for _, c := range node.JoinedContainers(*inst) {
@@ -149,6 +150,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		Profile:  ci.Profile,
 		Routes:   m.routesOf(instance),
 		Files:    manifestFiles(files),
+		Limits:   m.Data.Manifests[ci.Service].LimitsFor(node.Profiles[ci.Profile].Limits),
 	}
 	return encodeManifest(instance, man)
 }

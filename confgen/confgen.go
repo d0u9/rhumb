@@ -31,6 +31,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/diag"
+	"github.com/d0u9/rhumb/internal/limits"
 )
 
 // ServicesDir is the generator root's subdirectory holding one directory per
@@ -258,7 +259,16 @@ type Manifest struct {
 	// session between two instances on two nodes that route traffic travels
 	// inside. Nil when it ends none. See docs/links.md.
 	Link *LinkDecl `yaml:"link"`
+	// Limits is what an instance of this service may use at most, unless
+	// it says otherwise. Read it through LimitsFor. See
+	// docs/inventory.md#what-a-program-may-use.
+	Limits *limits.Limits `yaml:"limits"`
 }
+
+// LimitsFor is what a program of this service may use at most: own, what
+// the program itself writes, key by key over the service's. It is nil when
+// neither declares anything.
+func (m Manifest) LimitsFor(own *limits.Limits) *limits.Limits { return own.Over(m.Limits) }
 
 // LinkDecl is a manifest's `link`: which ends of a link an instance of the
 // service may be. At least one is written.

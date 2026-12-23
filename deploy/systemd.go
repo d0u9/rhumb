@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 	"text/template"
@@ -28,7 +29,10 @@ func (systemdManager) name(svc Service) string {
 	}
 	return "systemd"
 }
-func (systemdManager) check(svc Service, platform string) error {
+func (systemdManager) check(m bundle.Manifest, svc Service, platform string) error {
+	if finite := m.Limits.Finite(); len(finite) > 0 {
+		return fmt.Errorf("limits %s: not supported by systemd bundles yet", strings.Join(finite, ", "))
+	}
 	if svc.Schedule == "" {
 		return nil
 	}

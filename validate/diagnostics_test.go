@@ -9,6 +9,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/internal/golden"
+	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -82,7 +83,7 @@ func containerDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[s
 			{ID: "host-a/example-b", Service: "example-server", Runtime: "docker",
 				Containers: map[string]string{"example-net": "192.0.2.2"},
 				Ports:      inventory.Ports{"web": {Number: 81, Names: []string{"same.example.com"}}}},
-			{ID: "host-a/example-c", Service: "example-server", Runtime: "docker",
+			{ID: "host-a/example-c", Service: "example-server", Runtime: "docker", Limits: &limits.Limits{Swap: &limits.Limit{}},
 				Containers: map[string]string{"example-net": "192.0.2.3"},
 				Ports:      inventory.Ports{"web": {Number: 82, Names: []string{"same.example.com"}}}},
 		}},

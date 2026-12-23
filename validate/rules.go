@@ -26,6 +26,7 @@ var modelRules = []rule{
 	{[]int{4, 9}, "Route references and unique instances", ruleRouteReferences},
 	{[]int{5}, "Reserved port name", ruleReservedPort},
 	{[]int{23}, "Runtime values", ruleRuntime},
+	{[]int{49}, "Program limits", ruleLimits},
 	{[]int{44}, "Node platform and download options", ruleNodeBuildOptions},
 	{[]int{32}, "Container networks", ruleContainerNetworks},
 	{[]int{48}, "Containers on a network", ruleNetworkJoins},

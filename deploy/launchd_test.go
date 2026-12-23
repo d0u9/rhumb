@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
 )
 
 // Only the disposable copy has an approval stub. Never run launchctl.
@@ -131,7 +133,7 @@ func TestLaunchdRejectsSymlinkBeforeStopping(t *testing.T) {
 
 func TestLaunchdRejectsPackages(t *testing.T) {
 	svc := Service{Packages: map[string]SystemPackage{"demo": {}}}
-	if err := (launchdManager{}).check(svc, "darwin"); err == nil || !strings.Contains(err.Error(), "packages") {
+	if err := (launchdManager{}).check(bundle.Manifest{}, svc, "darwin"); err == nil || !strings.Contains(err.Error(), "packages") {
 		t.Fatal(err)
 	}
 }

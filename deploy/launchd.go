@@ -12,6 +12,7 @@ import (
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/limits"
 )
 
 const agentDir = "Library/LaunchAgents"
@@ -22,7 +23,7 @@ func (launchdManager) name(Service) string { return "launchd" }
 
 // check refuses what a launchd agent cannot carry, in the order Build has
 // always checked it.
-func (launchdManager) check(svc Service, platform string) error {
+func (launchdManager) check(m bundle.Manifest, svc Service, platform string) error {
 	if len(svc.EnvFiles) > 0 {
 		return errors.New("env_files is not supported by launchd bundles yet")
 	}
@@ -37,6 +38,12 @@ func (launchdManager) check(svc Service, platform string) error {
 	}
 	if svc.Schedule != "" {
 		return fmt.Errorf("schedule is run by a systemd timer; %s has none", platform)
+	}
+	// Its own limits are per process or per user, and one on memory only
+	// says whose to take first: none holds for a whole program.
+	if finite := m.Limits.Finite(); len(finite) > 0 {
+		return fmt.Errorf("limits %s: launchd cannot limit a program with the processes it starts; remove them, or write %s for this one",
+			strings.Join(finite, ", "), limits.Unlimited)
 	}
 	return nil
 }

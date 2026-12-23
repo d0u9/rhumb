@@ -348,3 +348,51 @@ func TestExamples_ProfileThatRunsWritesAManifest(t *testing.T) {
 		}
 	}
 }
+
+// The limits of a profile reach the manifest of the program it runs; a
+// profile that runs none has nothing to limit.
+func TestExamples_ProfileLimits(t *testing.T) {
+	source, secretsDir := examplesRoot(t)
+	root := filepath.Join(t.TempDir(), "conf")
+	if err := os.CopyFS(root, os.DirFS(source)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "nodes", "alice", "laptop.yaml")
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := func(after string) {
+		t.Helper()
+		text := strings.Replace(string(original), after, after+"    limits: {memory: 256m}\n", 1)
+		if text == string(original) {
+			t.Fatalf("no %q in the example", after)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(args []string, values Values) (string, error) {
+		var out bytes.Buffer
+		err := Call(strings.NewReader(""), &out, io.Discard, args, values, Settings{Root: root, Secrets: secretsDir})
+		return out.String(), err
+	}
+
+	limit("    runs: sslocal\n")
+	dest := t.TempDir()
+	if out, err := call([]string{"export", "node:laptop"}, Values{"to": {dest}, "yes": {"true"}}); err != nil {
+		t.Fatalf("export: %v\n%s", err, out)
+	}
+	found, err := filepath.Glob(filepath.Join(dest, "*", "*", "laptop-browser", "manifest.yaml"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("manifests: %v, %v", found, err)
+	}
+	if data, err := os.ReadFile(found[0]); err != nil || !strings.Contains(string(data), "limits:\n  memory: 256m\n") {
+		t.Errorf("manifest carries no limits: %s, %v", data, err)
+	}
+
+	limit("  singbox:\n    export: json\n")
+	if out, err := call([]string{"check"}, nil); err == nil || !strings.Contains(out, "limits are for a program that runs") {
+		t.Errorf("check: %v\n%s", err, out)
+	}
+}

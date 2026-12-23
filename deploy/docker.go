@@ -31,12 +31,15 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
 		return err
 	}
+	if err := checkContainerLimits(m); err != nil {
+		return err
+	}
 	staged.managed = slices.Clone(containerLayer)
 	return buildDocker(m, src, staged, prefix, tool, sources)
 }
 
 func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
-	return Description{Manager: "docker compose", Err: m.CheckContainerAssets()}
+	return Description{Manager: "docker compose", Err: cmp.Or(m.CheckContainerAssets(), checkContainerLimits(m))}
 }
 
 // Compose is the compose file of a containerised instance: one project, one

@@ -847,7 +847,8 @@ members', published as theirs are. The name a port is published at stays the
 member's.
 
 What one program shares, its members share: what runs it, its bind and its
-container networks. Port names and numbers are distinct across them, since
+container networks. Its [`limits`](#what-a-program-may-use) are written on the
+process. Port names and numbers are distinct across them, since
 they listen in one place.
 
 `bind` is optional and defaults from the service's defaults file. A server binds
@@ -1209,6 +1210,46 @@ file, the mapping is a convention the inventory cannot check.
 
 The connectivity graph badges a process
 box for it.
+
+### What a program may use
+
+`limits` is the most a program may use, counting every process it starts:
+
+```yaml
+# services/example/confgen.yaml
+limits: {memory: 1g, pids: 512}
+---
+# nodes/node-1.yaml
+instances:
+  - id: example-01
+    service: example
+    limits: {memory: 2g, swap: 0, cpus: 1.5, pids: unlimited}
+```
+
+| Key | Limits | Written as |
+| --- | --- | --- |
+| `memory` | memory, without swap | a whole number and `k`, `m`, `g` or `t`, in units of 1024 |
+| `swap` | swap space alone | the same, or `0` for none |
+| `cpus` | processor time, in CPUs | a number above 0, with at most three decimals |
+| `pids` | processes and threads together | a whole number above 0 |
+
+A service gives its defaults in `confgen.yaml`. An authored instance, a process
+in `processes` and a device profile with `runs` each lay their own over them,
+key by key. Process members share one program, so only the process writes
+`limits`.
+
+Every key also takes `unlimited`, which removes the service's default and asks
+the machine to apply no limit of its own. **A key nobody writes declares
+nothing**: whatever policy the machine has stays in force, and limiting one
+resource never limits another.
+
+What happens at a limit is the platform's: running out of `memory` normally ends
+a process of the program, `cpus` slows it down, and `pids` makes starting
+another process fail.
+
+The declaration is the same on every platform, and a platform that cannot keep
+one refuses it rather than ignore it. See
+[how limits are enforced](export.md#how-limits-are-enforced).
 
 ### Container networks
 
@@ -2349,7 +2390,7 @@ carries, and a server does not know the formats of the programs dialling it.
 
 Unwritten, the profile is files for a person to put wherever they go, one per
 route in its export's format, with its listener in `values`; it takes no
-`bind` or `ports`. The service must be defined.
+`bind`, `ports` or `limits`. The service must be defined.
 
 **Profiles are uses, not accounts.** Every profile carries the device's one
 credential, so the server's table holds one row for the device however many
@@ -3387,6 +3428,12 @@ deploy build` reads an export, not the root, and checks only that.
     networks. No port of it is published beyond
     loopback, and no published name enters at it. Its `ip` is an IPv4 address
     other than the gateway, and its `mac` one device's hardware address.
+
+49. `limits` are written for a program that rhumb's deployment starts: a process
+    member leaves them to its process, a device profile writes them only beside
+    `runs`, and a containerised instance with a finite one, its service's
+    included, names a service holding a `docker.yaml` that does not write its
+    own compose file.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

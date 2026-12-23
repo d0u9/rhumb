@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/diag"
+	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 )
 
@@ -149,6 +150,9 @@ type Program struct {
 	// or RuntimePodman. Unwritten, Load fills it from the node's own
 	// `runtime`, and from RuntimeHost when the node writes none either.
 	Runtime string `yaml:"runtime"`
+	// Limits is what this program may use at most, key by key over its
+	// service's own. See docs/inventory.md#what-a-program-may-use.
+	Limits *limits.Limits `yaml:"limits"`
 	// Containers is the container networks this instance joins, each one
 	// of its node's `containers`, mapped to the fixed address it holds
 	// there, or to "" when the runtime assigns one. Unwritten on a
@@ -646,6 +650,8 @@ type Profile struct {
 	// neither; its listener is in its export's values.
 	Bind  string `yaml:"bind"`
 	Ports Ports  `yaml:"ports"`
+	// Limits is what the program of Runs may use at most, as an instance's is.
+	Limits *limits.Limits `yaml:"limits"`
 }
 
 // ProfileNames is n's profile names, sorted.
@@ -1322,6 +1328,7 @@ type ProcessDecl struct {
 	Service  string              `yaml:"service"`
 	Values   map[string]any      `yaml:"values"`
 	Deploy   map[string]any      `yaml:"deploy"`
+	Limits   *limits.Limits      `yaml:"limits"`
 	Self     map[string][]string `yaml:"self"`
 }
 
@@ -1377,6 +1384,7 @@ func unpinned(inst Instance) []string {
 		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,
 		"Program.Networks": len(inst.Networks) > 0,
 		"Program.Self":     inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
+		"Program.Limits": inst.Limits != nil,
 	} {
 		if set {
 			keys = append(keys, YAMLKey(field))

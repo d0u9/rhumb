@@ -289,12 +289,13 @@ row names where it names them. A missing guard is not permission.
 | --- | --- | --- | --- |
 | `diag` | `Problem`, the one record of a problem; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways it names its file; `ReadFailure` | none | review |
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
+| `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/releaseasset` | The release asset declaration and its static checks | `internal/relpath` | `TestReleaseAssetHasOnlyPathDependency` |
 | `publish` | Writing a file atomically and verified | none | review |
 | `ntlm` | The NT hash | none | review |
-| `inventory` | Reading and normalising the inventory files | `diag`, `internal/logging` | review |
+| `inventory` | Reading and normalising the inventory files | `diag`, `internal/limits`, `internal/logging` | review |
 | `confgen` | Service manifests, a hop's `identity` policy, a dial's `credential`, and a service's `partials/` | `diag` and the `internal/` primitives | review |
 | `bundle` | The export-to-deploy manifest schema, defined once | the `internal/` primitives | review |
 | `resolve` | Indexing nodes and instances, building each process from its members, and checking references once, before derivation | `inventory`, `diag` | `resolve/resolve_test.go` |
@@ -332,6 +333,7 @@ row names where it names them. A missing guard is not permission.
 | Copy an inventory | `Root.Clone` | copying parts by hand |
 | Declare, resolve, validate or rename a reference | its kind in `resolve/refs.go`; `validate/references.go` resolves each target kind | parsing the field again |
 | Find a container network's local instance and address | `Graph.ContainerRouter`, `Graph.ContainerRouterProblems` | a second lookup |
+| Know what a program may use | `confgen.Manifest.LimitsFor` with what the program writes; in `deploy`, the manifest's `limits`, final | merging a service's limits again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
 | Know published names and where they receive connections | `derive.Entrances` | reading routes |
 | Answer from resolved hops when a root does not derive | `derive.Successors`, `derive.ExportServices` | deriving part of a root |

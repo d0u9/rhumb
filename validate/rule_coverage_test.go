@@ -15,7 +15,7 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 48
+const rulesToCover = 49
 
 // Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
@@ -70,6 +70,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	46: `^service .*: no role declared$`,
 	47: `^(naming\.yaml: |hosts\.yaml: .*(naming\.|\.primary: |: alias |: has the key of |: zone and primary ))`,
 	48: `^node .*: uplink of network .* is not a network device name`,
+	49: `^instance .*: limits (are of a whole program|[a-z, ]+: service )`,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {

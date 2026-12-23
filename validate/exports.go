@@ -77,6 +77,8 @@ func (c *checkContext) checkProfiles(n inventory.Node, services map[string]bool,
 		switch {
 		case p.Runs != "" && p.Export != "":
 			c.add("%s: runs %s, whose own service writes its configuration; export is for a profile a person carries, so remove it", subject, p.Runs)
+		case p.Runs == "" && p.Limits != nil:
+			c.add("%s: limits are for a program that runs, and this profile runs none", subject)
 		case p.Runs == "" && (p.Bind != "" || len(p.Ports) > 0):
 			c.add("%s: bind and ports are where a program listens; a profile that runs none has its listener in values", subject)
 		case p.Export == inventory.ExportNone:
