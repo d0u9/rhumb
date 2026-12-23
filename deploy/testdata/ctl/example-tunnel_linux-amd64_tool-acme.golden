@@ -563,7 +563,8 @@ if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 fi
 SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
 EXPOSE=""
-# A shim carries this line, which is how unlink knows it is this bundle's.
+# A shim and a unit carry this line, which is how unlink and gc know they are
+# this bundle's.
 MARK="# acme-bundle: $DIR"
 
 command_line() { set -- "$BIN"'/example-tunnel' '--config' "$ROOT"'/config.yaml'; for a; do printf '%s\n' "$a"; done; }
@@ -888,6 +889,7 @@ remove_units() {
 render_unit() {
 	{
 		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
+		echo "$MARK"
 		echo "[Unit]"
 		echo "Description=example-tunnel node-1/example-tunnel-01"
 		echo "Wants=network-online.target"

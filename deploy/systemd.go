@@ -3,6 +3,7 @@ package deploy
 import (
 	"errors"
 	"path"
+	"path/filepath"
 	"strings"
 	"text/template"
 	"unicode"
@@ -59,6 +60,61 @@ func (systemdManager) machine(arch string) machineCheck {
 	return check
 }
 
+func (systemdManager) searched(s Scan) string { return filepath.Join(s.root(), unitRoot) }
+
+// leftovers finds units under the prefix whose bundle is gone, by the mark a
+// shim carries too. They belong to root, as the record beside one does, so gc
+// only says how to remove them.
+func (m systemdManager) leftovers(s Scan) ([]Leftover, error) {
+	var out []Leftover
+	var problems []error
+	for _, kind := range []string{".timer", ".service"} {
+		units, _ := filepath.Glob(filepath.Join(m.searched(s), s.LabelPrefix+".*"+kind))
+		for _, unit := range units {
+			dir, err := markedBundle(unit, s.mark())
+			problems = append(problems, err)
+			if dir == "" || !gone(dir) {
+				continue
+			}
+			l := Leftover{Kind: platform.Systemd, Path: unit, Label: strings.TrimSuffix(filepath.Base(unit), kind), Bundle: dir}
+			l.ByHand = removeUnit(l)
+			out = append(out, l)
+		}
+	}
+	return out, errors.Join(problems...)
+}
+
+// removeUnit is what the bundle's own uninstall would have done to the unit:
+// refuse one changed since ctl wrote it, stop it, and put back what it had
+// replaced, enabled and started as that was. It repeats what protectedShell and
+// unit_state do, because someone reads and pastes it; AGENTS.md lists the copy,
+// and TestRemoveUnit_ReadsWhatCtlRecorded holds the two together.
+func removeUnit(l Leftover) string {
+	return `(
+  set -eu
+  cd ` + shQuote(filepath.Dir(l.Path)) + `
+  unit=` + shQuote(filepath.Base(l.Path)) + `
+  record=` + shQuote(filepath.Base(recordPath(l.Path))) + `
+  state() { if [ -e "$1" ]; then echo "$(stat -c %u:%g:%a "$1") $(sha256sum <"$1")"; else echo absent; fi; }
+  if [ "$(cat "$record/owner")" != ` + shQuote(l.Label+":"+l.Bundle) + ` ] ||
+    [ "$(state "$unit")" != "$(cat "$record/installed")" ] || [ "$(state "$record/original")" != "$(cat "$record/baseline")" ]; then
+    echo "$unit or its record changed since it was installed; resolve it by hand" >&2
+    exit 1
+  fi
+  before=$(cat "$record/` + platform.Systemd + `")
+  if [ "$(systemctl is-enabled "$unit")" = static ]; then systemctl stop "$unit"; else systemctl disable --now "$unit"; fi
+  if [ -e "$record/original" ]; then mv "$record/original" "$unit"; else rm "$unit"; fi
+  systemctl daemon-reload
+  if [ -e "$unit" ]; then
+    case $before in enabled*) systemctl enable "$unit" ;; esac
+    case $before in *" active") systemctl start "$unit" ;; esac
+  fi
+  rm -r "$record"
+)`
+}
+
+func (systemdManager) unregister(Leftover) error { return nil }
+
 func (systemdManager) check(m bundle.Manifest, svc Service, platform string) error {
 	if err := checkSystemdLimits(m.Limits); err != nil {
 		return err
@@ -97,6 +153,7 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + systemdLimitShell)).Parse(ctlLinux))
 
 const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
+		echo "$MARK"
 		echo "[Unit]"
 		echo "Description={{.M.Service}} {{.M.Node}}/{{.M.Instance}}"{{end}}#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
@@ -164,7 +221,8 @@ if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 fi
 SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
 EXPOSE="{{.Expose}}"
-# A shim carries this line, which is how unlink knows it is this bundle's.
+# A shim and a unit carry this line, which is how unlink and gc know they are
+# this bundle's.
 MARK="# {{.Tool}}-bundle: $DIR"
 
 {{template "command_line" .}}

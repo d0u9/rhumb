@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -232,5 +234,167 @@ esac
 	out, err := ctlRun(t, b, append(env, "DOCKER_HAS=28.0.0"), "install", "--yes")
 	if err == nil || !strings.Contains(out, "no network device example0") || exists(calls) {
 		t.Errorf("without the device: %v\n%s", err, out)
+	}
+}
+
+func TestLeftovers_SystemdUnitsAreRemovedByHand(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	units := filepath.Join(root, unitRoot)
+	if err := os.MkdirAll(units, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The unit as ctl writes it, with the bundle it names.
+	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: "example-path", platform: "linux/amd64"})
+	header, _, _ := strings.Cut(strings.SplitN(ctl, "render_unit() {\n\t{\n", 2)[1], "echo \"[Unit]\"")
+	writeUnit := func(name, dir, tool string) string {
+		text, err := runShell(t, "DIR="+shQuote(dir)+"\nMARK=\"# "+tool+"-bundle: $DIR\"\n"+header, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := filepath.Join(units, name)
+		writeGoldenInput(t, unit, []byte(text+"[Unit]\n"), 0o644)
+		return unit
+	}
+	here := t.TempDir()
+	writeGoldenInput(t, filepath.Join(here, "ctl"), nil, 0o755)
+	gone := filepath.Join(t.TempDir(), "example app")
+	writeUnit("rhumb.node-1.here.service", here, "rhumb")
+	writeUnit("rhumb.node-1.unmounted.service", filepath.Join(gone, "deeper", "app"), "rhumb")
+	writeUnit("rhumb.node-1.acme.service", gone, "acme")
+	writeUnit("example.node-1.other.service", gone, "rhumb")
+	writeGoldenInput(t, filepath.Join(units, "rhumb.foreign.service"), []byte("[Unit]\n"), 0o644)
+	timer, service := writeUnit("rhumb.node-1.app.timer", gone, "rhumb"), writeUnit("rhumb.node-1.app.service", gone, "rhumb")
+
+	got, err := Scan{Root: root, Home: home}.Leftovers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Path != timer || got[1].Path != service || got[0].Bundle != gone || got[0].Label != "rhumb.node-1.app" {
+		t.Fatalf("got %+v", got)
+	}
+	if err := got[1].Remove(); err == nil || !exists(service) {
+		t.Errorf("gc removed a unit of root's: %v", err)
+	}
+	if searched := strings.Join(Scan{Root: root, Home: home}.Searched(), " "); !strings.Contains(searched, units) || !strings.Contains(searched, home) {
+		t.Errorf("searched %s", searched)
+	}
+}
+
+// The script gc prints does what uninstall would have: it keeps a unit that
+// was edited, and brings back the one the bundle had replaced as it ran.
+func TestRemoveUnit(t *testing.T) {
+	const fakes = `systemctl() { case $1 in is-enabled) echo "$ENABLED" ;; *) echo "systemctl $*" ;; esac; }
+stat() { echo 0:0:644; }
+sha256sum() { shasum -a 256; }
+`
+	digest := func(text string) string { return fmt.Sprintf("0:0:644 %x  -\n", sha256.Sum256([]byte(text))) }
+	for _, tc := range []struct {
+		name, unit, original, before, enabled, owner, want string
+	}{
+		{"created", "ours", "", "absent inactive", "enabled", "", "systemctl disable --now x.service\nsystemctl daemon-reload\n"},
+		{"of a timer", "ours", "", "absent inactive", "static", "", "systemctl stop x.service\nsystemctl daemon-reload\n"},
+		{"replaced", "ours", "theirs", "enabled active", "enabled", "", "systemctl disable --now x.service\nsystemctl daemon-reload\nsystemctl enable x.service\nsystemctl start x.service\n"},
+		{"replaced, stopped", "ours", "theirs", "disabled inactive", "enabled", "", "systemctl disable --now x.service\nsystemctl daemon-reload\n"},
+		{"edited", "edited", "theirs", "enabled active", "enabled", "", ""},
+		{"of another bundle", "ours", "", "absent inactive", "enabled", "x:/other", ""},
+	} {
+		unit := filepath.Join(t.TempDir(), "x.service")
+		l := Leftover{Path: unit, Label: "x", Bundle: "/srv/gone"}
+		record := recordPath(unit)
+		if err := os.Mkdir(record, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{unit: tc.unit, "owner": cmp.Or(tc.owner, "x:/srv/gone") + "\n", "installed": digest("ours"), "baseline": "absent\n", "systemd": tc.before + "\n"}
+		if tc.original != "" {
+			files["original"], files["baseline"] = tc.original, digest(tc.original)
+		}
+		for name, body := range files {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(record, name)
+			}
+			writeGoldenInput(t, name, []byte(body), 0o600)
+		}
+		out, err := runShell(t, fakes+removeUnit(l), []string{"ENABLED=" + tc.enabled})
+		if tc.want == "" {
+			if err == nil || !strings.Contains(out, "resolve it by hand") || strings.Contains(out, "systemctl") || readString(t, unit) != tc.unit || !exists(record) {
+				t.Errorf("%s: %v\n%s", tc.name, err, out)
+			}
+			continue
+		}
+		if err != nil || out != tc.want || exists(record) || exists(unit) != (tc.original != "") {
+			t.Errorf("%s: %v\n%s", tc.name, err, out)
+		}
+		if tc.original != "" && readString(t, unit) != tc.original {
+			t.Errorf("%s: the replaced unit is not back", tc.name)
+		}
+	}
+}
+
+// The record is ctl's to write, and gc and its script read it: a change of its
+// form in one place alone fails here.
+func TestRemoveUnit_ReadsWhatCtlRecorded(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := systemdHarness(t, root, "example-path")
+	label := "rhumb.node-1.example-path-01"
+	unit := filepath.Join(root, label+".service")
+	writeGoldenInput(t, unit, []byte("theirs"), 0o600)
+	wants := filepath.Join(root, "multi-user.target.wants")
+	if err := os.Mkdir(wants, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(unit, filepath.Join(wants, label+".service")); err != nil {
+		t.Fatal(err)
+	}
+	if calls, err := run("install", false); err != nil {
+		t.Fatalf("install: %v %s", err, calls)
+	}
+	if bundle, err := markedBundle(unit, Scan{Tool: DefaultTool}.mark()); err != nil || bundle != root {
+		t.Fatalf("the unit names %q, %v", bundle, err)
+	}
+	l := Leftover{Path: unit, Label: label, Bundle: root}
+	if record, err := openRecord(l); err != nil || record != recordPath(unit) {
+		t.Fatalf("gc reads the record as %q, %v", record, err)
+	}
+	fakes := `systemctl() { case $1 in is-enabled) echo enabled ;; *) echo "systemctl $*" ;; esac; }
+stat() { /usr/bin/stat -c "$2" "$3" 2>/dev/null || /usr/bin/stat -f %u:%g:%Lp "$3"; }
+sha256sum() { shasum -a 256; }
+`
+	name := label + ".service"
+	want := "systemctl disable --now " + name + "\nsystemctl daemon-reload\nsystemctl enable " + name + "\nsystemctl start " + name + "\n"
+	if out, err := runShell(t, fakes+removeUnit(l), nil); err != nil || out != want || readString(t, unit) != "theirs" || exists(recordPath(unit)) {
+		t.Errorf("%v\n%s\nwant:\n%s", err, out, want)
+	}
+}
+
+// One entry that cannot be read hides no other, and is reported.
+func TestLeftovers_GoesOnPastWhatItCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	root, home := t.TempDir(), t.TempDir()
+	for _, dir := range []string{filepath.Join(root, unitRoot), filepath.Join(home, agentDir), filepath.Join(home, ".local", "bin")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unit, plist := filepath.Join(root, unitRoot, "rhumb.a.service"), filepath.Join(home, agentDir, "rhumb.a.plist")
+	writeGoldenInput(t, unit, nil, 0)
+	writeGoldenInput(t, plist, nil, 0)
+	for _, broken := range []string{filepath.Join(root, unitRoot, "rhumb.b.service"), filepath.Join(home, agentDir, "rhumb.b.plist")} {
+		if err := os.Symlink("/nonexistent", broken); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shim := filepath.Join(home, ".local", "bin", "example")
+	writeGoldenInput(t, shim, []byte("#!/bin/sh\n# rhumb-bundle: "+filepath.Join(home, "gone")+"\n"), 0o755)
+	got, err := Scan{Root: root, Home: home}.Leftovers()
+	if len(got) != 1 || got[0].Path != shim {
+		t.Errorf("got %+v", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), unit) || !strings.Contains(err.Error(), plist) || strings.Contains(err.Error(), "rhumb.b") {
+		t.Errorf("got %v", err)
 	}
 }

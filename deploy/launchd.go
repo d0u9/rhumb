@@ -3,6 +3,7 @@ package deploy
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -292,40 +293,42 @@ func (launchdManager) machine(arch string) machineCheck {
 	return machineCheck{Runs: arch, Command: "if " + appleSilicon + "; then echo arm64; else uname -m; fi"}
 }
 
-// hostLeftovers is the launchd half of gc: agents under prefix in
-// ~/Library/LaunchAgents whose bundle is gone. A manager with leftovers of
-// its own adds them here.
-func hostLeftovers(home, prefix, tool string) ([]Leftover, error) {
-	bundleKey := regexp.MustCompile(`<key>` + regexp.QuoteMeta(toolBundleKey(tool)) + `</key><string>([^<]*)</string>`)
+func (launchdManager) searched(s Scan) string { return filepath.Join(s.Home, agentDir) }
+
+// leftovers finds login agents under the prefix whose bundle is gone.
+func (m launchdManager) leftovers(s Scan) ([]Leftover, error) {
+	bundleKey := regexp.MustCompile(`<key>` + regexp.QuoteMeta(toolBundleKey(s.Tool)) + `</key><string>([^<]*)</string>`)
 	var out []Leftover
-	plists, _ := filepath.Glob(filepath.Join(home, agentDir, prefix+".*.plist"))
+	var problems []error
+	plists, _ := filepath.Glob(filepath.Join(m.searched(s), s.LabelPrefix+".*.plist"))
 	for _, p := range plists {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		m := bundleKey.FindSubmatch(data)
-		if m == nil {
+		file, err := openEntry(p)
+		if file == nil {
+			problems = append(problems, err)
 			continue
 		}
-		bundle := unescapeXML(string(m[1]))
+		data, err := io.ReadAll(file)
+		problems = append(problems, err, file.Close())
+		found := bundleKey.FindSubmatch(data)
+		if found == nil {
+			continue
+		}
+		bundle := unescapeXML(string(found[1]))
 		if gone(bundle) {
-			out = append(out, Leftover{Kind: "launchd", Path: p, Label: strings.TrimSuffix(filepath.Base(p), ".plist"), Bundle: bundle})
+			out = append(out, Leftover{Kind: platform.Launchd, Path: p, Label: strings.TrimSuffix(filepath.Base(p), ".plist"), Bundle: bundle})
 		}
 	}
-	return out, nil
+	return out, errors.Join(problems...)
 }
 
-// removeHostLeftover boots out a launchd leftover that is still loaded; it
-// leaves deleting the file to Leftover.Remove.
-func removeHostLeftover(l Leftover) error {
-	if l.Kind == "launchd" {
-		domain := "gui/" + strconv.Itoa(os.Getuid()) + "/" + l.Label
-		if exec.Command("launchctl", "print", domain).Run() == nil {
-			if out, err := exec.Command("launchctl", "bootout", domain).CombinedOutput(); err != nil {
-				return errors.New(strings.TrimSpace(string(out)))
-			}
-		}
+// unregister boots out an agent that is still loaded.
+func (launchdManager) unregister(l Leftover) error {
+	domain := "gui/" + strconv.Itoa(os.Getuid()) + "/" + l.Label
+	if exec.Command("launchctl", "print", domain).Run() != nil {
+		return nil
+	}
+	if out, err := exec.Command("launchctl", "bootout", domain).CombinedOutput(); err != nil {
+		return errors.New(strings.TrimSpace(string(out)))
 	}
 	return nil
 }

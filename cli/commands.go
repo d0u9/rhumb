@@ -149,7 +149,8 @@ var Commands = []Command{
 	}},
 	{Name: "deploy", Usage: `  deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file] [--services dir]
                                bundle one exported instance with its program and ctl
-  deploy gc [--yes]            list, or remove, what deleted bundles left registered`, subcommands: deploySubcommands},
+  deploy gc [--yes]            list, or remove, what deleted bundles left registered;
+                               a systemd unit comes with a script for root instead`, subcommands: deploySubcommands},
 }
 
 var migrationOptions = []Option{

@@ -85,7 +85,7 @@ func TestLeftovers_LabelPrefix(t *testing.T) {
 		os.WriteFile(filepath.Join(agents, label+".plist"), []byte("<key>RhumbBundle</key><string>"+gone+"</string>"), 0o644)
 	}
 	for prefix, want := range map[string]string{"example": "example.host-a.app-01", "": "rhumb.host-a.app-02"} {
-		got, err := Leftovers(home, prefix, "")
+		got, err := Scan{Root: t.TempDir(), Home: home, LabelPrefix: prefix, Tool: ""}.Leftovers()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestLeftovers_Tool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := Leftovers(home, "example", "example")
+	got, err := Scan{Root: t.TempDir(), Home: home, LabelPrefix: "example", Tool: "example"}.Leftovers()
 	if err != nil || len(got) != 2 {
 		t.Fatalf("leftovers = %v, %v", got, err)
 	}
@@ -202,7 +202,7 @@ func TestLeftovers_Tool(t *testing.T) {
 			t.Fatal("gc recognized another tool")
 		}
 	}
-	if _, err := Leftovers(home, "example", "bad name"); err == nil {
+	if _, err := (Scan{Root: t.TempDir(), Home: home, LabelPrefix: "example", Tool: "bad name"}).Leftovers(); err == nil {
 		t.Fatal("gc accepted invalid tool")
 	}
 }

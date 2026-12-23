@@ -227,7 +227,7 @@ func TestGCRestoresWhatALostBundleReplaced(t *testing.T) {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)
 		}
-		left, err := Leftovers(home, "", "")
+		left, err := Scan{Root: t.TempDir(), Home: home, LabelPrefix: "", Tool: ""}.Leftovers()
 		if err != nil || len(left) != 1 {
 			t.Fatal(left, err)
 		}

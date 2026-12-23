@@ -2,9 +2,12 @@ package deploy
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -12,54 +15,90 @@ import (
 // outlived the bundle: a service entry or a shim whose bundle directory is
 // gone, because someone deleted it rather than running ./ctl uninstall.
 type Leftover struct {
-	Kind   string // "launchd" or "shim"
+	Kind   string // a service manager's name, or "shim"
 	Path   string
-	Label  string // launchd only
+	Label  string // a service entry's only
 	Bundle string
+	// ByHand is the shell script, for root, that removes an entry gc does not
+	// remove itself; empty when Remove does.
+	ByHand string
 }
 
-// Leftovers lists what gc would remove under home, looking for service
-// entries under the label prefix bundles were built with (Options.
-// LabelPrefix; DefaultLabelPrefix when empty). A shim is found by its
-// mark for tool (DefaultTool when empty), whatever the prefix.
-// A bundle counts as gone
-// only when its parent directory is still there: a bundle on a disk that is
-// not mounted looks gone too, and its service is not ours to remove.
-func Leftovers(home, prefix, tool string) ([]Leftover, error) {
-	prefix, err := labelPrefix(prefix)
-	if err != nil {
+// Scan is where leftovers are looked for, and whose.
+type Scan struct {
+	// Root is the machine's root directory, "/" when empty.
+	Root string
+	Home string
+	// LabelPrefix is the one bundles were built with (Options.LabelPrefix;
+	// DefaultLabelPrefix when empty): service entries are found under it.
+	LabelPrefix string
+	// Tool is the one that built the bundles (DefaultTool when empty):
+	// every entry carries its mark. A shim is found by it whatever the prefix.
+	Tool string
+}
+
+func (s Scan) root() string { return cmp.Or(s.Root, "/") }
+
+// mark begins the line that names the bundle in a shim and in a unit.
+func (s Scan) mark() string { return "# " + s.Tool + "-bundle: " }
+
+func (s Scan) shims() string { return filepath.Join(s.Home, ".local", "bin") }
+
+// Searched is every directory Leftovers looks in.
+func (s Scan) Searched() []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(hostManagers)) {
+		out = append(out, hostManagers[name].searched(s))
+	}
+	return append(out, s.shims())
+}
+
+// Leftovers lists what gc would remove. A bundle counts as gone only when its
+// parent directory is still there: a bundle on a disk that is not mounted
+// looks gone too, and its service is not ours to remove. An entry that cannot be
+// read hides no other: what was found comes with the error.
+func (s Scan) Leftovers() ([]Leftover, error) {
+	var err error
+	if s.LabelPrefix, err = labelPrefix(s.LabelPrefix); err != nil {
 		return nil, err
 	}
-	tool, err = toolName(tool)
-	if err != nil {
+	if s.Tool, err = toolName(s.Tool); err != nil {
 		return nil, err
 	}
-	out, err := hostLeftovers(home, prefix, tool)
-	if err != nil {
-		return nil, err
+	var out []Leftover
+	var problems []error
+	for _, name := range slices.Sorted(maps.Keys(hostManagers)) {
+		found, err := hostManagers[name].leftovers(s)
+		out, problems = append(out, found...), append(problems, err)
 	}
-	mark := "# " + tool + "-bundle: "
-	shims, err := os.ReadDir(filepath.Join(home, ".local", "bin"))
+	shims, err := os.ReadDir(s.shims())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		problems = append(problems, err)
 	}
 	for _, e := range shims {
-		p := filepath.Join(home, ".local", "bin", e.Name())
-		if bundle := shimBundle(p, mark); bundle != "" && gone(bundle) {
+		p := filepath.Join(s.shims(), e.Name())
+		bundle, err := markedBundle(p, s.mark())
+		problems = append(problems, err)
+		if bundle != "" && gone(bundle) {
 			out = append(out, Leftover{Kind: "shim", Path: p, Bundle: bundle})
 		}
 	}
-	return out, nil
+	return out, errors.Join(problems...)
 }
 
 // Remove unregisters and deletes one leftover.
 func (l Leftover) Remove() error {
+	if l.ByHand != "" {
+		return errors.New("gc does not remove it: run its commands as root")
+	}
 	record, err := openRecord(l)
 	if err != nil {
 		return err
 	}
-	if err := removeHostLeftover(l); err != nil {
-		return err
+	if mgr, ok := hostManagers[l.Kind]; ok {
+		if err := mgr.unregister(l); err != nil {
+			return err
+		}
 	}
 	if record == "" {
 		return os.Remove(l.Path)
@@ -78,19 +117,35 @@ func gone(bundle string) bool {
 	return err == nil
 }
 
-// shimBundle is the bundle a shim names on its second line, and empty for
-// any other file.
-func shimBundle(path, mark string) string {
-	f, err := os.Open(path)
+// openEntry opens a file ctl may have written. For anything else, a broken link
+// or a directory, it returns neither a file nor an error.
+func openEntry(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+		return nil, nil
+	}
 	if err != nil {
-		return ""
+		return nil, err
+	}
+	return os.Open(path)
+}
+
+// markedBundle is the bundle that a file names behind mark on one of its first
+// two lines, and empty for any other file.
+func markedBundle(path, mark string) (string, error) {
+	f, err := openEntry(path)
+	if f == nil {
+		return "", err
 	}
 	defer f.Close()
 	s := bufio.NewScanner(f)
 	for i := 0; i < 2 && s.Scan(); i++ {
 		if b, ok := strings.CutPrefix(s.Text(), mark); ok {
-			return b
+			return b, nil
 		}
 	}
-	return ""
+	if err := s.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		return "", err
+	}
+	return "", nil
 }

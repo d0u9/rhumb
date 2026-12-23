@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/d0u9/rhumb/deploy"
 )
@@ -106,24 +107,38 @@ func deployGC(_ io.Reader, out io.Writer, _ io.Writer, args []string, flags Flag
 	if err != nil {
 		return err
 	}
-	left, err := deploy.Leftovers(home, prefix, tool)
-	if err != nil {
-		return err
-	}
+	scan := deploy.Scan{Home: home, LabelPrefix: prefix, Tool: tool}
+	left, problem := scan.Leftovers()
 	if len(left) == 0 {
-		fmt.Fprintln(out, "nothing left behind")
+		if problem != nil {
+			return problem
+		}
+		fmt.Fprintf(out, "nothing left behind in %s\n", strings.Join(scan.Searched(), ", "))
 		return nil
 	}
+	return errors.Join(problem, removeLeftovers(out, left, yes))
+}
+
+// removeLeftovers lists what gc found, and with yes removes what it may. One
+// that fails stops none of the others.
+func removeLeftovers(out io.Writer, left []deploy.Leftover, yes bool) error {
+	var problem error
+	removable := false
 	for _, l := range left {
 		fmt.Fprintf(out, "%-7s %s (bundle %s is gone)\n", l.Kind, l.Path, l.Bundle)
+		if l.ByHand != "" {
+			fmt.Fprintf(out, "gc does not remove it; run this as root:\n%s\n", l.ByHand)
+			continue
+		}
+		removable = true
 		if yes {
 			if err := l.Remove(); err != nil {
-				return fmt.Errorf("%s: %w", l.Path, err)
+				problem = errors.Join(problem, fmt.Errorf("%s: %w", l.Path, err))
 			}
 		}
 	}
-	if !yes {
-		fmt.Fprintln(out, "run again with --yes to remove these")
+	if removable && !yes {
+		fmt.Fprintln(out, "run again with --yes to remove what gc can")
 	}
-	return nil
+	return problem
 }

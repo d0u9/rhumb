@@ -113,6 +113,7 @@ func systemdHarnessOf(t *testing.T, root, ctl string) func(string, bool, ...stri
 	// host commands record calls instead of installing or starting anything.
 	harness := prefix + "\nDIR=" + shQuote(root) + "\n" + `
 ROOT="$DIR/mnt"
+MARK="# rhumb-bundle: $DIR"
 SHIMS="$DIR/shims"
 confirm_changes() {
 	[ ! -e "$DIR/decline" ] || exit 1
@@ -120,7 +121,6 @@ confirm_changes() {
 }
 file_meta() { /usr/bin/stat -c '%u:%g:%a' "$1" 2>/dev/null || /usr/bin/stat -f '%u:%g:%Lp' "$1"; }
 sha256sum() { shasum -a 256; }
-file_digest() { shasum -a 256 "$1" | cut -d" " -f1; }
 chown() { :; }
 check_files() { :; }
 record() { printf '%s\n' "$*" >>"$DIR/calls"; }
@@ -207,7 +207,7 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	if !strings.Contains(unit, "Type=oneshot\n") || strings.Contains(unit, "Restart=") || strings.Contains(unit, "RestartSec=") || strings.Contains(unit, "[Install]") {
 		t.Fatalf("wrong service unit: %s", unit)
 	}
-	wantTimer := "# Written by " + root + "/ctl. Do not edit: rebuild the bundle.\n[Unit]\nDescription=example-schedule node-1/example-schedule-01\n\n[Timer]\nOnCalendar=*:0/15\nPersistent=true\nUnit=" + label + ".service\n\n[Install]\nWantedBy=timers.target\n"
+	wantTimer := "# Written by " + root + "/ctl. Do not edit: rebuild the bundle.\n# rhumb-bundle: " + root + "\n[Unit]\nDescription=example-schedule node-1/example-schedule-01\n\n[Timer]\nOnCalendar=*:0/15\nPersistent=true\nUnit=" + label + ".service\n\n[Install]\nWantedBy=timers.target\n"
 	if got := readString(t, timer); got != wantTimer {
 		t.Fatalf("timer=%s\nwant=%s", got, wantTimer)
 	}

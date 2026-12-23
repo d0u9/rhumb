@@ -274,6 +274,13 @@ type manager interface {
 	machine(arch string) machineCheck
 	// ctl renders the bundle's control script.
 	ctl(h hostCtl) ([]byte, error)
+	// searched is where leftovers looks.
+	searched(Scan) string
+	// leftovers lists the entries whose bundle is gone.
+	leftovers(Scan) ([]Leftover, error)
+	// unregister makes the running manager forget a leftover, before its
+	// file is removed.
+	unregister(Leftover) error
 }
 
 // machineCheck is the shell command that prints a machine's architecture, and

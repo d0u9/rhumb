@@ -16,7 +16,8 @@ commands:
                                report, or apply, moving a node's workload to another node
   deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file] [--services dir]
                                bundle one exported instance with its program and ctl
-  deploy gc [--yes]            list, or remove, what deleted bundles left registered
+  deploy gc [--yes]            list, or remove, what deleted bundles left registered;
+                               a systemd unit comes with a script for root instead
 
 --root and --secrets default to $RHUMB_ROOT and $RHUMB_SECRETS.
 rhumb: unknown command "example-unknown"
