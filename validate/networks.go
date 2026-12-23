@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -68,7 +69,7 @@ func checkContainerMembership(c *checkContext) {
 		if !inst.Containerised() {
 			if len(inst.Containers) > 0 {
 				c.add("instance %q runs as a %s process and names container networks %s: only a container joins one",
-					id, inventory.RuntimeHost, strings.Join(inst.ContainerNames(), ", "))
+					id, platform.Host, strings.Join(inst.ContainerNames(), ", "))
 			}
 			continue
 		}

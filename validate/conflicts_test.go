@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -143,7 +144,7 @@ instances:
 func TestValidateContainerGatewayEquivalentIPv6(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1",
 		Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "2001:db8::/64", Gateway: "2001:db8::1"}},
-		Instances: []inventory.Instance{{ID: "node-1/app-a", Service: "example", Runtime: inventory.RuntimeDocker,
+		Instances: []inventory.Instance{{ID: "node-1/app-a", Service: "example", Runtime: platform.Docker,
 			Containers: map[string]string{"apps": "2001:0db8:0:0:0:0:0:1"}}},
 	}}}
 	issues := validateInventory(inv, map[string]confgen.Manifest{"example": {}}, nil, derived(t, inv, map[string]confgen.Manifest{"example": {}}), nil)
@@ -156,7 +157,7 @@ func TestValidateCanonicalContainerHostMappings(t *testing.T) {
 	inv := &inventory.Root{Networks: []string{"lan-a", "lan-b"}, Nodes: []inventory.Node{{ID: "node-1",
 		Networks:   inventory.Networks{"lan-a": "2001:db8::1", "lan-b": "2001:0db8:0:0:0:0:0:1"},
 		Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "10.0.0.0/24"}},
-		Instances: []inventory.Instance{{ID: "node-1/app-a", Service: "example", Runtime: inventory.RuntimeDocker,
+		Instances: []inventory.Instance{{ID: "node-1/app-a", Service: "example", Runtime: platform.Docker,
 			Containers: map[string]string{"apps": ""}, Ports: inventory.Ports{"main": {Number: 443}}}},
 	}}}
 	manifests := map[string]confgen.Manifest{"example": {Template: "example.tmpl", Auth: confgen.AuthNone}}
@@ -174,7 +175,7 @@ func TestValidateWildcardContainerHostMapping(t *testing.T) {
 		Networks:   inventory.Networks{"lan": "node.example.test"},
 		Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "10.0.0.0/24"}},
 		Instances: []inventory.Instance{
-			{ID: "node-1/app-a", Service: "example", Runtime: inventory.RuntimeDocker, Containers: map[string]string{"apps": ""}, Ports: inventory.Ports{"main": {Number: 443}}},
+			{ID: "node-1/app-a", Service: "example", Runtime: platform.Docker, Containers: map[string]string{"apps": ""}, Ports: inventory.Ports{"main": {Number: 443}}},
 			{ID: "node-1/app-b", Service: "example", Bind: "192.0.2.1", Ports: inventory.Ports{"main": {Number: 443}}},
 		},
 	}}}
@@ -189,7 +190,7 @@ func TestValidateContainerScopedPortDoesNotOccupyHost(t *testing.T) {
 	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1",
 		Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "10.0.0.0/24"}},
 		Instances: []inventory.Instance{
-			{ID: "node-1/app-a", Service: "example", Runtime: inventory.RuntimeDocker, Bind: "0.0.0.0", Containers: map[string]string{"apps": ""}, Ports: inventory.Ports{"main": {Number: 443}}},
+			{ID: "node-1/app-a", Service: "example", Runtime: platform.Docker, Bind: "0.0.0.0", Containers: map[string]string{"apps": ""}, Ports: inventory.Ports{"main": {Number: 443}}},
 			{ID: "node-1/app-b", Service: "example", Bind: "0.0.0.0", Ports: inventory.Ports{"main": {Number: 443}}},
 		},
 	}}, Routes: map[string]inventory.Route{"apps/main": {Scope: "apps", Hops: []string{"node-1/app-a:main"}}}}
@@ -238,7 +239,7 @@ func TestValidateContainerAddressConflictOncePerOwner(t *testing.T) {
 		t.Run(independent, func(t *testing.T) {
 			instance := func(name, process, address string) inventory.Instance {
 				return inventory.Instance{ID: "node-1/" + name, Name: name, Service: "example", Process: process,
-					Runtime: inventory.RuntimeDocker, Containers: map[string]string{"apps": address}}
+					Runtime: platform.Docker, Containers: map[string]string{"apps": address}}
 			}
 			inv := &inventory.Root{Nodes: []inventory.Node{{ID: "node-1",
 				ProcessDecls: map[string]inventory.ProcessDecl{"program-a": {Service: "example"}},
@@ -299,7 +300,7 @@ func TestValidateProcessAddressOwnershipBoundaries(t *testing.T) {
 			}}}
 			for _, name := range []string{"app-a", "app-b"} {
 				inv.Nodes[0].Instances = append(inv.Nodes[0].Instances, inventory.Instance{ID: "node-1/" + name,
-					Name: name, Service: "example", Process: "program-a", Runtime: inventory.RuntimeDocker,
+					Name: name, Service: "example", Process: "program-a", Runtime: platform.Docker,
 					Containers: map[string]string{"apps": "10.0.0.5"}})
 			}
 			tc.edit(inv)

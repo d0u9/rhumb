@@ -18,7 +18,7 @@ import (
 func TestManifestContract_AllFields(t *testing.T) {
 	want := Manifest{
 		Schema: 1, Node: "node-1", Instance: "example-01", Service: "example", Runtime: "docker",
-		Platform: "linux/amd64", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},
+		Platform: "linux/amd64", ServiceManager: "systemd", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},
 		Dir:         "/opt/example",
 		Files:       []File{{Path: "run.sh", Executable: true, Place: "tools/run.sh", Mode: "0700", External: true}},
 		Ports:       []Port{{Name: "web", Port: 8443, Bind: []string{"192.0.2.10"}, HostPort: 9443, Published: "web.example.com", Transport: "tcp"}},

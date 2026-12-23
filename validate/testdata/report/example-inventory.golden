@@ -5,7 +5,7 @@ instance "host-a/example-host": principal "example-missing" is not a user
 instance "host-a/example-host": principal "example-missing" is unused because service "example-service" declares no upstream
 instance "host-a/example-unknown" dials "example-target" at instance "host-a/example-missing", which does not exist
 instance "host-a/example-unknown": port "self" is reserved
-instance "host-a/example-unknown": runtime "example-runtime" is not "host", "docker" or "podman"
+instance "host-a/example-unknown": runtime "example-runtime" is not one of host, docker, podman
 instance "host-a/example-unknown": service "example-undefined" is not defined
 names.yaml: names.example-alias.test: target example-missing.test is absent from every network
 naming.yaml: match.hosts: "host-b" does not match "host-a"

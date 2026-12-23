@@ -11,6 +11,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -877,7 +878,7 @@ func TestValidate_UnknownRuntime(t *testing.T) {
 	inv.Nodes[0].Instances[0].Runtime = "dokcer"
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
-	if !containsSubstring(got, `runtime "dokcer" is not "host", "docker" or "podman"`) {
+	if !containsSubstring(got, `runtime "dokcer" is not one of host, docker, podman`) {
 		t.Fatalf("Validate = %v, want an unknown-runtime issue", messages(got))
 	}
 }
@@ -885,7 +886,7 @@ func TestValidate_UnknownRuntime(t *testing.T) {
 // TestValidate_KnownRuntimeIsNotAnIssue pins the other side: each of the
 // three is accepted, and an instance saying nothing is a host process.
 func TestValidate_KnownRuntimeIsNotAnIssue(t *testing.T) {
-	for _, runtime := range []string{"", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman} {
+	for _, runtime := range []string{"", platform.Host, platform.Docker, platform.Podman} {
 		inv := validInventory()
 		inv.Nodes[0].Instances[0].Runtime = runtime
 		manifests := validManifests()
@@ -900,7 +901,7 @@ func TestValidate_KnownRuntimeIsNotAnIssue(t *testing.T) {
 // by nothing.
 func TestValidate_DeployWithoutADockerFile(t *testing.T) {
 	inv := validInventory()
-	inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
+	inv.Nodes[0].Instances[0].Runtime = platform.Docker
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1"}
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
@@ -946,7 +947,7 @@ func TestValidate_DeployWritingPortsOrSecrets(t *testing.T) {
 		"secrets": "a credential belongs in the rendered configuration",
 	} {
 		inv := validInventory()
-		inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
+		inv.Nodes[0].Instances[0].Runtime = platform.Docker
 		inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", key: "whatever"}
 		manifests := validManifests()
 		manifests["ssserver"] = confgen.Manifest{Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t", Deploys: true}
@@ -961,7 +962,7 @@ func TestValidate_DeployWritingPortsOrSecrets(t *testing.T) {
 // rules from reporting the case they exist to allow.
 func TestValidate_DeployOnAContainerOfAServiceThatDeploysIsFine(t *testing.T) {
 	inv := validInventory()
-	inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
+	inv.Nodes[0].Instances[0].Runtime = platform.Docker
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", "restart": "unless-stopped"}
 	manifests := validManifests()
 	manifests["ssserver"] = confgen.Manifest{Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t", Deploys: true}
@@ -1095,19 +1096,19 @@ func TestValidate_TwoCredentialsOnAPersonNamedPort(t *testing.T) {
 func TestValidate_ContainerNetworks(t *testing.T) {
 	inv := validInventory()
 	srv := &inv.Nodes[0]
-	srv.Runtime = inventory.RuntimeDocker
+	srv.Runtime = platform.Docker
 	srv.Containers = []inventory.ContainerNetwork{
 		{Name: "apps", Subnet: "172.29.0.0/24"},
 		{Name: "tailnet", Subnet: "172.29.250.0/24", Gateway: "172.29.250.1"},
 		{Name: "wide", Subnet: "172.29.0.0/16"},
 		{Name: "loose", Subnet: "not-a-prefix"},
 	}
-	srv.Instances[0].Runtime = inventory.RuntimeDocker
+	srv.Instances[0].Runtime = platform.Docker
 	srv.Instances[0].Containers = map[string]string{"tailnet": "172.29.250.1", "apps": "10.0.0.5", "gone": ""}
 	srv.Instances = append(srv.Instances,
-		inventory.Instance{ID: "one", Service: "ssserver", Runtime: inventory.RuntimeDocker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
-		inventory.Instance{ID: "two", Service: "ssserver", Runtime: inventory.RuntimeDocker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
-		inventory.Instance{ID: "host", Service: "ssserver", Runtime: inventory.RuntimeHost, Containers: map[string]string{"apps": ""}},
+		inventory.Instance{ID: "one", Service: "ssserver", Runtime: platform.Docker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
+		inventory.Instance{ID: "two", Service: "ssserver", Runtime: platform.Docker, Containers: map[string]string{"tailnet": "172.29.250.10"}},
+		inventory.Instance{ID: "host", Service: "ssserver", Runtime: platform.Host, Containers: map[string]string{"apps": ""}},
 	)
 	got := validateInventory(inv, validManifests(), validExports(), derived(t, inv, validManifests()), nil)
 	for _, want := range []string{
@@ -1130,7 +1131,7 @@ func TestValidate_ContainerNetworks(t *testing.T) {
 func containerScopeInventory() *inventory.Root {
 	inv := validInventory()
 	inv.Nodes[0].Containers = []inventory.ContainerNetwork{{Name: "br", Subnet: "172.29.250.0/24"}}
-	inv.Nodes[0].Instances[0].Runtime = inventory.RuntimeDocker
+	inv.Nodes[0].Instances[0].Runtime = platform.Docker
 	inv.Nodes[0].Instances[0].Containers = map[string]string{"br": "172.29.250.53"}
 	inv.Routes["br/dns"] = inventory.Route{Hops: []string{"ss-srv:alt"}, Scope: "br"}
 	return inv
@@ -1212,7 +1213,7 @@ func TestValidate_ContainersOnOnePortPublishedApart(t *testing.T) {
 	inv := containerScopeInventory()
 	inv.Nodes[0].Instances[0].Bind = "0.0.0.0"
 	inv.Nodes[0].Instances = append(inv.Nodes[0].Instances, inventory.Instance{
-		ID: "ss-srv2", Service: "ssserver", Runtime: inventory.RuntimeDocker, Bind: "0.0.0.0",
+		ID: "ss-srv2", Service: "ssserver", Runtime: platform.Docker, Bind: "0.0.0.0",
 		Containers: map[string]string{"br": ""},
 		Ports:      inventory.PortsOf(map[string]int{"alt": 49217}),
 	})
@@ -1314,7 +1315,7 @@ func TestValidate_ProcessRules(t *testing.T) {
 	}{
 		"clean":      {func(*inventory.Node) {}, ""},
 		"undeclared": {func(n *inventory.Node) { n.Instances[0].Process = "other" }, `process "other" is not one of`},
-		"runtime":    {func(n *inventory.Node) { n.Instances[0].Runtime = inventory.RuntimeDocker }, "differ in runtime"},
+		"runtime":    {func(n *inventory.Node) { n.Instances[0].Runtime = platform.Docker }, "differ in runtime"},
 		"number":     {func(n *inventory.Node) { n.Instances[1].Ports = inventory.PortsOf(map[string]int{"sea": 40000}) }, "both listen on 40000/tcp"},
 		"no service": {func(n *inventory.Node) {
 			for name, decl := range n.ProcessDecls {
@@ -1398,5 +1399,33 @@ processes:
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
+}
+
+// Rule 44: a misspelled platform or service manager would otherwise appear
+// only when a bundle is built.
+func TestValidate_NodeMachine(t *testing.T) {
+	for _, tc := range []struct{ platform, manager, want string }{
+		{"linux/arm64", "", ""},
+		{"windows/amd64", "", ""},
+		{"linux/amd64", "systemd", ""},
+		{"", "launchd", ""},
+		{"linux/x86_64", "", `platform "linux/x86_64": "x86_64" is no architecture`},
+		{"linux/x86_64", "example-init", `service_manager "example-init" is not one of`},
+		{"macos/arm64", "", `"macos" is no system`},
+		{"linux", "", `platform "linux" is not os/arch`},
+		{"darwin/arm64", "systemd", "service_manager systemd does not run on platform darwin/arm64"},
+		{"linux/amd64", "example-init", `service_manager "example-init" is not one of launchd, systemd`},
+	} {
+		inv := validInventory()
+		inv.Nodes[0].Platform, inv.Nodes[0].ServiceManager = tc.platform, tc.manager
+		manifests := validManifests()
+		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+		if tc.platform == "linux/x86_64" && tc.manager != "" && len(got) != 2 {
+			t.Errorf("both are wrong: got %v", messages(got))
+		}
+		if tc.want == "" && len(got) > 0 || tc.want != "" && !containsSubstring(got, tc.want) {
+			t.Errorf("%s %s: got %v, want %q", tc.platform, tc.manager, messages(got), tc.want)
+		}
 	}
 }

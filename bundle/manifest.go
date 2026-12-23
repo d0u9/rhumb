@@ -34,6 +34,9 @@ type Manifest struct {
 	Runtime  string `yaml:"runtime"`
 	// Platform is the target machine's GOOS/GOARCH, when specified.
 	Platform string `yaml:"platform,omitempty"`
+	// ServiceManager is what runs the machine's services, when its node
+	// says; otherwise its platform's default.
+	ServiceManager string `yaml:"service_manager,omitempty"`
 	// Download selects when a release is downloaded.
 	Download string `yaml:"download,omitempty"`
 	// Profile is the device profile whose program this is, and Routes the

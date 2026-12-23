@@ -10,6 +10,7 @@
 id: laptop
 # What the machine is, for the bundles built for it.
 platform: darwin/arm64
+service_manager: launchd
 owner: alice
 
 # This laptop keeps a credential of its own rather than sharing the default:

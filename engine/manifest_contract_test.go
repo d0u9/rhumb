@@ -30,7 +30,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/bundle/setup.sh"), []byte("echo setup\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			node := "id: srv\nhost: host-a\nplatform: linux/amd64\ndownload: install\nruntime: " + runtime + "\n"
+			node := "id: srv\nhost: host-a\nplatform: linux/amd64\nservice_manager: systemd\ndownload: install\nruntime: " + runtime + "\n"
 			if runtime == "docker" {
 				node += "containers: [{name: example-net, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]\naccounts: {alice: {uid: 1001, gid: 1002, group: example}}\n"
 			}
@@ -71,7 +71,7 @@ state: {cache: {target: /cache, named: true}, store: /store}
 				t.Fatal(err)
 			}
 			want := bundle.Manifest{
-				Schema: 1, Node: "srv", Instance: "app-01", Service: "app", Runtime: runtime, Platform: "linux/amd64", Download: "install",
+				Schema: 1, Node: "srv", Instance: "app-01", Service: "app", Runtime: runtime, Platform: "linux/amd64", ServiceManager: "systemd", Download: "install",
 				Ports: []bundle.Port{{Name: "web", Port: 8443, Bind: []string{"203.0.113.10"}, Published: "web.example.com"}},
 				Files: []bundle.File{
 					{Path: "conf/app.json"}, {Path: "conf/logo.png"}, {Path: "conf/raw.json"}, {Path: "input.json"}, {Path: "setup.sh", Executable: true}, {Path: "tools/helper", Executable: true}, {Path: "tools/run.sh", Executable: true},

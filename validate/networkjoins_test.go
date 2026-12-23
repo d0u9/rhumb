@@ -3,6 +3,7 @@ package validate
 import (
 	"testing"
 
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -13,7 +14,7 @@ func joinedInventory() *inventory.Root {
 	srv := &inv.Nodes[0]
 	srv.Containers = []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}}
 	srv.Uplinks = map[string]string{"home": "lan0"}
-	srv.Instances = append([]inventory.Instance{{ID: "hub", Service: "ssserver", Runtime: inventory.RuntimeDocker,
+	srv.Instances = append([]inventory.Instance{{ID: "hub", Service: "ssserver", Runtime: platform.Docker,
 		Containers: map[string]string{"apps": ""},
 		Networks:   map[string]inventory.NetworkJoin{"home": {IP: "10.0.0.21", MAC: "02:00:00:00:00:21"}}}}, srv.Instances...)
 	return inv
@@ -37,7 +38,7 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		{"device name", func(r *inventory.Root) { r.Nodes[0].Uplinks["home"] = "lan0; reboot" }, "is not a network device name"},
 		{"device used twice", func(r *inventory.Root) { r.Nodes[0].Uplinks["internet"] = "lan0" }, `both use uplink "lan0"`},
 		{"no uplink", func(r *inventory.Root) { r.Nodes[0].Uplinks = nil }, "writes no uplink for it"},
-		{"host process", func(r *inventory.Root) { r.Nodes[0].Instances[0].Runtime = inventory.RuntimeHost }, "only a container is a member of its own"},
+		{"host process", func(r *inventory.Root) { r.Nodes[0].Instances[0].Runtime = platform.Host }, "only a container is a member of its own"},
 		{"no container network", func(r *inventory.Root) { r.Nodes[0].Instances[0].Containers = nil }, "is on no container network"},
 		{"two networks", func(r *inventory.Root) {
 			r.Nodes[0].Instances[0].Networks["internet"] = inventory.NetworkJoin{IP: "203.0.113.21", MAC: mac}

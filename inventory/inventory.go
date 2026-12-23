@@ -25,6 +25,7 @@ import (
 	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 // NodesDir is the generator root's subdirectory holding one file per node.
@@ -64,17 +65,6 @@ const DefaultCredential = "default"
 // ExportNone is the node.export value meaning: write nothing for this
 // device, regardless of what the services it reaches offer.
 const ExportNone = "none"
-
-// Runtime values an instance's `runtime` may take: what delivers the
-// process. RuntimeHost is the default and is not written. A containerised
-// instance binds ContainerBind, joins a container network of its node, and is
-// what a docker.yaml describes. See
-// docs/inventory.md#what-runs-the-process.
-const (
-	RuntimeHost   = "host"
-	RuntimeDocker = "docker"
-	RuntimePodman = "podman"
-)
 
 // Networks is a node's computed connection targets, keyed by network scope.
 type Networks map[string]string
@@ -146,9 +136,9 @@ type Program struct {
 	Service string `yaml:"service"`
 	Bind    string `yaml:"bind"`
 	Ports   Ports  `yaml:"ports"`
-	// Runtime says what delivers this process: RuntimeHost, RuntimeDocker
-	// or RuntimePodman. Unwritten, Load fills it from the node's own
-	// `runtime`, and from RuntimeHost when the node writes none either.
+	// Runtime says what delivers this process: platform.Host, platform.Docker
+	// or platform.Podman. Unwritten, Load fills it from the node's own
+	// `runtime`, and from platform.Host when the node writes none either.
 	Runtime string `yaml:"runtime"`
 	// Limits is what this program may use at most, key by key over its
 	// service's own. See docs/inventory.md#what-a-program-may-use.
@@ -205,11 +195,11 @@ type Program struct {
 	Dials map[string]string `yaml:"dials"`
 }
 
-// RuntimeOr is what delivers this process, RuntimeHost when the instance
+// RuntimeOr is what delivers this process, platform.Host when the instance
 // says nothing.
 func (i Program) RuntimeOr() string {
 	if i.Runtime == "" {
-		return RuntimeHost
+		return platform.Host
 	}
 	return i.Runtime
 }
@@ -301,10 +291,10 @@ func (i Program) ContainerNames() []string {
 }
 
 // Containerised reports whether this instance's process runs in a
-// container, which is every runtime but RuntimeHost. It is what decides
+// container, which is every runtime but platform.Host. It is what decides
 // whether `bind` is a host's interfaces or a container's, and so what the
 // graph badges and what a docker.yaml describes.
-func (i Program) Containerised() bool { return i.RuntimeOr() != RuntimeHost }
+func (i Program) Containerised() bool { return i.RuntimeOr() != platform.Host }
 
 // IsUser reports whether a name is a user key, which is how a node group
 // tells a person's devices from whoever hosts the machines.
@@ -570,15 +560,19 @@ type Node struct {
 	// docs/inventory.md#a-container-on-a-network.
 	Uplinks map[string]string `yaml:"uplinks"`
 	// Runtime is what delivers an instance on this node that writes no
-	// `runtime` of its own. Empty means RuntimeHost.
+	// `runtime` of its own. Empty means platform.Host.
 	Runtime string `yaml:"runtime"`
 	// Logging is the default for generated Compose services on this node.
 	Logging *logging.Logging `yaml:"logging,omitempty"`
 	// Platform is the machine's GOOS/GOARCH, such as "linux/amd64": which
-	// release of a program a bundle for this node carries, and which
-	// service manager it registers with. Empty leaves it to whoever builds
-	// the bundle. It is carried into the manifest and read nowhere else.
+	// release of a program a bundle for this node carries. Empty leaves it
+	// to whoever builds the bundle. It is carried into the manifest and read
+	// nowhere else.
 	Platform string `yaml:"platform"`
+	// ServiceManager is what runs the machine's services, and what a bundle
+	// of a host process registers with. Empty means the platform's default.
+	// Carried into the manifest. See docs/inventory.md#what-runs-the-process.
+	ServiceManager string `yaml:"service_manager"`
 	// Download is when a bundle for this node downloads a release when
 	// its builder does not say: "build", into the bundle, for a machine
 	// that cannot reach the release, or "install", on the machine. Empty

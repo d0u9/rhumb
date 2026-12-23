@@ -4,6 +4,7 @@ instance: laptop-browser
 service: example-local
 runtime: host
 platform: darwin/arm64
+service_manager: launchd
 profile: browser
 routes:
   - sea-01-xs

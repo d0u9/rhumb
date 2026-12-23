@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"fmt"
+	"github.com/d0u9/rhumb/internal/platform"
 	"os"
 	"path/filepath"
 	"slices"
@@ -342,10 +343,10 @@ func TestInstanceRuntime(t *testing.T) {
 		want          string
 		containerised bool
 	}{
-		{"", RuntimeHost, false},
-		{RuntimeHost, RuntimeHost, false},
-		{RuntimeDocker, RuntimeDocker, true},
-		{RuntimePodman, RuntimePodman, true},
+		{"", platform.Host, false},
+		{platform.Host, platform.Host, false},
+		{platform.Docker, platform.Docker, true},
+		{platform.Podman, platform.Podman, true},
 	} {
 		inst := Instance{ID: "x", Runtime: tc.runtime}
 		if got := inst.RuntimeOr(); got != tc.want {
@@ -425,23 +426,23 @@ func TestLoad_UnreferencedInstancesSuffixIsAGroup(t *testing.T) {
 // joins none.
 func TestQualifyInstances_FillsWhatAContainerTakesFromItsNode(t *testing.T) {
 	node := Node{
-		ID: "home", Runtime: RuntimeDocker,
+		ID: "home", Runtime: platform.Docker,
 		Containers: []ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}, {Name: "other", Subnet: "172.29.1.0/24"}},
 		Instances: []Instance{
 			{Name: "caddy"},
 			{Name: "dns", Containers: map[string]string{"other": "172.29.1.53"}},
-			{Name: "ssh", Runtime: RuntimeHost},
+			{Name: "ssh", Runtime: platform.Host},
 		},
 	}
 	qualifyInstances(&node)
 	caddy, dns, ssh := node.Instances[0], node.Instances[1], node.Instances[2]
-	if _, ok := caddy.Containers["apps"]; caddy.Runtime != RuntimeDocker || !ok || len(caddy.Containers) != 1 || caddy.Bind != ContainerBind {
+	if _, ok := caddy.Containers["apps"]; caddy.Runtime != platform.Docker || !ok || len(caddy.Containers) != 1 || caddy.Bind != ContainerBind {
 		t.Errorf("caddy = runtime %q containers %v bind %q, want docker, apps, %s", caddy.Runtime, caddy.Containers, caddy.Bind, ContainerBind)
 	}
 	if len(dns.Containers) != 1 || dns.Containers["other"] != "172.29.1.53" {
 		t.Errorf("dns containers = %v, want the one it wrote", dns.Containers)
 	}
-	if ssh.Runtime != RuntimeHost || len(ssh.Containers) != 0 || ssh.Bind != "" {
+	if ssh.Runtime != platform.Host || len(ssh.Containers) != 0 || ssh.Bind != "" {
 		t.Errorf("ssh = runtime %q containers %v bind %q, want a host process with neither", ssh.Runtime, ssh.Containers, ssh.Bind)
 	}
 }

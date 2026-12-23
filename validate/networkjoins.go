@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -51,7 +52,7 @@ func (c *checkContext) checkUplinkDevices(n inventory.Node) {
 
 func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventory.Node) {
 	if !inst.Containerised() {
-		c.add("instance %q runs as a %s process and writes networks: only a container is a member of its own", inst.ID, inventory.RuntimeHost)
+		c.add("instance %q runs as a %s process and writes networks: only a container is a member of its own", inst.ID, platform.Host)
 		return
 	}
 	if len(inst.Containers) == 0 {

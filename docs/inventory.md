@@ -104,7 +104,7 @@ data.
 | What | The names |
 | --- | --- |
 | Files | `services/`, `services/<service>/exports/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml` |
-| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
+| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `service_manager`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports`, `limits` |
@@ -1184,8 +1184,23 @@ instances:
 A node may also write `platform`, its GOOS/GOARCH such as `linux/amd64`. Nothing
 in the model reads it; it is carried into each instance's
 [manifest](export.md#the-manifest), where a deployment picks the program's
-release and the service manager by it; a host instance's bundle needs it, or a
-builder's own choice. `download` rides along the same way:
+release by it; a host instance's bundle needs it, or a builder's own choice.
+
+`service_manager` says what runs the machine's services, which is what a host
+instance's bundle registers with: `systemd` on Linux, `launchd` on macOS. A
+system does not decide it, so a node may write it; one that writes none is
+taken to run the one named here for its platform. There is no adapter for
+another manager, so none other can be written, and `ctl` stops before changing
+anything on a machine that the bundle's manager does not run. Containers do not
+use it.
+
+```yaml
+id: host-a
+platform: linux/amd64
+service_manager: systemd
+```
+
+`download` rides along the same way:
 `build` downloads a release when the bundle is built, for a machine that cannot
 reach it, and `install` on the machine, the default. A builder's own choice
 overrides it.
@@ -3411,8 +3426,9 @@ deploy build` reads an export, not the root, and checks only that.
     same `networks`. IP spellings
     are normalized for equality. Their port names and their numbers on each
     protocol are distinct.
-44. A node's `platform` is a GOOS/GOARCH pair and its `download` is
-    `build` or `install` when specified.
+44. A node's `platform` is a GOOS/GOARCH pair of names the Go toolchain knows,
+    its `service_manager` is `launchd` or `systemd` and runs on that platform,
+    and its `download` is `build` or `install` when specified.
 
 45. A service with `docker.yaml` accepts these instance `deploy` keys:
     `image`, `restart`, `dir`, `container_name`, `hostname`, `account`,

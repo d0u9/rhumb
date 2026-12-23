@@ -4,6 +4,7 @@ instance: example-01
 service: example
 runtime: docker
 platform: linux/amd64
+service_manager: systemd
 download: install
 profile: example-profile
 routes:

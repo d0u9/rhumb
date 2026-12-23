@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -23,16 +24,17 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 	node, _ := m.Data.Resolved.Node(t.Node, resolve.SkipBroken)
 
 	man := bundle.Manifest{
-		Schema:   bundle.Schema,
-		Node:     t.Node,
-		Instance: inventory.LocalName(instance),
-		Service:  t.Service,
-		Runtime:  inst.RuntimeOr(),
-		Platform: node.Platform,
-		Download: node.Download,
-		Files:    manifestFiles(files),
-		Ports:    m.manifestPorts(instance, inst.Ports),
-		Limits:   m.Data.Manifests[t.Service].LimitsFor(inst.Limits),
+		Schema:         bundle.Schema,
+		Node:           t.Node,
+		Instance:       inventory.LocalName(instance),
+		Service:        t.Service,
+		Runtime:        inst.RuntimeOr(),
+		Platform:       node.Platform,
+		ServiceManager: node.ServiceManager,
+		Download:       node.Download,
+		Files:          manifestFiles(files),
+		Ports:          m.manifestPorts(instance, inst.Ports),
+		Limits:         m.Data.Manifests[t.Service].LimitsFor(inst.Limits),
 	}
 
 	for _, c := range node.JoinedContainers(*inst) {
@@ -57,7 +59,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 		}
 	}
 
-	if man.Runtime == inventory.RuntimeHost {
+	if man.Runtime == platform.Host {
 		// Unwritten, the deployment picks its platform's default.
 		if dir, _ := inst.Deploy["dir"].(string); dir != "" {
 			if !path.IsAbs(dir) {
@@ -140,17 +142,18 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 	}
 	node, _ := m.Data.Resolved.Node(ci.Node, resolve.SkipBroken)
 	man := bundle.Manifest{
-		Schema:   bundle.Schema,
-		Node:     t.Node,
-		Instance: inventory.LocalName(instance),
-		Service:  ci.Service,
-		Runtime:  inventory.RuntimeHost,
-		Platform: node.Platform,
-		Download: node.Download,
-		Profile:  ci.Profile,
-		Routes:   m.routesOf(instance),
-		Files:    manifestFiles(files),
-		Limits:   m.Data.Manifests[ci.Service].LimitsFor(node.Profiles[ci.Profile].Limits),
+		Schema:         bundle.Schema,
+		Node:           t.Node,
+		Instance:       inventory.LocalName(instance),
+		Service:        ci.Service,
+		Runtime:        platform.Host,
+		Platform:       node.Platform,
+		ServiceManager: node.ServiceManager,
+		Download:       node.Download,
+		Profile:        ci.Profile,
+		Routes:         m.routesOf(instance),
+		Files:          manifestFiles(files),
+		Limits:         m.Data.Manifests[ci.Service].LimitsFor(node.Profiles[ci.Profile].Limits),
 	}
 	return encodeManifest(instance, man)
 }

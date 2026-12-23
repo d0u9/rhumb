@@ -2,31 +2,35 @@ package validate
 
 import (
 	"path"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/resolve"
 )
 
 func ruleRuntime(c *checkContext) {
 	for _, id := range c.realIDs {
 		inst, _, _ := c.g.Program(id, resolve.SkipBroken)
-		switch runtime := inst.Runtime; runtime {
-		case "", inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman:
-		default:
-			c.add("instance %q: runtime %q is not %q, %q or %q",
-				id, runtime, inventory.RuntimeHost, inventory.RuntimeDocker, inventory.RuntimePodman)
+		if runtime := inst.Runtime; runtime != "" && !slices.Contains(platform.Runtimes(), runtime) {
+			c.add("instance %q: runtime %q is not one of %s", id, runtime, strings.Join(platform.Runtimes(), ", "))
 		}
 	}
 }
 
 func ruleNodeBuildOptions(c *checkContext) {
 	for _, n := range c.inv.Nodes {
-		if p := n.Platform; p != "" {
-			if os, arch, ok := strings.Cut(p, "/"); !ok || !utf8.ValidString(p) || os == "" || arch == "" || strings.Contains(arch, "/") {
-				c.add("node %q: platform %q is not os/arch, such as linux/amd64", n.ID, p)
+		known := n.Platform
+		if known != "" {
+			if err := platform.Check(known); err != nil {
+				c.add("node %q: %v", n.ID, err)
+				known = "" // the service manager's name is still checked.
+			}
+		}
+		if n.ServiceManager != "" {
+			if err := platform.CheckServiceManager(known, n.ServiceManager); err != nil {
+				c.add("node %q: %v", n.ID, err)
 			}
 		}
 		if d := n.Download; d != "" && d != "build" && d != "install" {
@@ -48,7 +52,7 @@ func ruleDeployShape(c *checkContext) {
 			for _, key := range deployKeys(inst.Deploy) {
 				if key != "dir" {
 					c.add("instance %q: deploy %q: a %s process starts no container, and its deploy takes only dir, where its bundle installs it",
-						id, key, inventory.RuntimeHost)
+						id, key, platform.Host)
 				}
 			}
 			if dir, ok := inst.Deploy["dir"]; ok {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 )
 
@@ -26,9 +27,9 @@ func mappingInventory(address string) *inventory.Root {
 				ID:       "sea1",
 				Networks: inventory.Networks{"internet": address},
 				Instances: []inventory.Instance{
-					{ID: "caddy-sea01", Service: "caddy", Runtime: inventory.RuntimeDocker,
+					{ID: "caddy-sea01", Service: "caddy", Runtime: platform.Docker,
 						Ports: inventory.PortsOf(map[string]int{"https": 443})},
-					{ID: "bin-sea01", Service: "microbin", Runtime: inventory.RuntimeDocker,
+					{ID: "bin-sea01", Service: "microbin", Runtime: platform.Docker,
 						Ports: inventory.PortsOf(map[string]int{"web": 8080})},
 					{ID: "ss-sea01", Service: "ssserver",
 						Ports: inventory.PortsOf(map[string]int{"main": 38250})},
@@ -162,7 +163,7 @@ func twoSegmentInventory() *inventory.Root {
 				ID:       "network-1",
 				Networks: inventory.Networks{"home": "10.0.30.10", "lab": "10.0.50.10"},
 				Instances: []inventory.Instance{
-					{ID: "adguard-network-1", Service: "microbin", Runtime: inventory.RuntimeDocker,
+					{ID: "adguard-network-1", Service: "microbin", Runtime: platform.Docker,
 						Ports: inventory.PortsOf(map[string]int{"dns": 53})},
 				},
 			},
