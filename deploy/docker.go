@@ -177,6 +177,7 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		return nil, fmt.Errorf("%s/%s: the manifest has no container", m.Node, m.Instance)
 	}
 	svc := composeService(c)
+	maps.Copy(svc, composeLimits(m.Limits))
 	if volumes := composeVolumes(c); len(volumes) > 0 {
 		svc["volumes"] = volumes
 	}
@@ -392,7 +393,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(optionShell + checksumShell + assetShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(optionShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -465,7 +466,8 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
-		"Reload":    strings.Join(quoteAll(m.Container.Reload), " "),
+		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
+		"Limits": dockerLimits(m.Limits), "MilliCPUs": dockerMilliCPUs(m.Limits),
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})
 	return out.Bytes(), err

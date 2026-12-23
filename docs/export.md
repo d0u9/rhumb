@@ -1071,9 +1071,21 @@ nothing enforced, so every platform accepts it.
 
 | Platform | Enforced by |
 | --- | --- |
-| Containers | not supported yet: building refuses a finite limit |
+| Containers | Docker, through the Compose file's `mem_limit`, `memswap_limit`, `cpus` and `pids_limit` |
 | systemd | not supported yet: building refuses a finite limit |
 | launchd | nothing: its limits hold for one process or one user, never for a program with the processes it starts, so building refuses a finite limit |
+
+**The machine is asked first.** Before it changes anything, `ctl install` checks
+that the machine enforces every finite limit, and stops when it does not or
+does not say so. `ctl up` and `ctl check` ask too.
+
+**Containers.** Docker discards a limit its kernel cannot enforce with only a
+warning, so ctl reads the support from `docker info`; it also refuses more
+`cpus` than the machine has. Docker counts swap together with memory, so `swap`
+needs a finite `memory`, and a `memory` without `swap` is written with unlimited
+swap, because Docker would otherwise limit swap as well. It takes at least 6m of
+memory and 0.01 CPUs. The container that runs `check` has the same limits. A
+service writing its own Compose file sets its own.
 
 ### Bundle ownership and host dependencies
 

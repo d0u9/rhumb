@@ -44,7 +44,7 @@ DIR={{q .C.Dir}}
 COMPOSE=${COMPOSE:-docker compose}
 compose() { $COMPOSE --project-directory "$DIR" -f "$DIR/compose.yaml" "$@"; }
 {{template "options" .}}
-
+{{template "limits_preflight" .}}
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
 networks() {
@@ -723,6 +723,9 @@ install)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+{{- if .Limits}}
+	limits_preflight
+{{- end}}
 {{- if .C.Compose}}
 	# Asked before anything changes, so an interrupted prompt changes nothing.
 	pull_images=
@@ -782,6 +785,9 @@ check)
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
+{{- if .Limits}}
+	limits_preflight
+{{- end}}
 {{- if not .C.Compose}}
 	ensure_image check
 {{- end}}
@@ -790,6 +796,9 @@ check)
 	;;
 {{- end}}
 up)
+{{- if .Limits}}
+	limits_preflight
+{{- end}}
 {{- if not .C.Compose}}
 	ensure_image up
 {{- end}}
