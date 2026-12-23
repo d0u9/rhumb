@@ -608,9 +608,9 @@ Before placing files, install checks for a file where it needs a directory
 or a directory where it needs a file. It refuses a conflict with an untracked
 path and clears obsolete placements before writing their replacements. This
 also lets a case-only rename work on a case-insensitive filesystem. The
-latest backup of a path is at that path in the backup directory, the one before
-it at the same path under `.previous/`, and each older one at the same path in a
-`.history.*` directory of its own. ctl never deletes a backup, so clear old ones
+latest backup of a path is at that path in the backup directory, and each older
+one at the same path in a `.history.*` directory of its own, whose modification
+time says when it was moved there. ctl never deletes a backup, so clear old ones
 by hand when they take too much space. With no record yet nothing is removed; a
 failed install keeps the record it had.
 

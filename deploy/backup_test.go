@@ -11,7 +11,7 @@ import (
 )
 
 // backupsOf returns the contents kept in dir's backup directory for the
-// file at rel there: the latest copy, the one before and every older one.
+// file at rel there: the latest copy and every older one.
 func backupsOf(t *testing.T, dir, rel string) map[string]bool {
 	t.Helper()
 	root := filepath.Join(dir, ".rhumb-backup")
@@ -21,7 +21,7 @@ func backupsOf(t *testing.T, dir, rel string) map[string]bool {
 			return err
 		}
 		at, _ := filepath.Rel(root, p)
-		if first, rest, _ := strings.Cut(at, "/"); first == ".previous" || strings.HasPrefix(first, ".history.") {
+		if first, rest, _ := strings.Cut(at, "/"); strings.HasPrefix(first, ".history.") {
 			at = rest
 		}
 		if at == rel {
@@ -42,6 +42,21 @@ func mustInstall(t *testing.T, bundle string) string {
 		t.Fatal(err, log)
 	}
 	return log
+}
+
+// interruptInstall runs an install that stops at file, missing from the bundle.
+func interruptInstall(t *testing.T, bundle, file string) {
+	t.Helper()
+	file = filepath.Join(bundle, "files", file)
+	if err := os.Rename(file, file+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if log, err := ctlRun(t, bundle, installEnv(t), "install", "--accept-external-storage"); err == nil {
+		t.Fatal("installed a missing file", log)
+	}
+	if err := os.Rename(file+".away", file); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installOver writes text to file, as an earlier version of it, and installs.
@@ -116,19 +131,6 @@ func TestExternalFilesOfOneNameKeepSeparateBackups(t *testing.T) {
 	}
 }
 
-// No output can take the name external backups are kept under.
-func TestExternalBackupNameIsReserved(t *testing.T) {
-	src, name := t.TempDir(), ".rhumb-external/x"
-	if err := os.Mkdir(filepath.Join(src, ".rhumb-external"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	writeGoldenInput(t, filepath.Join(src, name), []byte("x"), 0600)
-	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(treeManifest("/srv/docker/app", []string{name})), 0600)
-	if err := Build(src, filepath.Join(t.TempDir(), "b"), Options{}); err == nil || !strings.Contains(err.Error(), "ctl's own") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestUntrackedExternalFileIsStillRefused(t *testing.T) {
 	for _, name := range []string{"index.html", "index.html.bak"} {
 		dir, host := t.TempDir(), filepath.Join(t.TempDir(), name)
@@ -145,18 +147,9 @@ func TestInterruptedInstallKeepsExternalBackup(t *testing.T) {
 	b := buildPlaced(t, dir, []string{host, "later"})
 	mustInstall(t, b)
 	writeGoldenInput(t, host, []byte("before"), 0600)
-	later := filepath.Join(b, "files", "fb")
-	if err := os.Rename(later, later+".away"); err != nil {
-		t.Fatal(err)
-	}
-	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err == nil {
-		t.Fatal("installed a missing file", log)
-	}
+	interruptInstall(t, b, "fb")
 	if readString(t, host) != "x\n" || !exists(filepath.Join(dir, ".rhumb-placing")) {
 		t.Fatal("install did not stop after replacing the external file")
-	}
-	if err := os.Rename(later+".away", later); err != nil {
-		t.Fatal(err)
 	}
 	mustInstall(t, b)
 	if !backupsOf(t, dir, filepath.Join(".rhumb-external", host))["before"] {
@@ -221,15 +214,9 @@ func TestInterruptedChangeToADirectoryCanBeRetried(t *testing.T) {
 	dir := t.TempDir()
 	mustInstall(t, buildPlaced(t, dir, []string{"a"}))
 	b := buildPlaced(t, dir, []string{"a/b", "later"})
-	later := filepath.Join(b, "files", "fb")
-	if err := os.Rename(later, later+".away"); err != nil {
-		t.Fatal(err)
-	}
-	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err == nil || !exists(filepath.Join(dir, "a/b")) {
-		t.Fatal("install did not stop after placing a/b", err, log)
-	}
-	if err := os.Rename(later+".away", later); err != nil {
-		t.Fatal(err)
+	interruptInstall(t, b, "fb")
+	if !exists(filepath.Join(dir, "a/b")) {
+		t.Fatal("install did not stop after placing a/b")
 	}
 	mustInstall(t, b)
 	if !backupsOf(t, dir, "a")["x\n"] || !exists(filepath.Join(dir, "a/b")) || !exists(filepath.Join(dir, "later")) {

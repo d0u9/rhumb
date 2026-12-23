@@ -120,25 +120,14 @@ backup_path() {
 	esac
 }
 
-# archive_backup BACKUP_ENTRY makes room for a newer backup: the entry moves
-# to the same path under .previous/. What is in the way there, an older copy
-# or a file where the path needs a directory, moves to a .history.* directory
-# of its own, again under its path, so every copy still names its file.
+# archive_backup BACKUP_ENTRY makes room for a newer backup: the entry moves to
+# a .history.* directory of its own, under its path, so it still names its file.
 archive_backup() {
-	saved="$BACKUP/.previous/${1#"$BACKUP"/}"
-	safe_path "$saved"
-	blocker=$saved
-	while [ ! -e "$blocker" ] && [ "$blocker" != "$BACKUP" ]; do blocker=$(dirname "$blocker"); done
-	if [ "$blocker" = "$saved" ] || [ ! -d "$blocker" ]; then
-		store=$(mktemp -d "$BACKUP/.history.XXXXXXXX")
-		older="$store/${blocker#"$BACKUP/.previous/"}"
-		mkdir -p "$(dirname "$older")"
-		give_dirs "$(dirname "$older")"
-		mv -- "$blocker" "$older"
-	fi
-	mkdir -p "$(dirname "$saved")"
-	give_dirs "$(dirname "$saved")"
-	mv -- "$1" "$saved"
+	store=$(mktemp -d "$BACKUP/.history.XXXXXXXX")
+	older="$store/${1#"$BACKUP"/}"
+	mkdir -p "$(dirname "$older")"
+	give_dirs "$(dirname "$older")"
+	mv -- "$1" "$older"
 }
 
 make_backup_dirs() {
@@ -407,14 +396,14 @@ obsolete() {
 
 # check_backup FILE refuses, before install changes anything, a FILE whose
 # backup cannot be kept: one that cannot be read, a link on the way to the
-# backup or its archive, or a directory there that cannot be written.
+# backup, or a directory there that cannot be written.
 check_backup() {
 	if [ ! -r "$1" ]; then
 		printf 'cannot keep a backup of %s: it cannot be read. No file was replaced.\n' "$1" >&2
 		return 1
 	fi
 	b=$(backup_path "$1")
-	for copy in "$BACKUP/x" "$b" "$BACKUP/.previous/${b#"$BACKUP"/}"; do
+	for copy in "$BACKUP/x" "$b"; do
 		holder=$(dirname "$copy")
 		while [ ! -d "$holder" ] && [ "$holder" != / ]; do holder=$(dirname "$holder"); done
 		if ! safe_path "$copy" 2>/dev/null || [ ! -w "$holder" ] || [ ! -x "$holder" ]; then

@@ -25,19 +25,8 @@ func TestBuildKeepsFilesOfADirectoryThatIsNotABundle(t *testing.T) {
 func TestInterruptedInstallCanBeRetried(t *testing.T) {
 	dir := t.TempDir()
 	b := buildPlaced(t, dir, []string{"a/one", "b/two"})
-	missing := filepath.Join(b, "files", "fb")
-	if err := os.Rename(missing, missing+".away"); err != nil {
-		t.Fatal(err)
-	}
-	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err == nil {
-		t.Fatal("installed a missing file", log)
-	}
-	if err := os.Rename(missing+".away", missing); err != nil {
-		t.Fatal(err)
-	}
-	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err != nil {
-		t.Fatal(err, log)
-	}
+	interruptInstall(t, b, "fb")
+	mustInstall(t, b)
 	if exists(filepath.Join(dir, ".rhumb-placing")) {
 		t.Fatal("finished install left its progress record")
 	}
@@ -63,18 +52,16 @@ func TestBlockedBackupStopsBeforeAnyChange(t *testing.T) {
 			t.Fatal("partly installed", why, log)
 		}
 	}
-	for _, link := range []string{".rhumb-external", ".previous/.rhumb-external"} {
-		link = filepath.Join(backup, link)
-		if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(outside, link); err != nil {
-			t.Fatal(err)
-		}
-		refused("a link at " + link)
-		if err := os.Remove(link); err != nil {
-			t.Fatal(err)
-		}
+	kept := filepath.Join(backup, ".rhumb-external")
+	if err := os.Mkdir(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, kept); err != nil {
+		t.Fatal(err)
+	}
+	refused("a link")
+	if err := os.Remove(kept); err != nil {
+		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
 		t.Fatal("written through a link", entries, err)
@@ -82,12 +69,11 @@ func TestBlockedBackupStopsBeforeAnyChange(t *testing.T) {
 	if os.Getuid() == 0 {
 		return // root writes any directory
 	}
-	closed := filepath.Join(backup, ".rhumb-external")
-	if err := os.Mkdir(closed, 0500); err != nil {
+	if err := os.Mkdir(kept, 0500); err != nil {
 		t.Fatal(err)
 	}
 	refused("a directory that cannot be written")
-	if err := os.Remove(closed); err != nil {
+	if err := os.Remove(kept); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(backup, 0500); err != nil {

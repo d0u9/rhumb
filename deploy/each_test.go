@@ -116,8 +116,8 @@ func TestBundleEachReusesPathsAcrossRepeatedShapeChanges(t *testing.T) {
 	if got := readString(t, filepath.Join(dir, ".rhumb-backup/alpha/site.conf")); got != "second\n" {
 		t.Errorf("recent backup = %q", got)
 	}
-	if got := readString(t, filepath.Join(dir, ".rhumb-backup/.previous/alpha")); got != "first\n" {
-		t.Errorf("previous backup = %q", got)
+	if older := backupsOf(t, dir, "alpha"); !older["first\n"] {
+		t.Errorf("older backups = %v", older)
 	}
 }
 
