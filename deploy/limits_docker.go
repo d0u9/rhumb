@@ -14,11 +14,6 @@ const (
 	dockerMinMilliCPU = 10
 )
 
-// maxLinuxPIDs is the most processes Linux can have, its PID_MAX_LIMIT.
-// Docker's own word for no limit leaves the one its service manager gives
-// every container, so unlimited is written as this many.
-const maxLinuxPIDs = 4 << 20
-
 // checkContainerLimits returns why a container cannot be held to m's
 // limits, or nil.
 func checkContainerLimits(m bundle.Manifest) error {
@@ -41,12 +36,14 @@ func checkContainerLimits(m bundle.Manifest) error {
 	if l.Swap.Finite() && l.Memory.Max+l.Swap.Max < 0 {
 		return errors.New("limits: memory and swap together are out of range")
 	}
-	return nil
+	return checkCgroupLimits(l)
 }
 
 // composeLimits is l as keys of a compose service. Compose counts swap
 // together with memory, and one memory limit alone would limit swap too, so
-// swap is always written beside it.
+// swap is always written beside it. Docker's own word for no process limit
+// leaves the one a service manager gives every container, so unlimited is
+// written as the most there can be.
 func composeLimits(l *limits.Limits) map[string]any {
 	keys := map[string]any{}
 	if l == nil {
@@ -103,7 +100,7 @@ const dockerLimitShell = `{{define "limits_preflight"}}{{if .Limits}}
 # Docker drops a limit its kernel cannot enforce, with only a warning, so ask
 # before anything changes.
 require_limit() {
-	supported=$(docker info --format "{{"{{.$2}}"}}" 2>/dev/null) || supported=
+	supported=$(docker info --format "{{"{{.$2}}"}}") || supported=
 	[ "$supported" = true ] || {
 		echo "limits.$1: this machine's container runtime cannot enforce it, or does not say so (docker info $2: ${supported:-no answer}). Nothing was changed." >&2
 		exit 1
@@ -114,9 +111,15 @@ limits_preflight() {
 	require_limit {{.Key}} {{.Field}}
 {{- end}}
 {{- with .MilliCPUs}}
-	cpus=$(docker info --format '{{"{{.NCPU}}"}}')
-	[ "$((cpus * 1000))" -ge {{.}} ] || {
-		echo "limits.cpus: this machine has only $cpus CPUs. Nothing was changed." >&2
+	cpus=$(docker info --format '{{"{{.NCPU}}"}}') || cpus=
+	case "$cpus" in
+	""|*[!0-9]*)
+		echo "limits.cpus: this machine's container runtime does not say how many CPUs it has. Nothing was changed." >&2
+		exit 1
+		;;
+	esac
+	[ "$((cpus * {{$.MilliCPU}}))" -ge {{.}} ] || {
+		echo "limits.cpus: this machine's container runtime has fewer CPUs: $cpus. Nothing was changed." >&2
 		exit 1
 	}
 {{- end}}

@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/limits"
 )
 
 // containerLayer is what manages a container's instance: the entries of its
@@ -39,7 +40,7 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 }
 
 func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
-	return Description{Manager: "docker compose", Err: cmp.Or(m.CheckContainerAssets(), checkContainerLimits(m))}
+	return Description{Manager: "docker compose", Err: cmp.Or(checkContainerLimits(m), m.CheckContainerAssets())}
 }
 
 // Compose is the compose file of a containerised instance: one project, one
@@ -467,7 +468,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
-		"Limits": dockerLimits(m.Limits), "MilliCPUs": dockerMilliCPUs(m.Limits), "MaxPIDs": maxLinuxPIDs,
+		"Limits": dockerLimits(m.Limits), "MilliCPUs": dockerMilliCPUs(m.Limits), "MilliCPU": limits.MilliCPU, "MaxPIDs": maxLinuxPIDs,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})
 	return out.Bytes(), err

@@ -599,6 +599,7 @@ processes:
   ports: {web: 8080}
   values: {example-option: true}
   process: example-group
+  limits: {memory: 1g}
 - id: example-member
   service: example-service
   process: example-group
@@ -616,8 +617,8 @@ processes:
 		n.Overrides[0].Path != path || n.Overrides[0].Ports["web"].Number != 8080 {
 		t.Fatalf("instance or override lost its authored data: %+v", n)
 	}
-	if !slices.Equal(n.Overrides[0].Unpinned, []string{"process"}) {
-		t.Fatalf("override's unpinned keys = %v, want [process]", n.Overrides[0].Unpinned)
+	if !slices.Equal(n.Overrides[0].Unpinned, []string{"limits", "process"}) {
+		t.Fatalf("override's unpinned keys = %v, want [limits process]", n.Overrides[0].Unpinned)
 	}
 }
 

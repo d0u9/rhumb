@@ -135,6 +135,7 @@ off any particular spelling. The two lists are in
 | `downstreams` | `many` when one instance of this service is the entrance for several routes — a reverse proxy in front of many web services — or omitted for the ordinary `one`. It is the only thing that relaxes the rule that a non-terminal hop has the same successor in every route through it, and it says nothing about credentials: a proxy forwards and does not authenticate, so declaring it hands the service nothing. See [a service that fans out](inventory.md#a-service-that-fans-out). |
 | `dials` | What an instance of this service calls off any route, by the name its templates use: `{service, port}`, resolved to the one instance of that service in the innermost scope it shares with the caller, unless the instance writes a dial of that name. `credential` is `own`, the default, for the caller's own account at a port that authenticates per principal, or `none` for a caller that needs no account of its own. `values: {}` supplies the resolved target instance's authored values to the template's `dial` function. See [dialling a service by type](inventory.md#dialling-a-service-by-type) and [dialling a port that authenticates](inventory.md#dialling-a-port-that-authenticates). |
 | `upstream` | What this service needs from the hop it dials, beyond the address, port and account every template is given, declared by name. Two names today: `shared`, the secrets that hop's port hands to everything granted on it, in the port's own order; and `values`, that hop's instance's own values, for a parameter the two ends have to agree on — a Hysteria2 obfuscation mode, a port-hopping range — written once on the instance that listens. A secret crosses from one instance to another because the program dialling declares it needs it, never because the one listening publishes it, so a service that writes nothing here is handed nothing. An export takes the same keys for the same reason. A declaration carries `optional: true` where the hop may hand over nothing, which is how one program obfuscating on one machine and not on another is written. A name rhumb does not understand is an error. See [what a service needs from its upstream](inventory.md#what-a-service-needs-from-its-upstream). |
+| `limits` | What an instance of this service may use at most, unless it says otherwise. See [what a program may use](inventory.md#what-a-program-may-use). |
 
 The defaults file is always `defaults.yaml` in the service directory, so it is
 not declared.
@@ -995,10 +996,11 @@ Every instance on a node also writes `manifest.yaml` beside its files, whether
 it runs on the host or in a container. A file written for a person has none,
 because nothing deploys it -- unless it is a device profile that names, with
 `runs`, the service whose program reads it on the device. That manifest has
-`runtime: host`, the profile's `service` as `runs` names it, and its `files`: the program listens where the file says, so there are no ports,
-networks or accounts to carry. It has the profile's `limits` when there are any. The manifest is what a deployment tool reads in
-place of the inventory: the derived values a deployment needs, and nothing
-the tool would have to interpret.
+`runtime: host`, the profile's `service` as `runs` names it, its `files`, and its
+`limits` when there are any: the program listens where the file says, so there
+are no ports, networks or accounts to carry. The manifest is what a deployment
+tool reads in place of the inventory: the derived values a deployment needs, and
+nothing the tool would have to interpret.
 
 ```yaml
 schema: 1                 # a reader refuses a schema it does not know
@@ -1066,7 +1068,7 @@ The manifest's `limits` is what an instance may use at most, as
 service's defaults already merged in. It is omitted when nobody declares any.
 
 Each platform's adapter translates the values, and refuses what the platform
-cannot keep: a limit is never dropped or rounded silently. `unlimited` needs
+cannot keep: rhumb never drops or rounds a limit. `unlimited` needs
 nothing enforced, so every platform accepts it.
 
 | Platform | Enforced by |
@@ -1085,9 +1087,12 @@ warning, so ctl reads the support from `docker info`; it also refuses more
 needs a finite `memory`, and a `memory` without `swap` is written with unlimited
 swap, because Docker would otherwise limit swap as well. A service manager may
 give every container a `pids` limit that Docker's own setting for none leaves in
-force, so `pids: unlimited` is written as the most processes Linux can have. It
-takes at least 6m of memory and 0.01 CPUs. The container that runs `check` has the same limits. A
-service writing its own Compose file sets its own.
+force, so `pids: unlimited` is written as the most processes Linux can have.
+Docker takes at least 6m of memory and 0.01 CPUs. The container that runs `check`
+has the same limits. A service writing its own Compose file sets its own.
+
+**Linux.** Containers and units are both held by its cgroups, which take at most
+4194304 `pids` and count memory in whole pages, rounding a limit down to them.
 
 **systemd.** The settings hold for the whole unit, its hooks included, and for each
 run of a scheduled one. They need the unified cgroup hierarchy with the memory,
@@ -1095,6 +1100,9 @@ cpu or pids controller the limit is enforced by, a systemd that knows the
 setting, and for `swap` a kernel that accounts for swap. `CPUQuota=` takes whole
 percents, so `cpus` has at most two decimals. `ctl reload` asks the machine too.
 `ctl run` starts the program outside its unit, so no limit applies, and says so.
+
+**launchd.** With `unlimited`, or with nothing written, launchd still favours the
+programs a person is using over a background one. That is a priority, not a limit.
 
 **What it uses.** `ctl status` shows, for a running container or unit, the
 memory, processor time and processes in use, the limits in force and how often

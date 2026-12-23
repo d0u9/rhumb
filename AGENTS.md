@@ -306,7 +306,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/limits`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -400,6 +400,7 @@ How the shared rules on facts and kinds apply here.
 | `launchd.go` | launchd refusals, ctl template and plist, and bootout of its leftover entries |
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script |
+| `limits_cgroup.go` | What no Linux cgroup can keep, for both below |
 | `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
 | `usage_ctl.go` | What `ctl status` shows of use and limits |
 | `build.go`, `describe.go`, `gc.go` | Generic steps: no manager or GOOS name. Move code rather than weaken the guard |

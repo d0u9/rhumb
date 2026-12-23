@@ -107,9 +107,9 @@ data.
 | Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
-| Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports` |
-| Process keys | `service`, `values`, `deploy`, per entry of a node's `processes` |
-| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `networks`, `self`, `values`, `deploy`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
+| Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports`, `limits` |
+| Process keys | `service`, `values`, `deploy`, `limits`, per entry of a node's `processes` |
+| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `networks`, `self`, `values`, `deploy`, `limits`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
 | Port keys | `port`, `protocol`, `self`, `published` (a string or a list), when a port is written as a mapping rather than a bare number |
 | User keys | `username`, `devices`, `export`, `credentials`, `access` |
 | Credential keys | `note`, `access`, `reaches` |
@@ -118,10 +118,11 @@ data.
 | Host keys | `hosts`; per host `interfaces`, `endpoints`, `reaches` |
 | Interface keys | `mac`, `addresses`; named address `network`, `ip`, `dhcp_reservation` |
 | Endpoint keys | exactly one of `address` or `from`; `from` has `interface`, `address` |
-| Service manifest keys | `secret`, `auth`, `template`, `defaults`, `output`, `rotation`, `self`, `upstream` |
+| Service manifest keys | `secret`, `auth`, `template`, `defaults`, `output`, `rotation`, `self`, `upstream`, `limits` |
+| Limits keys | `memory`, `swap`, `cpus`, `pids` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
 | Export manifest keys | `template`, `defaults`, `output`, `upstream` |
-| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: opaque`; `upstream: shared` |
+| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: opaque`; `upstream: shared`; `unlimited`, for any limit |
 | Reserved words | `self`, as a port name and as a secrets path segment |
 | Defaulted names | `default`, the credential a person has when they declare none and a device uses when it names none |
 | Secrets path segments | `self`, and the `.previous` suffix |
@@ -848,8 +849,8 @@ member's.
 
 What one program shares, its members share: what runs it, its bind and its
 container networks. Its [`limits`](#what-a-program-may-use) are written on the
-process. Port names and numbers are distinct across them, since
-they listen in one place.
+process. Port names and numbers are distinct across them, since they listen in
+one place.
 
 `bind` is optional and defaults from the service's defaults file. A server binds
 every interface; a client's local listener binds loopback.
@@ -1241,7 +1242,8 @@ key by key. Process members share one program, so only the process writes
 Every key also takes `unlimited`, which removes the service's default and asks
 the machine to apply no limit of its own. **A key nobody writes declares
 nothing**: whatever policy the machine has stays in force, and limiting one
-resource never limits another.
+resource never limits another. A limit the machine puts on a group of programs
+holds for this one too, `unlimited` or not.
 
 What happens at a limit is the platform's: running out of `memory` normally ends
 a process of the program, `cpus` slows it down, and `pids` makes starting

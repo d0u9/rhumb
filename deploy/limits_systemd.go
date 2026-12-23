@@ -31,7 +31,7 @@ func checkSystemdLimits(l *limits.Limits) error {
 	if l != nil && l.CPUs.Finite() && l.CPUs.Max%milliCPUPercent != 0 {
 		return errors.New("limits.cpus: systemd takes whole percents of a CPU; write at most two decimals")
 	}
-	return nil
+	return checkCgroupLimits(l)
 }
 
 func systemdLimits(l *limits.Limits) []systemdLimit {
@@ -73,7 +73,7 @@ require_limit() {
 		*" $2 "*) ;;
 		*) refuse_limit "$1" "no $2 controller in the unified hierarchy at {{.CgroupFS}}" ;;
 	esac
-	case "$(systemctl show -p "$3" system.slice 2>/dev/null)" in
+	case "$(systemctl show -p "$3" system.slice)" in
 		"$3="*) ;;
 		*) refuse_limit "$1" "its systemd has no $3" ;;
 	esac

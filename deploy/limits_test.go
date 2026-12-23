@@ -63,6 +63,7 @@ func TestContainerLimitRefusals(t *testing.T) {
 		"{swap: 1g}":                         "limits.swap: a container's swap is limited only together with its memory",
 		"{memory: unlimited, swap: 0}":       "write limits.memory too",
 		"{memory: 5m}":                       "limits.memory: a container takes at least 6m",
+		"{pids: 4194305}":                    "limits.pids: Linux has at most 4194304 processes",
 		"{cpus: 0.009}":                      "limits.cpus: a container takes at least 0.01",
 		"{memory: 8388607t, swap: 8388607t}": "out of range",
 	} {
@@ -128,7 +129,8 @@ func TestCtl_ContainerLimitsPreflight(t *testing.T) {
 		{"enforced", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;; NCPU) echo 2 ;;", ""},
 		{"unsupported", "MemoryLimit) echo false ;;", "limits.memory: this machine's container runtime cannot enforce it"},
 		{"no answer", "", "docker info MemoryLimit: no answer"},
-		{"too few CPUs", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;; NCPU) echo 1 ;;", "limits.cpus: this machine has only 1 CPUs"},
+		{"too few CPUs", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;; NCPU) echo 1 ;;", "limits.cpus: this machine's container runtime has fewer CPUs: 1"},
+		{"no CPU count", "MemoryLimit) echo true ;; PidsLimit) echo true ;; CPUCfsQuota) echo true ;;", "does not say how many CPUs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
@@ -175,6 +177,7 @@ func limitedCtl(t *testing.T, service, limits, cgroups string) string {
 func TestSystemdLimitSettings(t *testing.T) {
 	c := goldenCase{service: "example-path", platform: "linux/amd64"}
 	assertLimitsRefused(t, limitedExport(t, c, "{cpus: 0.125}"), goldenOptions(goldenDefs(t), c), "limits.cpus: systemd takes whole percents")
+	assertLimitsRefused(t, limitedExport(t, c, "{pids: 4194305}"), goldenOptions(goldenDefs(t), c), "limits.pids: Linux has at most 4194304 processes")
 
 	settings := []string{"MemoryMax=", "MemorySwapMax=", "CPUQuota=", "TasksMax="}
 	for limits, want := range map[string][]string{
@@ -195,7 +198,7 @@ func TestSystemdLimitSettings(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s %s: %q, want %q", service, limits, got, want)
 			}
-			if finite := strings.Contains(limits, "1") || strings.Contains(limits, "0"); strings.Contains(ctl, "limits_preflight") != finite {
+			if finite := slices.ContainsFunc(want, func(s string) bool { return !strings.HasSuffix(s, "=infinity") }); strings.Contains(ctl, "limits_preflight") != finite {
 				t.Errorf("%s %s: wrong check of the machine", service, limits)
 			}
 		}

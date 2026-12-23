@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -114,12 +115,7 @@ func (l *Limits) UnmarshalYAML(node *yaml.Node) error {
 		*f.at(&out) = limit
 	}
 	if len(written) > 0 {
-		var unknown []string
-		for key := range written {
-			unknown = append(unknown, key)
-		}
-		slices.Sort(unknown)
-		return fmt.Errorf("line %d: limits: unknown %s", node.Line, strings.Join(unknown, ", "))
+		return fmt.Errorf("line %d: limits: unknown %s", node.Line, strings.Join(slices.Sorted(maps.Keys(written)), ", "))
 	}
 	*l = out
 	return nil
@@ -162,15 +158,19 @@ func (l Limits) MarshalYAML() (any, error) {
 
 // Each form's error completes "is not ...".
 var (
-	errSize             = errors.New("a whole number of k, m, g or t, such as 512m")
-	errSizeOrZero       = errors.New("0 or a whole number of k, m, g or t, such as 512m")
-	errCPUs             = errors.New("a number of CPUs above 0 with at most three decimals, such as 1.5")
-	errCount            = errors.New("a whole number above 0")
-	sizeForm            = regexp.MustCompile(`^([0-9]+)([kmgt])$`)
-	cpusForm            = regexp.MustCompile(`^([0-9]+)(?:\.([0-9]{1,3}))?$`)
-	countForm           = regexp.MustCompile(`^[0-9]+$`)
-	units               = "kmgt"
-	bytesPerK     int64 = 1024
+	errSize       = errors.New("a whole number of k, m, g or t, such as 512m")
+	errSizeOrZero = errors.New("0 or a whole number of k, m, g or t, such as 512m")
+	errCPUs       = errors.New("a number of CPUs above 0 with at most three decimals, such as 1.5")
+	errCount      = errors.New("a whole number above 0")
+	sizeForm      = regexp.MustCompile(`^([0-9]+)([kmgt])$`)
+	cpusForm      = regexp.MustCompile(`^([0-9]+)(?:\.([0-9]{1,3}))?$`)
+	countForm     = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// units are the size suffixes, each bytesPerK times the one before.
+const (
+	units           = "kmgt"
+	bytesPerK int64 = 1024
 )
 
 func parsePositiveSize(s string) (int64, error) {
