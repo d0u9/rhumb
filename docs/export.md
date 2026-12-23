@@ -583,7 +583,8 @@ into the instance's directory, after which the bundle may be deleted, creates th
 networks and directories, places the files, retires obsolete tracked files, and starts the container. A replaced or
 removed file of the instance's directory is kept in its `.<tool>-backup/`,
 outside every mount, so a program reading a whole directory never reads an old
-copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
+copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused,
+also when its `host` leads back into the instance's directory.
 A replaced file outside the instance's directory is kept there too, under
 `.<tool>-external/` and its full path: `/srv/www/index.html` goes to
 `.<tool>-backup/.<tool>-external/srv/www/index.html`, and install prints both

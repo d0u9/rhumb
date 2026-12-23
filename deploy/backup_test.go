@@ -202,6 +202,20 @@ func TestUnreadableFileStopsBeforeAnyChange(t *testing.T) {
 	}
 }
 
+// A host path that leads back into the instance's directory takes none of
+// ctl's names there either.
+func TestAbsolutePlacesTakeNoReservedName(t *testing.T) {
+	const dir = "/srv/docker/app"
+	for _, name := range []string{".rhumb-external/x", ".rhumb-backup/x", ".Rhumb-external/x", "ctl"} {
+		src := t.TempDir()
+		writeGoldenInput(t, filepath.Join(src, "fa"), []byte("x"), 0600)
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(placedManifest(dir, []string{dir + "/" + name})), 0600)
+		if err := Build(src, filepath.Join(t.TempDir(), "b"), Options{}); err == nil || !strings.Contains(err.Error(), "own") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
 // The interrupted install has already put a directory where the file was.
 func TestInterruptedChangeToADirectoryCanBeRetried(t *testing.T) {
 	dir := t.TempDir()

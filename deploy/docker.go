@@ -337,6 +337,21 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 	return joins, networks
 }
 
+// instancePlace is where f goes in the instance's directory, relative to it,
+// however its place is written. A place elsewhere on the machine stays absolute.
+func instancePlace(m bundle.Manifest, f bundle.File) string {
+	if m.Container == nil {
+		return f.Place
+	}
+	return strings.TrimPrefix(f.Place, m.Container.Dir+"/")
+}
+
+// ctlOwnName says whether name is one ctl keeps for itself in the instance's
+// directory. Case does not count: a filesystem may ignore it.
+func ctlOwnName(name, tool string) bool {
+	return strings.HasPrefix(strings.ToLower(name), "."+strings.ToLower(tool)+"-")
+}
+
 // buildDocker writes the bundle of a containerised instance: its files, the
 // compose file, and a ctl that installs them into the container's directory
 // and starts it. The bundle is only the carrier; what runs lives in that
@@ -344,10 +359,11 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
 	for _, f := range m.Files {
-		if strings.HasPrefix(f.Path, "."+tool+"-") {
+		place := instancePlace(m, f)
+		if ctlOwnName(f.Path, tool) || ctlOwnName(place, tool) {
 			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
 		}
-		if first, _, _ := strings.Cut(f.Place, "/"); first != "" && slices.ContainsFunc(containerLayer, func(name string) bool { return strings.EqualFold(name, first) }) {
+		if first, _, _ := strings.Cut(place, "/"); first != "" && slices.ContainsFunc(containerLayer, func(name string) bool { return strings.EqualFold(name, first) }) {
 			return fmt.Errorf("%s/%s: output %s: %s is the bundle's own in the instance's directory", m.Node, m.Instance, f.Path, first)
 		}
 	}
