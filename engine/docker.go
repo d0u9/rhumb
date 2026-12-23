@@ -450,12 +450,45 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 		man.Files[i].Mode = fileMode(spec.Mode, f.Executable)
 		man.Files[i].External = spec.External && place != ""
 	}
+	storage, err := composeStorage(docker.ComposeStorage, &c, view)
+	if err != nil {
+		return fail("compose_storage.%v", err)
+	}
 	c.Compose = docker.Compose
+	c.ComposeStorage = storage
 	c.OneShot = docker.OneShot
 	c.Setup = docker.Setup
 	c.Teardown = docker.Teardown
 	man.Container = &c
 	return nil
+}
+
+// composeStorage resolves what a service declares about its own compose
+// file's storage, or nil when it declares nothing. A path rendering empty
+// drops its entry, as a volume's source does. A path stands for itself and
+// not for what is below it, so no entry can turn the check off.
+func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view dockerView) (*bundle.ComposeStorage, error) {
+	if declared == nil {
+		return nil, nil
+	}
+	storage := &bundle.ComposeStorage{External: []string{}}
+	for i, written := range declared.External {
+		source, err := view.str(written)
+		if err != nil {
+			return nil, fmt.Errorf("external[%d]: %w", i, err)
+		}
+		if source == "" {
+			continue
+		}
+		if !path.IsAbs(source) {
+			return nil, fmt.Errorf("external[%d]: %q is not absolute", i, source)
+		}
+		if c.InRuntime(source) {
+			return nil, fmt.Errorf("external[%d]: %s is inside %s", i, source, path.Join(c.Dir, bundle.RuntimeDir))
+		}
+		storage.External = append(storage.External, path.Clean(source))
+	}
+	return storage, nil
 }
 
 // volumeOf reads one entry of `volumes`: source, target, ro, propagation,

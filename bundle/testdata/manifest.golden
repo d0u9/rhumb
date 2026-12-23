@@ -102,5 +102,8 @@ container:
     - example
     - check
   setup: setup.sh
+  compose_storage:
+    external:
+      - /srv/www
   oneshot: true
   teardown: teardown.sh

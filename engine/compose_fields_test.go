@@ -144,3 +144,47 @@ func TestHostFiles_External(t *testing.T) {
 		}
 	}
 }
+
+// A declaration reaches the manifest with its paths resolved, and an empty
+// one stays distinct from none.
+func TestComposeStorage(t *testing.T) {
+	r, _ := identityRenderer(t, "../derive/testdata/caller-identity")
+	const id = "host-b/gate-01"
+	inst := *r.programByID(id)
+	inst.Deploy = nil
+	node, _ := r.Data.Resolved.Node("host-b", 0)
+	for _, tc := range []struct {
+		name     string
+		declared *confgen.ComposeStorage
+		want     string
+		wantErr  string
+	}{
+		{name: "none"},
+		{name: "empty", declared: &confgen.ComposeStorage{External: []string{}}, want: "  compose_storage:\n    external: []\n"},
+		{name: "paths", declared: &confgen.ComposeStorage{External: []string{`{{ "/srv/www/" }}`, `{{ "" }}`, "/srv/example/mnt-other"}},
+			want: "  compose_storage:\n    external:\n      - /srv/www\n      - /srv/example/mnt-other\n"},
+		{name: "relative", declared: &confgen.ComposeStorage{External: []string{"www"}}, wantErr: `compose_storage.external[0]: "www" is not absolute`},
+		{name: "inside mnt", declared: &confgen.ComposeStorage{External: []string{"/srv/www", "/srv/example/mnt/data"}}, wantErr: "compose_storage.external[1]: /srv/example/mnt/data is inside /srv/example/mnt"},
+		{name: "mnt through dots", declared: &confgen.ComposeStorage{External: []string{"/srv/www/../example/mnt"}}, wantErr: "is inside /srv/example/mnt"},
+	} {
+		docker := confgen.Docker{Compose: "own.yaml", ComposeStorage: tc.declared, Defaults: map[string]any{"dir": "/srv/example"}}
+		manifest := bundle.Manifest{Files: []bundle.File{{Path: "own.yaml"}}}
+		err := r.containerFor(id, inst, node, docker, &manifest)
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%s: got %v, want %q", tc.name, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		data, err := bundle.Encode(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(data); !strings.Contains(got, tc.want) || (tc.want == "") == strings.Contains(got, "compose_storage") {
+			t.Errorf("%s: want %q in\n%s", tc.name, tc.want, got)
+		}
+	}
+}

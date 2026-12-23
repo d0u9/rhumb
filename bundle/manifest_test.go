@@ -36,7 +36,8 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
 			Command: new(argv.List{"example", "run"}),
 			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
-			Compose: "custom.yaml", OneShot: true, Teardown: "teardown.sh",
+			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
+			Compose:        "custom.yaml", OneShot: true, Teardown: "teardown.sh",
 		},
 	}
 	// Adding a writer field requires giving it a value here, so a new field

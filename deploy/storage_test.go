@@ -209,3 +209,53 @@ func TestCtl_ReportsOnlyUnmarkedExternalFiles(t *testing.T) {
 		t.Fatal("ctl does not report the unmarked file alone")
 	}
 }
+
+// A service that reviewed its own compose file is not asked about it again,
+// and the live check still reports every mount it did not list.
+func TestCtl_ReviewedComposeStorage(t *testing.T) {
+	const unread = "Custom Compose file: verify all storage manually"
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1 $2" in
+"container inspect") printf '%s\n' "$LIVE" ;;
+esac
+`), 0755)
+	const listed = "bind /srv/www/news /www"
+	for _, tc := range []struct {
+		name, declared, live string
+		want                 []string
+	}{
+		{"not declared", "", "", []string{unread}},
+		{"not declared, live mount", "", listed, []string{unread, "outside mnt: " + listed}},
+		{"empty", "  compose_storage: {external: []}\n", "", nil},
+		{"empty, live mount", "  compose_storage: {external: []}\n", listed, []string{"outside mnt: " + listed}},
+		{"listed", "  compose_storage: {external: [/srv/www/news]}\n", listed, nil},
+		{"below and beside a listed path", "  compose_storage: {external: [/srv/www/news]}\n", listed + "\nbind /srv/www/news/old /old\nbind /srv/www/newer /newer",
+			[]string{"outside mnt: bind /srv/www/news/old", "outside mnt: bind /srv/www/newer"}},
+		{"named volume", "  compose_storage: {external: [/srv/www/news]}\n", "volume /srv/www/news /data", []string{"outside mnt: volume /srv/www/news"}},
+	} {
+		root := t.TempDir()
+		dir, src, dst := filepath.Join(root, "app"), t.TempDir(), filepath.Join(root, "bundle")
+		writeGoldenInput(t, filepath.Join(src, "own.yaml"), []byte("services: {}\n"), 0600)
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: home\ninstance: app-01\nservice: app\nruntime: docker\nfiles:\n  - {path: own.yaml, mode: \"0644\"}\ncontainer:\n  dir: "+dir+"\n  compose: own.yaml\n"+tc.declared), 0600)
+		if err := Build(src, dst, Options{}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		// An installed project with one container.
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{filepath.Join(dir, "compose.yaml"), filepath.Join(root, "container")} {
+			writeGoldenInput(t, name, nil, 0600)
+		}
+		log, err := ctlRun(t, dst, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "LIVE=" + tc.live}, "down")
+		if (err != nil) != (len(tc.want) > 0) || strings.Count(log, "outside mnt: ")+strings.Count(log, unread) != len(tc.want) {
+			t.Errorf("%s: %v\n%s", tc.name, err, log)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(log, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, log)
+			}
+		}
+	}
+}

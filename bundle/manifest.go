@@ -153,7 +153,11 @@ type Container struct {
 	Setup string   `yaml:"setup,omitempty"`
 	// Compose names the rendered file that is the compose file, when the
 	// service writes its own; the fields above it are then empty but Dir.
-	Compose  string `yaml:"compose,omitempty"`
+	Compose string `yaml:"compose,omitempty"`
+	// ComposeStorage is set when the service reviewed the storage of
+	// Compose. Without it, storage checks report the file as unknown.
+	ComposeStorage *ComposeStorage `yaml:"compose_storage,omitempty" json:"ComposeStorage,omitempty"`
+
 	OneShot  bool   `yaml:"oneshot,omitempty"`
 	Teardown string `yaml:"teardown,omitempty"`
 }
@@ -171,6 +175,15 @@ func (c *Container) UnmarshalYAML(decode func(any) error) error {
 		return fmt.Errorf("command cannot appear beside compose")
 	}
 	return nil
+}
+
+// ComposeStorage is what a service declares about the storage of its own
+// compose file.
+type ComposeStorage struct {
+	// External is the absolute, clean machine paths outside the instance's
+	// runtime directory that the file mounts by design. An empty list, which
+	// is written out, says there are none.
+	External []string `yaml:"external"`
 }
 
 // Mount is one bind mount. Create marks a directory of the

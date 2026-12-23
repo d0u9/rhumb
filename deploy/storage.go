@@ -20,7 +20,7 @@ func StorageWarnings(m bundle.Manifest) []string {
 		return nil
 	}
 	var warnings []string
-	if c.Compose != "" {
+	if c.Compose != "" && c.ComposeStorage == nil {
 		warnings = append(warnings, "Custom Compose file: verify all storage manually")
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {

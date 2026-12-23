@@ -693,6 +693,28 @@ service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
 `env_file`, and any default but `dir` are refused beside `compose`: they
 would be ignored. Node `logging` is not inherited, and `deploy.logging` is refused.
 
+rhumb does not read that compose file, so build and `ctl` report that its
+storage is unknown. A service whose author reviewed it says so, and lists the
+machine paths outside `mnt/` that it mounts by design:
+
+```yaml
+compose: compose.yaml
+compose_storage:
+  external: [/srv/www/example-news]   # [] when all storage is in mnt/
+```
+
+The fixed warning is then gone, and the check of live mounts still reports every
+other one outside `mnt/`, named volumes included. A path stands for a bind mount
+of exactly that path, not for what is below it. It may hold an expression, and
+one that renders empty is dropped; it must be absolute and outside `mnt/`.
+`compose_storage` is refused without `compose`: a volume there takes
+`external: true`.
+
+The declaration is the author's word. Three things stay unseen: a one-shot
+container is usually gone before `ctl` could read its mounts, a declaration that
+differs from the compose file is not noticed, and named volumes and an image's
+anonymous volumes are not reported before a container holds them.
+
 ### Where a container's ports are published
 
 The addresses the container runtime binds a port at are derived, never
@@ -1241,11 +1263,11 @@ executables must be available on the destination. `ctl install` registers the
 service again.
 
 Build reports named volumes, external mounts and absolute external file
-placements not marked `external: true`, and custom Compose layouts. The mark
+placements not marked `external: true`, and custom Compose layouts without `compose_storage`. The mark
 changes only the report, never how a file is placed, tracked or removed. Review read-only dependencies too.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
 `ctl install` and `ctl up` check live container mounts, except
-binds marked `external: true`.
+binds marked `external: true` or listed in `compose_storage`.
 Generated Compose also checks the local image for anonymous volumes before
 startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image

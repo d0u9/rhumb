@@ -686,6 +686,9 @@ inspect_storage() {
 {{- range .C.Mounts}}{{if .External}}
 		"bind "{{q .Source}}" "*) ;;
 {{- end}}{{end}}
+{{- with .C.ComposeStorage}}{{range .External}}
+		"bind "{{q .}}" "*) ;;
+{{- end}}{{end}}
 		*) printf 'Existing mount outside {{.RuntimeDir}}: %s\n' "$mount" ;;
 		esac
 	done

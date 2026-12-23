@@ -96,8 +96,11 @@ type Docker struct {
 	// containers. rhumb still creates the networks and the instance's
 	// directory, installs the files and runs Setup; everything the compose
 	// file itself says is the service's. With it, only Files, Setup,
-	// Teardown, OneShot and a `dir` default may be written.
+	// Teardown, OneShot, ComposeStorage and a `dir` default may be written.
 	Compose string `yaml:"compose"`
+	// ComposeStorage says the storage of Compose has been reviewed. Nil
+	// when the service does not say so.
+	ComposeStorage *ComposeStorage `yaml:"compose_storage"`
 	// OneShot says the compose file starts nothing on its own: every
 	// container is run by something else, such as a timer, so installing
 	// does not bring the project up.
@@ -108,6 +111,15 @@ type Docker struct {
 	Teardown string `yaml:"teardown"`
 	// Defaults are what an instance's `deploy` overrides, key by key.
 	Defaults map[string]any `yaml:"defaults"`
+}
+
+// ComposeStorage is a service's word that it reviewed the storage of its own
+// compose file, which rhumb does not read.
+type ComposeStorage struct {
+	// External is the machine paths outside the instance's runtime
+	// directory that the compose file mounts by design. It is always
+	// written: an empty list says there are none.
+	External []string `yaml:"external"`
 }
 
 // DockerFile is where one rendered file goes.
@@ -172,17 +184,29 @@ func (s *DockerState) UnmarshalYAML(n *yaml.Node) error {
 	return n.Decode((*plain)(s))
 }
 
-// UnmarshalYAML distinguishes an omitted command from a YAML null.
+// UnmarshalYAML distinguishes an omitted command or compose_storage from a
+// YAML null.
 func (d *Docker) UnmarshalYAML(decode func(any) error) error {
 	type fields Docker
 	if err := decode((*fields)(d)); err != nil {
 		return err
+	}
+	if d.ComposeStorage == nil {
+		var keys map[string]yaml.Node
+		if err := decode(&keys); err != nil {
+			return err
+		}
+		if _, set := keys["compose_storage"]; set {
+			return errComposeStorage
+		}
 	}
 	if d.Command == nil {
 		return argv.RejectNull(decode)
 	}
 	return nil
 }
+
+var errComposeStorage = errors.New("compose_storage: external is required; write external: [] when all storage is inside the instance")
 
 func loadDocker(path string) (*Docker, error) {
 	data, err := os.ReadFile(path)
@@ -261,6 +285,14 @@ func (d Docker) check() error {
 		}
 		if f, ok := d.Files[script.name]; ok && (f.Target != "" || f.EnvFile || f.Host != "") {
 			return fmt.Errorf("%s: %s is placed elsewhere; it is used from the instance's directory", script.key, script.name)
+		}
+	}
+	if d.ComposeStorage != nil {
+		if d.Compose == "" {
+			return errors.New("compose_storage is only for a service that writes its own compose; mark a volume external: true instead")
+		}
+		if d.ComposeStorage.External == nil {
+			return errComposeStorage
 		}
 	}
 	if d.Compose != "" {
