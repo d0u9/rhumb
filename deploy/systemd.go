@@ -140,7 +140,7 @@ hook() {
 	key=$1; shift
 	[ $# -gt 0 ] && [ -s "$1" ] || return 0
 	printf '%s=' "$key"
-	for a; do printf '%s ' "$(unit_word "$a")"; done
+	exec_line "$@"
 	echo
 }
 # run_stop_hook runs the stop hook now, as uninstall does after stopping.
@@ -151,9 +151,14 @@ env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
 # % in it.
 unit_path() { printf %s "$1" | sed -e 's/%/%%/g'; }
 
-# In a command line, systemd reads a quoted word with C-style escapes and
-# expands %.
+# systemd reads a quoted word with C-style escapes and expands %.
 unit_word() { printf '"%s"' "$(printf %s "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; }
+# exec_line writes a command. In its arguments, but not in the path of the
+# program, systemd also expands $.
+exec_line() {
+	unit_word "$1"; shift
+	for a; do printf ' %s' "$(unit_word "$(printf %s "$a" | sed -e 's/[$]/$$/g')")"; done
+}
 
 as_root() {
 	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly with sudo." >&2; exit 1; }
@@ -201,6 +206,8 @@ label_programs() {
 	[ -e {{.SELinuxFS}}/enforce ] && command -v restorecon >/dev/null 2>&1 || return 0
 	restorecon -R "$ROOT/bin"
 }
+# registered says whether systemd has a unit of the instance labelled LABEL.
+registered() { [ -e "{{.UnitRoot}}/$1.service" ] || [ -e "{{.UnitRoot}}/$1.timer" ]; }
 verify_action() {
 	case "$1" in
 		start|stop|trigger|reload)
@@ -379,7 +386,11 @@ render_timer() {
 		echo "WorkingDirectory=$(unit_path "$ROOT/var")"
 		env_files | while IFS= read -r f; do echo "EnvironmentFile=$(unit_path "$f")"; done
 		printf 'ExecStart='
-		command_line | while IFS= read -r a; do printf '%s ' "$(unit_word "$a")"; done
+		command_line | {
+			set --
+			while IFS= read -r a; do set -- "$@" "$a"; done
+			exec_line "$@"
+		}
 		echo
 		hook ExecStartPre {{.HookStart}}
 		hook ExecStopPost {{.HookStop}}

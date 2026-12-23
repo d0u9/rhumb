@@ -16,6 +16,8 @@
 # the operator's: rhumb renders the configuration and stops there.
 
 id: hel1
+# What the machine is, for the bundles built for it.
+platform: linux/amd64
 instances:
   directory: hel1.instances
 host: hel1

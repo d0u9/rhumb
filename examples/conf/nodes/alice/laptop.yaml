@@ -8,6 +8,8 @@
 # `default`, and two devices naming the same one share a password.
 
 id: laptop
+# What the machine is, for the bundles built for it.
+platform: darwin/arm64
 owner: alice
 
 # This laptop keeps a credential of its own rather than sharing the default:

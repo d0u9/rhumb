@@ -12,7 +12,7 @@ Usage of rhumb deploy build:
   -label-prefix string
     	prefix of the service manager label, <prefix>.<node>.<instance>; rhumb by default
   -platform string
-    	target os/arch; this machine's by default
+    	target os/arch; the node's platform by default
   -relabel
     	replace a bundle of the same instance built under another label prefix; not for a macOS bundle
   -services string

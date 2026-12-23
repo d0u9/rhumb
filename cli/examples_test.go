@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/deploy"
 )
 
 // examplesRoot is examples/conf with a secrets store generated beside it, so
@@ -394,5 +397,40 @@ func TestExamples_ProfileLimits(t *testing.T) {
 	limit("  singbox:\n    export: json\n")
 	if out, err := call([]string{"check"}, nil); err == nil || !strings.Contains(out, "limits are for a program that runs") {
 		t.Errorf("check: %v\n%s", err, out)
+	}
+}
+
+// Every example a program runs from becomes a bundle, as its node declares it.
+func TestExamples_EveryManifestBuildsABundle(t *testing.T) {
+	export, defs := t.TempDir(), t.TempDir()
+	var dirs []string
+	for path, content := range renderExamples(t) {
+		file := filepath.Join(export, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(file) == bundle.ManifestFile {
+			dirs = append(dirs, filepath.Dir(file))
+		}
+	}
+	if len(dirs) == 0 {
+		t.Fatal("no example has a manifest")
+	}
+	for _, dir := range dirs {
+		m, err := bundle.Read(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The examples hold no deploy definitions; this one starts nothing.
+		definition := "binary: {name: example, path: /opt/example/bin/example}\ncommand: ['{bin}/example']\n"
+		if err := os.WriteFile(filepath.Join(defs, m.Service+".yaml"), []byte(definition), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := deploy.Build(dir, filepath.Join(t.TempDir(), "bundle"), deploy.Options{Services: defs}); err != nil {
+			t.Errorf("%s/%s: %v", m.Node, m.Instance, err)
+		}
 	}
 }

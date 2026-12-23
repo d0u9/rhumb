@@ -3,6 +3,7 @@ node: hel1
 instance: fwd-hel01
 service: example-relay
 runtime: host
+platform: linux/amd64
 files:
   - path: config.toml
 ports:

@@ -31,6 +31,31 @@ ask() {
 	IFS= read -r answer || return 1
 	case "$answer" in y|Y|yes|Yes|YES) ;; *) return 1 ;; esac
 }
+# accept_loss OPTION VALUE asks about something that can lose data. --yes does
+# not answer it: a script would then start a program empty on the day its data
+# disk is not mounted.
+accept_loss() {
+	[ -z "$2" ] || return 0
+	if [ -n "$YES" ] || [ ! -t 0 ]; then
+		echo "Stopped. If this is intended, approve it with $1; --yes does not." >&2
+		exit 1
+	fi
+	ask 'Continue?' || exit 1
+}
+# review_takeover stops before an install replaces another instance in DIR. One
+# still registered would go on running from the files of the new one, so it is
+# uninstalled first, which keeps its data. registered LABEL is the manager's.
+review_takeover() {
+	[ -f "$DIR/ctl" ] || return 0
+	holder=$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")
+	[ "$holder" != 'node-1/example-client-01' ] || return 0
+	printf 'Install takes over the directory of another instance: %s\n' "$holder" >&2
+	if registered "$(sed -n 's/^LABEL=//p' "$DIR/ctl" | head -n 1)"; then
+		printf 'It is still registered here. Run %s/ctl uninstall first; it keeps the data.\n' "$DIR" >&2
+		exit 1
+	fi
+	accept_loss --accept-takeover "$TAKEOVER"
+}
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR="$HERE"
@@ -541,6 +566,7 @@ keep_changed() {
 }
 check_files() {
 	check_parent "$ROOT/var/data"
+	[ "$HERE" = "$DIR" ] || review_takeover
 	list=.rhumb-managed
 	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
 	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"
@@ -654,6 +680,8 @@ EOF
 	printf '%s\n' "$content" | guard_write "$PLIST" 0644 current
 }
 
+# registered says whether launchd has the instance labelled LABEL.
+registered() { [ -e "$HOME/Library/LaunchAgents/$1.plist" ] || launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
 loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
 start() {

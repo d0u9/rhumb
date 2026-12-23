@@ -518,11 +518,11 @@ defaults:                               # what an instance's deploy overrides
 | `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
-| `environment` | Set in the container as written. |
+| `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. The lines of an `env_file` are not such values: Compose reads them itself, and expands a `$` outside single quotes. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
-| `command` | An optional list of literal arguments. The generated Compose file escapes dollar signs so they reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
+| `command` | An optional list of literal arguments. They reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
 | `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). It cannot read `state` that another mount lies inside. Refused beside `compose`. |
 | `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
@@ -574,6 +574,9 @@ placement — which is the one way anything here is conditional. The file itself
 is never a template: the deployment tool reads its structure before anything is
 rendered, which is what lets it generate the compose file for every service the
 same way.
+
+A bundle is built for `runtime: docker` only. A `podman` instance is rendered and
+exported, and starting it is yours; building its bundle is refused.
 
 The export writes the rendered files and the [manifest](#the-manifest), which
 carries the resolved `container`; no compose file and no script are exported.
@@ -1225,6 +1228,11 @@ answering on a terminal when `--yes` is not given:
 | The instance's container exists, but its directory holds no installed instance, because its disk is not mounted or `dir` changed | `--accept-empty-data` |
 | The directory belongs to another instance, such as before a rename | `--accept-takeover` |
 
+`install` of a host bundle stops for the last case too, with the same option.
+When the other instance is still registered with the service manager, or its
+containers would be left behind, no option approves it: run the `ctl uninstall`
+in its directory first, which keeps the data.
+
 Pass these for that one run. Do not keep them in a script. `ctl` cannot see
 every loss: a data directory that is itself a mount point still exists, empty,
 when its disk is not mounted, and once the container is removed as well, a lost
@@ -1366,6 +1374,10 @@ with, so a program found through a version manager is found again. A release
 whose binary is not at the top of its archive names it with `member`.
 
 <a id="host-bundle-refusals"></a>
+
+A `command` reaches the program as written: only `{bin}` and `{conf}` are
+replaced, a `$` or `%` stays, and an argument is one line. The program of a hook
+or a `notice` is a path, beginning with `/`, `{bin}/` or `{conf}/`.
 
 A definition may name `hooks`, a `start` and a `stop` command that systemd
 runs as the service user, before the program starts and after it stops; uninstall runs
@@ -1580,8 +1592,8 @@ install` makes the pair with `openssl`, for the instance's published names and
 valid ten years, and prints its SHA-256 fingerprint for clients to pin. An
 existing pair is never replaced.
 
-`--platform` overrides it, and a node that writes none gets the
-building machine's. A service's deploy definition may name `env_files`,
+`--platform` overrides the node's `platform`. With neither, a host bundle is
+refused: the machine that builds it says nothing about the one it is for. A service's deploy definition may name `env_files`,
 rendered files handed to the service manager as the program's environment, so
 no secret is written into the unit. Launchd bundles refuse `env_files`.
 
@@ -1671,7 +1683,8 @@ A service's deploy definition names where its program comes from under
   looked up when it is downloaded, and `url` may be only the asset's name.
   `tag` is the release's tag around `{version}`, `v{version}` by default
   (Hysteria's is `app/v{version}`). A `url` naming no tar archive is the
-  binary itself.
+  binary itself, and one naming another package, such as `.zip`, a bare `.gz`
+  or `.deb`, is refused.
 - `package` references a key in [system packages](#system-packages).
   The package must provide `binary.name` on the host's executable search path.
 - `path` names an executable already on the machine. If the bundle has no

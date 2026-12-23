@@ -14,7 +14,7 @@ import (
 var deploySubcommands = []Command{
 	{Name: "build", run: deployBuild, Options: []Option{
 		{Name: "to", Help: "bundle directory to write"},
-		{Name: "platform", Help: "target os/arch", Default: "this machine's"},
+		{Name: "platform", Help: "target os/arch", Default: "the node's platform"},
 		{Name: "go-toolchain", Help: "absolute path to the Go SDK executable for source builds"},
 		{Name: "asset", Kind: KindList, Help: "replace a declared release asset with a local archive (name=path)"},
 		{Name: "bin", Help: "bundle this program instead of what the source gives"},

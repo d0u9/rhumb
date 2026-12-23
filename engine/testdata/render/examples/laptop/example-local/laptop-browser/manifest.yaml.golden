@@ -3,6 +3,7 @@ node: laptop
 instance: laptop-browser
 service: example-local
 runtime: host
+platform: darwin/arm64
 profile: browser
 routes:
   - sea-01-xs

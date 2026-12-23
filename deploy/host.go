@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"text/template"
@@ -22,8 +21,7 @@ func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == "host"
 
 func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
-	platform := platformFor(m, opt)
-	mgr, err := managerFor(platform)
+	platform, mgr, err := targetFor(m, opt)
 	if err != nil {
 		return err
 	}
@@ -120,10 +118,26 @@ func recordHostFiles(staged *stagedBundle) error {
 	return os.WriteFile(filepath.Join(staged.payload, HostManagedFile), []byte(list), 0600)
 }
 
+// targetFor is the platform a host bundle is for and its service manager.
+// The platform is given even when nothing manages services there.
+func targetFor(m bundle.Manifest, opt Options) (string, manager, error) {
+	platform, err := platformFor(m, opt)
+	if err != nil {
+		return "", nil, err
+	}
+	mgr, err := managerFor(platform)
+	return platform, mgr, err
+}
+
 // platformFor is the GOOS/GOARCH a host bundle is for: the builder's
-// choice, else the node's, else the building machine's.
-func platformFor(m bundle.Manifest, opt Options) string {
-	return cmp.Or(opt.Platform, m.Platform, runtime.GOOS+"/"+runtime.GOARCH)
+// choice, else the node's. The building machine's says nothing about the
+// machine the bundle is for, so without either there is no bundle.
+func platformFor(m bundle.Manifest, opt Options) (string, error) {
+	platform := cmp.Or(opt.Platform, m.Platform)
+	if platform == "" {
+		return "", fmt.Errorf("node %q does not say its platform: write platform in its file, as os/arch, or give one for this build", m.Node)
+	}
+	return platform, nil
 }
 
 // downloadFor is when a release is downloaded: the builder's choice, else
@@ -197,8 +211,8 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte)
 
 func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 	var d Description
-	d.Platform = platformFor(m, opt)
-	mgr, err := managerFor(d.Platform)
+	platform, mgr, err := targetFor(m, opt)
+	d.Platform = platform
 	if err != nil {
 		d.Err = err
 		return d
@@ -426,6 +440,7 @@ keep_changed() {
 }
 check_files() {
 	check_parent "$ROOT/var/data"
+	[ "$HERE" = "$DIR" ] || review_takeover
 	list={{.Managed}}
 	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
 	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"

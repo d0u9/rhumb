@@ -25,4 +25,32 @@ for arg in "$@"; do
 	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
-` + askShell + `{{end}}`
+` + askShell + lossShell + `{{end}}`
+
+// lossShell stops what can lose data, which --yes does not approve.
+const lossShell = `# accept_loss OPTION VALUE asks about something that can lose data. --yes does
+# not answer it: a script would then start a program empty on the day its data
+# disk is not mounted.
+accept_loss() {
+	[ -z "$2" ] || return 0
+	if [ -n "$YES" ] || [ ! -t 0 ]; then
+		echo "Stopped. If this is intended, approve it with $1; --yes does not." >&2
+		exit 1
+	fi
+	ask 'Continue?' || exit 1
+}
+# review_takeover stops before an install replaces another instance in DIR. One
+# still registered would go on running from the files of the new one, so it is
+# uninstalled first, which keeps its data. registered LABEL is the manager's.
+review_takeover() {
+	[ -f "$DIR/ctl" ] || return 0
+	holder=$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")
+	[ "$holder" != '{{.M.Node}}/{{.M.Instance}}' ] || return 0
+	printf 'Install takes over the directory of another instance: %s\n' "$holder" >&2
+	if registered "$(sed -n 's/^LABEL=//p' "$DIR/ctl" | head -n 1)"; then
+		printf 'It is still registered here. Run %s/ctl uninstall first; it keeps the data.\n' "$DIR" >&2
+		exit 1
+	fi
+	accept_loss --accept-takeover "$TAKEOVER"
+}
+`

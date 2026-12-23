@@ -200,6 +200,9 @@ func LoadService(name, dir string) (Service, error) {
 	if c := s.SelfSigned; c != nil && (relpath.CheckFilePaths(slices.Values([]string{c.Cert, c.Key}), relpath.CheckPath) != nil) {
 		return s, fmt.Errorf("service %q: self_signed needs cert and key, both relative to var/", name)
 	}
+	if err := s.checkCommands(); err != nil {
+		return s, fmt.Errorf("service %q: %w", name, err)
+	}
 	if err := s.Binary.check(); err != nil {
 		return s, fmt.Errorf("service %q: %w", name, err)
 	}
@@ -207,6 +210,33 @@ func LoadService(name, dir string) (Service, error) {
 		return s, fmt.Errorf("service %q: %w", name, err)
 	}
 	return s, checkHostAssetDeclarations(s.Assets)
+}
+
+// checkCommands refuses what ctl could not run as written: an argument of
+// several lines, since ctl passes a command on one argument a line, and a hook
+// or a notice whose program is a bare name, which ctl would skip as missing.
+func (s Service) checkCommands() error {
+	for _, c := range []struct {
+		key      string
+		args     []string
+		optional bool
+	}{
+		{"command", s.Command, false}, {"hooks.start", s.Hooks.Start, true},
+		{"hooks.stop", s.Hooks.Stop, true}, {"notice", s.Notice, true},
+	} {
+		for _, arg := range c.args {
+			if strings.ContainsAny(arg, "\r\n\x00") {
+				return fmt.Errorf("%s: argument %q is not one line", c.key, arg)
+			}
+		}
+		if !c.optional || len(c.args) == 0 {
+			continue
+		}
+		if program := c.args[0]; !path.IsAbs(program) && !strings.HasPrefix(program, "{bin}/") && !strings.HasPrefix(program, "{conf}/") {
+			return fmt.Errorf("%s: program %q is not a path: begin it with /, {bin}/ or {conf}/", c.key, program)
+		}
+	}
+	return nil
 }
 
 func (b Binary) check() error {
@@ -222,6 +252,9 @@ func (b Binary) check() error {
 	}
 	if names := b.Names(); len(names) != 1 {
 		return fmt.Errorf("binary writes %d of release, go, package and path; it takes one", len(names))
+	}
+	if b.Release != nil {
+		return b.Release.check()
 	}
 	return nil
 }
@@ -267,10 +300,33 @@ func (r Release) TagPattern() string {
 	return r.Tag
 }
 
+// These two tables stay in code by the maintainer's decision: they name file
+// formats, which no user would set differently.
+
+// tarSuffixes end the name of a tar archive that spells no ".tar".
+var tarSuffixes = []string{".tgz", ".taz", ".tbz", ".tbz2", ".txz", ".tlz", ".tzst"}
+
+// packedSuffixes end the name of a file that holds a program and is none,
+// in a form no source unpacks.
+var packedSuffixes = []string{".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".lzma", ".zst", ".deb", ".rpm", ".apk", ".pkg", ".dmg", ".msi"}
+
+func hasSuffix(name string, suffixes []string) bool {
+	return slices.ContainsFunc(suffixes, func(s string) bool { return strings.HasSuffix(strings.ToLower(name), s) })
+}
+
 // Archive says whether the release is a tar archive holding the binary,
 // rather than the binary itself.
 func (r Release) Archive() bool {
-	return strings.Contains(path.Base(r.URL), ".tar") || strings.HasSuffix(r.URL, ".tgz")
+	name := path.Base(r.URL)
+	return strings.Contains(name, ".tar") || hasSuffix(name, tarSuffixes)
+}
+
+// check refuses a release that would be installed as the program unopened.
+func (r Release) check() error {
+	if name := path.Base(r.URL); !r.Archive() && hasSuffix(name, packedSuffixes) {
+		return fmt.Errorf("release %s: only a tar archive is unpacked; name one, or the program itself", name)
+	}
+	return nil
 }
 
 // URLFor is where the archive for platform ("darwin/arm64") is downloaded

@@ -659,6 +659,13 @@ ensure_image() {
 {{- end}}
 
 {{template "usage" .}}
+# registered says whether the compose project in DIR has a container that this
+# instance's compose file would leave behind.
+registered() {
+	[ -f "$DIR/compose.yaml" ] || return 1
+	services=$(compose ps -a --format '{{"{{.Service}}"}}') || exit 1
+	printf '%s\n' "$services" | grep -v '^$' | grep -Fxvq -- {{q .C.Name}}
+}
 container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 installed_storage() {
 {{- if .C.Compose}}
@@ -694,17 +701,6 @@ inspect_storage() {
 		esac
 	done
 }
-# accept_loss OPTION VALUE asks about something that can lose data. --yes does
-# not answer it: a script would then start a program empty on the day its data
-# disk is not mounted.
-accept_loss() {
-	[ -z "$2" ] || return 0
-	if [ -n "$YES" ] || [ ! -t 0 ]; then
-		echo "Stopped. If this is intended, approve it with $1; --yes does not." >&2
-		exit 1
-	fi
-	ask 'Continue?' || exit 1
-}
 # review_instance stops before an installed instance is taken over by another,
 # or starts without data it should have. A container whose directory holds no
 # record of an install has lost that directory, so this is no first install.
@@ -718,10 +714,7 @@ review_instance() {
 {{- end}}
 		return 0
 	fi
-	if [ -f "$DIR/ctl" ] && ! in_place && ! sed -n 2p "$DIR/ctl" | grep -Fq '# ctl for {{.M.Node}}/{{.M.Instance}} ('; then
-		printf 'Install takes over the directory of another instance: %s\n' "$(sed -n '2s/^# ctl for \([^ ]*\).*/\1/p' "$DIR/ctl")" >&2
-		accept_loss --accept-takeover "$TAKEOVER"
-	fi
+	in_place || review_takeover
 	missing=
 {{- range .C.Mounts}}
 {{- if and .Create (not .ReadOnly)}}

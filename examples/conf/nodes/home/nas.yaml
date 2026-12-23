@@ -5,6 +5,8 @@
 # a listener that does not exist.
 
 id: nas
+# What the machine is, for the bundles built for it.
+platform: linux/amd64
 
 host: nas
 

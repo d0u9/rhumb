@@ -3,6 +3,7 @@ node: sea1
 instance: eq-sea01
 service: example-quic
 runtime: host
+platform: linux/amd64
 files:
   - path: config.yaml
 ports:

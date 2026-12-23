@@ -28,11 +28,25 @@ type containerRuntime struct{}
 
 func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container != nil }
 
+// runtimeDocker is the one container runtime a bundle can start.
+const runtimeDocker = "docker"
+
+// checkContainer returns why no bundle can start m's container, or nil.
+func checkContainer(m bundle.Manifest) error {
+	if m.Runtime != runtimeDocker {
+		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, runtimeDocker)
+	}
+	if goos, _, _ := strings.Cut(m.Platform, "/"); len(m.Memberships) > 0 && goos != "" && goos != "linux" {
+		return fmt.Errorf("network %s: a container is a member of a network on a Linux machine only, and this node is %s", m.Memberships[0].Network, m.Platform)
+	}
+	return cmp.Or(checkContainerLimits(m), m.CheckContainerAssets())
+}
+
 func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
 		return err
 	}
-	if err := checkContainerLimits(m); err != nil {
+	if err := checkContainer(m); err != nil {
 		return err
 	}
 	staged.managed = slices.Clone(containerLayer)
@@ -40,7 +54,7 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 }
 
 func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
-	return Description{Manager: "docker compose", Err: cmp.Or(checkContainerLimits(m), m.CheckContainerAssets())}
+	return Description{Manager: "docker compose", Err: checkContainer(m)}
 }
 
 // Compose is the compose file of a containerised instance: one project, one
@@ -58,12 +72,30 @@ func Compose(m bundle.Manifest) ([]byte, error) {
 func encodeCompose(m bundle.Manifest, doc map[string]any) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString("# Written by rhumb deploy for " + m.Node + "/" + m.Instance + ". Do not edit: rebuild.\n")
+	var root yaml.Node
+	if err := root.Encode(doc); err != nil {
+		return nil, err
+	}
+	escapeInterpolation(&root)
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
+	if err := enc.Encode(&root); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// escapeInterpolation doubles every $ in the values below n. Compose expands
+// $NAME in any value, never in a key, and nothing rhumb writes means that.
+func escapeInterpolation(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode {
+		n.Value = strings.ReplaceAll(n.Value, "$", "$$")
+	}
+	for i, child := range n.Content {
+		if n.Kind != yaml.MappingNode || i%2 == 1 {
+			escapeInterpolation(child)
+		}
+	}
 }
 
 // CheckService is the service of a check's compose file.
@@ -224,18 +256,10 @@ func composeService(c *bundle.Container) map[string]any {
 		"pull_policy": "never",
 	}
 	if c.Command != nil {
-		args := make([]string, len(*c.Command))
-		for i, arg := range *c.Command {
-			args[i] = strings.ReplaceAll(arg, "$", "$$")
-		}
-		svc["command"] = args
+		svc["command"] = *c.Command
 	}
 	if c.Logging != nil {
-		settings := c.Logging.Clone()
-		for key, value := range settings.Options {
-			settings.Options[key] = strings.ReplaceAll(value, "$", "$$")
-		}
-		svc["logging"] = settings
+		svc["logging"] = c.Logging
 	}
 	if c.Restart != "" {
 		svc["restart"] = c.Restart
@@ -295,6 +319,9 @@ func composePorts(m bundle.Manifest) ([]string, error) {
 			return nil, fmt.Errorf("%s/%s: port %s has no transport", m.Node, m.Instance, p.Name)
 		}
 		for _, addr := range p.Bind {
+			if strings.Contains(addr, ":") {
+				addr = "[" + addr + "]"
+			}
 			for _, proto := range protos {
 				ports = append(ports, fmt.Sprintf("%s:%d:%d/%s", addr, host, p.Port, proto))
 			}

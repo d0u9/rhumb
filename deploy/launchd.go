@@ -164,6 +164,8 @@ EOF
 	printf '%s\n' "$content" | guard_write "$PLIST" 0644 current
 }
 
+# registered says whether launchd has the instance labelled LABEL.
+registered() { [ -e "$HOME/{{.AgentDir}}/$1.plist" ] || launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
 loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
 start() {

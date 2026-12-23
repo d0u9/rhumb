@@ -3,6 +3,7 @@ node: sea1
 instance: example-proxy-sea01
 service: example-proxy
 runtime: host
+platform: linux/amd64
 files:
   - path: Proxyfile
 ports:

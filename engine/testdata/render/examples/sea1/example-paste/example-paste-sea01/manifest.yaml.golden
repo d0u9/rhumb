@@ -3,6 +3,7 @@ node: sea1
 instance: example-paste-sea01
 service: example-paste
 runtime: docker
+platform: linux/amd64
 files:
   - path: server.env
     place: mnt/server.env

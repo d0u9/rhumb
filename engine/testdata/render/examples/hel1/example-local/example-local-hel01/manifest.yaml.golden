@@ -3,6 +3,7 @@ node: hel1
 instance: example-local-hel01
 service: example-local
 runtime: host
+platform: linux/amd64
 files:
   - path: config.json
 ports:

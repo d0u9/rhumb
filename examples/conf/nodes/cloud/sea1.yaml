@@ -10,6 +10,8 @@
 # answer reads top to bottom.
 
 id: sea1
+# What the machine is, for the bundles built for it.
+platform: linux/amd64
 instances:
   # Shadowsocks. One process, two ports, two account tables that know nothing
   # of each other. A port name says who comes in through it, because the port

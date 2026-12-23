@@ -3,6 +3,7 @@ node: nas
 instance: example-share-nas
 service: example-share
 runtime: docker
+platform: linux/amd64
 files:
   - path: share.conf
     place: mnt/share.conf

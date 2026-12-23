@@ -19,7 +19,8 @@ import (
 type Options struct {
 	// GoToolchain is the explicitly selected Go SDK executable.
 	GoToolchain string
-	// Platform is the target's GOOS/GOARCH, this machine's when empty.
+	// Platform is the target's GOOS/GOARCH, the node's when empty. A host
+	// bundle needs one of the two.
 	Platform string
 	// Services is the directory of service definitions; rhumb has none.
 	Services string
@@ -236,7 +237,10 @@ func shellArg(arg string) string {
 	q = strings.ReplaceAll(q, "{bin}", `'"$BIN"'`)
 	q = strings.ReplaceAll(q, "{conf}", `'"$ROOT"'`)
 	// A placeholder at either end leaves an empty '' there, which quotes nothing.
-	return strings.TrimSuffix(strings.TrimPrefix(q, "''"), "''")
+	if q != "''" {
+		q = strings.TrimSuffix(strings.TrimPrefix(q, "''"), "''")
+	}
+	return q
 }
 
 // shellArgs quotes each argument with shellArg, space-separated.

@@ -3,6 +3,7 @@ node: sea1
 instance: xs-sea01
 service: example-server
 runtime: host
+platform: linux/amd64
 files:
   - path: config.json
 ports:
