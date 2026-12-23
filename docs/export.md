@@ -935,8 +935,14 @@ keeps the name.
 The kinds never share a directory, so one destination can hold all three.
 Separate exports of different nodes can write to the same paths: give each node
 its own destination. A directory, a ZIP and the paths of `--format yaml` use the
-same rule. `rhumb deploy build` builds one bundle and
-writes it to exactly the directory `--to` names.
+same rule. `rhumb deploy build` builds one bundle and writes it to exactly the
+directory `--to` names.
+
+A node's bundle or artifact changes path when the node goes from one to several
+or back. An export removes nothing at the old path, so the old copy stays beside
+the new one, its `ctl` included. A bundle installed where it was unpacked keeps
+its data there: [move it](#a-bundle-that-changes-path) before deleting the old
+copy.
 
 One node:
 
@@ -1269,6 +1275,23 @@ root-owned and inaccessible for writing by the service. Run foreground
 commands without sudo. Lifecycle changes require intact registration
 records and matching installed files.
 
+
+#### A bundle that changes path
+
+A bundle installed where it was unpacked, the default on macOS, holds its
+running data in its own `mnt/var/`. When an export puts it at
+[another path](#what-is-written), the new copy starts without that data, and
+deleting the old directory deletes the data. Move it first:
+
+1. In the old directory run `./ctl uninstall`, without `--purge`, which would
+   delete the data.
+2. Move `mnt/var/` from the old directory to the new one, before installing.
+3. In the new directory run `./ctl install`, then `./ctl start` or
+   `./ctl enable`.
+4. Delete the old directory only once the service runs with its data.
+
+A bundle that installs to a directory of its own, the default on Linux or with
+`deploy.dir`, keeps its data there and is not affected.
 
 ### Caller identity in bundles
 
