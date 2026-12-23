@@ -680,14 +680,15 @@ inspect_storage() {
 		echo "Cannot verify existing mounts for $1."
 		return
 	}
+	# A container path is absolute, so " /" ends a source holding spaces.
 	printf '%s\n' "$mounts" | while IFS= read -r mount; do
 		case "$mount" in
 		""|"bind $DIR/{{.RuntimeDir}}/"*) ;;
 {{- range .C.Mounts}}{{if .External}}
-		"bind "{{q .Source}}" "*) ;;
+		"bind "{{q .Source}}" /"*) ;;
 {{- end}}{{end}}
 {{- with .C.ComposeStorage}}{{range .External}}
-		"bind "{{q .}}" "*) ;;
+		"bind "{{q .}}" /"*) ;;
 {{- end}}{{end}}
 		*) printf 'Existing mount outside {{.RuntimeDir}}: %s\n' "$mount" ;;
 		esac

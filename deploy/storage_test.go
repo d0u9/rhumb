@@ -184,8 +184,8 @@ esac
 	if log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media"), "install", "--accept-empty-data"); err != nil || strings.Contains(log, "WARNING") {
 		t.Fatalf("external bind warned: %v %s", err, log)
 	}
-	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o"), "up")
-	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || strings.Contains(log, "/shared/media") {
+	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o\nbind /shared/media old /old"), "up")
+	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || !strings.Contains(log, "outside mnt: bind /shared/media old /old") || strings.Contains(log, "/shared/media /media") {
 		t.Fatalf("other bind not reported alone: %v %s", err, log)
 	}
 }
@@ -232,6 +232,7 @@ esac
 		{"listed", "  compose_storage: {external: [/srv/www/news]}\n", listed, nil},
 		{"below and beside a listed path", "  compose_storage: {external: [/srv/www/news]}\n", listed + "\nbind /srv/www/news/old /old\nbind /srv/www/newer /newer",
 			[]string{"outside mnt: bind /srv/www/news/old", "outside mnt: bind /srv/www/newer"}},
+		{"a source that goes on after a space", "  compose_storage: {external: [/srv/www/news]}\n", "bind /srv/www/news old /old", []string{"outside mnt: bind /srv/www/news old"}},
 		{"named volume", "  compose_storage: {external: [/srv/www/news]}\n", "volume /srv/www/news /data", []string{"outside mnt: volume /srv/www/news"}},
 	} {
 		root := t.TempDir()
