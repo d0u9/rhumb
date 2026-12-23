@@ -459,4 +459,18 @@ functions and record shapes.
 
 ### Known violations
 
-None. A change that cannot keep a rule adds its line here.
+A change that cannot keep a rule adds its line here. These break
+[platform independence](#platform-independence--mandatory):
+
+- `migrate/checklist.go` writes the steps of a Linux node with Docker for every node.
+- `deploy/service.go` takes systemd's and Linux's own terms: `schedule` is an
+  `OnCalendar` expression, `hooks` are what systemd runs, `capabilities` are `CAP_`
+  names.
+- `confgen/docker.go` and `internal/logging` pass Compose's own terms through:
+  `restart`, `logging`, `privileges` and a volume's `propagation`.
+- `ctl install` starts a service on Linux, at every boot, and does not on macOS; no
+  field says which is meant. `reload` and `stop` differ too.
+- `hostManagers` picks a service manager by GOOS, so every Linux is taken for systemd,
+  and `deploy/ctl.go` calls `docker` directly, with no adapter for another runtime.
+- `validate/networkjoins.go` checks device names by Linux's and Docker's rules.
+- `/srv/docker` and `/srv/rhumb` are default locations in code.
