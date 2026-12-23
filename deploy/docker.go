@@ -337,15 +337,6 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 	return joins, networks
 }
 
-// instancePlace is where f goes in the instance's directory, relative to it,
-// however its place is written. A place elsewhere on the machine stays absolute.
-func instancePlace(m bundle.Manifest, f bundle.File) string {
-	if m.Container == nil {
-		return f.Place
-	}
-	return strings.TrimPrefix(f.Place, m.Container.Dir+"/")
-}
-
 // ctlOwnName says whether name is one ctl keeps for itself in the instance's
 // directory. Case does not count: a filesystem may ignore it.
 func ctlOwnName(name, tool string) bool {
@@ -359,7 +350,11 @@ func ctlOwnName(name, tool string) bool {
 func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
 	for _, f := range m.Files {
-		place := instancePlace(m, f)
+		// An absolute place may lead back into the instance's directory.
+		place := f.Place
+		if m.Container != nil {
+			place = strings.TrimPrefix(place, m.Container.Dir+"/")
+		}
 		if ctlOwnName(f.Path, tool) || ctlOwnName(place, tool) {
 			return fmt.Errorf("%s/%s: output %s: names beginning .%s- are ctl's own in the instance's directory", m.Node, m.Instance, f.Path, tool)
 		}
