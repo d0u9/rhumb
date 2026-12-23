@@ -42,11 +42,11 @@ func component(key string) error {
 }
 
 // ArtifactFiles renders only dependencies declared by this node binding.
-func (l Loaded) ArtifactFiles(root, secrets, node, name string, archive bool) ([]File, error) {
-	return l.artifactFiles(root, secrets, node, name, true, archive)
+func (l Loaded) ArtifactFiles(root, secrets, node, name string) ([]File, error) {
+	return l.artifactFiles(root, secrets, node, name, true)
 }
 
-func (l Loaded) artifactFiles(root, secrets, node, name string, render, archive bool) ([]File, error) {
+func (l Loaded) artifactFiles(root, secrets, node, name string, render bool) ([]File, error) {
 	if err := component(node); err != nil {
 		return nil, err
 	}
@@ -78,10 +78,7 @@ func (l Loaded) artifactFiles(root, secrets, node, name string, render, archive 
 		return nil, err
 	}
 	defer src.Close()
-	p := artifactPlan{root: src, claims: make(relpath.Tree), prefix: path.Join(node, name)}
-	if !archive {
-		p.prefix = NodeExportDestinations([]string{p.prefix})[0]
-	}
+	p := artifactPlan{root: src, claims: make(relpath.Tree), prefix: ArtifactExport.Destinations(l, []string{path.Join(node, name)})[0]}
 	p.input.Node = node
 	if err = p.values(binding); err != nil {
 		return nil, err
@@ -268,7 +265,7 @@ func (l Loaded) ArtifactProblems(root, secrets string) []diag.Problem {
 	var issues []diag.Problem
 	for _, node := range l.Inv.UsableNodes() {
 		for _, name := range slices.Sorted(maps.Keys(node.Artifacts)) {
-			if _, err := l.artifactFiles(root, secrets, node.ID, name, false, false); err != nil {
+			if _, err := l.artifactFiles(root, secrets, node.ID, name, false); err != nil {
 				issues = append(issues, diag.OutputProblem(node.Path, fmt.Sprintf("artifact %q: %v", name, err)))
 			}
 		}

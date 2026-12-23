@@ -20,7 +20,7 @@ func artifactExport(in io.Reader, out io.Writer, _ io.Writer, args []string, fla
 	if err != nil {
 		return err
 	}
-	files, err := loaded.ArtifactFiles(s.Root, s.Secrets, strings.TrimPrefix(args[0], "node:"), args[1], archive != "")
+	files, err := loaded.ArtifactFiles(s.Root, s.Secrets, strings.TrimPrefix(args[0], "node:"), args[1])
 	if err != nil {
 		return err
 	}

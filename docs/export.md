@@ -911,19 +911,52 @@ page, Show and the command line alike. A template writes JSON the way that is
 easiest to template; an export is read by a person first. Output that does not
 parse is written unchanged, so the server that reads it reports the error.
 
-Every target becomes its own directory, under the node it belongs to, whether or
-not it is the only one:
+Every export publishes under its destination by one rule:
 
 ```text
-u-node-group-09-01/
+<kind>/[<owner>/]<name>/...
+```
+
+| Kind | Holds | Name |
+| --- | --- | --- |
+| `files` | rendered files and manifests | `<service>/<instance>` |
+| `bundles` | deploy bundles a front end builds from an export | `<service>/<instance>` |
+| `artifacts` | [node artifacts](#node-artifact-export) | `<artifact>` |
+
+The owner is the node the target belongs to. It is left out when everything
+selected has the same owner, and present as soon as there are two.
+
+The name of a bundle or an artifact is left out when it is the owner's only one:
+a node with one artifact publishes its files directly under `artifacts/`. This
+follows what the inventory gives the node, not what was selected, so exporting
+one of several keeps its name and never lands among the others. `files` always
+keeps the name.
+
+The kinds never share a directory, so one destination can hold all three.
+Separate exports of different nodes can write to the same paths: give each node
+its own destination. A directory, a ZIP and the paths of `--format yaml` use the
+same rule. `rhumb deploy build` builds one bundle and
+writes it to exactly the directory `--to` names.
+
+One node:
+
+```text
+files/
 ├── hysteria2/hy2-sea01/config.yaml
 ├── microbin/bin-sea01/server.env
 └── ssserver/ss-sea01/config.json
+```
 
-macbook/
-├── hysteria2-link/macbook-jp-hysteria2-link/share.txt
-├── ssserver-link/macbook-sea-ssserver-link/share.txt
-└── ssserver-json/macbook-sea-ssserver-json/config.json
+Several:
+
+```text
+files/
+├── u-node-group-09-01/
+│   └── hysteria2/hy2-sea01/config.yaml
+└── macbook/
+    ├── hysteria2-link/macbook-jp-hysteria2-link/share.txt
+    ├── ssserver-link/macbook-sea-ssserver-link/share.txt
+    └── ssserver-json/macbook-sea-ssserver-json/config.json
 ```
 
 A deployment is filed under the service it runs; a file written for a person,
@@ -932,26 +965,8 @@ export's name is unique only within its service and two services each offering
 a `link` would otherwise share a directory. A device gets one directory per way
 the services it reaches offer, unless it narrows with its own `export`.
 
-The bundle of someone with no device file is named for the person rather than a
-node, since there is none, and holds one directory per credential they keep:
-
-```text
-friend-a/
-├── hysteria2-link/yak-default-jp-hysteria2-link/share.txt
-├── ssserver-link/yak-default-sea-ssserver-link/share.txt
-└── ssserver-json/yak-default-sea-ssserver-json/config.json
-```
-
-The layout says which machine each file is for, where it came from and what it
-is, without a note beside it, and two instances of one service cannot collide. Both
-the node directory and the instance directory are kept in the single-target case
-too: a layout that changes shape with the number of targets is one a script
-reading it has to handle twice.
-
-The CLI bundle publication layout retains `<service>/<instance>/` under each
-node. When all selected bundles belong to one node, its name is omitted;
-when multiple nodes are selected, each node has its own directory. Local and
-remote publication use the same rule. Rendered exports retain their full paths.
+The owner of files for someone with no device file is the person, since there
+is no node: beside other owners, theirs are under `files/friend-a/`.
 
 ### The manifest
 
@@ -1816,8 +1831,9 @@ rhumb --root examples/conf artifact export node:laptop tools --to ./out
 rhumb --root examples/conf artifact export node:laptop tools --zip ./tools.zip
 ```
 
-Select one exact node and one declared artifact. Directory exports write under
-`--to/<artifact>/`, omitting the node name. ZIP entries include `laptop/tools/`.
+Select one exact node and one declared artifact. Both a directory
+and a ZIP hold it under `artifacts/`, or `artifacts/<artifact>/` when the node
+has several, as [every export](#what-is-written) does.
 Choose one destination per invocation. Existing directories
 are reused. As with service export, confirm replacements interactively or
 use `--overwrite --yes` to replace matching files or the ZIP unattended.
@@ -1856,7 +1872,7 @@ exports:
   private/link.txt: {user: guest, export: link}
 ```
 
-This places one existing user export at `tools/private/link.txt` under `--to`.
+This places one existing user export at `artifacts/private/link.txt` under `--to`.
 The user and export must identify exactly one personal file or file for
 this node. Other devices' files are excluded. Missing or ambiguous matches,
 unsafe paths and collisions fail. No access is granted. Only name users

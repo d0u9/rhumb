@@ -187,23 +187,6 @@ func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
 	}
 }
 
-func TestNodeExportDestinations(t *testing.T) {
-	for _, tc := range []struct {
-		sources, want []string
-	}{
-		{nil, nil},
-		{[]string{"node-1/app/a"}, []string{"app/a"}},
-		{[]string{"node-1/app/a", "node-1/other/a"}, []string{"app/a", "other/a"}},
-		{[]string{"node-1/app/a", "node-10/app/a"}, []string{"node-1/app/a", "node-10/app/a"}},
-		{[]string{"node-1/tools"}, []string{"tools"}},
-		{[]string{"node-1/tools", "node-10/tools"}, []string{"node-1/tools", "node-10/tools"}},
-	} {
-		if got := NodeExportDestinations(tc.sources); !slices.Equal(got, tc.want) {
-			t.Errorf("NodeExportDestinations(%v) = %q, want %q", tc.sources, got, tc.want)
-		}
-	}
-}
-
 func TestDockerEnvironmentFileMovesWithRuntime(t *testing.T) {
 	r := treeRoot(t, strings.Replace(treeDocker, `input.json: {mode: "0600"}`, `input.json: {env_file: true}`, 1))
 	files, err := r.RenderAll([]string{"srv/app-01"})

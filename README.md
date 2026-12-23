@@ -34,9 +34,9 @@ rhumb reservations lan             # DHCP reservations a network's router should
 ```
 
 `--root` and `--secrets` override the two variables. `export` writes one
-directory per instance, under the node it runs on. Beside each instance's
-files is `manifest.yaml`: the derived values a deployment tool needs, so that
-tool never reads the inventory.
+directory per instance under `files/`, by node when there are several. Beside
+each instance's files is `manifest.yaml`: the derived values a deployment tool
+needs, so that tool never reads the inventory.
 
 `examples/conf/` is a complete root to start from.
 

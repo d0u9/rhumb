@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/inventory"
 )
 
-// File is one target's rendered bytes, at the path they belong under
-// within an export — see docs/export.md#what-is-written.
+// File is one target's rendered bytes. RenderAll gives it its owner-qualified
+// path; ExportKind.Place gives the path an export publishes — see
+// docs/export.md#what-is-written.
 type File struct {
 	Path  string
 	Bytes []byte
@@ -103,26 +103,6 @@ func IndentJSON(data []byte) []byte {
 	}
 	buf.WriteByte('\n')
 	return buf.Bytes()
-}
-
-// NodeExportDestinations maps node-qualified export paths to publication
-// paths in source order. Only the node prefix may be removed, and only
-// when every selected path belongs to the same node.
-func NodeExportDestinations(sources []string) []string {
-	dirs := slices.Clone(sources)
-	if len(sources) == 0 {
-		return dirs
-	}
-	node, _, _ := strings.Cut(filepath.ToSlash(sources[0]), "/")
-	multipleNodes := slices.ContainsFunc(sources, func(source string) bool {
-		return !strings.HasPrefix(filepath.ToSlash(source), node+"/")
-	})
-	if !multipleNodes {
-		for i, source := range sources {
-			dirs[i] = strings.TrimPrefix(filepath.ToSlash(source), node+"/")
-		}
-	}
-	return dirs
 }
 
 // ManifestPath returns the manifest location within a deployment export.

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -65,6 +66,8 @@ type migrationRuntime struct {
 	// Dir is the directory a bundle's ctl manages the instance in, and Stop
 	// the verb that stops it there. Both are empty without a manifest.
 	Dir, Stop string
+	// Export is where an export of the node alone puts the instance.
+	Export string
 }
 
 // migrationProbe is one address a client dials after the move.
@@ -136,7 +139,7 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets string, stopping b
 	r := engine.Renderer{Data: l, RootPath: root, Secrets: engine.SecretsAt(secrets)}
 	var out []migrationRuntime
 	for _, item := range target.List(l.Resolved, l.Derived) {
-		if item.Node != nodeID || item.Export != "" || item.Broken != "" {
+		if item.Node != nodeID || !item.Deploys() || item.Broken != "" {
 			continue
 		}
 		run := migrationRuntime{
@@ -145,6 +148,8 @@ func migrationRuntimes(l engine.Loaded, nodeID, root, secrets string, stopping b
 			Job:      migrationListenerless(l, nodeID, item.Instance),
 		}
 		run.Dir, run.Stop = migrationBundleHome(r, item, secrets)
+		source := filepath.Dir(engine.ManifestPath(item.Node, item.Service, item.Instance))
+		run.Export = engine.FileExport.Destinations(l, []string{source})[0]
 		out = append(out, run)
 	}
 	slices.SortStableFunc(out, func(a, b migrationRuntime) int {
@@ -221,10 +226,6 @@ func (r *migrationReport) writeProcedure(b *bytes.Buffer, attention []migrationA
 
 func migrationRunLabel(run migrationRuntime) string {
 	return mdCode(run.Service + "/" + inventory.LocalName(run.Instance))
-}
-
-func (r *migrationReport) migrationNewDir(run migrationRuntime) string {
-	return "$M/new/" + r.NewID + "/" + run.Service + "/" + inventory.LocalName(run.Instance)
 }
 
 func (r *migrationReport) writeProcedureIntro(b *bytes.Buffer, replace bool) {
@@ -345,7 +346,7 @@ func (r *migrationReport) writeStartPhase(b *bytes.Buffer) {
 	p := r.Procedure
 	b.WriteString("\n### Phase 5 — Start services (new host)\n\nListening services start before the jobs that read them.\n")
 	writeBundleMoves(b, p.New, "Build the new bundle of each instance that `ctl` manages with the deploy options it uses, then install it over the directory. Its records let the new `ctl` take over.", func(run migrationRuntime) string {
-		return fmt.Sprintf("rhumb deploy build \"%s\" --to \"$M/bundle/%s\"  # add --services, --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", r.migrationNewDir(run), run.Instance, run.Instance)
+		return fmt.Sprintf("rhumb deploy build \"$M/new/%s\" --to \"$M/bundle/%s\"  # add --services, --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", run.Export, run.Instance, run.Instance)
 	})
 	b.WriteString("\n")
 	writeUnknownHomes(b, p.New, "Install")

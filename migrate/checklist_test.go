@@ -33,7 +33,7 @@ func TestMigrationProcedureMovesWhatCtlManages(t *testing.T) {
 		"(cd '/srv/docker/samba' && sudo ./ctl down)",
 		"sudo tar -C '/srv/docker/samba' -czpf \"$M/data/nas-samba-nas.tgz\" .",
 		"sudo tar -C '/srv/docker/samba' -xzpf \"$M/data/nas-samba-nas.tgz\"",
-		`rhumb deploy build "$M/new/nas/samba/samba-nas" --to "$M/bundle/nas/samba-nas"`,
+		`rhumb deploy build "$M/new/files/samba/samba-nas" --to "$M/bundle/nas/samba-nas"`,
 		`sudo "$M/bundle/nas/samba-nas/ctl" install`,
 		"runs: `./ctl status`",
 	} {

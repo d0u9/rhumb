@@ -34,7 +34,7 @@ func TestProcedureMovesWholeManagedDirectory(t *testing.T) {
 	r.Procedure = migrationProcedure{
 		Scenario: Replace,
 		Old:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/docker/sample", Stop: "down"}},
-		New:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/new/sample", Stop: "down"}},
+		New:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/new/sample", Stop: "down", Export: "files/example/sample"}},
 		Pair:     map[string]string{"sample": "sample"},
 	}
 	var b bytes.Buffer
@@ -44,7 +44,7 @@ func TestProcedureMovesWholeManagedDirectory(t *testing.T) {
 		"(cd '/srv/docker/sample' && sudo ./ctl down)",
 		"sudo tar -C '/srv/docker/sample' -czpf \"$M/data/sample.tgz\" .",
 		"sudo tar -C '/srv/new/sample' -xzpf \"$M/data/sample.tgz\"",
-		"rhumb deploy build \"$M/new/node-b/example/sample\" --to \"$M/bundle/sample\"",
+		"rhumb deploy build \"$M/new/files/example/sample\" --to \"$M/bundle/sample\"",
 		"sudo \"$M/bundle/sample/ctl\" install",
 	} {
 		at := strings.Index(b.String(), want)

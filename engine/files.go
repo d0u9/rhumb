@@ -120,7 +120,7 @@ func (m Renderer) outputProblems() []diag.Problem {
 	var problems []diag.Problem
 	rendered := map[string][]string{}
 	for _, t := range target.List(m.Data.Resolved, m.Data.Derived) {
-		if t.Broken != "" || t.Export != "" || !m.plansOutputs(t.Service) {
+		if t.Broken != "" || !t.Deploys() || !m.plansOutputs(t.Service) {
 			continue
 		}
 		plan, err := m.planTarget(t.Instance, targetRef{Node: t.Node, Service: t.Service})

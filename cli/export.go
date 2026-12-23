@@ -42,7 +42,7 @@ func (d LocalTarget) Exists(name string) (bool, error) {
 // refuses if any target of destDir already exists, unless overwrite says the
 // caller asked for those files to be replaced.
 func ExportFolder(m engine.Renderer, instances []string, destDir string, overwrite bool) error {
-	files, err := m.RenderAll(instances)
+	files, err := m.ExportFiles(instances)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (d LocalTarget) Existing(files []engine.File) ([]string, error) {
 // zipPath through publish.Create, or over an existing archive when overwrite
 // says the caller asked for that.
 func ExportZip(m engine.Renderer, instances []string, zipPath string, overwrite bool) error {
-	files, err := m.RenderAll(instances)
+	files, err := m.ExportFiles(instances)
 	if err != nil {
 		return err
 	}

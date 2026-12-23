@@ -298,7 +298,7 @@ func compareMigrationSecrets(rep *migrationReport, before, after engine.Loaded) 
 // checkStorage includes unchanged workloads. A machine replacement moves
 // their data even when both renders produce the same files.
 func (r *migrationReport) checkStorage(side string, item target.Target, files []engine.File) {
-	if item.Node == "" || item.Export != "" || (item.Node != r.OldID && item.Node != r.NewID) {
+	if !item.Deploys() || (item.Node != r.OldID && item.Node != r.NewID) {
 		return
 	}
 	warnings := []string{"Storage unknown. Inspect the installed service before moving data."}

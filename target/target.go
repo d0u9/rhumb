@@ -58,6 +58,10 @@ func (t Target) String() string {
 	return inventory.QualifiedID(cmp.Or(t.Node, t.User), inventory.LocalName(t.Instance))
 }
 
+// Deploys says whether the target is something a node runs, and so writes the
+// manifest a bundle is built from, rather than a file handed to a person.
+func (t Target) Deploys() bool { return t.Node != "" && t.Export == "" }
+
 // List is every target an inventory and its derivation hold, sorted by
 // node, then instance. A broken node contributes one target naming the node
 // and carrying its parse error, since a node file that will not parse names

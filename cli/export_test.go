@@ -21,8 +21,8 @@ func TestExportFolder_WritesUnderEachNodeAndUnmanagedUserDirectory(t *testing.T)
 	}
 
 	want := []string{
-		filepath.Join(dest, "srv", "hysteria2", "u-node-group-09", "config.yaml"),
-		filepath.Join(dest, "friend-a", "hysteria2-link", "yak-default-sea-hysteria2-link", "share.txt"),
+		filepath.Join(dest, "files", "srv", "hysteria2", "u-node-group-09", "config.yaml"),
+		filepath.Join(dest, "files", "friend-a", "hysteria2-link", "yak-default-sea-hysteria2-link", "share.txt"),
 	}
 	for _, p := range want {
 		if _, err := os.Stat(p); err != nil {
@@ -92,8 +92,8 @@ func TestExportZip_WritesOneArchiveWithBothEntries(t *testing.T) {
 		names[f.Name] = true
 	}
 	for _, want := range []string{
-		"srv/hysteria2/u-node-group-09/config.yaml",
-		"friend-a/hysteria2-link/yak-default-sea-hysteria2-link/share.txt",
+		"files/srv/hysteria2/u-node-group-09/config.yaml",
+		"files/friend-a/hysteria2-link/yak-default-sea-hysteria2-link/share.txt",
 	} {
 		if !names[want] {
 			t.Fatalf("zip entries = %v, want %q among them", names, want)

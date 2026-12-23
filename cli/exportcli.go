@@ -64,7 +64,7 @@ func exportCommand(in io.Reader, out, errOut io.Writer, args []string, flags Fla
 
 	// Render everything before writing anything, so the plan named below is
 	// the plan carried out, and a failure leaves nothing behind.
-	files, err := r.RenderAll(instances)
+	files, err := r.ExportFiles(instances)
 	if err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func exportToStdout(r engine.Renderer, out, errOut io.Writer, instances []string
 		return fmt.Errorf("unknown --format %q; the only one is yaml", format)
 	}
 
-	files, err := r.RenderAll(instances)
+	files, err := r.ExportFiles(instances)
 	if err != nil {
 		return err
 	}
@@ -282,8 +282,8 @@ func exportToStdout(r engine.Renderer, out, errOut io.Writer, instances []string
 }
 
 // Envelope is what --format yaml writes: every rendered file, each with the
-// path it would have had in a bundle, so one stream carries what a directory
-// carried without either file losing its name.
+// path a directory export gives it, so one stream carries what a directory
+// carries without either file losing its name.
 type Envelope struct {
 	Files []envelopeFile `yaml:"files"`
 }
