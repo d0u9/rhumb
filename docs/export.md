@@ -584,15 +584,19 @@ networks and directories, places the files, retires obsolete tracked files, and 
 removed file of the instance's directory is kept in its `.<tool>-backup/`,
 outside every mount, so a program reading a whole directory never reads an old
 copy; names beginning `.<tool>-` are ctl's, and an output taking one is refused.
-A file placed outside the instance's directory is kept beside itself as `.bak`.
+A replaced file outside the instance's directory is kept there too, under
+`.<tool>-external/` and its full path: `/srv/www/index.html` goes to
+`.<tool>-backup/.<tool>-external/srv/www/index.html`, and install prints both
+paths. The backup directory has mode `0700` and its files `0600`, whatever the
+mode of the original.
 
 Install records placed paths in `.<tool>-placed` (mode `0600`), relative to the
 instance's directory when they are inside it. No output may use the bundle's own
 names there: `ctl`, `manifest.yaml`, `compose.yaml`, `compose.check.yaml`, `files/`. It backs up
 obsolete internal files before removal and removes empty parents up to
 the mount boundary. It reports obsolete external files and leaves them
-in place. An existing external `.bak` blocks replacement: install stops before
-changing anything, so move that backup away first. While install places files it
+in place. When a backup cannot be kept, because its place cannot be written or
+is reached through a link, install stops before replacing any file. While install places files it
 lists them in `.<tool>-placing`, which lets a retry replace what an interrupted
 install left. When an installed instance lacks a declared data directory,
 install reports that it starts empty and stops until that is approved with

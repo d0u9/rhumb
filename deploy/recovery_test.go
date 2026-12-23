@@ -49,12 +49,44 @@ func TestBlockedBackupStopsBeforeAnyChange(t *testing.T) {
 	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err != nil {
 		t.Fatal(err, log)
 	}
-	for file, text := range map[string]string{filepath.Join(dir, "a"): "edited", host: "edited", host + ".bak": "keep"} {
-		writeGoldenInput(t, file, []byte(text), 0600)
+	for _, file := range []string{filepath.Join(dir, "a"), host} {
+		writeGoldenInput(t, file, []byte("edited"), 0600)
 	}
-	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err == nil || readString(t, filepath.Join(dir, "a")) != "edited" {
-		t.Fatal("partly installed", err, log)
+	backup, outside := filepath.Join(dir, ".rhumb-backup"), t.TempDir()
+	refused := func(why string) {
+		t.Helper()
+		log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage")
+		if err == nil || !strings.Contains(log, "cannot keep a backup of "+host) {
+			t.Fatal(why, err, log)
+		}
+		if readString(t, filepath.Join(dir, "a")) != "edited" || readString(t, host) != "edited" {
+			t.Fatal("partly installed", why, log)
+		}
 	}
+	for _, link := range []string{".rhumb-external", ".previous/.rhumb-external"} {
+		link = filepath.Join(backup, link)
+		if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		refused("a link at " + link)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatal("written through a link", entries, err)
+	}
+	if os.Getuid() == 0 {
+		return // root writes any directory
+	}
+	closed := filepath.Join(backup, ".rhumb-external")
+	if err := os.Mkdir(closed, 0500); err != nil {
+		t.Fatal(err)
+	}
+	refused("a directory that cannot be written")
 }
 
 func TestNestedMountDirectoriesAreReadable(t *testing.T) {

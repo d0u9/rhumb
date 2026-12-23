@@ -31,7 +31,9 @@ const ctlDocker = `#!/bin/sh
 # everything that manages the instance and can be moved as one. The bundle it
 # came from may then be deleted.
 #
-# A replaced or removed file of {{.C.Dir}} is kept in its .{{.Tool}}-backup/.
+# A replaced or removed file of {{.C.Dir}} is kept in its .{{.Tool}}-backup/;
+# a replaced file elsewhere is kept there too, under .{{.Tool}}-external/ and its
+# full path.
 # install prints each output it changed or removed{{if .C.Setup}}; setup reads
 # them, one per line, from the file CHANGED names{{end}}.
 # COMPOSE overrides the compose command, docker compose by default.
@@ -105,10 +107,18 @@ as_user() {
 }
 changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo /dev/null; fi; }
 
-# backup FILE keeps a copy of FILE before it is replaced or removed: in
-# BACKUP for a file of the instance's directory, where a program reading a
-# whole mounted directory does not see it, and as FILE.bak elsewhere.
+# BACKUP holds a copy of each file install replaces or removes, where a
+# program reading a whole mounted directory does not see it.
 BACKUP="$DIR/.{{.Tool}}-backup"
+
+# backup_path FILE is where the copy of FILE goes. A file outside the
+# instance's directory keeps its full path, under a name no output can take.
+backup_path() {
+	case $1 in
+	"$DIR"/*) printf '%s\n' "$BACKUP/${1#"$DIR"/}" ;;
+	*) printf '%s\n' "$BACKUP/.{{.Tool}}-external$1" ;;
+	esac
+}
 
 # archive_backup BACKUP_ENTRY makes room for a newer backup: the entry moves
 # to the same path under .previous/. What is in the way there, an older copy
@@ -138,18 +148,15 @@ make_backup_dirs() {
 	mkdir -- "$1"
 }
 
+# backup FILE keeps a copy of FILE, and leaves its path in b.
 backup() {
-	case $1 in
-	"$DIR"/*)
-		b="$BACKUP/${1#"$DIR"/}"
-		safe_path "$b"
-		mkdir -p "$BACKUP" && chmod 700 "$BACKUP"
-		give "$BACKUP"
-		make_backup_dirs "$(dirname "$b")"
-		if [ -e "$b" ]; then archive_backup "$b"; fi
-		;;
-	*) b="$1.bak"; safe_path "$b"; [ ! -e "$b" ] || refuse_path "$b" ;;
-	esac
+	b=$(backup_path "$1")
+	safe_path "$b"
+	mkdir -p "$BACKUP"
+	chmod 700 "$BACKUP"
+	give "$BACKUP"
+	make_backup_dirs "$(dirname "$b")"
+	if [ -e "$b" ]; then archive_backup "$b"; fi
 	give_dirs "$(dirname "$b")"
 	(set -C; cat "$1" >"$b")
 	give "$b"
@@ -191,7 +198,10 @@ place() {
 	printf '%s\n' "${2#"$DIR"/}" >>"$PLACING"
 	give "$PLACING"
 	if ! cmp -s "$ASSET_STAGE/files/$1" "$2"; then
-		[ ! -f "$2" ] || backup "$2"
+		if [ -f "$2" ]; then
+			backup "$2"
+			case $2 in "$DIR"/*) ;; *) echo "replacing $2; a copy is in $b" ;; esac
+		fi
 		echo "changed $1"
 		changed "$1"
 	fi
@@ -389,11 +399,20 @@ check_file_path() {
 }
 
 # check_backup refuses a replacement that cannot keep its backup before
-# install changes anything.
+# install changes anything: a link on the way to the backup or its archive,
+# or a directory there that cannot be written.
 check_backup() {
-	case $2 in "$DIR"/*) return 0 ;; esac
-	[ -f "$2" ] && [ -e "$2.bak" ] || return 0
-	cmp -s "$ASSET_STAGE/files/$1" "$2" || { refuse_path "$2.bak"; return 1; }
+	[ -f "$2" ] || return 0
+	cmp -s "$ASSET_STAGE/files/$1" "$2" && return 0
+	b=$(backup_path "$2")
+	for copy in "$BACKUP/x" "$b" "$BACKUP/.previous/${b#"$BACKUP"/}"; do
+		holder=$(dirname "$copy")
+		while [ ! -d "$holder" ] && [ "$holder" != / ]; do holder=$(dirname "$holder"); done
+		if ! safe_path "$copy" 2>/dev/null || [ ! -w "$holder" ] || [ ! -x "$holder" ]; then
+			printf 'cannot keep a backup of %s: %s is reached through a link or cannot be written. No file was replaced.\n' "$2" "$copy" >&2
+			return 1
+		fi
+	done
 }
 
 check_placements() {

@@ -44,11 +44,19 @@ func TestComposePrivateAndBackupPreserved(t *testing.T) {
 	}
 	writeGoldenInput(t, p, []byte("old"), 0600)
 	writeGoldenInput(t, p+".bak", []byte("keep"), 0600)
-	if log, e := ctlRun(t, b, env, "install", "--accept-external-storage"); e == nil || !strings.Contains(log, p+".bak") {
+	if log, e := ctlRun(t, b, env, "install", "--accept-external-storage"); e != nil {
 		t.Fatal(e, log)
 	}
-	if readString(t, p) != "old" || readString(t, p+".bak") != "keep" {
-		t.Fatal("clobbered external files")
+	if readString(t, p) != "x\n" || readString(t, p+".bak") != "keep" {
+		t.Fatal("blocked by, or changed, a file beside the target")
+	}
+	kept := filepath.Join(dir, ".rhumb-backup")
+	if info, e := os.Stat(kept); e != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("backup directory permissions %v %v", info, e)
+	}
+	kept = filepath.Join(kept, ".rhumb-external", p)
+	if info, e := os.Stat(kept); e != nil || info.Mode().Perm() != 0600 || readString(t, kept) != "old" {
+		t.Fatalf("backup %v %v", info, e)
 	}
 }
 
