@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"errors"
-	"fmt"
 	"path"
 	"strings"
 	"text/template"
@@ -30,8 +29,8 @@ func (systemdManager) name(svc Service) string {
 	return "systemd"
 }
 func (systemdManager) check(m bundle.Manifest, svc Service, platform string) error {
-	if finite := m.Limits.Finite(); len(finite) > 0 {
-		return fmt.Errorf("limits %s: not supported by systemd bundles yet", strings.Join(finite, ", "))
+	if err := checkSystemdLimits(m.Limits); err != nil {
+		return err
 	}
 	if svc.Schedule == "" {
 		return nil
@@ -57,10 +56,11 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	h["SystemOwner"] = true
 	h["UnitRoot"] = unitRoot
 	h["SELinuxFS"] = selinuxFS
+	addSystemdLimits(h, h["M"].(bundle.Manifest).Limits)
 	return executeHost(systemdCtl, h)
 }
 
-var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell)).Parse(ctlLinux))
+var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + systemdLimitShell)).Parse(ctlLinux))
 
 const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
 		echo "[Unit]"
@@ -282,7 +282,7 @@ plan_unit() {
 		printf 'Register %s with systemd (%s)\n' "$1" "$2" >&2
 	fi
 }
-plan_systemd() {
+{{template "limits_preflight" .}}plan_systemd() {
 	service_state= service_before=
 	if [ "$1" != uninstall ] || has_record "$UNIT"; then
 		service_state=$(unit_state "$UNIT")
@@ -385,6 +385,7 @@ render_timer() {
 		hook ExecStopPost {{.HookStop}}
 {{if not .Schedule}}		echo "Restart=always"
 		echo "RestartSec=5"
+{{end}}{{range .Limits}}		echo "{{.Line}}"
 {{end}}		echo "NoNewPrivileges=true"
 		# The program gets these capabilities and no other; none is written
 		# as an empty bounding set, which keeps none.
@@ -423,7 +424,8 @@ check_home
 case "${1:-}" in
 {{if .Schedule}}install)
 	as_root "$@"
-	validate_schedule
+{{if .FiniteLimits}}	limits_preflight
+{{end}}	validate_schedule
 	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name.
@@ -439,14 +441,14 @@ case "${1:-}" in
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.timer"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
-reload) as_root "$@"; verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
+reload) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
 status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
-{{else}}install) as_root "$@"; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
 stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;
-reload) as_root "$@"; verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
+reload) as_root "$@"; {{if .FiniteLimits}}limits_preflight; {{end}}verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
 status) systemctl --no-pager status "$LABEL" || true; notice ;;
 {{end}}logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
 link) as_root "$@"; link ;;
@@ -454,7 +456,8 @@ link) as_root "$@"; link ;;
 {{end}}unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
 	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
-{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
+{{if .FiniteLimits}}	echo "The limits do not apply to a run in the foreground." >&2
+{{end}}{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
 {{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"
 	set -a
 	IFS='

@@ -3,8 +3,10 @@ package deploy
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,5 +157,102 @@ esac
 				}
 			}
 		})
+	}
+}
+
+// limitedCtl is the ctl of a systemd bundle with limits, reading its cgroups
+// from cgroups instead of the machine's.
+func limitedCtl(t *testing.T, service, limits, cgroups string) string {
+	t.Helper()
+	c := goldenCase{service: service, platform: "linux/amd64"}
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := Build(limitedExport(t, c, limits), dst, goldenOptions(goldenDefs(t), c)); err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(readString(t, filepath.Join(dst, "ctl")), cgroupFS, cgroups)
+}
+
+func TestSystemdLimitSettings(t *testing.T) {
+	c := goldenCase{service: "example-path", platform: "linux/amd64"}
+	assertLimitsRefused(t, limitedExport(t, c, "{cpus: 0.125}"), goldenOptions(goldenDefs(t), c), "limits.cpus: systemd takes whole percents")
+
+	settings := []string{"MemoryMax=", "MemorySwapMax=", "CPUQuota=", "TasksMax="}
+	for limits, want := range map[string][]string{
+		"{}":                                 nil,
+		"{swap: 0}":                          {"MemorySwapMax=0"},
+		"{memory: 1g, cpus: 1.5, pids: 100}": {"MemoryMax=1073741824", "CPUQuota=150%", "TasksMax=100"},
+		"{memory: unlimited, swap: unlimited, cpus: unlimited, pids: unlimited}": {"MemoryMax=infinity", "MemorySwapMax=infinity", "TasksMax=infinity"},
+	} {
+		for _, service := range []string{"example-path", "example-schedule"} {
+			ctl := limitedCtl(t, service, limits, cgroupFS)
+			var got []string
+			for line := range strings.Lines(ctl) {
+				line = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(line), `echo "`), `"`)
+				if slices.ContainsFunc(settings, func(s string) bool { return strings.HasPrefix(line, s) }) {
+					got = append(got, line)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s %s: %q, want %q", service, limits, got, want)
+			}
+			if finite := strings.Contains(limits, "1") || strings.Contains(limits, "0"); strings.Contains(ctl, "limits_preflight") != finite {
+				t.Errorf("%s %s: wrong check of the machine", service, limits)
+			}
+		}
+	}
+}
+
+func TestCtl_SystemdLimitsPreflight(t *testing.T) {
+	const all = "MemoryMax MemorySwapMax CPUQuotaPerSecUSec TasksMax"
+	for _, tc := range []struct {
+		name, controllers, properties string
+		swap                          bool
+		want                          string
+	}{
+		{"enforced", "cpuset cpu io memory pids", all, true, ""},
+		{"no unified hierarchy", "", all, true, "limits.memory: this machine cannot enforce it"},
+		{"no controller", "cpuset memory pids", all, true, "limits.cpus: this machine cannot enforce it, or does not say so: no cpu controller"},
+		{"old systemd", "cpu memory pids", "MemoryMax", true, "its systemd has no MemorySwapMax"},
+		{"no swap accounting", "cpu memory pids", all, false, "its kernel does not account for swap"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cgroups := t.TempDir()
+			if tc.controllers != "" {
+				writeGoldenInput(t, filepath.Join(cgroups, "cgroup.controllers"), []byte(tc.controllers+"\n"), 0o600)
+			}
+			if tc.swap {
+				if err := os.Mkdir(filepath.Join(cgroups, "system.slice"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeGoldenInput(t, filepath.Join(cgroups, "system.slice", "memory.swap.max"), nil, 0o600)
+			}
+			ctl := limitedCtl(t, "example-path", "{memory: 1g, swap: 0, cpus: 1, pids: 9}", cgroups)
+			_, body, ok := strings.Cut(ctl, "\nrefuse_limit() {")
+			body, _, ends := strings.Cut(body, "\nplan_systemd() {")
+			if !ok || !ends {
+				t.Fatal("ctl has no check of the machine")
+			}
+			script := "set -eu\nsystemctl() { for p in " + tc.properties + "; do [ \"$p\" != \"$3\" ] || echo \"$p=x\"; done; }\nrefuse_limit() {" + body + "\nlimits_preflight\n"
+			out, err := exec.Command("sh", "-c", script).CombinedOutput()
+			if (err == nil) != (tc.want == "") || !strings.Contains(string(out), tc.want) {
+				t.Errorf("%v: %s; want %q", err, out, tc.want)
+			}
+		})
+	}
+}
+
+// A machine that cannot enforce a limit is left as it was.
+func TestCtl_SystemdLimitsRefusedBeforeChanges(t *testing.T) {
+	for _, service := range []string{"example-path", "example-schedule"} {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := systemdHarnessOf(t, root, limitedCtl(t, service, "{memory: 1g}", filepath.Join(root, "no-cgroups")))
+		for _, verb := range []string{"install", "reload"} {
+			if calls, err := run(verb, false); err == nil || calls != "as_root\n" {
+				t.Errorf("%s %s: %v, calls %q", service, verb, err, calls)
+			}
+		}
 	}
 }

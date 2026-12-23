@@ -94,7 +94,11 @@ func TestHostCtlUsage(t *testing.T) {
 
 func systemdHarness(t *testing.T, root, service string) func(string, bool, ...string) (string, error) {
 	t.Helper()
-	ctl := goldenBuild(t, goldenDefs(t), goldenCase{service: service, platform: "linux/amd64"})
+	return systemdHarnessOf(t, root, goldenBuild(t, goldenDefs(t), goldenCase{service: service, platform: "linux/amd64"}))
+}
+
+func systemdHarnessOf(t *testing.T, root, ctl string) func(string, bool, ...string) (string, error) {
+	t.Helper()
 	prefix, verbs, ok := strings.Cut(ctl, "case \"${1:-}\" in\n")
 	if !ok {
 		t.Fatal("missing verb dispatch")

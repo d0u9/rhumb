@@ -1072,7 +1072,7 @@ nothing enforced, so every platform accepts it.
 | Platform | Enforced by |
 | --- | --- |
 | Containers | Docker, through the Compose file's `mem_limit`, `memswap_limit`, `cpus` and `pids_limit` |
-| systemd | not supported yet: building refuses a finite limit |
+| systemd | the unit's `MemoryMax=`, `MemorySwapMax=`, `CPUQuota=` and `TasksMax=` |
 | launchd | nothing: its limits hold for one process or one user, never for a program with the processes it starts, so building refuses a finite limit |
 
 **The machine is asked first.** Before it changes anything, `ctl install` checks
@@ -1086,6 +1086,13 @@ needs a finite `memory`, and a `memory` without `swap` is written with unlimited
 swap, because Docker would otherwise limit swap as well. It takes at least 6m of
 memory and 0.01 CPUs. The container that runs `check` has the same limits. A
 service writing its own Compose file sets its own.
+
+**systemd.** The settings hold for the whole unit, its hooks included, and for each
+run of a scheduled one. They need the unified cgroup hierarchy with the memory,
+cpu or pids controller the limit is enforced by, a systemd that knows the
+setting, and for `swap` a kernel that accounts for swap. `CPUQuota=` takes whole
+percents, so `cpus` has at most two decimals. `ctl reload` asks the machine too.
+`ctl run` starts the program outside its unit, so no limit applies, and says so.
 
 ### Bundle ownership and host dependencies
 
