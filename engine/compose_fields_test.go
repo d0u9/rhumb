@@ -113,7 +113,7 @@ func TestHostFiles_External(t *testing.T) {
 		{name: "marked", host: "/srv/www", external: true, place: "/srv/www/page", want: true},
 		{name: "unmarked", host: "/srv/www", place: "/srv/www/page"},
 		{name: "placed nowhere", host: `{{ "" }}`, external: true},
-		{name: "inside mnt", host: "/srv/example/mnt/www", external: true, wantErr: "files.page: external place /srv/example/mnt/www/page is inside /srv/example/mnt"},
+		{name: "inside mnt", host: "/srv/example/mnt/www", external: true, wantErr: "files.page: external path /srv/example/mnt/www/page is inside /srv/example/mnt"},
 		{name: "relative inside mnt", host: "mnt/www", external: true, wantErr: "is inside /srv/example/mnt"},
 	} {
 		for _, own := range []bool{false, true} {
@@ -164,7 +164,7 @@ func TestComposeStorage(t *testing.T) {
 		{name: "paths", declared: &confgen.ComposeStorage{External: []string{`{{ "/srv/www/" }}`, `{{ "" }}`, "/srv/example/mnt-other"}},
 			want: "  compose_storage:\n    external:\n      - /srv/www\n      - /srv/example/mnt-other\n"},
 		{name: "relative", declared: &confgen.ComposeStorage{External: []string{"www"}}, wantErr: `compose_storage.external[0]: "www" is not absolute`},
-		{name: "inside mnt", declared: &confgen.ComposeStorage{External: []string{"/srv/www", "/srv/example/mnt/data"}}, wantErr: "compose_storage.external[1]: /srv/example/mnt/data is inside /srv/example/mnt"},
+		{name: "inside mnt", declared: &confgen.ComposeStorage{External: []string{"/srv/www", "/srv/example/mnt/data"}}, wantErr: "compose_storage.external[1]: external path /srv/example/mnt/data is inside /srv/example/mnt"},
 		{name: "mnt through dots", declared: &confgen.ComposeStorage{External: []string{"/srv/www/../example/mnt"}}, wantErr: "is inside /srv/example/mnt"},
 	} {
 		docker := confgen.Docker{Compose: "own.yaml", ComposeStorage: tc.declared, Defaults: map[string]any{"dir": "/srv/example"}}

@@ -55,10 +55,21 @@ func (v dockerView) hostPlace(c *bundle.Container, output string, spec confgen.D
 	if !path.IsAbs(installed) {
 		installed = path.Join(c.Dir, installed)
 	}
-	if spec.External && c.InRuntime(installed) {
-		return "", fmt.Errorf("files.%s: external place %s is inside %s", output, installed, path.Join(c.Dir, bundle.RuntimeDir))
+	if spec.External {
+		if err := checkExternal(c, installed); err != nil {
+			return "", fmt.Errorf("files.%s: %w", output, err)
+		}
 	}
 	return place, nil
+}
+
+// checkExternal refuses a path declared external that lies inside the
+// instance's own mnt/.
+func checkExternal(c *bundle.Container, name string) error {
+	if c.InRuntime(name) {
+		return fmt.Errorf("external path %s is inside %s", name, path.Join(c.Dir, bundle.RuntimeDir))
+	}
+	return nil
 }
 
 // containerFor resolves instance's container from its service's docker.yaml
@@ -375,8 +386,10 @@ func (s composeSettings) composeVolumes(c *bundle.Container, serviceVolumes []ma
 		if mv.Source == "" {
 			continue
 		}
-		if mv.External && c.InRuntime(mv.Source) {
-			return s.fail("volumes[%d]: external source %s is inside %s", i, mv.Source, path.Join(c.Dir, bundle.RuntimeDir))
+		if mv.External {
+			if err := checkExternal(c, mv.Source); err != nil {
+				return s.fail("volumes[%d]: %v", i, err)
+			}
 		}
 		c.Mounts = append(c.Mounts, mv)
 	}
@@ -483,8 +496,8 @@ func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view 
 		if !path.IsAbs(source) {
 			return nil, fmt.Errorf("external[%d]: %q is not absolute", i, source)
 		}
-		if c.InRuntime(source) {
-			return nil, fmt.Errorf("external[%d]: %s is inside %s", i, source, path.Join(c.Dir, bundle.RuntimeDir))
+		if err := checkExternal(c, source); err != nil {
+			return nil, fmt.Errorf("external[%d]: %w", i, err)
 		}
 		storage.External = append(storage.External, path.Clean(source))
 	}

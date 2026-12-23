@@ -157,9 +157,8 @@ type Container struct {
 	// ComposeStorage is set when the service reviewed the storage of
 	// Compose. Without it, storage checks report the file as unknown.
 	ComposeStorage *ComposeStorage `yaml:"compose_storage,omitempty" json:"ComposeStorage,omitempty"`
-
-	OneShot  bool   `yaml:"oneshot,omitempty"`
-	Teardown string `yaml:"teardown,omitempty"`
+	OneShot        bool            `yaml:"oneshot,omitempty"`
+	Teardown       string          `yaml:"teardown,omitempty"`
 }
 
 // UnmarshalYAML enforces the same command rules on a standalone manifest.

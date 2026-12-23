@@ -1089,8 +1089,10 @@ container `name` and `hostname`, `image`, `logging`, `restart`, `user`, `dns`,
 left in any of them. `logging` is omitted when no layer declares it; otherwise
 it contains the selected driver and optional string-valued options. Each port
 gains its `transport`, and each file its
-`place` — relative to `dir`, or an absolute machine path — and `mode`. It is
-everything `rhumb deploy` needs, and all it reads.
+`place` — relative to `dir`, or an absolute machine path — and `mode`, with
+`external` when it is outside by design. A service writing its own compose file
+has `compose` in place of the fields of a generated one, and `compose_storage`
+when it declares that. It is everything `rhumb deploy` needs, and all it reads.
 
 ### How limits are enforced
 
@@ -1263,11 +1265,14 @@ executables must be available on the destination. `ctl install` registers the
 service again.
 
 Build reports named volumes, external mounts and absolute external file
-placements not marked `external: true`, and custom Compose layouts without `compose_storage`. The mark
-changes only the report, never how a file is placed, tracked or removed. Review read-only dependencies too.
+placements not marked `external: true`, and custom Compose layouts without
+`compose_storage`. Review read-only dependencies too. A declaration changes only
+these reports, never how a file is placed, tracked or removed. Migration
+previews leave out what it covers as well, so provide those paths on a new
+machine yourself.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
-`ctl install` and `ctl up` check live container mounts, except
-binds marked `external: true` or listed in `compose_storage`.
+`ctl install`, `ctl up`, `ctl down` and `ctl uninstall` check live container
+mounts, except binds marked `external: true` or listed in `compose_storage`.
 Generated Compose also checks the local image for anonymous volumes before
 startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image
