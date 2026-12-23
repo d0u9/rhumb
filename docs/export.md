@@ -1094,6 +1094,10 @@ setting, and for `swap` a kernel that accounts for swap. `CPUQuota=` takes whole
 percents, so `cpus` has at most two decimals. `ctl reload` asks the machine too.
 `ctl run` starts the program outside its unit, so no limit applies, and says so.
 
+**What it uses.** `ctl status` shows, for a running container or unit, the
+memory, processor time and processes in use, the limits in force and how often
+it was restarted, which is how a program that keeps running out of memory shows.
+
 ### Bundle ownership and host dependencies
 
 This policy governs host dependencies and deployment changes. The protection

@@ -622,6 +622,7 @@ ensure_image() {
 }
 {{- end}}
 
+{{template "usage" .}}
 container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 installed_storage() {
 {{- if .C.Compose}}
@@ -806,7 +807,7 @@ up)
 	compose up -d
 	;;
 down) review_storage "$@"; compose down ;;
-status) compose ps ;;
+status) compose ps; usage ;;
 logs) shift; compose logs "$@" ;;
 uninstall)
 	review_storage "$@"

@@ -400,6 +400,8 @@ How the shared rules on facts and kinds apply here.
 | `launchd.go` | launchd refusals, ctl template and plist, and bootout of its leftover entries |
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script |
+| `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
+| `usage_ctl.go` | What `ctl status` shows of use and limits |
 | `build.go`, `describe.go`, `gc.go` | Generic steps: no manager or GOOS name. Move code rather than weaken the guard |
 
 - Refusals are defined once, in each manager's `check`; Build and Describe call it
