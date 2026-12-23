@@ -87,7 +87,7 @@ func (m Renderer) memberships(inst inventory.Program, node inventory.Node) []bun
 		// Masked, since ctl compares it with what Docker holds.
 		prefix, _ := network.Prefix()
 		out = append(out, bundle.Membership{Network: name, Subnet: prefix.Masked().String(), Gateway: network.Gateway,
-			Parent: node.Uplinks[name], IP: join.IP, MAC: join.MAC})
+			Parent: node.Uplinks[name], IP: join.IP, MAC: join.MAC, IPv6: join.IPv6})
 	}
 	return out
 }

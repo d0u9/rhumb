@@ -1005,7 +1005,7 @@ ports:                    # by name; bind is the derived host mapping
 networks:                 # container networks joined, with a fixed address
   - {name: tailnet, subnet: 172.29.250.0/24, address: 172.29.250.10}
 memberships:              # networks its container is itself a member of
-  - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21"}
+  - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts, containerised instances only
 container: {}             # a docker.yaml service's container, resolved
 ```
@@ -1022,7 +1022,11 @@ pair the node and its containers also reach each other at their own addresses,
 which macvlan prevents on a shared device. The device must exist
 before the container starts, at boot too: Docker does not retry a container
 whose device was missing. It needs Docker 28 and Compose 2.33.1,
-the first with `gw_priority`. A service writing its own compose file cannot have one.
+the first with `gw_priority`. `ipv6`, written only when true, enables IPv6 on
+that one interface, through Docker's per-interface sysctls; the Docker network
+itself stays IPv4, so turning it on needs no new network. The machine's kernel
+needs `CONFIG_IPV6_ROUTE_INFO`, or the container does not start. A service
+writing its own compose file cannot have a membership.
 
 `host_port` appears on a port only when the host publishes it under another
 number. `deploy` is carried as the templates see it and is not given a schema

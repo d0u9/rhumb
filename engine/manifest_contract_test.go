@@ -134,7 +134,7 @@ func TestManifestMembership(t *testing.T) {
 		m := treeRoot(t, docker)
 		for name, body := range map[string]string{
 			"networks.yaml":  "networks: [{name: internet}, {name: home, subnet: 10.1.0.5/24, gateway: 10.1.0.1}]\nuniversal: internet\n",
-			"nodes/srv.yaml": "id: srv\nhost: host-a\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    ports: {web: 8443}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA}}\n",
+			"nodes/srv.yaml": "id: srv\nhost: host-a\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    ports: {web: 8443}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA, ipv6: true}}\n",
 		} {
 			if err := os.WriteFile(filepath.Join(m.RootPath, name), []byte(body), 0o600); err != nil {
 				t.Fatal(err)
@@ -159,7 +159,7 @@ func TestManifestMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []bundle.Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:aa"}}
+	want := []bundle.Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:aa", IPv6: true}}
 	if !reflect.DeepEqual(got.Memberships, want) || len(got.Ports) != 1 || len(got.Ports[0].Bind) != 0 {
 		t.Fatalf("memberships %+v, ports %+v", got.Memberships, got.Ports)
 	}

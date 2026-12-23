@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -101,6 +102,9 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 	home := nets["home"].(map[string]any)
 	if home["ipv4_address"] != "10.0.0.21" || home["mac_address"] != "02:00:00:00:00:21" || home["gw_priority"] != 1 || doc.Networks["home"]["external"] != true {
 		t.Errorf("membership of home: %v", home)
+	}
+	if home["driver_opts"] != nil {
+		t.Errorf("IPv6 is enabled on home, which does not ask for it: %v", home)
 	}
 	if doc.Networks["apps"]["external"] != true {
 		t.Errorf("networks are external: %v", doc.Networks)
@@ -402,5 +406,20 @@ func TestCompose_CheckPullsAsTheContainerDoes(t *testing.T) {
 		if !strings.Contains(string(out), "pull_policy: never") {
 			t.Errorf("%s lacks the pull policy:\n%s", name, out)
 		}
+	}
+}
+
+// Only the network that asks for IPv6 gets it, not the container's others.
+func TestComposeNetworksIPv6(t *testing.T) {
+	joins, _ := composeNetworks(bundle.Manifest{
+		Networks:    []bundle.Network{{Name: "apps", Subnet: "172.29.0.0/24"}},
+		Memberships: []bundle.Membership{{Network: "home", IP: "10.0.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
+	})
+	want := map[string]string{"com.docker.network.endpoint.sysctls": "net.ipv6.conf.IFNAME.disable_ipv6=0,net.ipv6.conf.IFNAME.accept_ra=1,net.ipv6.conf.IFNAME.accept_ra_rt_info_max_plen=64"}
+	if got := joins["home"].(map[string]any)["driver_opts"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("driver_opts of home = %v, want %v", got, want)
+	}
+	if got := joins["apps"].(map[string]any)["driver_opts"]; got != nil {
+		t.Errorf("driver_opts of apps = %v, want none", got)
 	}
 }

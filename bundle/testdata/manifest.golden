@@ -34,6 +34,7 @@ memberships:
     parent: lan0
     ip: 10.1.0.21
     mac: "02:00:00:00:00:21"
+    ipv6: true
 accounts:
   alice:
     uid: 1001

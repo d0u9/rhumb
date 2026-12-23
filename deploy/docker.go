@@ -267,6 +267,16 @@ func composePorts(m bundle.Manifest) ([]string, error) {
 	return ports, nil
 }
 
+// announcedIPv6 is the settings of one interface that takes its IPv6 addresses
+// and routes from router advertisements. Docker disables IPv6 on an interface
+// whose network has no IPv6 subnet, and puts the interface's name for IFNAME.
+// The last one accepts announced routes to other prefixes, of up to 64 bits,
+// which the kernel ignores by default: a router that is not the default one,
+// such as a Thread border router, announces the network behind it so.
+const announcedIPv6 = "net.ipv6.conf.IFNAME.disable_ipv6=0," +
+	"net.ipv6.conf.IFNAME.accept_ra=1," +
+	"net.ipv6.conf.IFNAME.accept_ra_rt_info_max_plen=64"
+
 func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 	joins := map[string]any{}
 	networks := map[string]any{}
@@ -281,7 +291,11 @@ func composeNetworks(m bundle.Manifest) (map[string]any, map[string]any) {
 	for _, n := range m.Memberships {
 		// The default route leads to this network, so what the program
 		// sends by multicast leaves there and not on a container network.
-		joins[n.Network] = map[string]any{"ipv4_address": n.IP, "mac_address": n.MAC, "gw_priority": 1}
+		join := map[string]any{"ipv4_address": n.IP, "mac_address": n.MAC, "gw_priority": 1}
+		if n.IPv6 {
+			join["driver_opts"] = map[string]string{"com.docker.network.endpoint.sysctls": announcedIPv6}
+		}
+		joins[n.Network] = join
 		networks[n.Network] = map[string]any{"external": true, "name": n.Network}
 	}
 	return joins, networks

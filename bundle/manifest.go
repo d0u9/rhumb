@@ -91,6 +91,8 @@ type Membership struct {
 	Parent  string `yaml:"parent"`
 	IP      string `yaml:"ip"`
 	MAC     string `yaml:"mac"`
+	// IPv6 enables IPv6 on this network's interface of the container.
+	IPv6 bool `yaml:"ipv6,omitempty"`
 }
 
 // Account is a node's POSIX account, using numeric owners.

@@ -16,7 +16,7 @@ var plainData = map[string]bool{
 	"Node.Artifacts": true, "Artifact.Values": true, "Artifact.Exports": true,
 	"Account.GID": true, "Account.Group": true, "Account.UID": true,
 	"ContainerNetwork.Gateway": true, "ContainerNetwork.Name": true, "ContainerNetwork.Subnet": true,
-	"NetworkJoin.IP": true, "NetworkJoin.MAC": true,
+	"NetworkJoin.IP": true, "NetworkJoin.IPv6": true, "NetworkJoin.MAC": true,
 	"Credential.Note": true,
 	"Endpoint.Self":   true, "Zone.Domain": true,
 	"Endpoint.Address":      true,

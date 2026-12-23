@@ -1326,6 +1326,16 @@ names the zone of these containers: `hub-01` above is
 have no name. Two nodes' containers of one id on one network are a duplicate
 name.
 
+`ipv6: true` beside `ip` and `mac` lets the container use IPv6 on this network
+too, for a protocol that needs it, such as Matter. Without it the container
+has IPv4 only. Its IPv6 addresses and routes come from the network's router
+advertisements, so the inventory writes none, and the name leads to `ip`
+alone. Routes to other prefixes are accepted too, which is how a Thread border
+router announces the devices behind it. A container network stays as it is.
+Every device on the network can reach what the program listens on, over IPv6 as
+over IPv4: a port without authentication must be bound to another address by
+the program itself.
+
 A container has one default route, and it leads to this network. So an
 instance is a member of one at most; no container network it joins overlaps
 that network; and nothing enters it at its node's address, since the answer

@@ -214,6 +214,9 @@ func (i Program) RuntimeOr() string {
 type NetworkJoin struct {
 	IP  string `yaml:"ip"`
 	MAC string `yaml:"mac"`
+	// IPv6 says the container also uses IPv6 there. Its addresses and
+	// routes are what the network's routers announce, so none is written.
+	IPv6 bool `yaml:"ipv6"`
 }
 
 // ContainerNetwork is one entry of a node's `containers`: a network the
