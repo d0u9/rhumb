@@ -96,3 +96,51 @@ func TestComposeVolumes_External(t *testing.T) {
 		}
 	}
 }
+
+// A file copied to the machine carries its external mark into the manifest,
+// whether rhumb or the service writes the compose file.
+func TestHostFiles_External(t *testing.T) {
+	r, _ := identityRenderer(t, "../derive/testdata/caller-identity")
+	const id = "host-b/gate-01"
+	inst := *r.programByID(id)
+	inst.Deploy = nil
+	node, _ := r.Data.Resolved.Node("host-b", 0)
+	for _, tc := range []struct {
+		name, host, place string
+		external, want    bool
+		wantErr           string
+	}{
+		{name: "marked", host: "/srv/www", external: true, place: "/srv/www/page", want: true},
+		{name: "unmarked", host: "/srv/www", place: "/srv/www/page"},
+		{name: "placed nowhere", host: `{{ "" }}`, external: true},
+		{name: "inside mnt", host: "/srv/example/mnt/www", external: true, wantErr: "files.page: external place /srv/example/mnt/www/page is inside /srv/example/mnt"},
+		{name: "relative inside mnt", host: "mnt/www", external: true, wantErr: "is inside /srv/example/mnt"},
+	} {
+		for _, own := range []bool{false, true} {
+			docker := confgen.Docker{
+				Defaults: map[string]any{"dir": "/srv/example"},
+				Files:    map[string]confgen.DockerFile{"page": {Host: tc.host, External: tc.external}},
+			}
+			manifest := bundle.Manifest{Files: []bundle.File{{Path: "page"}}}
+			if own {
+				docker.Compose = "own.yaml"
+				manifest.Files = append(manifest.Files, bundle.File{Path: "own.yaml"})
+			} else {
+				docker.Defaults["image"] = "example:1"
+			}
+			err := r.containerFor(id, inst, node, docker, &manifest)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("%s, own compose %v: got %v, want %q", tc.name, own, err, tc.wantErr)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s, own compose %v: %v", tc.name, own, err)
+			}
+			if f := manifest.Files[0]; f.Place != tc.place || f.External != tc.want {
+				t.Errorf("%s, own compose %v: %+v", tc.name, own, f)
+			}
+		}
+	}
+}

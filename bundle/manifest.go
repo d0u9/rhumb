@@ -66,6 +66,9 @@ type File struct {
 	// set means the file is not installed.
 	Place string `yaml:"place,omitempty"`
 	Mode  string `yaml:"mode,omitempty"`
+	// External marks a place outside the instance's runtime directory by
+	// design. Storage checks skip it; placing the file is unchanged.
+	External bool `yaml:"external,omitempty"`
 }
 
 // Port is a listener and its derived host publication.

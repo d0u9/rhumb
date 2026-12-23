@@ -28,7 +28,7 @@ func StorageWarnings(m bundle.Manifest) []string {
 	}
 	root := path.Join(c.Dir, bundle.RuntimeDir)
 	for _, file := range m.Files {
-		if path.IsAbs(file.Place) && !strings.HasPrefix(path.Clean(file.Place), root+"/") {
+		if !file.External && path.IsAbs(file.Place) && !strings.HasPrefix(path.Clean(file.Place), root+"/") {
 			warnings = append(warnings, "External file: "+file.Place)
 		}
 	}

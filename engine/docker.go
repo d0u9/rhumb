@@ -42,6 +42,25 @@ func (v dockerView) str(s string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// hostPlace is where a file with `host` is copied to, or "" when the
+// expression chose nowhere and the file is not placed. A place marked
+// external but inside the instance's own mnt/ is refused.
+func (v dockerView) hostPlace(c *bundle.Container, output string, spec confgen.DockerFile) (string, error) {
+	host, err := v.str(spec.Host)
+	if err != nil || host == "" {
+		return "", err
+	}
+	place := path.Join(host, output)
+	installed := place
+	if !path.IsAbs(installed) {
+		installed = path.Join(c.Dir, installed)
+	}
+	if spec.External && c.InRuntime(installed) {
+		return "", fmt.Errorf("files.%s: external place %s is inside %s", output, installed, path.Join(c.Dir, bundle.RuntimeDir))
+	}
+	return place, nil
+}
+
 // containerFor resolves instance's container from its service's docker.yaml
 // and fills files' places and ports' transports.
 func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
@@ -265,16 +284,10 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 				mode = "0600"
 			}
 		case spec.Host != "":
-			host, err := s.view.str(spec.Host)
-			if err != nil {
-				return err
+			var err error
+			if place, err = s.view.hostPlace(c, f.Path, spec); err != nil {
+				return s.fail("%v", err)
 			}
-			if host == "" {
-				// The expression chose nowhere: the file is not placed.
-				place = ""
-				break
-			}
-			place = path.Join(host, f.Path)
 		case spec.Target != "":
 			place = bundle.RuntimePath(f.Path)
 			c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, place), Target: spec.Target, ReadOnly: true})
@@ -283,6 +296,7 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		}
 		man.Files[i].Place = place
 		man.Files[i].Mode = fileMode(mode, f.Executable)
+		man.Files[i].External = spec.External && place != ""
 	}
 	for name := range docker.Files {
 		if !hasFile(man.Files, name) && !s.service.HasEachOutput(name) {
@@ -423,13 +437,9 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 			place = bundle.RuntimePath(f.Path)
 		}
 		if spec.Host != "" {
-			host, err := view.str(spec.Host)
-			if err != nil {
-				return err
-			}
-			place = ""
-			if host != "" {
-				place = path.Join(host, f.Path)
+			var err error
+			if place, err = view.hostPlace(&c, f.Path, spec); err != nil {
+				return fail("%v", err)
 			}
 		}
 		if f.Path == docker.Compose {
@@ -438,6 +448,7 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 		}
 		man.Files[i].Place = place
 		man.Files[i].Mode = fileMode(spec.Mode, f.Executable)
+		man.Files[i].External = spec.External && place != ""
 	}
 	c.Compose = docker.Compose
 	c.OneShot = docker.OneShot

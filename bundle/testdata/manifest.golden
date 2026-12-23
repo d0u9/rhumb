@@ -14,6 +14,7 @@ files:
     executable: true
     place: tools/run.sh
     mode: "0700"
+    external: true
 ports:
   - name: web
     port: 8443

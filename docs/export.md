@@ -513,7 +513,7 @@ defaults:                               # what an instance's deploy overrides
 | Key | Meaning |
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
-| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
+| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing; `external: true` beside `host` says the file is outside the instance by design, so storage checks do not report it, and is refused without `host` or for a place inside `mnt/`. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
 | `runtime` | Logical output directories placed beneath `mnt/`, including files used by setup scripts and custom Compose. File modes still come from `files`. Management scripts stay at the instance root. A directory no output is in is refused. |
 | `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
@@ -1240,8 +1240,9 @@ For host commands `{conf}` expands to the runtime root. A declared output
 executables must be available on the destination. `ctl install` registers the
 service again.
 
-Build reports named volumes, external mounts not marked `external: true`, absolute external file
-placements and custom Compose layouts. Review read-only dependencies too.
+Build reports named volumes, external mounts and absolute external file
+placements not marked `external: true`, and custom Compose layouts. The mark
+changes only the report, never how a file is placed, tracked or removed. Review read-only dependencies too.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
 `ctl install` and `ctl up` check live container mounts, except
 binds marked `external: true`.

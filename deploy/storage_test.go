@@ -18,14 +18,14 @@ func TestStorageWarningsSeparateDependenciesFromData(t *testing.T) {
 			{Source: "/shared/rules", Target: "/rules", ReadOnly: true},
 			{Source: "/shared/media", Target: "/media", External: true},
 		},
-	}, Files: []bundle.File{{Place: "/shared/file"}}}
+	}, Files: []bundle.File{{Place: "/shared/file"}, {Place: "/shared/page", External: true}}}
 	got := strings.Join(StorageWarnings(m), "\n")
 	for _, want := range []string{"Named volume: records", "Writable external mount: /srv/app/mnt-other", "Read-only external dependency: /shared/rules", "External file: /shared/file"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
 		}
 	}
-	if strings.Contains(got, "/mnt/etc") || strings.Contains(got, "/shared/media") {
+	if strings.Contains(got, "/mnt/etc") || strings.Contains(got, "/shared/media") || strings.Contains(got, "/shared/page") {
 		t.Fatal(got)
 	}
 }
@@ -187,5 +187,25 @@ esac
 	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o"), "up")
 	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || strings.Contains(log, "/shared/media") {
 		t.Fatalf("other bind not reported alone: %v %s", err, log)
+	}
+}
+
+// Two files placed outside the instance: ctl names only the one that does not
+// say it belongs there.
+func TestCtl_ReportsOnlyUnmarkedExternalFiles(t *testing.T) {
+	root := t.TempDir()
+	src, dst := t.TempDir(), filepath.Join(root, "bundle")
+	man := placedManifest(filepath.Join(root, "app"), []string{"/srv/www/marked", "/srv/www/plain"})
+	man = strings.Replace(man, "place: /srv/www/marked", "external: true, place: /srv/www/marked", 1)
+	for _, name := range []string{"fa", "fb"} {
+		writeGoldenInput(t, filepath.Join(src, name), []byte("test"), 0600)
+	}
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(man), 0600)
+	if err := Build(src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	ctl := readString(t, filepath.Join(dst, "ctl"))
+	if !strings.Contains(ctl, "External file: /srv/www/plain") || strings.Contains(ctl, "External file: /srv/www/marked") {
+		t.Fatal("ctl does not report the unmarked file alone")
 	}
 }

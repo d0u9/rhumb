@@ -64,6 +64,8 @@ func TestLoadDocker_Refuses(t *testing.T) {
 		{"a mount inside state", "state: {data: /data}\nmounts: {data/conf: {target: /c}}", "mounts.data/conf is inside it"},
 		{"a mount listing files", "mounts: {conf: {target: /c, files: [a]}}", "field files not found"},
 		{"two places for one file", `files: {a: {env_file: true, target: /a}}`, "exclude each other"},
+		{"external without host", "files: {a: {external: true}}", "files.a: external is only for a file with host"},
+		{"external beside target", "files: {a: {target: /a, external: true}}", "files.a: external is only for a file with host"},
 		{"a mount without a target", `mounts: {conf: {mode: "0600"}}`, "target is required"},
 		{"a privilege not allowed", `privileges: {network_mode: host}`, "not one of"},
 		{"a deploy key not known", `defaults: {root: /srv}`, "unknown root"},

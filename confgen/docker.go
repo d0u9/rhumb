@@ -119,6 +119,9 @@ type DockerFile struct {
 	// Host copies the file into this directory of the machine, outside the
 	// instance's directory, and mounts nothing.
 	Host string `yaml:"host"`
+	// External says the file is outside the instance's runtime directory by
+	// design, so storage checks do not report it. Only with Host.
+	External bool `yaml:"external"`
 	// Mode is the file's permission bits, 0644 unless written. An env
 	// file is 0600, since only the runtime reads it.
 	Mode string `yaml:"mode"`
@@ -336,6 +339,9 @@ func (d Docker) checkFilesAndMounts() error {
 		}
 		if n > 1 {
 			return fmt.Errorf("files.%s: target, env_file and host exclude each other", name)
+		}
+		if f.External && f.Host == "" {
+			return fmt.Errorf("files.%s: external is only for a file with host", name)
 		}
 		if m := d.MountOf(name); n == 1 && m != "" {
 			return fmt.Errorf("files.%s: in mount %s, and placed elsewhere too", name, m)

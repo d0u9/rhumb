@@ -20,7 +20,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Schema: 1, Node: "node-1", Instance: "example-01", Service: "example", Runtime: "docker",
 		Platform: "linux/amd64", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},
 		Dir:         "/opt/example",
-		Files:       []File{{Path: "run.sh", Executable: true, Place: "tools/run.sh", Mode: "0700"}},
+		Files:       []File{{Path: "run.sh", Executable: true, Place: "tools/run.sh", Mode: "0700", External: true}},
 		Ports:       []Port{{Name: "web", Port: 8443, Bind: []string{"192.0.2.10"}, HostPort: 9443, Published: "web.example.com", Transport: "tcp"}},
 		Networks:    []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
 		Memberships: []Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
