@@ -14,6 +14,11 @@ const (
 	dockerMinMilliCPU = 10
 )
 
+// maxLinuxPIDs is the most processes Linux can have, its PID_MAX_LIMIT.
+// Docker's own word for no limit leaves the one its service manager gives
+// every container, so unlimited is written as this many.
+const maxLinuxPIDs = 4 << 20
+
 // checkContainerLimits returns why a container cannot be held to m's
 // limits, or nil.
 func checkContainerLimits(m bundle.Manifest) error {
@@ -58,7 +63,7 @@ func composeLimits(l *limits.Limits) map[string]any {
 		keys["cpus"] = float64(l.CPUs.Max) / limits.MilliCPU
 	}
 	if l.PIDs != nil {
-		keys["pids_limit"] = -1
+		keys["pids_limit"] = maxLinuxPIDs
 		if l.PIDs.Finite() {
 			keys["pids_limit"] = l.PIDs.Max
 		}

@@ -84,7 +84,7 @@ func TestComposeLimits(t *testing.T) {
 		"{memory: 1g}":          {"mem_limit": 1 << 30, "memswap_limit": -1},
 		"{memory: 1g, swap: 0}": {"mem_limit": 1 << 30, "memswap_limit": 1 << 30},
 		"{memory: 1g, swap: 512m, cpus: 1.5, pids: 100}":                         {"mem_limit": 1 << 30, "memswap_limit": 3 << 29, "cpus": 1.5, "pids_limit": 100},
-		"{memory: unlimited, swap: unlimited, cpus: unlimited, pids: unlimited}": {"pids_limit": -1},
+		"{memory: unlimited, swap: unlimited, cpus: unlimited, pids: unlimited}": {"pids_limit": 4194304},
 	} {
 		t.Run(text, func(t *testing.T) {
 			src := writeDockerExport(t)

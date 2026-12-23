@@ -586,7 +586,7 @@ plan_unit() {
 	fi
 }
 usage() {
-	systemctl show -p MemoryCurrent -p MemoryMax -p MemorySwapCurrent -p MemorySwapMax -p CPUUsageNSec -p CPUQuotaPerSecUSec -p TasksCurrent -p TasksMax -p NRestarts "$LABEL.service" | awk -F= '
+	systemctl show -p MemoryCurrent -p MemoryMax -p MemorySwapCurrent -p MemorySwapMax -p CPUUsageNSec -p CPUQuotaPerSecUSec -p TasksCurrent -p TasksMax -p NRestarts -p LoadState "$LABEL.service" | awk -F= '
 	function size(n,  i) {
 		for (i = 0; n >= 1024 && i < 4; i++) n /= 1024
 		return sprintf(n == int(n) ? "%d%s" : "%.1f%s", n, substr("BKMGT", i + 1, 1))
@@ -600,7 +600,7 @@ usage() {
 		if (known(v["MemorySwapCurrent"])) print "swap: " size(v["MemorySwapCurrent"]) " of " limit(v["MemorySwapMax"], 1)
 		if (known(v["CPUUsageNSec"])) print "cpu: " int(v["CPUUsageNSec"] / 1000000000) "s used, " (v["CPUQuotaPerSecUSec"] ~ /^[0-9]/ ? "at most " v["CPUQuotaPerSecUSec"] " a second" : "unlimited")
 		if (known(v["TasksCurrent"])) print "pids: " v["TasksCurrent"] " of " limit(v["TasksMax"], 0)
-		if (known(v["NRestarts"])) print "restarted " v["NRestarts"] " times"
+		if (v["LoadState"] == "loaded" && known(v["NRestarts"])) print "restarted " v["NRestarts"] " times"
 	}' || return 0
 }
 plan_systemd() {

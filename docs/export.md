@@ -1083,8 +1083,10 @@ does not say so. `ctl up` and `ctl check` ask too.
 warning, so ctl reads the support from `docker info`; it also refuses more
 `cpus` than the machine has. Docker counts swap together with memory, so `swap`
 needs a finite `memory`, and a `memory` without `swap` is written with unlimited
-swap, because Docker would otherwise limit swap as well. It takes at least 6m of
-memory and 0.01 CPUs. The container that runs `check` has the same limits. A
+swap, because Docker would otherwise limit swap as well. A service manager may
+give every container a `pids` limit that Docker's own setting for none leaves in
+force, so `pids: unlimited` is written as the most processes Linux can have. It
+takes at least 6m of memory and 0.01 CPUs. The container that runs `check` has the same limits. A
 service writing its own Compose file sets its own.
 
 **systemd.** The settings hold for the whole unit, its hooks included, and for each
