@@ -45,7 +45,7 @@ restart_on: [conf/app.json]
 check: [example, check]
 setup: setup.sh
 volumes: [{source: /srv/example-data, target: /data, ro: true, propagation: rslave}]
-state: {cache: {target: /cache, named: true}}
+state: {cache: {target: /cache, named: true}, store: /store}
 `
 				docker = strings.Replace(docker, "defaults: {image: example:1}", "defaults: {image: 'example:1', restart: unless-stopped, account: alice, dns: [192.0.2.53]}", 1)
 				if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/docker.yaml"), []byte(docker), 0o600); err != nil {
@@ -108,6 +108,7 @@ state: {cache: {target: /cache, named: true}}
 					Mounts: []bundle.Mount{
 						{Source: "/srv/docker/app/mnt/conf", Target: "/etc/app", ReadOnly: true, Create: true},
 						{Source: "/srv/docker/app/mnt/tools", Target: "/opt/tools", ReadOnly: true, Create: true, Mode: "0700", Owner: "1000:1000"},
+						{Source: "/srv/docker/app/mnt/store", Target: "/store", Create: true, State: true},
 						{Source: "/srv/example-data", Target: "/data", ReadOnly: true, Propagation: "rslave"},
 					},
 				}

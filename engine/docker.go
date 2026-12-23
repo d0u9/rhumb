@@ -325,7 +325,7 @@ func (s composeSettings) placeComposeMounts(c *bundle.Container, docker confgen.
 			c.Volumes[name] = s.Target
 			continue
 		}
-		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: s.Target, Create: true})
+		c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, bundle.RuntimePath(name)), Target: s.Target, Create: true, State: true})
 	}
 
 	return nil

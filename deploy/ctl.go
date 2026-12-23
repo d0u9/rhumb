@@ -488,6 +488,9 @@ EOF
 run_check() {
 	stage
 	echo 'checking the new files:' {{q .CheckLine}}
+{{- range .UncheckedState}}
+	printf 'the check cannot read the state at %s: another mount lies inside it\n' {{q .}}
+{{- end}}
 	ok=0
 	$COMPOSE --project-directory "$DIR" -f "$ASSET_STAGE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
 	rm -rf "$STAGE"

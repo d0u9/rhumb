@@ -522,7 +522,7 @@ defaults:                               # what an instance's deploy overrides
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `command` | An optional list of literal arguments. The generated Compose file escapes dollar signs so they reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
-| `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). Refused beside `compose`. |
+| `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). It cannot read `state` that another mount lies inside. Refused beside `compose`. |
 | `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
 
@@ -628,8 +628,8 @@ and runs the check in a throwaway container of the image from
 `compose.check.yaml`, which `rhumb deploy build` writes beside `compose.yaml`:
 the same image and pull policy, user and environment, the bundle's mounts
 and env files read
-from the stage, every other mount and named volume read-only, no network, no
-port, no privilege. When the check fails install stops: nothing is placed,
+from the stage, every other mount and named volume read-only except the state
+left out below, no network, no port, no privilege. When the check fails install stops: nothing is placed,
 removed or restarted, and the stage is deleted. It runs on first install and when install would
 change the generated Compose file, replace a configuration file, or remove
 a file it placed before. An install
@@ -637,7 +637,19 @@ with nothing new starts at once; `./ctl check` runs it regardless and changes
 nothing. A checker that has to write where it reads, such as into its state,
 cannot be a check: everything it sees is read-only. A writable mount that holds
 bundle files is seen as the stage, so the check sees the bundle's files there
-and not what the program wrote beside them. Checks never delete Docker volumes. A volume created during a check may remain.
+and not what the program wrote beside them.
+
+State that another mount lies inside, such as `state` at `/config` with a file
+mounted at `/config/app.conf`, is left out of the check, whether it is a
+directory or a named volume: the inner mount needs a mount point there, which
+may not exist yet and which a check, changing nothing, may not create. Such a
+check cannot read the state, on a first install or any later one. It sees the
+mounts inside it and, around them, whatever the image itself holds at that path,
+which the running instance may not see. `ctl` names each state it leaves out.
+Targets are compared as declared: when the image links one path to another, name
+both mounts by the same path, or the check fails to start.
+
+Checks never delete Docker volumes. A volume created during a check may remain.
 
 #### An owned mount
 
@@ -1038,7 +1050,8 @@ For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
 container `name` and `hostname`, `image`, `logging`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
-`create` and any `owner` for the ones inside `dir` that installing makes), named `volumes`,
+`create` and any `owner` for the ones inside `dir` that installing makes, and
+`state` for the ones that keep the program's state), named `volumes`,
 `privileges`, `reload`, `restart_on` and `setup`, with no expression
 left in any of them. `logging` is omitted when no layer declares it; otherwise
 it contains the selected driver and optional string-valued options. Each port

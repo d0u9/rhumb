@@ -71,6 +71,12 @@ const CheckService = "check"
 // each mount and named volume read-only, no network, no port, no
 // privilege, and the check command as what it runs. It joins the
 // instance's compose project, so a named volume is the instance's own.
+//
+// State another mount lies inside is left out. The inner mount needs a mount
+// point, which the state may not hold yet and a check may not create there;
+// without the state, it is made in the throwaway container's own filesystem.
+// The declared mounts alone decide, so a first install and a reinstall run the
+// same check.
 func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	c := m.Container
 	if c == nil || len(c.Check) == 0 {
@@ -95,17 +101,22 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 		}
 		return false
 	}
+	unchecked := uncheckedState(c)
 	cc := *c
 	cc.Dir = stage
 	cc.Mounts = nil
 	for _, mt := range c.Mounts {
 		if mt.AllowEmpty || holdsBundle(mt.Source) {
 			mt.Source = path.Join(stage, strings.TrimPrefix(mt.Source, c.Dir+"/"))
+		} else if mt.State && slices.Contains(unchecked, mt.Target) {
+			continue
 		}
 		mt.ReadOnly = true
 		mt.Propagation = ""
 		cc.Mounts = append(cc.Mounts, mt)
 	}
+	cc.Volumes = maps.Clone(c.Volumes)
+	maps.DeleteFunc(cc.Volumes, func(_, target string) bool { return slices.Contains(unchecked, target) })
 	cc.Privileges = nil
 	cc.Restart = ""
 	cm := m
@@ -135,6 +146,26 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	}
 	services[CheckService] = svc
 	return encodeCompose(m, doc)
+}
+
+// uncheckedState lists the container paths of the state a check leaves out:
+// a directory or a named volume with another mount inside it. Paths are
+// compared as declared, by whole elements and case-sensitively whatever the
+// machine's own filesystem does.
+func uncheckedState(c *bundle.Container) []string {
+	volumes := slices.Sorted(maps.Values(c.Volumes))
+	mounted, state := slices.Clone(volumes), volumes
+	for _, mt := range c.Mounts {
+		mounted = append(mounted, mt.Target)
+		if mt.State {
+			state = append(state, mt.Target)
+		}
+	}
+	return slices.DeleteFunc(state, func(target string) bool {
+		return !slices.ContainsFunc(mounted, func(t string) bool {
+			return strings.HasPrefix(path.Clean(t), path.Clean(target)+"/")
+		})
+	})
 }
 
 func composeDoc(m bundle.Manifest) (map[string]any, error) {
@@ -432,7 +463,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Reload":    strings.Join(quoteAll(m.Container.Reload), " "),
-		"CheckLine": strings.Join(m.Container.Check, " "),
+		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})
 	return out.Bytes(), err
 }

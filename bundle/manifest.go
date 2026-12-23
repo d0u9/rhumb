@@ -184,6 +184,9 @@ type Mount struct {
 	// Its json omitempty keeps it out of a mount that cannot be empty, as
 	// the yaml one does, so reports of existing mounts read as before.
 	AllowEmpty bool `yaml:"allow_empty,omitempty" json:"AllowEmpty,omitempty"`
+	// State marks what the program keeps between runs, as its definition
+	// declares it. The bundle puts nothing there.
+	State bool `yaml:"state,omitempty" json:"State,omitempty"`
 	// Mode is a created directory's permission bits, when not the
 	// default.
 	Mode string `yaml:"mode,omitempty"`

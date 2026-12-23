@@ -36,7 +36,7 @@ container:
   mounts:
     - {source: DIR/conf, target: /etc/app, ro: true, create: true}
     - {source: DIR/main.conf, target: /etc/main.conf, ro: true}
-    - {source: DIR/data, target: /data, create: true}
+    - {source: DIR/data, target: /data, create: true, state: true}
     - {source: /media, target: /media, propagation: rslave}
   volumes: {db: /var/lib/db}
   privileges: {cap_add: [NET_ADMIN]}
@@ -45,12 +45,17 @@ container:
 
 func checkBundle(t *testing.T, dir string, conf string) string {
 	t.Helper()
+	return buildCheckBundle(t, checkManifest, dir, conf)
+}
+
+func buildCheckBundle(t *testing.T, manifest, dir, conf string) string {
+	t.Helper()
 	src := t.TempDir()
 	os.MkdirAll(filepath.Join(src, "conf"), 0o755)
 	os.WriteFile(filepath.Join(src, "conf", "app.conf"), []byte(conf), 0o600)
 	os.WriteFile(filepath.Join(src, "main.conf"), []byte("main\n"), 0o600)
 	os.WriteFile(filepath.Join(src, "app.env"), []byte("A=1\n"), 0o600)
-	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(strings.ReplaceAll(checkManifest, "DIR", dir)), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(strings.ReplaceAll(manifest, "DIR", dir)), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)
@@ -110,6 +115,153 @@ func TestBuild_CheckCompose(t *testing.T) {
 	}
 	if b := buildRestartBundle(t, "/srv/docker/dns", false); exists(filepath.Join(b, "compose.check.yaml")) || strings.Contains(readString(t, filepath.Join(b, "ctl")), "run_check") {
 		t.Error("a bundle without check carries one")
+	}
+}
+
+// mountsOf decodes the volumes of a compose file's one service, by target,
+// and its top-level volumes.
+func mountsOf(t *testing.T, data []byte) (map[string]map[string]any, map[string]any) {
+	t.Helper()
+	var doc struct {
+		Services map[string]struct {
+			Volumes []map[string]any `yaml:"volumes"`
+		} `yaml:"services"`
+		Volumes map[string]any `yaml:"volumes"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Services) != 1 {
+		t.Fatalf("services in:\n%s", data)
+	}
+	mounts := map[string]map[string]any{}
+	for _, svc := range doc.Services {
+		for _, v := range svc.Volumes {
+			mounts[v["target"].(string)] = v
+		}
+	}
+	return mounts, doc.Volumes
+}
+
+// State another mount lies inside is absent from the check, since its mount
+// points cannot be created in it read-only; other state stays, read-only. The
+// instance itself mounts all of it, writable.
+func TestCheckCompose_StateHoldingMounts(t *testing.T) {
+	const dir, stage = "/srv/example", "/srv/example/.stage"
+	file := bundle.Mount{Source: dir + "/mnt/app.conf", Target: "/config/app.conf", ReadOnly: true}
+	plugins := bundle.Mount{Source: dir + "/mnt/plugins", Target: "/config/plugins", ReadOnly: true, Create: true}
+	empty := bundle.Mount{Source: dir + "/mnt/extra", Target: "/config/extra", ReadOnly: true, Create: true, AllowEmpty: true}
+	at := func(mt bundle.Mount, target string) bundle.Mount { mt.Target = target; return mt }
+	for name, tt := range map[string]struct {
+		state  string
+		others []bundle.Mount
+		kept   bool
+	}{
+		"file inside":             {"/config", []bundle.Mount{file}, false},
+		"directory inside":        {"/config", []bundle.Mount{plugins}, false},
+		"directory without files": {"/config", []bundle.Mount{empty}, false},
+		"trailing slash":          {"/config/", []bundle.Mount{file}, false},
+		"nothing inside":          {"/config", []bundle.Mount{at(file, "/etc/app.conf")}, true},
+		"sibling with the prefix": {"/config", []bundle.Mount{at(file, "/config-old/app.conf")}, true},
+		"other case":              {"/config", []bundle.Mount{at(file, "/Config/app.conf")}, true},
+		"state inside the mount":  {"/config/plugins/data", []bundle.Mount{plugins}, true},
+	} {
+		for _, named := range []bool{false, true} {
+			kind := map[bool]string{false: "directory", true: "named volume"}[named]
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				c := &bundle.Container{Name: "example", Dir: dir, Image: "example:1", Check: []string{"validate"}, Mounts: tt.others}
+				if named {
+					c.Volumes = map[string]string{"data": tt.state}
+				} else {
+					c.Mounts = append(c.Mounts, bundle.Mount{Source: dir + "/mnt/data", Target: tt.state, Create: true, State: true})
+				}
+				m := bundle.Manifest{Container: c, Files: []bundle.File{
+					{Path: "app.conf", Place: "mnt/app.conf"}, {Path: "plugins/a.conf", Place: "mnt/plugins/a.conf"},
+				}}
+				data, err := CheckCompose(m, stage)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mounts, volumes := mountsOf(t, data)
+				state, kept := mounts[tt.state]
+				if kept != tt.kept || kept && state["read_only"] != true {
+					t.Errorf("state in the check: %v, want it kept %v", state, tt.kept)
+				}
+				if _, declared := volumes["data"]; declared != (named && tt.kept) {
+					t.Errorf("top-level volumes of the check: %v", volumes)
+				}
+				for _, mt := range tt.others {
+					want := stage + strings.TrimPrefix(mt.Source, dir)
+					if got := mounts[mt.Target]; got["source"] != want || got["read_only"] != true {
+						t.Errorf("%s in the check: %v, want %s read-only", mt.Target, got, want)
+					}
+				}
+
+				data, err = Compose(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mounts, _ = mountsOf(t, data)
+				if state, ok := mounts[tt.state]; !ok || state["read_only"] == true {
+					t.Errorf("state in the instance: %v, want it writable", state)
+				}
+			})
+		}
+	}
+}
+
+// Any mount inside state leaves the state out, not only the bundle's: other
+// state, or a machine's path. Those inner mounts stay, read-only and from where
+// the instance reads them, and the manifest is left as it was.
+func TestCheckCompose_StateHoldingOtherMounts(t *testing.T) {
+	m := bundle.Manifest{Container: &bundle.Container{
+		Name: "example", Dir: "/srv/example", Image: "example:1", Check: []string{"validate"},
+		Mounts: []bundle.Mount{
+			{Source: "/srv/example/mnt/outer", Target: "/outer", Create: true, State: true},
+			{Source: "/srv/example/mnt/inner", Target: "/outer/inner", Create: true, State: true},
+			{Source: "/media", Target: "/library/media"},
+		},
+		Volumes: map[string]string{"library": "/library", "cache": "/outer/cache"},
+	}}
+	data, err := CheckCompose(m, "/srv/example/.stage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts, volumes := mountsOf(t, data)
+	want := map[string]string{"/outer/inner": "/srv/example/mnt/inner", "/library/media": "/media", "/outer/cache": "cache"}
+	if len(mounts) != len(want) {
+		t.Errorf("mounts of the check: %v", mounts)
+	}
+	for target, source := range want {
+		if got := mounts[target]; got["source"] != source || got["read_only"] != true {
+			t.Errorf("%s in the check: %v, want %s read-only", target, got, source)
+		}
+	}
+	if _, ok := volumes["cache"]; !ok || len(volumes) != 1 {
+		t.Errorf("top-level volumes of the check: %v", volumes)
+	}
+	if len(m.Container.Mounts) != 3 || len(m.Container.Volumes) != 2 {
+		t.Errorf("the manifest changed: %+v", m.Container)
+	}
+}
+
+// ctl names the state a check cannot read, and says nothing when it reads all.
+func TestCtl_CheckNamesUnreadState(t *testing.T) {
+	for target, want := range map[string]bool{"/etc": true, "/data": false} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "app")
+		b := buildCheckBundle(t, strings.Replace(checkManifest, "target: /data,", "target: "+target+",", 1), dir, "good\n")
+		env := []string{"COMPOSE=" + fakeCheckCompose(t, root, dir), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}
+		out, err := ctlRun(t, b, env, "check")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := strings.Contains(string(out), "the check cannot read the state at "+target+": another mount lies inside it"); got != want {
+			t.Errorf("state at %s named %v, want %v:\n%s", target, got, want, out)
+		}
+		if !want && strings.Contains(string(out), "cannot read the state") {
+			t.Errorf("state named although the check reads it:\n%s", out)
+		}
 	}
 }
 

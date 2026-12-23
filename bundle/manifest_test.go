@@ -29,7 +29,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
 			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
 			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
-			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
+			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, State: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
 			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
 			Command: new(argv.List{"example", "run"}),
 			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
