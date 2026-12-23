@@ -4,36 +4,79 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
-func TestHostManagerBoundary(t *testing.T) {
-	for _, name := range []string{"build.go", "describe.go", "gc.go"} {
-		t.Run(name, func(t *testing.T) {
-			set := token.NewFileSet()
-			file, err := parser.ParseFile(set, name, nil, 0)
+// adapterFiles are the only files that may name a system, a service manager
+// or a container runtime; every other file of the package is generic.
+var adapterFiles = regexp.MustCompile(`^(systemd|launchd|docker|docker_shell|limits_(systemd|docker|cgroup)|system_paths|packages_[a-z]+)\.go$`)
+
+var adapterWords = regexp.MustCompile(`(?i)docker|podman|macvlan|systemd|systemctl|launchd|launchctl|linux|darwin|selinux|/private/var|stat -[cf]`)
+
+// A string or a control script of a generic file names none of them. The name
+// of a service's docker.yaml is rhumb's own.
+func TestAdapterBoundary(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := filepath.Glob("*.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range embedded {
+		checkAdapterWords(t, name, readString(t, name))
+	}
+	seen := 0
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") || adapterFiles.MatchString(name) {
+			continue
+		}
+		seen++
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			value, err := strconv.Unquote(lit.Value)
 			if err != nil {
 				t.Fatal(err)
 			}
-			ast.Inspect(file, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				value, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, word := range []string{"systemd", "systemctl", "launchd", "launchctl", "linux", "darwin"} {
-					if strings.Contains(strings.ToLower(value), word) {
-						t.Errorf("%s: manager-specific literal contains %q", set.Position(lit.Pos()), word)
-					}
-				}
-				return true
-			})
+			checkAdapterWords(t, set.Position(lit.Pos()).String(), value)
+			return true
 		})
+	}
+	if seen == 0 {
+		t.Fatal("no generic file found")
+	}
+}
+
+func checkAdapterWords(t *testing.T, where, text string) {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		if word := adapterWords.FindString(strings.ReplaceAll(line, "docker.yaml", "")); word != "" {
+			t.Errorf("%s: a generic file names %q: %s", where, word, strings.TrimSpace(line))
+		}
+	}
+}
+
+// Every name a node may write has its adapter, and no adapter lacks a name.
+func TestEveryServiceManagerHasAnAdapter(t *testing.T) {
+	if got := slices.Sorted(maps.Keys(hostManagers)); !slices.Equal(got, platform.ServiceManagers()) {
+		t.Errorf("adapters %v, names %v", got, platform.ServiceManagers())
 	}
 }
 

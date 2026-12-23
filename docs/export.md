@@ -524,7 +524,7 @@ defaults:                               # what an instance's deploy overrides
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `command` | An optional list of literal arguments. They reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
 | `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). It cannot read `state` that another mount lies inside. Refused beside `compose`. |
-| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
+| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name, `RUNTIME` to the container runtime's command, such as `docker`, and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
 
 **A mount over part of a named volume owns that part.** A program that keeps
@@ -558,7 +558,7 @@ setup: tools/setup.sh
 
 ```sh
 # tools/setup.sh, copied, not a template
-docker exec -i -w /opt "$CONTAINER" python3 -m app_setup "$@" < input.json
+"$RUNTIME" exec -i -w /opt "$CONTAINER" python3 -m app_setup "$@" < input.json
 ```
 
 The program's modules import one another, report their own line numbers, and
@@ -683,7 +683,7 @@ other file and names it:
 compose: compose.yaml    # a file the service renders; installed as compose.yaml
 oneshot: true            # install brings nothing up; something else runs it
 setup: setup.sh
-teardown: teardown.sh    # run before `ctl uninstall` stops the project
+teardown: teardown.sh    # run before `ctl uninstall` stops the project, with RUNTIME as setup has it
 files:
   run: {mode: "0700"}
 ```
@@ -1043,6 +1043,7 @@ instance: caddy-01
 service: caddy
 runtime: docker           # the instance's runtime, host when unset
 platform: linux/amd64     # the node's platform, when it writes one
+service_manager: systemd  # the node's service manager, when it writes one
 files:                    # every file written for this instance, in order
   - path: Caddyfile
   - path: setup.sh
@@ -1059,22 +1060,24 @@ container: {}             # a docker.yaml service's container, resolved
 ```
 
 `memberships` is what an instance's
-[`networks`](inventory.md#a-container-on-a-network) becomes: a macvlan
-network on the node's uplink device, holding the container's `ip` and `mac`
-and its default route. `ctl install` creates it, and refuses a network of that
-name with another driver, device, subnet or gateway. The device is
-a physical one of its own, or one end of a veth pair whose other end is a port
-of the bridge that leads to the network. A bridge itself is a poor choice, with
-kernel faults reported, and a bridge's port is refused as busy. With a veth
-pair the node and its containers also reach each other at their own addresses,
-which macvlan prevents on a shared device. The device must exist
-before the container starts, at boot too: Docker does not retry a container
-whose device was missing. It needs Docker 28 and Compose 2.33.1,
-the first with `gw_priority`. `ipv6`, written only when true, enables IPv6 on
-that one interface, through Docker's per-interface sysctls; the Docker network
-itself stays IPv4, so turning it on needs no new network. The machine's kernel
-needs `CONFIG_IPV6_ROUTE_INFO`, or the container does not start. A service
-writing its own compose file cannot have a membership.
+[`networks`](inventory.md#a-container-on-a-network) becomes: a macvlan network
+on the node's uplink device, holding the container's `ip` and `mac` and its
+default route. `ctl install` creates it, and refuses a network of that name with
+another driver, device, subnet or gateway. The device is a physical one of its
+own, or one end of a veth pair whose other end is a port of the bridge that
+leads to the network. A bridge itself is a poor choice, with kernel faults
+reported, and a bridge's port is refused as busy. With a veth pair the node and
+its containers also reach each other at their own addresses, which macvlan
+prevents on a shared device. The device must exist before the container starts,
+at boot too: Docker does not retry a container whose device was missing. It
+needs Docker 28 and Compose 2.33.1, the first with `gw_priority`; `ctl install`
+and `ctl up` ask for both versions and stop before changing anything on an older
+one. Docker takes a device name of at most 15 letters, digits, `-` and `_`; a
+build refuses another. `ipv6`, written only when true, enables IPv6 on that one
+interface, through Docker's per-interface sysctls; the Docker network itself
+stays IPv4, so turning it on needs no new network. The machine's kernel needs
+`CONFIG_IPV6_ROUTE_INFO`, or the container does not start. A service writing its
+own compose file cannot have a membership.
 
 `host_port` appears on a port only when the host publishes it under another
 number. `deploy` is carried as the templates see it and is not given a schema
@@ -1249,7 +1252,12 @@ unlink can restore that file, including its original permissions, or remove
 a file created by this instance. A changed file or backup, an unsafe link
 or an unrecognized registration stops replacement. Resolve the difference
 before retrying. `rhumb deploy gc` applies the same checks when the bundle is
-gone, then restores the original or removes the file.
+gone, then restores the original or removes the file. A systemd unit belongs to
+root, so `gc` does not remove it, with `--yes` either: it prints a script to run
+as root, which makes the same checks, stops the unit, and puts back the unit it
+had replaced, enabled and running as that was. An entry `gc` cannot read is
+reported after the others and hides none of them. When it finds nothing, it names
+the directories it looked in.
 
 Linux restores ordinary enabled and active states. A failed service counts as
 inactive and a restarting one as active, so both accept a fix or an uninstall. Custom boot links and
@@ -1303,10 +1311,16 @@ Approval does not copy external data.
 Migration previews flag declared storage on both sides. Applying the plan
 requires confirmation and does not transfer runtime data.
 
-A host instance's bundle picks its release and its service manager by
-`platform`: `darwin` launchd, `linux` a systemd system service. Each platform's
-manager decides what the bundle may contain; see the refusals for
-[hooks](#host-bundle-refusals), environment files and capabilities below.
+A host instance's bundle picks its release by `platform`, and registers with the
+node's [`service_manager`](inventory.md#what-runs-the-process): without one,
+launchd for `darwin` and a systemd system service for `linux`. Every `ctl`
+command that registers, starts or reads the service first asks whether that
+manager runs the machine, and stops before changing anything if not. `ctl
+install` also stops on a machine whose processor cannot run programs of the
+bundle's `platform`; where it cannot tell, such as for `arm` on `aarch64`, it
+says so and goes on. The manager decides what the bundle may contain; see the
+refusals for [hooks](#host-bundle-refusals), environment files and capabilities
+below.
 
 `ctl install` copies the bundle into the instance's `deploy.dir` when there is
 one. The top-level `.rhumb-managed` records individual files. Updates replace
@@ -1358,7 +1372,8 @@ the same program over only that route, this once.
 The service manager knows the instance as `<prefix>.<node>.<instance>`: the
 systemd unit `/etc/systemd/system/<label>.service` and the launchd label and
 LaunchAgent plist. `<prefix>` is `--label-prefix`, `rhumb` when not given;
-`rhumb deploy gc` takes the same flag to find launchd entries built under it.
+`rhumb deploy gc` takes the same flag to find the systemd and launchd entries
+built under it.
 A bundle built under one prefix and rebuilt under another is refused, since
 its `ctl` names another label, unless `--relabel` is given and the bundle is the
 same node and instance. A macOS bundle is refused even then: it is installed
@@ -1412,7 +1427,8 @@ A bundle that installs to a directory of its own, the default on Linux or with
 ### Caller identity in bundles
 
 `deploy.Options.Tool` identifies the caller in host and Compose control
-script comments, command shim markers (`# <tool>-bundle: <bundle-dir>`)
+script comments, the marker of command shims and systemd units
+(`# <tool>-bundle: <bundle-dir>`)
 and macOS plist metadata (`<Tool>Bundle`, with the first letter
 uppercased, as in `ExampleBundle`). It accepts letters, digits, hyphens and
 underscores. The default is `rhumb`, which writes `written by rhumb deploy`.
@@ -1420,14 +1436,16 @@ A custom tool writes `written by <tool>`. Tool identity is independent of
 `InstallRoot` and `LabelPrefix`. Both `deploy build` and `deploy gc` take
 `--tool`.
 
-`deploy.Leftovers(home, prefix, tool)` scans the specified tool's shim
-markers and plist keys. An empty tool selects `rhumb`.
+`deploy.Scan` finds the leftovers of one tool, by the mark in a shim or a systemd
+unit and by the key in a plist. An empty `Tool` selects `rhumb`. A unit written
+before units carried the marker is found once its bundle is installed again.
 
 To change the tool name, run the old bundle's `ctl unlink` or remove its
 shims before rebuilding. Then run the new bundle's `ctl link`. On macOS, a
 plist keeps the old tool's key until `ctl enable`, `ctl reload` or a
 `ctl start` of a stopped service writes it again; `link` does not touch it,
-and `start` changes nothing while the service runs.
+and `start` changes nothing while the service runs. On Linux, a unit keeps the
+old tool's marker until `ctl install` or `ctl reload` writes it again.
 The new `unlink` and garbage collector ignore the old markers, and
 `link` refuses to replace an old shim. For rollback, unlink with the
 current tool, rebuild with the previous name and relink.

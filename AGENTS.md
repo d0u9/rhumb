@@ -291,11 +291,12 @@ row names where it names them. A missing guard is not permission.
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
+| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/releaseasset` | The release asset declaration and its static checks | `internal/relpath` | `TestReleaseAssetHasOnlyPathDependency` |
 | `publish` | Writing a file atomically and verified | none | review |
 | `ntlm` | The NT hash | none | review |
-| `inventory` | Reading and normalising the inventory files | `diag`, `internal/limits`, `internal/logging` | review |
+| `inventory` | Reading and normalising the inventory files | `diag`, `internal/limits`, `internal/logging`, `internal/platform` | review |
 | `confgen` | Service manifests, a hop's `identity` policy, a dial's `credential`, and a service's `partials/` | `diag` and the `internal/` primitives | review |
 | `bundle` | The export-to-deploy manifest schema, defined once | the `internal/` primitives | review |
 | `resolve` | Indexing nodes and instances, building each process from its members, and checking references once, before derivation | `inventory`, `diag` | `resolve/resolve_test.go` |
@@ -306,7 +307,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/limits`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -317,7 +318,8 @@ row names where it names them. A missing guard is not permission.
 - Read: `inventory` and `confgen` (inventory and manifests), `engine` (templates
   once, while loading; defaults and copied files while rendering), `secretstore`
   (the secrets root), `bundle` (a manifest), `deploy` (an export and service
-  definitions), `migrate` (the files it edits).
+  definitions; in `gc`, `/etc/systemd/system`, `~/Library/LaunchAgents` and
+  `~/.local/bin`), `migrate` (the files it edits).
 - Write: `secretstore`, `migrate`, `deploy` (bundles, and leftovers in `gc`) and
   `cli` (exports and `init`, through `publish`).
 - Start a program: `deploy`, for `tar`, the Go toolchain and `launchctl`.
@@ -334,6 +336,8 @@ row names where it names them. A missing guard is not permission.
 | Declare, resolve, validate or rename a reference | its kind in `resolve/refs.go`; `validate/references.go` resolves each target kind | parsing the field again |
 | Find a container network's local instance and address | `Graph.ContainerRouter`, `Graph.ContainerRouterProblems` | a second lookup |
 | Know what a program may use | `confgen.Manifest.LimitsFor` with what the program writes; in `deploy`, the manifest's `limits`, final | merging a service's limits again |
+| Know which platforms, service managers and runtimes may be written, or a node's service manager | `internal/platform` | a list of your own, or a comparison of GOOS |
+| Ask the container runtime something from ctl | a function of `dockerShell` | calling the runtime in `ctl.go` |
 | Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
 | Know where a container instance is installed | `confgen.Docker.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
 | Know the transports a port listens on | `confgen.Docker.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
@@ -403,14 +407,20 @@ How the shared rules on facts and kinds apply here.
 | `systemd.go` | systemd refusals, ctl template, units, schedules and timers |
 | `launchd.go` | launchd refusals, ctl template and plist, and bootout of its leftover entries |
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
-| `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script |
+| `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script, which names no runtime |
+| `docker_shell.go` | `dockerShell`: every command ctl gives the container runtime, behind neutral functions, and the versions it needs. Another runtime adds a file with the same functions; an interface in Go waits for that second one |
 | `limits_cgroup.go` | What no Linux cgroup can keep, for both below |
 | `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
-| `usage_ctl.go` | What `ctl status` shows of a container's use and limits |
-| `build.go`, `describe.go`, `gc.go` | Generic steps: no manager or GOOS name. Move code rather than weaken the guard |
+| `system_paths.go` | The links a system itself has, which ctl follows where it refuses any other |
+| every other file | Generic: its strings and scripts name no system, manager or container runtime. Move code; never weaken the guard or reword around it |
 
 - Refusals are defined once, in each manager's `check`; Build and Describe call it
   and agree.
+- Deliberate duplication: `removeUnit` in `systemd.go` repeats in a few lines what
+  `protected` and `unit_state` do, and `openRecord` reads the same record in Go. The
+  first is printed for a person to read and paste, the second runs without the
+  bundle. `TestRemoveUnit_ReadsWhatCtlRecorded` fails when their form of the record
+  differs.
 - A prompt in a ctl honours `YES`, or an option of its own when a yes can lose data,
   so a script can always answer it.
 
@@ -448,7 +458,7 @@ Besides those in the package table:
 | `derive/access_test.go` | Every access source is registered; only the grant function creates an access |
 | `engine/secret_source_test.go` | The engine reads secrets only through `SecretSource` |
 | `migrate/yamlkeys_test.go` | Edited YAML keys come from the inventory's tags |
-| `deploy/boundary_test.go` | Generic files name no manager, system or runtime |
+| `deploy/boundary_test.go` | Strings and scripts outside the adapters name no manager, system or container runtime; every service manager a node may write has an adapter |
 | `cli/flags_declared_test.go` | Flags read are declared, and declared ones read |
 | `cli/consumer_boundary_test.go` | Nothing names a tool that embeds rhumb |
 | `internal/shape/kinds_test.go`, `internal/shape/tablefiles_test.go` | No code tells an instance's kind by whether `Service` is empty; `TableFiles` lists every table file |
@@ -457,7 +467,7 @@ Besides those in the package table:
 By review: import directions without a guard above; one owner per fact and one shape
 per concept, which need judgement; the ownership table; any other helper the standard
 library has; who touches files, starts programs or uses the network; platform
-independence, beyond the generic files `deploy/boundary_test.go` checks; private data and
+independence, beyond the words `deploy/boundary_test.go` looks for in `deploy`; private data and
 real program names, which no pattern can tell from invented ones; English; duplicate
 functions and record shapes.
 
@@ -474,9 +484,6 @@ A change that cannot keep a rule adds its line here. These break
   `restart`, `logging`, `privileges` and a volume's `propagation`.
 - `ctl install` starts a service on Linux, at every boot, and does not on macOS; no
   field says which is meant. `reload` and `stop` differ too.
-- `hostManagers` picks a service manager by GOOS, so every Linux is taken for systemd,
-  and `deploy/ctl.go` calls `docker` directly, with no adapter for another runtime.
-- `validate/networkjoins.go` checks device names by Linux's and Docker's rules.
 - `/srv/docker` and `/srv/rhumb` are default locations in code.
 - `env_files` have no launchd adapter, and systemd, Compose and `ctl run` each read
   the format their own way.
