@@ -600,9 +600,10 @@ install reports that it starts empty and stops until that is approved with
 Before placing files, install checks for a file where it needs a directory
 or a directory where it needs a file. It refuses a conflict with an untracked
 path and clears obsolete placements before writing their replacements. This
-also lets a case-only rename work on a case-insensitive filesystem. When a
-path changes between file and directory more than once, the backup before
-the latest is kept under `.previous/` in the backup directory, one per path. With no record yet nothing is removed; a failed install
+also lets a case-only rename work on a case-insensitive filesystem. The
+latest backup of a path is at that path in the backup directory, the one before
+it at the same path under `.previous/`, and each older one at the same path in a
+`.history.*` directory of its own. ctl never deletes a backup. With no record yet nothing is removed; a failed install
 keeps the record it had.
 
 The instance's directory is the compose project's, so

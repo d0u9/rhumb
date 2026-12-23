@@ -110,15 +110,21 @@ changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo 
 # whole mounted directory does not see it, and as FILE.bak elsewhere.
 BACKUP="$DIR/.{{.Tool}}-backup"
 
-# Save an earlier backup when the same path changes between file and
-# directory again: neither shape can share its original backup path. Each
-# earlier backup is kept under a unique name.
+# archive_backup BACKUP_ENTRY makes room for a newer backup: the entry moves
+# to the same path under .previous/. What is in the way there, an older copy
+# or a file where the path needs a directory, moves to a .history.* directory
+# of its own, again under its path, so every copy still names its file.
 archive_backup() {
 	saved="$BACKUP/.previous/${1#"$BACKUP"/}"
 	safe_path "$saved"
-	if [ -e "$saved" ]; then
+	blocker=$saved
+	while [ ! -e "$blocker" ] && [ "$blocker" != "$BACKUP" ]; do blocker=$(dirname "$blocker"); done
+	if [ "$blocker" = "$saved" ] || [ ! -d "$blocker" ]; then
 		store=$(mktemp -d "$BACKUP/.history.XXXXXXXX")
-		mv -- "$saved" "$store/entry"
+		older="$store/${blocker#"$BACKUP/.previous/"}"
+		mkdir -p "$(dirname "$older")"
+		give_dirs "$(dirname "$older")"
+		mv -- "$blocker" "$older"
 	fi
 	mkdir -p "$(dirname "$saved")"
 	give_dirs "$(dirname "$saved")"
