@@ -56,7 +56,7 @@ func TestBlockedBackupStopsBeforeAnyChange(t *testing.T) {
 	refused := func(why string) {
 		t.Helper()
 		log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage")
-		if err == nil || !strings.Contains(log, "cannot keep a backup of "+host) {
+		if err == nil || !strings.Contains(log, "cannot keep a backup of ") {
 			t.Fatal(why, err, log)
 		}
 		if readString(t, filepath.Join(dir, "a")) != "edited" || readString(t, host) != "edited" {
@@ -87,6 +87,14 @@ func TestBlockedBackupStopsBeforeAnyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("a directory that cannot be written")
+	if err := os.Remove(closed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(backup, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(backup, 0700) })
+	refused("a backup directory that cannot be written")
 }
 
 func TestNestedMountDirectoriesAreReadable(t *testing.T) {

@@ -163,3 +163,62 @@ func TestInterruptedInstallKeepsExternalBackup(t *testing.T) {
 		t.Error("the retry lost the backup")
 	}
 }
+
+// A backup that cannot be kept stops install before it removes an obsolete
+// file, too.
+func TestBlockedBackupOfAnObsoleteFileStopsBeforeAnyChange(t *testing.T) {
+	dir := t.TempDir()
+	mustInstall(t, buildPlaced(t, dir, []string{"a", "b/c"}))
+	backup := filepath.Join(dir, ".rhumb-backup")
+	if err := os.Mkdir(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(backup, "b")); err != nil {
+		t.Fatal(err)
+	}
+	log, err := ctlRun(t, buildPlaced(t, dir, []string{"new"}), installEnv(t), "install", "--accept-external-storage")
+	if err == nil || !strings.Contains(log, "cannot keep a backup of "+filepath.Join(dir, "b/c")) {
+		t.Error(err, log)
+	}
+	if !exists(filepath.Join(dir, "a")) || !exists(filepath.Join(dir, "b/c")) || exists(filepath.Join(dir, "new")) {
+		t.Error("partly installed", log)
+	}
+}
+
+func TestUnreadableFileStopsBeforeAnyChange(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	dir, host := t.TempDir(), filepath.Join(t.TempDir(), "x")
+	b := buildPlaced(t, dir, []string{"a", host})
+	mustInstall(t, b)
+	writeGoldenInput(t, filepath.Join(dir, "a"), []byte("edited"), 0600)
+	if err := os.Chmod(host, 0); err != nil {
+		t.Fatal(err)
+	}
+	log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage")
+	if err == nil || !strings.Contains(log, "cannot keep a backup of "+host) || readString(t, filepath.Join(dir, "a")) != "edited" {
+		t.Error("partly installed", err, log)
+	}
+}
+
+// The interrupted install has already put a directory where the file was.
+func TestInterruptedChangeToADirectoryCanBeRetried(t *testing.T) {
+	dir := t.TempDir()
+	mustInstall(t, buildPlaced(t, dir, []string{"a"}))
+	b := buildPlaced(t, dir, []string{"a/b", "later"})
+	later := filepath.Join(b, "files", "fb")
+	if err := os.Rename(later, later+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage"); err == nil || !exists(filepath.Join(dir, "a/b")) {
+		t.Fatal("install did not stop after placing a/b", err, log)
+	}
+	if err := os.Rename(later+".away", later); err != nil {
+		t.Fatal(err)
+	}
+	mustInstall(t, b)
+	if !backupsOf(t, dir, "a")["x\n"] || !exists(filepath.Join(dir, "a/b")) || !exists(filepath.Join(dir, "later")) {
+		t.Error("the retry lost a file")
+	}
+}

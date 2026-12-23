@@ -398,21 +398,46 @@ check_file_path() {
 	done
 }
 
-# check_backup refuses a replacement that cannot keep its backup before
-# install changes anything: a link on the way to the backup or its archive,
-# or a directory there that cannot be written.
+# obsolete FILE says whether FILE, which an earlier install placed, is still
+# there and not placed by this one. A directory at its path is not that file:
+# an interrupted install, or the user, has put it there since.
+obsolete() {
+	[ -n "$1" ] && ! kept "$1" && { [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; }
+}
+
+# check_backup FILE refuses, before install changes anything, a FILE whose
+# backup cannot be kept: one that cannot be read, a link on the way to the
+# backup or its archive, or a directory there that cannot be written.
 check_backup() {
-	[ -f "$2" ] || return 0
-	cmp -s "$ASSET_STAGE/files/$1" "$2" && return 0
-	b=$(backup_path "$2")
+	if [ ! -r "$1" ]; then
+		printf 'cannot keep a backup of %s: it cannot be read. No file was replaced.\n' "$1" >&2
+		return 1
+	fi
+	b=$(backup_path "$1")
 	for copy in "$BACKUP/x" "$b" "$BACKUP/.previous/${b#"$BACKUP"/}"; do
 		holder=$(dirname "$copy")
 		while [ ! -d "$holder" ] && [ "$holder" != / ]; do holder=$(dirname "$holder"); done
 		if ! safe_path "$copy" 2>/dev/null || [ ! -w "$holder" ] || [ ! -x "$holder" ]; then
-			printf 'cannot keep a backup of %s: %s is reached through a link or cannot be written. No file was replaced.\n' "$2" "$copy" >&2
+			printf 'cannot keep a backup of %s: %s is reached through a link or cannot be written. No file was replaced.\n' "$1" "$copy" >&2
 			return 1
 		fi
 	done
+}
+
+# check_backups checks every file install is about to replace or remove.
+check_backups() {
+{{- range .Places}}
+	if [ -f {{q .To}} ] && ! cmp -s "$ASSET_STAGE/files/"{{q .From}} {{q .To}}; then
+		check_backup {{q .To}} || return 1
+	fi
+{{- end}}
+	while IFS= read -r p; do
+		case $p in "$DIR"/*) ;; *) continue ;; esac
+		obsolete "$p" || continue
+		check_backup "$p" || return 1
+	done <<EOF
+$placed_paths
+EOF
 }
 
 check_placements() {
@@ -424,17 +449,14 @@ check_placements() {
 {{- end}}
 {{- range .Places}}
 	check_file_path {{q .To}} || return 1
-	check_backup {{q .From}} {{q .To}} || return 1
 {{- end}}
-	:
+	check_backups
 }
 
 # Clear the previous placements that would block or alias new paths.
 forget_stale() {
 	while IFS= read -r p; do
-		[ -n "$p" ] || continue
-		kept "$p" && continue
-		[ -e "$p" ] || [ -L "$p" ] || continue
+		obsolete "$p" || continue
 		case $p in
 		"$DIR"/*)
 			backup "$p"
