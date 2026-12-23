@@ -1420,7 +1420,7 @@ its compose project's name; `/srv/docker/<service>` by default),
 container runs as its uid), `dns`, `logging`, and `volumes`. A volume is
 `{source, target, ro, propagation, external}`. `external: true` says a
 source outside the instance's `mnt/` is there by design, such as a shared
-disk; build and `ctl` storage checks skip it, and a source inside `mnt/`
+disk; `ctl` does not ask about it, and a source inside `mnt/`
 marked so is refused. A volume whose source is not the instance's own
 directory is never created, since creating a mount point on a machine whose
 disk is not mounted writes to the wrong disk. The service's `docker.yaml`

@@ -693,8 +693,8 @@ service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
 `env_file`, and any default but `dir` are refused beside `compose`: they
 would be ignored. Node `logging` is not inherited, and `deploy.logging` is refused.
 
-rhumb does not read that compose file, so build and `ctl` report that its
-storage is unknown. A service whose author reviewed it says so, and lists the
+rhumb does not read that compose file, so migration previews and `ctl`
+report that its storage is unknown. A service whose author reviewed it says so, and lists the
 machine paths outside `mnt/` that it mounts by design:
 
 ```yaml
@@ -1264,9 +1264,9 @@ For host commands `{conf}` expands to the runtime root. A declared output
 executables must be available on the destination. `ctl install` registers the
 service again.
 
-Build reports named volumes, external mounts and absolute external file
-placements not marked `external: true`, and custom Compose layouts without
-`compose_storage`. Review read-only dependencies too. A declaration changes only
+Migration previews and `ctl` report named volumes, external mounts and absolute
+external file placements not marked `external: true`, and custom Compose
+layouts without `compose_storage`. Review read-only dependencies too. A declaration changes only
 these reports, never how a file is placed, tracked or removed. A migration
 preview lists what it covers apart from the warnings, since those paths do not
 move with the instance's directory.
