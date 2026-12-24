@@ -2,8 +2,8 @@
 # ctl for node-1/example-path-01 (example-path), written by acme.
 #
 #   ./ctl install      put the program in place and start it, now and at every login
-#   ./ctl uninstall    stop, unregister, unlink; --purge also deletes mnt/var/
 #   ./ctl start | stop     run it, or keep it stopped until start
+#   ./ctl uninstall    stop, unregister, unlink; --purge also deletes mnt/var/
 #   ./ctl restart | status | logs [-f] [-n lines]
 #   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
 #   ./ctl run          run in the foreground, for debugging
@@ -585,7 +585,7 @@ EOF
 	</dict>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
-	<key>ExitTimeOut</key><integer>90</integer>
+	<key>ExitTimeOut</key><integer>60</integer>
 	<key>StandardOutPath</key><string>$(printf %s "$ROOT/var/log/out.log" | xml)</string>
 	<key>StandardErrorPath</key><string>$(printf %s "$ROOT/var/log/err.log" | xml)</string>
 </dict>
@@ -687,6 +687,11 @@ begin() {
 	launchctl bootstrap "$DOMAIN" "$PLIST"
 	watch_start
 }
+# halt stops it, and keeps it stopped at login.
+halt() {
+	launchctl disable "$DOMAIN/$LABEL"
+	unload
+}
 
 # A matching launchd label alone does not establish ownership.
 check_loaded() { verify_registration "$(in_use)"; }
@@ -699,12 +704,21 @@ unload() {
 	check_loaded
 	launchctl bootout "$DOMAIN/$LABEL" || :
 	n=0
-	while loaded && [ "$n" -lt 950 ]; do sleep 0.1; n=$((n + 1)); done
-	! loaded || { echo "launchd still runs $LABEL 90 seconds after it was asked to stop it" >&2; exit 1; }
+	while loaded && [ "$n" -lt 650 ]; do sleep 0.1; n=$((n + 1)); done
+	! loaded || { echo "launchd still runs $LABEL 60 seconds after it was asked to stop it" >&2; exit 1; }
 }
 check_installed() {
 	[ -f "$PLIST" ] || { echo 'not installed; run ./ctl install' >&2; exit 1; }
 	verify_registration "$PLIST"
+}
+# show_job prints what launchd itself says of the job.
+show_job() { launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'; }
+remove_plists() {
+	unload
+	# Another service of this label is not to be born stopped.
+	if stopped; then launchctl enable "$DOMAIN/$LABEL"; fi
+	guard_restore "$AGENT"
+	guard_restore "$SESSION"
 }
 
 link() {
@@ -752,11 +766,7 @@ uninstall)
 	plan_unlink_shims
 	[ -z "$PURGE" ] || plan_purge
 	approve_changes
-	unload
-	# Another service of this label is not to be born stopped.
-	if stopped; then launchctl enable "$DOMAIN/$LABEL"; fi
-	guard_restore "$AGENT"
-	guard_restore "$SESSION"
+	remove_plists
 	unlink_shims
 	if [ -n "$PURGE" ]; then purge_runtime; fi
 	;;
@@ -773,16 +783,12 @@ start)
 	fi
 	notice
 	;;
-stop)
-	check_installed
-	launchctl disable "$DOMAIN/$LABEL"
-	unload
-	;;
 restart) check_installed; unload; begin; notice ;;
+stop) check_installed; halt ;;
 status)
 	say_status
 	if loaded; then
-		launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'
+		show_job
 		notice
 	fi
 	;;

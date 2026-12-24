@@ -4,6 +4,7 @@ package bundle
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
+	"github.com/d0u9/rhumb/internal/schedule"
 )
 
 // ManifestFile is the file an exported instance describes itself in.
@@ -61,6 +63,8 @@ type Manifest struct {
 	// instance's own laid over its service's. A build refuses one it cannot
 	// keep.
 	runmode.Mode `yaml:",inline"`
+	// Schedule is when a program runs that does not keep running.
+	Schedule *schedule.Schedule `yaml:"schedule,omitempty"`
 	// Host is how the program of a host instance is fetched and started,
 	// from the host section of its service's deploy.yaml.
 	Host *hostprogram.Service `yaml:"host,omitempty"`
@@ -168,7 +172,9 @@ type Container struct {
 	// ComposeStorage is set when the service reviewed the storage of
 	// Compose. Without it, storage checks report the file as unknown.
 	ComposeStorage *ComposeStorage `yaml:"compose_storage,omitempty" json:"ComposeStorage,omitempty"`
-	Teardown       string          `yaml:"teardown,omitempty"`
+	// Run names the script a schedule runs, beside Compose.
+	Run      string `yaml:"run,omitempty" json:"Run,omitempty"`
+	Teardown string `yaml:"teardown,omitempty"`
 }
 
 // UnmarshalYAML enforces the same command rules on a standalone manifest.
@@ -242,6 +248,14 @@ func Parse(data []byte) (Manifest, error) {
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return m, fmt.Errorf("%s: %w", ManifestFile, err)
 	}
+	var old struct {
+		Host struct {
+			Schedule string `yaml:"schedule"`
+		} `yaml:"host"`
+	}
+	if yaml.Unmarshal(data, &old) == nil && old.Host.Schedule != "" {
+		return m, fmt.Errorf("%s: %w; then export it again", ManifestFile, hostprogram.ErrOldSchedule)
+	}
 	if m.Schema != Schema {
 		return m, fmt.Errorf("%s: schema %d, this build reads %d", ManifestFile, m.Schema, Schema)
 	}
@@ -249,6 +263,26 @@ func Parse(data []byte) (Manifest, error) {
 		return m, fmt.Errorf("%s: node, instance and service are required", ManifestFile)
 	}
 	return m, nil
+}
+
+// CheckRun returns why the program cannot be kept running, or run on its
+// schedule, as the manifest says, whatever platform it is for.
+func (m Manifest) CheckRun() error {
+	if err := m.Mode.Check(); err != nil {
+		return err
+	}
+	if c := m.Container; c != nil {
+		if err := m.Schedule.CheckContainer(c.Compose, c.Run, c.Setup); err != nil {
+			return err
+		}
+	}
+	if m.Schedule == nil {
+		return nil
+	}
+	if err := cmp.Or(m.Schedule.Check(), m.Mode.CheckScheduled()); err != nil || m.Host == nil {
+		return err
+	}
+	return m.Host.CheckScheduled()
 }
 
 // Encode writes a manifest using the export's two-space YAML indentation.

@@ -2,10 +2,14 @@ package validate
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/derive"
+	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/runmode"
+	"github.com/d0u9/rhumb/internal/schedule"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -146,5 +150,45 @@ func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
 	}
 	if got := messages(c.issues); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// What an instance or a profile and its service each say rightly may not go
+// together.
+func TestRunTogether(t *testing.T) {
+	every := map[string]any{"schedule": map[string]any{"every": "1h"}}
+	hooked := hostprogram.Program{}
+	hooked.Hooks.Start = []string{"/up"}
+	deployments := map[string]confgen.Deployment{
+		"kept":      {Shared: confgen.Shared{Mode: runmode.Mode{Restart: runmode.RestartAlways}}, Host: &hostprogram.Program{}, Container: &confgen.Container{}},
+		"hooked":    {Host: &hooked, Container: &confgen.Container{Setup: "setup.sh"}},
+		"scheduled": {Shared: confgen.Shared{Schedule: &schedule.Schedule{Every: "1h"}}, Container: &confgen.Container{Compose: "c.yaml"}},
+		"plain":     {Host: &hostprogram.Program{}, Container: &confgen.Container{}},
+	}
+	node := inventory.Node{ID: "host-a", Profiles: map[string]inventory.Profile{"p": {Runs: "hooked", Deploy: every}}}
+	for _, i := range []inventory.Instance{
+		{Name: "a", Service: "kept", Deploy: every},
+		{Name: "b", Service: "hooked", Deploy: every},
+		{Name: "c", Service: "hooked", Deploy: every, Runtime: "docker"},
+		{Name: "d", Service: "scheduled", Runtime: "docker"},
+		{Name: "e", Service: "plain", Deploy: every},
+		{Name: "f", Service: "kept"},
+		{Name: "g", Service: "kept", Deploy: map[string]any{"schedule": "daily"}}, // another rule's
+	} {
+		i.ID = "host-a/" + i.Name
+		node.Instances = append(node.Instances, i)
+	}
+	c := installedContext(t, node, deployments)
+	ruleRunTogether(c)
+	got := messages(c.issues)
+	want := []string{`instance "host-a/a"`, `instance "host-a/b"`, `instance "host-a/c"`, `instance "host-a/d"`, `node "host-a": profile "p"`}
+	why := []string{"restart is for", "hooks and schedule", "setup and schedule", "run has to name", "hooks and schedule"}
+	if len(got) != len(want) {
+		t.Fatalf("got %q", got)
+	}
+	for i := range want {
+		if !strings.HasPrefix(got[i], want[i]) || !strings.Contains(got[i], why[i]) {
+			t.Errorf("got %q, want %s: %s", got[i], want[i], why[i])
+		}
 	}
 }

@@ -39,7 +39,7 @@ func (containerRuntime) supports(m bundle.Manifest) bool { return m.Container !=
 var deviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,14}$`)
 
 // checkContainer returns why no bundle can start m's container, or nil.
-func checkContainer(m bundle.Manifest) error {
+func checkContainer(m bundle.Manifest, opt Options) error {
 	if m.Runtime != platform.Docker {
 		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, platform.Docker)
 	}
@@ -52,18 +52,33 @@ func checkContainer(m bundle.Manifest) error {
 		}
 	}
 	_, err := composeRestart(m)
-	return cmp.Or(err, checkContainerLimits(m), m.CheckContainerAssets())
+	return cmp.Or(err, checkContainerSchedule(m, opt), checkContainerLimits(m), m.CheckContainerAssets())
+}
+
+// checkContainerSchedule returns why the service manager of m's machine cannot
+// start its container at the times of its schedule, or nil. Docker has none.
+func checkContainerSchedule(m bundle.Manifest, opt Options) error {
+	if m.Schedule == nil {
+		return nil
+	}
+	_, mgr, err := targetFor(m, opt)
+	if err != nil {
+		return fmt.Errorf("schedule: Docker has none, so the service manager of the machine keeps it: %w", err)
+	}
+	return cmp.Or(mgr.checkRun(m), mgr.checkJob(m.Container))
 }
 
 // composeRestart is the restart policy that keeps m's run mode, or why there is
 // none. One policy says both what happens when a container ends and whether the
 // daemon starts it as it starts itself, so not every pair has one.
 func composeRestart(m bundle.Manifest) (string, error) {
-	if err := m.Mode.Check(); err != nil {
+	if err := m.CheckRun(); err != nil {
 		return "", err
 	}
 	restart := m.RestartOr()
 	switch {
+	case m.Schedule != nil:
+		return "no", nil // whatever starts it, Docker does not.
 	case m.Container.Compose != "":
 		return "", nil // the service's own file says it.
 	case m.Start == runmode.StartLogin:
@@ -85,19 +100,30 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 	if err := checkReplace(staged.destination, m, Label(m, prefix), opt.Relabel); err != nil {
 		return err
 	}
-	if err := checkContainer(m); err != nil {
+	if err := checkContainer(m, opt); err != nil {
 		return err
+	}
+	if m.Schedule != nil {
+		m.Platform, _ = platformFor(m, opt) // checked above.
 	}
 	staged.managed = slices.Clone(containerLayer)
 	return buildDocker(m, src, staged, prefix, tool, sources)
 }
 
-func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
-	d := Description{Manager: "docker compose", Err: checkContainer(m)}
+func (containerRuntime) describe(m bundle.Manifest, opt Options) Description {
+	d := Description{Manager: "docker compose", Err: checkContainer(m, opt)}
 	if d.Err != nil {
 		return d
 	}
 	switch {
+	case m.Schedule != nil:
+		_, mgr, _ := targetFor(m, opt)
+		prefix, err := labelPrefix(opt.LabelPrefix)
+		if err != nil {
+			d.Err = err
+			return d
+		}
+		d.Plan = mgr.registrations(m, Label(m, prefix))
 	case m.Manual():
 		d.Plan = []string{"Starts only by ctl start"}
 	case m.Container.Compose != "":
@@ -542,14 +568,6 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		rel := strings.TrimPrefix(mt.Source, m.Container.Dir+"/")
 		owners = append(owners, owner{Source: mt.Source, Rel: rel, Owner: mt.Owner, Line: fmt.Sprintf("  %s -> %s  owner %s", rel, mt.Target, mt.Owner)})
 	}
-	var restartOn []string
-	for _, e := range m.Container.RestartOn {
-		if strings.HasSuffix(e, "/") {
-			restartOn = append(restartOn, shQuote(e)+"*")
-		} else {
-			restartOn = append(restartOn, shQuote(e))
-		}
-	}
 	type staged struct{ From, Rel, Mode string }
 	var stagedFiles []staged
 	for _, p := range places {
@@ -557,21 +575,60 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 			stagedFiles = append(stagedFiles, staged{From: p.From, Rel: rel, Mode: p.Mode})
 		}
 	}
+	job, err := containerJob(m, prefix, tool)
+	if err != nil {
+		return nil, err
+	}
+	reload, restartOn := rereading(m)
 	var out bytes.Buffer
-	err := dockerCtlTemplate.Execute(&out, map[string]any{
+	err = dockerCtlTemplate.Execute(&out, map[string]any{
 		"AssetDirs": assets.dirs, "AssetDigest": assets.indexDigest, "AssetCount": assets.count, "AssetIndex": path.Join("files", assetChecksums),
-		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": strings.Join(restartOn, "|"),
+		"Staged": stagedFiles, "StagedDirs": stagedDirs, "Owners": owners, "RestartOn": restartOn,
 		"PreservedDirs": strings.Join(preservedDirs, "|"),
 		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
 		"MinDocker": minDocker, "MinCompose": minCompose,
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
-		"Manual": m.Manual(), "Restart": m.RestartOr(), "Settle": settleSeconds,
-		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
+		"Job": string(job), "Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
+		"Manual": m.Manual(), "Restart": restartOf(m), "Settle": settleSeconds,
+		"Reload": reload,
 		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})
 	return out.Bytes(), err
+}
+
+// rereading is what makes a running container read its new files: the command
+// that tells it to, and the case pattern of the outputs that restart it. One on
+// a schedule has neither, since each run reads its files anew.
+func rereading(m bundle.Manifest) (reload, restartOn string) {
+	if m.Schedule != nil {
+		return "", ""
+	}
+	var patterns []string
+	for _, e := range m.Container.RestartOn {
+		pattern := shQuote(e)
+		if strings.HasSuffix(e, "/") {
+			pattern += "*"
+		}
+		patterns = append(patterns, pattern)
+	}
+	return strings.Join(quoteAll(m.Container.Reload), " "), strings.Join(patterns, "|")
+}
+
+// containerJob is the shell with which ctl has the service manager start m at
+// the times of its schedule, after the PATH of that manager's own programs, or
+// empty without one.
+func containerJob(m bundle.Manifest, prefix, tool string) ([]byte, error) {
+	if m.Schedule == nil {
+		return nil, nil
+	}
+	mgr, err := managerFor(m.Platform, m.ServiceManager)
+	if err != nil {
+		return nil, err
+	}
+	shell, err := mgr.job(newJobCtl(m, Label(m, prefix), tool, mgr))
+	return append([]byte("SYSTEM_PATH="+shQuote(mgr.systemPath())+"\n"), shell...), err
 }
 
 // keptPattern is the case pattern matching every path in kept, or none: a

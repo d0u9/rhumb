@@ -16,6 +16,7 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/runmode"
+	"github.com/d0u9/rhumb/internal/schedule"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 )
@@ -437,21 +438,28 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DeployFilename, fmt.Sprintf(format, args...))
 	}
+	takes := []string{"dir", "start", schedule.Key}
+	if man.Schedule != nil {
+		takes = append(takes, "stop_timeout")
+	}
 	for key := range overlay {
-		if key != "dir" && key != "start" {
-			return fail("deploy.%s: the service writes its own compose file; its deploy takes only dir and start", key)
+		if !slices.Contains(takes, key) {
+			return fail("deploy.%s: the service writes its own compose file; its deploy takes only %s", key, strings.Join(takes, ", "))
 		}
 	}
-	if start, written := overlay["start"]; written && start != runmode.StartManual {
+	if start, written := overlay["start"]; written && man.Schedule == nil && start != runmode.StartManual {
 		return fail("deploy.start: the service writes its own compose file, which says when its containers start; write %s, which leaves them down, or leave it out", runmode.StartManual)
 	}
 	// What the shared fields say beyond that is for a host section.
-	manual := man.Manual()
-	man.Mode = runmode.Mode{}
-	if manual {
-		man.Start = runmode.StartManual
+	// With a schedule, they say how the script it runs is started and stopped.
+	if man.Schedule == nil {
+		manual := man.Manual()
+		man.Mode = runmode.Mode{}
+		if manual {
+			man.Start = runmode.StartManual
+		}
 	}
-	for _, name := range []string{declared.Compose, declared.Setup, declared.Teardown} {
+	for _, name := range []string{declared.Compose, declared.Setup, declared.Run, declared.Teardown} {
 		if name != "" && !hasFile(man.Files, name) {
 			return fail("the service renders no file %s", name)
 		}
@@ -488,6 +496,7 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 	c.ComposeStorage = storage
 	c.Setup = declared.Setup
 	c.Teardown = declared.Teardown
+	c.Run = declared.Run
 	man.Container = &c
 	return nil
 }

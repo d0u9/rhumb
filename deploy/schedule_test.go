@@ -13,18 +13,15 @@ import (
 )
 
 func TestScheduleRefusals(t *testing.T) {
-	for _, tc := range []struct{ name, platform, schedule, hooks, want string }{
-		{"darwin", "darwin/arm64", "*:0/15", "", "schedule is run by a systemd timer; darwin/arm64 has none"},
-		{"hooks", "linux/amd64", "daily", "hooks:\n  start: [/bin/sh]\n", "ExecStartPre and ExecStopPost run on every oneshot invocation"},
-		{"stop hook", "linux/amd64", "daily", "hooks:\n  stop: [/bin/sh]\n", "ExecStartPre and ExecStopPost run on every oneshot invocation"},
-		{"newline", "linux/amd64", "daily\n[Install]", "", "control character"},
-		{"control", "linux/amd64", "daily\x01", "", "control character"},
-		{"delete", "linux/amd64", "daily\x7f", "", "control character"},
-		{"unicode control", "linux/amd64", "daily\u0085", "", "control character"},
+	for _, tc := range []struct{ name, platform, schedule, more, want string }{
+		{"catch up at login", "darwin/arm64", "{every: 15m, catch_up: true}", "", "catch_up is not supported by launchd bundles"},
+		{"hooks", "linux/amd64", "{every: 15m}", "hooks:\n  start: [/bin/sh]\n", "hooks and schedule exclude each other"},
+		{"stop hook", "darwin/arm64", "{every: 15m}", "hooks:\n  stop: [/bin/sh]\n", "hooks and schedule exclude each other"},
+		{"no interval", "linux/amd64", "{every: 7m}", "", "does not divide a day"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defs := t.TempDir()
-			body := "binary: {name: sh, path: /bin/sh}\ncommand: [/bin/sh]\nschedule: " + fmt.Sprintf("%q", tc.schedule) + "\n" + tc.hooks
+			body := "binary: {name: sh, path: /bin/sh}\ncommand: [/bin/sh]\nschedule: " + tc.schedule + "\n" + tc.more
 			writeGoldenInput(t, filepath.Join(defs, "example-schedule.yaml"), []byte(body), 0o600)
 			c := goldenCase{service: "example-schedule", platform: tc.platform}
 			src := defined(t, goldenSrc(t, c), defs)
@@ -48,7 +45,6 @@ func scheduleTestPath(t *testing.T) string {
 	dir := t.TempDir()
 	writeGoldenInput(t, filepath.Join(dir, "stat"), []byte("#!/bin/sh\necho alice\n"), 0o700)
 	writeGoldenInput(t, filepath.Join(dir, "getent"), []byte("#!/bin/sh\necho 'alice:x:1001:1001::/nonexistent:/bin/sh'\n"), 0o700)
-	writeGoldenInput(t, filepath.Join(dir, "systemd-analyze"), []byte("#!/bin/sh\nprintf 'validate %s\\n' \"$*\" >>\"$TEST_CALLS\"\n[ \"${FAIL_CALENDAR:-0}\" = 0 ]\n"), 0o700)
 	return dir + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
@@ -92,12 +88,12 @@ func TestHostCtlUsage(t *testing.T) {
 	}
 }
 
-func systemdHarness(t *testing.T, root, service string) func(string, bool, ...string) (string, error) {
+func systemdHarness(t *testing.T, root, service string) func(string, ...string) (string, error) {
 	t.Helper()
 	return systemdHarnessOf(t, root, goldenBuild(t, goldenDefs(t), goldenCase{service: service, platform: "linux/amd64"}))
 }
 
-func systemdHarnessOf(t *testing.T, root, ctl string) func(string, bool, ...string) (string, error) {
+func systemdHarnessOf(t *testing.T, root, ctl string) func(string, ...string) (string, error) {
 	t.Helper()
 	prefix, verbs, ok := strings.Cut(ctl, "case \"${1:-}\" in\n")
 	if !ok {
@@ -166,16 +162,13 @@ journalctl() { record "journalctl $*"; }
 ` + "\ncheck_home\ncase \"${1:-}\" in\n" + verbs
 	script := filepath.Join(root, "ctl")
 	writeGoldenInput(t, script, []byte(harness), 0o700)
-	return func(verb string, fail bool, options ...string) (string, error) {
+	return func(verb string, options ...string) (string, error) {
 		t.Helper()
 		if err := os.Remove(filepath.Join(root, "calls")); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("sh", append([]string{script, verb}, options...)...)
 		cmd.Env = append(os.Environ(), "PATH="+scheduleTestPath(t), "TEST_CALLS="+filepath.Join(root, "calls"))
-		if fail {
-			cmd.Env = append(cmd.Env, "FAIL_CALENDAR=1")
-		}
 		out, err := cmd.CombinedOutput()
 		if len(out) > 0 {
 			t.Logf("ctl %s: %s", verb, out)
@@ -194,15 +187,6 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	label := "rhumb.node-1.example-schedule-01"
 	service := filepath.Join(root, label+".service")
 	timer := filepath.Join(root, label+".timer")
-	for _, verb := range []string{"install"} {
-		calls, err := run(verb, true)
-		if err == nil || strings.Contains(calls, "copy_in") || strings.Contains(calls, "systemctl") {
-			t.Fatalf("failed validation mutated state: %v %s", err, calls)
-		}
-		if _, err := os.Stat(service); !os.IsNotExist(err) {
-			t.Fatalf("failed validation wrote service: %v", err)
-		}
-	}
 	wants := filepath.Join(root, "multi-user.target.wants")
 	if err := os.MkdirAll(wants, 0o700); err != nil {
 		t.Fatal(err)
@@ -211,8 +195,8 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, service, []byte("old resident unit"), 0600)
-	calls, err := run("install", false)
-	wantCalls := "as_root\nvalidate calendar -- *:0/15\nrequires\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	calls, err := run("install")
+	wantCalls := "as_root\nrequires\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
 	if err != nil || calls != wantCalls {
 		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
 	}
@@ -220,7 +204,7 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	if !strings.Contains(unit, "Type=oneshot\n") || strings.Contains(unit, "Restart=") || strings.Contains(unit, "RestartSec=") || strings.Contains(unit, "[Install]") {
 		t.Fatalf("wrong service unit: %s", unit)
 	}
-	wantTimer := "# Written by " + root + "/ctl. Do not edit: rebuild the bundle.\n# rhumb-bundle: " + root + "\n[Unit]\nDescription=example-schedule node-1/example-schedule-01\n\n[Timer]\nOnCalendar=*:0/15\nPersistent=true\nUnit=" + label + ".service\n\n[Install]\nWantedBy=timers.target\n"
+	wantTimer := "# Written by " + root + "/ctl. Do not edit: rebuild the bundle.\n# rhumb-bundle: " + root + "\n[Unit]\nDescription=example-schedule node-1/example-schedule-01\n\n[Timer]\nOnCalendar=*-*-* *:00:00\nOnCalendar=*-*-* *:15:00\nOnCalendar=*-*-* *:30:00\nOnCalendar=*-*-* *:45:00\nPersistent=false\nAccuracySec=1s\nUnit=" + label + ".service\n\n[Install]\nWantedBy=timers.target\n"
 	if got := readString(t, timer); got != wantTimer {
 		t.Fatalf("timer=%s\nwant=%s", got, wantTimer)
 	}
@@ -230,11 +214,13 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 		{"start", "as_root\nsystemctl enable " + label + ".timer\nsystemctl start " + label + ".timer\nnotice\n"},
 		{"trigger", "as_root\nsystemctl start " + label + ".service\n"},
 		{"status", "systemctl --no-pager status " + label + ".timer " + label + ".service\nnotice\n"},
-		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".service\nsystemctl start " + label + ".service\nunlink_shims\n"},
+		// The run that trigger started is ended by hand, which is no failure.
+		{"stop", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl reset-failed " + label + ".service\n"},
+		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl clean --what=state " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".service\nsystemctl start " + label + ".service\nunlink_shims\n"},
 		// Again, with no managed units left: nothing to disable or stop, no failure.
 		{"uninstall", "as_root\nunlink_shims\n"},
 	} {
-		calls, err := run(tc.verb, false)
+		calls, err := run(tc.verb)
 		if err != nil || calls != tc.want {
 			t.Fatalf("%s: %v\n%s\nwant:\n%s", tc.verb, err, calls, tc.want)
 		}
@@ -247,6 +233,48 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	}
 }
 
+// No run begins while an install changes its files, and one that fails half way
+// leaves the schedule on.
+func TestSystemd_AnInstallPausesTheSchedule(t *testing.T) {
+	root, run := systemdModeHarness(t, "example-schedule", "")
+	const label = "rhumb.node-1.example-schedule-01"
+	if calls, err := run("install"); err != nil || strings.Contains(calls, "systemctl stop") {
+		t.Fatalf("the first install: %v %s", err, calls)
+	}
+	if calls, err := run("install"); err != nil || !strings.Contains(calls, "prepare_binary\nsystemctl stop "+label+".timer\nstage_binary\ncopy_in\n") {
+		t.Errorf("a second install: %v %s", err, calls)
+	}
+	// A run in progress is not the resident service an install would replace.
+	writeGoldenInput(t, filepath.Join(root, "state", label+".service.active"), nil, 0o600)
+	if calls, err := run("install"); err != nil || strings.Contains(calls, label+".service\n") {
+		t.Errorf("an install during a run: %v %s", err, calls)
+	}
+	ctl := filepath.Join(root, "ctl")
+	text := strings.Replace(readString(t, ctl), "copy_in() { record copy_in; }", "copy_in() { record copy_in; exit 1; }", 1)
+	// The harness replaces the preparation that sets the trap.
+	text = strings.Replace(text, "prepare_binary() { record prepare_binary; }", "prepare_binary() { record prepare_binary; binary_cleanup; }", 1)
+	writeGoldenInput(t, ctl, []byte(text), 0o700)
+	if calls, err := run("install"); err == nil || !strings.HasSuffix(calls, "copy_in\nsystemctl start "+label+".timer\n") {
+		t.Errorf("an install that fails: %v %s", err, calls)
+	}
+}
+
+// A bundle that keeps the program running does not go over one on a schedule,
+// whose timer would go on starting it.
+func TestSystemd_KeepsRunningOnlyAfterTheScheduleIsUninstalled(t *testing.T) {
+	root, run := systemdModeHarness(t, "example-path", "schedule: {every: 1h, catch_up: true}\n")
+	if calls, err := run("install"); err != nil {
+		t.Fatalf("%v %s", err, calls)
+	}
+	if timer := readString(t, filepath.Join(root, "rhumb.node-1.example-path-01.timer")); !strings.Contains(timer, "Persistent=true\n") {
+		t.Errorf("no run is caught up: %s", timer)
+	}
+	resident := systemdHarness(t, root, "example-path")
+	if calls, err := resident("install"); err == nil || strings.Contains(calls, "systemctl") || strings.Contains(calls, "copy_in") {
+		t.Errorf("installed over a schedule: %v %s", err, calls)
+	}
+}
+
 func TestSystemdDeclineAndChangedPlan(t *testing.T) {
 	for _, cause := range []string{"decline", "change"} {
 		t.Run(cause, func(t *testing.T) {
@@ -256,7 +284,7 @@ func TestSystemdDeclineAndChangedPlan(t *testing.T) {
 			}
 			run := systemdHarness(t, root, "example-path")
 			writeGoldenInput(t, filepath.Join(root, cause), nil, 0600)
-			calls, err := run("install", false)
+			calls, err := run("install")
 			if err == nil || strings.Contains(calls, "prepare_binary") || strings.Contains(calls, "systemctl") {
 				t.Fatalf("changed host: %v %s", err, calls)
 			}
@@ -276,22 +304,22 @@ func TestSystemdPreservesUnmanagedAndEditedUnits(t *testing.T) {
 	if err := os.Symlink(other, unit); err != nil {
 		t.Fatal(err)
 	}
-	if calls, err := run("install", false); err == nil || strings.Contains(calls, "systemctl") {
+	if calls, err := run("install"); err == nil || strings.Contains(calls, "systemctl") {
 		t.Fatalf("followed unit link: %v %s", err, calls)
 	}
 	if err := os.Remove(unit); err != nil {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, unit, []byte("pre-existing unit"), 0600)
-	if calls, err := run("uninstall", false); err != nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "pre-existing unit" {
+	if calls, err := run("uninstall"); err != nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "pre-existing unit" {
 		t.Fatalf("removed unmanaged unit: %v %s", err, calls)
 	}
-	if calls, err := run("install", false); err != nil {
+	if calls, err := run("install"); err != nil {
 		t.Fatalf("install: %v %s", err, calls)
 	}
 	writeGoldenInput(t, unit, []byte("edited unit"), 0600)
 	for _, verb := range []string{"start", "stop", "restart", "uninstall"} {
-		if calls, err := run(verb, false); err == nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "edited unit" {
+		if calls, err := run(verb); err == nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "edited unit" {
 			t.Fatalf("changed operator edit on %s: %v %s", verb, err, calls)
 		}
 	}

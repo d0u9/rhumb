@@ -1432,7 +1432,8 @@ made of. They go in `deploy`:
 For a service with a [`container` section](export.md#in-a-container) in its `deploy.yaml`,
 `deploy` is a fixed set of keys, because the deployment tool reads every one of
 them: `start`, `restart` and `stop_timeout`, which say
-[how the program is kept running](export.md#how-a-program-is-kept-running), `image`, `dir` (the instance's directory on the machine, and
+[how the program is kept running](export.md#how-a-program-is-kept-running), `schedule`, the
+[times](export.md#schedules) of one that does not keep running, `image`, `dir` (the instance's directory on the machine, and
 its compose project's name; `/srv/docker/<service>` by default),
 `container_name`, `hostname`, `account` (a name in the node's `accounts`, the
 container runs as its uid), `dns`, `logging`, and `volumes`. A volume is
@@ -2413,7 +2414,7 @@ route in its export's format, with its listener in `values`; it takes no
 `bind`, `ports`, `limits` or `deploy`. The service must be defined. With `runs`,
 `deploy` may hold `start`, `restart` and `stop_timeout`:
 [how the program is kept running](export.md#how-a-program-is-kept-running) on this
-device, over what its service writes.
+device, and `schedule`, [when it runs](export.md#schedules), over what its service writes.
 
 **Profiles are uses, not accounts.** Every profile carries the device's one
 credential, so the server's table holds one row for the device however many
@@ -3350,8 +3351,8 @@ deploy build` reads an export, not the root, and checks only that.
 23. An instance's `runtime`, after it takes its node's, is `host`, `docker`
     or `podman`. The error lists the three.
 24. A `host` instance's `deploy` holds only `dir`, an absolute path: where its
-    bundle installs it; and `start`, `restart` and `stop_timeout`, how it is kept
-    running. That of a device profile holds those three, beside `runs` only. A host
+    bundle installs it; `start`, `restart` and `stop_timeout`, how it is kept
+    running; and `schedule`, when it runs. That of a device profile holds those four, beside `runs` only. A host
     process starts no container, so any other key starts nothing. Any other instance writing `deploy` names a
     service with a `container` section.
 25. No `deploy` mapping writes a port mapping or a secret. Both are derived or
@@ -3435,7 +3436,7 @@ deploy build` reads an export, not the root, and checks only that.
     and its `download` is `build` or `install` when specified.
 
 45. A service with a `container` section accepts these instance `deploy` keys:
-    `start`, `restart`, `stop_timeout`, `image`, `dir`, `container_name`, `hostname`, `account`,
+    `start`, `restart`, `stop_timeout`, `schedule`, `image`, `dir`, `container_name`, `hostname`, `account`,
     `dns`, `logging`, and `volumes`.
     Logging at the node, service default or instance level requires a nonempty
     string `driver`, optional `options` with non-null scalar values and no unknown keys.
@@ -3469,6 +3470,12 @@ deploy build` reads an export, not the root, and checks only that.
     a network of its own. Each port has the `protocol` its service's
     `deploy.yaml` gives it, unless that is `both`, and is named there when the
     service gives any port a transport and its compose file is not its own.
+51. What an instance's `deploy`, or that of a device profile that `runs` a program,
+    says of when it runs goes together with what its service's `deploy.yaml` says: a
+    `schedule` with no `restart`, no `hooks` of a host program and no `setup` of a
+    generated container, and beside an own compose file a `schedule` and the `run`
+    it runs. What the service manager of the node cannot keep is refused when the
+    bundle is built.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

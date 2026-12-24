@@ -143,3 +143,12 @@ func (m Mode) StopSeconds() int {
 
 // ErrSchedule is a restart written for a program that runs on a schedule.
 var ErrSchedule = errors.New("restart is for a program that keeps running; one with a schedule runs again at its next time")
+
+// CheckScheduled returns why a program that runs on a schedule cannot have the
+// mode, or nil.
+func (m Mode) CheckScheduled() error {
+	if m.Restart != "" {
+		return ErrSchedule
+	}
+	return nil
+}

@@ -73,7 +73,7 @@ func TestSystemdCtl_YesApprovesAndPurgeDeletes(t *testing.T) {
 		{[]string{"install", "-y"}, true, true, true},
 		{[]string{"uninstall", "--yes", "--purge"}, true, false, false},
 	} {
-		calls, err := run(step.args[0], false, step.args[1:]...)
+		calls, err := run(step.args[0], step.args[1:]...)
 		if (err == nil) != step.ok || exists(unit) != step.unit || exists(data) != step.data {
 			t.Fatalf("%v: %v, unit %t, data %t: %s", step.args, err, exists(unit), exists(data), calls)
 		}

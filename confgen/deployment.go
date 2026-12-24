@@ -18,6 +18,7 @@ import (
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
+	"github.com/d0u9/rhumb/internal/schedule"
 )
 
 // DeployFilename is a service's description of how its program is deployed:
@@ -51,6 +52,9 @@ type Shared struct {
 	// Mode is when the program starts on its own and whether it is started
 	// again. An instance's deploy is laid over it.
 	runmode.Mode `yaml:",inline"`
+	// Schedule is when the program runs, for one that does its work and ends.
+	// Nil, it keeps running. An instance's own replaces it whole.
+	Schedule *schedule.Schedule `yaml:"schedule"`
 	// Ports gives each port the service listens on its transport. A
 	// container's port that this does not name is refused at render.
 	Ports map[string]string `yaml:"ports"`
@@ -72,8 +76,20 @@ const (
 // with a container section, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read. The keys
-// of runmode are an instance's alone: a service writes them at the top level.
-var DeployKeys = append([]string{"image", "logging", "dir", "container_name", "hostname", "account", "dns", "volumes"}, runmode.Keys()...)
+// of RunKeys are an instance's alone: a service writes them at the top level.
+var DeployKeys = append([]string{"image", "logging", "dir", "container_name", "hostname", "account", "dns", "volumes"}, RunKeys...)
+
+// RunKeys are the keys that say when a program runs and how it is kept running.
+var RunKeys = append(runmode.Keys(), schedule.Key)
+
+// CheckRun returns what is wrong with the RunKeys of a deploy, or nil.
+func CheckRun(deploy map[string]any) error {
+	if _, err := runmode.Of(deploy); err != nil {
+		return err
+	}
+	_, err := schedule.Of(deploy)
+	return err
+}
 
 // DefaultDir is where an instance of service is installed when neither its
 // `deploy` nor the service's defaults write a dir: one place per service, so
@@ -162,7 +178,7 @@ type Container struct {
 	// program the fields above cannot describe, such as several one-shot
 	// containers. rhumb still creates the networks and the instance's
 	// directory, installs the files and runs Setup; everything the compose
-	// file itself says is the service's. With it, only Files, Setup,
+	// file itself says is the service's. With it, only Files, Setup, Run,
 	// Teardown, ComposeStorage and a `dir` default may be written, and of the
 	// shared fields start: manual, which says that installing does not bring
 	// the project up.
@@ -170,9 +186,14 @@ type Container struct {
 	// ComposeStorage says the storage of Compose has been reviewed. Nil
 	// when the service does not say so.
 	ComposeStorage *ComposeStorage `yaml:"compose_storage"`
+	// Run names a rendered file, a shell script, run from the instance's
+	// directory at each time of the schedule, with RUNTIME as Setup has it. It
+	// goes with a schedule of a service that writes its own compose file, whose
+	// containers only it knows how to run.
+	Run string `yaml:"run"`
 	// Teardown names a rendered file, a shell script, run from the
 	// instance's directory before its containers are stopped on uninstall:
-	// the undoing of what Setup did outside the project, such as a timer.
+	// the undoing of what Setup did outside the project.
 	Teardown string `yaml:"teardown"`
 	// Defaults are what an instance's `deploy` overrides, key by key.
 	Defaults map[string]any `yaml:"defaults"`
@@ -285,10 +306,24 @@ func rejectEmptySections(data []byte) error {
 	if yaml.Unmarshal(data, &keys) != nil {
 		return nil // decoding the file says what is wrong.
 	}
-	for _, name := range []string{"host", "container"} {
+	for _, name := range []string{"host", "container", schedule.Key} {
 		if n, written := keys[name]; written && n.Tag == "!!null" {
 			return fmt.Errorf("%s: is empty; write its fields, or leave it out", name)
 		}
+	}
+	return nil
+}
+
+// rejectOldSchedule refuses the schedule a host section had of its own.
+func rejectOldSchedule(data []byte) error {
+	var file struct {
+		Host map[string]yaml.Node `yaml:"host"`
+	}
+	if yaml.Unmarshal(data, &file) != nil {
+		return nil // decoding the file says what is wrong.
+	}
+	if _, written := file.Host["schedule"]; written {
+		return hostprogram.ErrOldSchedule
 	}
 	return nil
 }
@@ -298,7 +333,7 @@ func loadDeployment(path string) (*Deployment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if err := rejectEmptySections(data); err != nil {
+	if err := cmp.Or(rejectEmptySections(data), rejectOldSchedule(data)); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	var file deployFile
@@ -324,8 +359,8 @@ func (d Deployment) check() error {
 	if err := d.Mode.Check(); err != nil {
 		return err
 	}
-	if d.Host != nil && d.Host.Schedule != "" && d.Restart != "" && d.Container == nil {
-		return runmode.ErrSchedule
+	if err := d.CheckRunOf(nil, false); err != nil {
+		return err
 	}
 	for name, t := range d.Ports {
 		switch t {
@@ -348,6 +383,41 @@ func (d Deployment) check() error {
 		}
 	}
 	return d.checkHost()
+}
+
+// RunOf is how a program with deploy is kept running, and when it runs if it does
+// not: deploy laid over what its service writes. A schedule is replaced whole.
+func (d Shared) RunOf(deploy map[string]any) (runmode.Mode, *schedule.Schedule, error) {
+	own, err := runmode.Of(deploy)
+	if err != nil {
+		return own, nil, err
+	}
+	times, err := schedule.Of(deploy)
+	return own.Over(d.Mode), cmp.Or(times, d.Schedule), err
+}
+
+// CheckRunOf returns why a program with deploy cannot run as it and its service
+// say together, or nil. container says that it runs in one.
+func (d Deployment) CheckRunOf(deploy map[string]any, container bool) error {
+	mode, times, err := d.RunOf(deploy)
+	if err != nil {
+		return err
+	}
+	if container && d.Container != nil {
+		if err := times.CheckContainer(d.Container.Compose, d.Container.Run, d.Container.Setup); err != nil {
+			return err
+		}
+	}
+	if times == nil {
+		return nil
+	}
+	if err := cmp.Or(times.Check(), mode.CheckScheduled()); err != nil {
+		return err
+	}
+	if !container && d.Host != nil {
+		return d.Host.CheckScheduled()
+	}
+	return nil
 }
 
 // checkHost checks the host section as it is written. What an expression in it
@@ -414,7 +484,7 @@ func (d Container) check(shared bool) error {
 	if err := d.checkFilesAndMounts(); err != nil {
 		return err
 	}
-	for _, script := range []struct{ key, name string }{{"setup", d.Setup}, {"teardown", d.Teardown}, {"compose", d.Compose}} {
+	for _, script := range []struct{ key, name string }{{"setup", d.Setup}, {"teardown", d.Teardown}, {"run", d.Run}, {"compose", d.Compose}} {
 		if script.name == "" {
 			continue
 		}
@@ -436,6 +506,8 @@ func (d Container) check(shared bool) error {
 		}
 	} else if d.Teardown != "" {
 		return errors.New("teardown is only for a service that writes its own compose")
+	} else if d.Run != "" {
+		return errors.New("run is only for a service that writes its own compose; any other container runs its own program at the times of schedule")
 	}
 	if d.Setup != "" {
 		if d.placed(d.Setup) {
@@ -453,7 +525,7 @@ func (d Container) check(shared bool) error {
 			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
 		}
 	}
-	for _, key := range runmode.Keys() {
+	for _, key := range RunKeys {
 		if _, written := d.Defaults[key]; written {
 			return fmt.Errorf("defaults.%s: write %s at the top level of the file, where it holds however the program runs", key, key)
 		}
@@ -474,7 +546,7 @@ func (d Container) checkRuntime() error {
 			return err
 		}
 	}
-	for _, script := range []string{d.Setup, d.Teardown, d.Compose} {
+	for _, script := range []string{d.Setup, d.Teardown, d.Run, d.Compose} {
 		if d.RuntimeOutput(script) {
 			return fmt.Errorf("runtime: management file %q belongs at instance root", script)
 		}
@@ -553,7 +625,7 @@ func (d Container) checkCompose(shared bool) error {
 	var set []string
 	for key, on := range map[string]bool{
 		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared,
-		"start": d.Start != "" && !d.Manual() && !shared, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
+		"start": d.Start != "" && !d.Manual() && !shared && d.Schedule == nil, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared && d.Schedule == nil, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
@@ -589,7 +661,7 @@ func CheckDeploy(where string, m map[string]any) error {
 			return fmt.Errorf("%s: %w", where, err)
 		}
 	}
-	if _, err := runmode.Of(m); err != nil {
+	if err := CheckRun(m); err != nil {
 		return fmt.Errorf("%s: %w", where, err)
 	}
 	var bad []string

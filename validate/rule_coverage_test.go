@@ -15,7 +15,7 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 50
+const rulesToCover = 51
 
 // Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
@@ -72,6 +72,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	48: `^node .*: uplink of network .* is not a network device name`,
 	49: `^instance .*: limits (are of a whole program|[a-z, ]+: service )`,
 	50: `^node .*: instances .* and .* are both installed in `,
+	51: `^instance .*, with deploy.yaml of service .*: `,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {

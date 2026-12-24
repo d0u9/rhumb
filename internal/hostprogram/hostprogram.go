@@ -69,9 +69,6 @@ type Program struct {
 	// the user something only the running program knows, such as the address
 	// of its web panel. Its failure is ignored: a notice never fails ctl.
 	Notice []string `yaml:"notice,omitempty"`
-	// Schedule is a systemd OnCalendar expression run by a timer; empty
-	// keeps the program resident.
-	Schedule string `yaml:"schedule,omitempty"`
 }
 
 // SelfSigned names the pair's files, relative to var/. The certificate is
@@ -232,6 +229,17 @@ func checkAssets(assets []releaseasset.ReleaseAsset) error {
 		if !strings.HasPrefix(a.Destination, "etc/") || relpath.PathEncloses("etc/"+releaseasset.MetadataDir, a.Destination) {
 			return fmt.Errorf("asset %q: destination must be a managed subtree below etc/, and a container section beside this one mounts that same name", a.Name)
 		}
+	}
+	return nil
+}
+
+// ErrOldSchedule is a schedule in the host section, in the words of one platform.
+var ErrOldSchedule = errors.New(`host.schedule is no longer read; write schedule at the top level of the file, with its times as every: 15m or at: "03:00"`)
+
+// CheckScheduled returns why the program cannot run on a schedule, or nil.
+func (s Program) CheckScheduled() error {
+	if len(s.Hooks.Start) > 0 || len(s.Hooks.Stop) > 0 {
+		return errors.New("hooks and schedule exclude each other: hooks run once around a program that keeps running, and one with a schedule would run them every time; do what they do in the program's own command")
 	}
 	return nil
 }

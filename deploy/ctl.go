@@ -4,10 +4,15 @@ package deploy
 const ctlDocker = `#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
 #
-#   ./ctl install [--pull]  create networks and directories, install files{{if not .Manual}}, start{{end}};
+#   ./ctl install [--pull]  create networks and directories, install files{{if .Schedule}}, start the schedule{{if .Manual}} once ./ctl start says so{{end}}{{else if not .Manual}}, start{{end}};
 #                      an image already here is kept unless --pull or the
 #                      prompt asks for a newer one
+{{- if .Schedule}}
+#   ./ctl start | stop     resume the schedule, or pause it until start
+#   ./ctl trigger      run it once now
+{{- else}}
 #   ./ctl start | stop     run it, or keep it stopped until start
+{{- end}}
 #   ./ctl restart | status | logs [-f] [-n lines]
 {{- if .C.Check}}
 #   ./ctl check        run the check against this bundle's files; change nothing
@@ -94,12 +99,12 @@ give_dirs() {
 # CHANGED_LIST holds, one per line, the output paths install changed or
 # removed since setup last succeeded; setup reads it as CHANGED.
 CHANGED_LIST="$DIR/.{{.Tool}}-changed"
-# as_user runs env ARGS as the user who ran sudo, when install runs through
-# it, so setup does what it did before install needed root, and what it
-# writes stays that user's.
+# as_user runs env ARGS as the user who ran sudo, with that user's home, when ctl
+# runs through it: what a script or the runtime does is then the same as without,
+# and what it writes stays that user's.
 as_user() {
 	if [ -n "${SUDO_UID:-}" ] && [ "$(id -u)" = 0 ]; then
-		sudo -u "#$SUDO_UID" -g "#${SUDO_GID:-$SUDO_UID}" env "$@"
+		sudo -H -u "#$SUDO_UID" -g "#${SUDO_GID:-$SUDO_UID}" env "$@"
 	else
 		env "$@"
 	fi
@@ -315,7 +320,7 @@ refuse_path() {
 )
 check_control() {
 	safe_path "$DIR"
-	for control in "$HERE/compose.yaml" "$PLACED" "$PLACING" "$DIR/compose.yaml" "$DIR/.{{.Tool}}-changed" "$DIR/.{{.Tool}}-restart-pending"; do
+	for control in "$HERE/compose.yaml" "$PLACED" "$PLACING" "$DIR/compose.yaml" "$DIR/.{{.Tool}}-changed" "$DIR/.{{.Tool}}-restart-pending" "$DIR/.{{.Tool}}-scheduled"; do
 		safe_path "$control"
 		[ -e "$control" ] || continue
 		[ -f "$control" ] || refuse_path "$control"
@@ -494,6 +499,11 @@ stage() {
 	(umask 022; mkdir -p "$(dirname "$STAGE/"{{q .Rel}})")
 	install -m {{.Mode}} "$ASSET_STAGE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
 {{- end}}
+{{- if .Schedule}}
+	# The runtime is asked as the user who ran sudo, who has to read them.
+	install -m 600 "$ASSET_STAGE/compose.check.yaml" "$STAGE/compose.check.yaml"
+	[ -z "${SUDO_UID:-}" ] || chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$STAGE"
+{{- end}}
 {{- range .Owners}}
 	chown -R {{q .Owner}} "$STAGE/"{{q .Rel}}
 {{- end}}
@@ -526,7 +536,7 @@ run_check() {
 	printf 'the check cannot read the state at %s: another mount lies inside it\n' {{q .}}
 {{- end}}
 	ok=0
-	compose_with "$ASSET_STAGE/compose.check.yaml" run --rm --no-deps -T check || ok=$?
+	compose_with "{{if .Schedule}}$STAGE{{else}}$ASSET_STAGE{{end}}/compose.check.yaml" run --rm --no-deps -T check || ok=$?
 	rm -rf "$STAGE"
 	if [ "$ok" != 0 ]; then
 		echo "the check failed; nothing was installed" >&2
@@ -583,6 +593,9 @@ install_layer() {
 }
 
 create_dirs() {
+	# The directories above are the machine's: the instance's own is private, and
+	# whoever it belongs to has to reach it.
+	(umask 022; mkdir -p "$(dirname "$DIR")")
 	mkdir -p "$DIR"
 	give "$DIR"
 {{- range .Creates}}
@@ -656,6 +669,84 @@ ensure_image() {
 }
 {{- end}}
 
+# SCHEDULED is there while a service manager starts what is in DIR on a schedule.
+SCHEDULED="$DIR/.{{.Tool}}-scheduled"
+{{- if .Schedule}}
+MARK="# {{.Tool}}-bundle: $DIR"
+# job_environment is what the service manager starts ctl with: the PATH of the
+# system, after the directory of the runtime when that is elsewhere, and which
+# runtime it is.
+job_environment() {
+	job_path=$SYSTEM_PATH
+	found=$(as_user sh -c 'command -v "$1"' sh "$RUNTIME") || { echo "$RUNTIME is not on \$PATH" >&2; exit 1; }
+	case ":$job_path:" in *":${found%/*}:"*) ;; *) job_path="${found%/*}:$job_path" ;; esac
+	printf 'PATH=%s\n' "$job_path"
+	runtime_environment
+}
+{{.Job}}
+# check_runtime stops before anything changes when the user whose job it is cannot
+# use the runtime: every run would fail, and only at its time.
+check_runtime() {
+	if ! runtime_answers; then
+		echo "$OWNER, as whom the schedule starts the container, cannot use $RUNTIME, or it is not running. Nothing was changed." >&2
+		exit 1
+	fi
+	above=$(dirname "$DIR")
+	while [ ! -d "$above" ] && [ "$above" != / ]; do above=$(dirname "$above"); done
+	if ! as_user test -x "$above"; then
+		echo "$OWNER, as whom the schedule starts the container, cannot enter $above. Nothing was changed." >&2
+		exit 1
+	fi
+}
+{{- if .C.Compose}}
+stop_run() { project_stop; }
+{{- else}}
+stop_run() { compose stop; }
+{{- end}}
+# launch is what the service manager runs at each time. It ends as the program
+# does, and says so with the exit code.
+launch() {
+	# At the start of the machine the runtime may not be up yet.
+	n=0
+	until runtime_answers; do
+		[ "$n" -lt 60 ] || { echo 'the container runtime does not answer' >&2; exit 1; }
+		sleep 1
+		n=$((n + 1))
+	done
+{{- if .C.Compose}}
+	cd "$DIR"
+	export RUNTIME
+	sh ./{{q .C.Run}} &
+	script=$!
+	# What the script started does not end with it.
+	trap 'kill "$script" 2>/dev/null || :; project_stop; exit 143' TERM INT HUP
+	wait "$script"
+{{- else}}
+	# A container of an earlier install is replaced here, once it is not running.
+	compose up --no-start
+	id=$(compose ps -a -q {{q .C.Name}})
+	trap 'compose stop; exit 143' TERM INT HUP
+	container_start "$id"
+	while :; do
+		# In the background, so that a signal does not wait for the program.
+		container_wait "$id" &
+		wait "$!" || sleep 1
+		set -- $(container_state "$id")
+		[ "${1:-}" = running ] || break
+	done
+	exit "${2:-1}"
+{{- end}}
+}
+{{- else}}
+# review_schedule stops an install that keeps the program running while the
+# schedule of an earlier one would go on starting it.
+review_schedule() {
+	[ -e "$SCHEDULED" ] || return 0
+	echo "$DIR runs on a schedule, and this bundle keeps it running. Run the uninstall of the ctl that installed it first; it keeps the data. Nothing was changed." >&2
+	exit 1
+}
+{{- end}}
+
 # usage never fails the status.
 usage() {
 	ids=$(compose ps -q) || return 0
@@ -664,11 +755,13 @@ usage() {
 # registered says whether the compose project in DIR has a container that this
 # instance's compose file would leave behind.
 registered() {
+	[ ! -e "$SCHEDULED" ] || return 0
 	[ -f "$DIR/compose.yaml" ] || return 1
 	services=$(compose ps -a --format '{{"{{.Service}}"}}') || exit 1
 	printf '%s\n' "$services" | grep -v '^$' | grep -Fxvq -- {{q .C.Name}}
 }
-{{- if .C.Name}}
+{{- if .Schedule}}
+{{- else if .C.Name}}
 run_state() {
 	if [ ! -f "$DIR/compose.yaml" ]; then echo absent; return; fi
 	id=$(compose ps -a -q {{q .C.Name}}) || exit 1
@@ -684,6 +777,7 @@ run_state() {
 }
 {{- end}}
 check_installed() { [ -f "$DIR/compose.yaml" ] || { echo 'not installed; run ./ctl install' >&2; exit 1; }; }
+{{- if not .Schedule}}
 run_when() {
 {{- if .Manual}}
 	echo 'starts only by ./ctl start'
@@ -693,8 +787,10 @@ run_when() {
 	if is_running; then echo 'starts with the container runtime'; else echo 'does not start with the container runtime until ./ctl start'; fi
 {{- end}}
 }
-show_logs() { compose logs --tail "$LINES" ${FOLLOW:+-f}; }
+{{- end}}
+show_logs() { {{if and .Schedule .C.Compose}}job_logs{{else}}compose logs --tail "$LINES" ${FOLLOW:+-f}{{end}}; }
 {{template "run" .}}
+{{- if not .Schedule}}
 # begin brings the project up, and finishes the setup an install left to do.
 begin() {
 	compose up -d
@@ -705,6 +801,7 @@ begin() {
 	watch_start
 {{- end}}
 }
+{{- end}}
 {{- with .C.Setup}}
 # run_setup runs the setup script, and forgets the changes it was told of.
 run_setup() {
@@ -797,8 +894,15 @@ install|check)
 esac
 {{- end}}
 check_control
+{{- if .Schedule}}
+case ${1:-} in install | start | restart | stop | trigger | uninstall) job_preflight "$1" ;; esac
+case ${1:-} in install | start | restart | trigger) check_runtime ;; esac
+{{- end}}
 case ${1:-} in
 install)
+{{- if not .Schedule}}
+	review_schedule
+{{- end}}
 {{- if .Owners}}
 	escalate "$@"
 {{- end}}
@@ -815,9 +919,17 @@ install)
 {{- if .C.Check}}
 	if pending; then run_check; fi
 {{- end}}
+{{- if .Schedule}}
+	job_plan install
+{{- end}}
 	adopt_interrupted
 	check_layer
 	check_placements
+{{- if .Schedule}}
+	# No run is to begin while its files change.
+	trap '{{if .AssetDigest}}rm -rf "$ASSET_STAGE"; {{end}}resume_schedule' EXIT
+	pause_schedule
+{{- end}}
 	networks
 	install_files
 {{- if .RestartOn}}
@@ -830,7 +942,15 @@ install)
 {{- if .C.Compose}}
 	if [ -n "$pull_images" ]; then compose pull; fi
 {{- end}}
-{{- if .Manual}}
+{{- if .Schedule}}
+{{- if not .C.Compose}}
+	# A run in progress goes on as it is, and the next one is of the new files.
+	if ! is_running; then
+		compose stop
+		compose up --no-start
+	fi
+{{- end}}
+{{- else if .Manual}}
 	# Nothing starts, and what runs goes on with the new files.
 	runs=
 	if is_running; then runs=yes; {{if not .C.Compose}}compose up -d; {{end}}fi
@@ -847,14 +967,20 @@ install)
 	{{if .Manual}}[ -z "$runs" ] || {{end}}compose exec {{q .C.Name}} {{.Reload}}
 {{- end}}
 {{- if .C.Setup}}
-{{- if and .Manual (not .C.Compose)}}
+{{- if and .Manual (not .C.Compose) (not .Schedule)}}
 	# Without a container, ./ctl start runs it.
 	if [ -n "$runs" ]; then run_setup; fi
 {{- else}}
 	run_setup
 {{- end}}
 {{- end}}
-{{- if .C.Compose}}
+{{- if .Schedule}}
+	: >"$SCHEDULED"
+	give "$SCHEDULED"
+	job_install
+	echo "installed into $DIR"
+	say_status
+{{- else if .C.Compose}}
 	echo "installed into $DIR{{if .Manual}}; ./ctl start brings it up{{end}}"
 {{- else if .Manual}}
 	if [ -n "$runs" ]; then watch_start; else echo "installed into $DIR; ./ctl start runs it"; fi
@@ -882,6 +1008,19 @@ check)
 	echo "the check passed"
 	;;
 {{- end}}
+{{- if .Schedule}}
+trigger) check_installed; job_trigger ;;
+stop)
+	check_installed
+	job_stop
+	stop_run
+	;;
+status) say_status; job_status; compose ps -a; usage ;;
+launch) launch ;;
+{{- else}}
+stop) check_installed; compose stop ;;
+status) say_status; compose ps; usage ;;
+{{- end}}
 start | restart)
 	runtime_preflight
 	limits_preflight
@@ -890,16 +1029,27 @@ start | restart)
 {{- end}}
 	review_storage start
 	check_installed
+{{- if .Schedule}}
+	job_start "$1"
+	say_status
+{{- else}}
 	if [ "$1" = restart ]; then compose stop; fi
 	begin
+{{- end}}
 	;;
-stop) check_installed; compose stop ;;
-status) say_status; compose ps; usage ;;
 logs) log_options "$@"; show_logs ;;
 uninstall)
 	review_storage "$@"
+{{- if .Schedule}}
+	job_plan uninstall
+	job_remove
+	rm -f "$SCHEDULED"
+{{- end}}
 {{- with .C.Teardown}}
-	(cd "$DIR" && RUNTIME=$RUNTIME sh ./{{q .}})
+	(cd "$DIR" && as_user RUNTIME="$RUNTIME" sh ./{{q .}})
+{{- end}}
+{{- if and .Schedule .C.Compose}}
+	stop_run
 {{- end}}
 	compose down
 	echo "stopped; $DIR and what the container kept in it are left in place"

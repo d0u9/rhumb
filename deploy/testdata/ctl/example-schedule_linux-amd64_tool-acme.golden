@@ -134,7 +134,6 @@ UNIT="/etc/systemd/system/$LABEL.service"
 SERVICE_LINK="${UNIT%/*}/multi-user.target.wants/$LABEL.service"
 TIMER="/etc/systemd/system/$LABEL.timer"
 TIMER_LINK="${TIMER%/*}/timers.target.wants/$LABEL.timer"
-SCHEDULE='*:0/15'
 # STARTS is the unit that boot and ctl start and stop.
 STARTS="$LABEL.timer"
 # The program comes from its path source; BIN is its directory.
@@ -345,7 +344,7 @@ binary_cleanup() {
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
-	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi' EXIT
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi; resume_schedule' EXIT
 }
 program_digest() { file_digest "$1" | cut -d' ' -f1; }
 # program_matches FILE RECORD says whether FILE is the program RECORD describes.
@@ -557,36 +556,16 @@ show_logs() { journalctl --no-pager -u "$LABEL" -n "$LINES" ${FOLLOW:+-f}; }
 # program is run. What follows it is the manager's own.
 say_status() {
 	set -- $(run_state)
-	case ${1:-absent} in
-	running) now=running ;;
-	restarting) now='restarting after it ended' ;;
-	ended) now=stopped; [ "${2:-0}" = 0 ] || now="stopped, last exit code $2" ;;
-	*) echo 'not installed'; return 0 ;;
+	[ "${1:-absent}" != absent ] || { echo 'not installed'; return 0; }
+	if schedule_on; then now=on; else now=paused; fi
+	echo "schedule $now, every 15m; $(run_when)"
+	case $1 in
+	running | restarting) echo 'a run is in progress' ;;
+	ended) [ "${2:-0}" = 0 ] || echo "the last run failed with exit code $2" ;;
 	esac
-	echo "$now; $(run_when)"
 }
 # is_running also says yes for a program that is about to be started again.
 is_running() { case "$(run_state)" in running* | restarting) ;; *) return 1 ;; esac; }
-# watch_start fails when the program just started does not stay up, and shows
-# its last lines. What is installed stays.
-watch_start() {
-	first= seconds=0
-	while [ "$seconds" -lt 5 ]; do
-		sleep 1
-		seconds=$((seconds + 1))
-		set -- $(run_state)
-		case ${1:-absent} in
-		running)
-			[ -n "$first" ] || first=${2:-0}
-			[ "${2:-0}" != "$first" ] || continue
-			;;
-		esac
-		echo 'the program does not stay up. Its last lines:' >&2
-		FOLLOW= LINES=20
-		show_logs >&2 || true
-		exit 1
-	done
-}
 # log_options reads what follows logs: -f goes on as lines are written, and -n
 # says how many of the last ones to begin with.
 log_options() {
@@ -607,6 +586,7 @@ log_options() {
 begin() {
 	systemctl enable "$STARTS"
 	systemctl "$1" "$STARTS"
+	PAUSED=
 }
 # begin_installed is begin after an install.
 begin_installed() {
@@ -615,8 +595,23 @@ begin_installed() {
 # halt stops it, and keeps it stopped when the machine starts.
 halt() {
 	systemctl disable --now "$STARTS"
+	cut_short=$(is_running && echo 1 || :)
 	systemctl stop "$LABEL.service"
+	# A run that ctl ended has not failed, which systemd would go on to say.
+	[ -z "$cut_short" ] || systemctl reset-failed "$LABEL.service" 2>/dev/null || :
 }
+schedule_on() { systemctl is-active --quiet "$STARTS"; }
+# trigger runs it now, and fails when that run does.
+trigger() { systemctl start "$LABEL.service"; }
+# pause_schedule keeps a run from beginning during an install, and lets one in
+# progress go on. resume_schedule undoes it when the install does not get to the end.
+PAUSED=
+pause_schedule() {
+	schedule_on || return 0
+	PAUSED=yes
+	systemctl stop "$STARTS"
+}
+resume_schedule() { [ -z "$PAUSED" ] || systemctl start "$STARTS"; }
 verify_action() {
 	case "$1" in
 		start|stop|trigger|restart)
@@ -856,7 +851,12 @@ resume_unit() {
 	case "$2" in *\ active) systemctl start "${1##*/}" ;; esac
 }
 remove_units() {
-	if [ -n "$timer_state" ]; then systemctl disable --now "$LABEL.timer"; fi
+	if [ -n "$timer_state" ]; then
+		systemctl disable --now "$LABEL.timer"
+		# When it last ran, which would make a later install catch up. An older
+		# systemd cannot forget it, and then it stays.
+		systemctl clean --what=state "$LABEL.timer" 2>/dev/null || :
+	fi
 	if [ -n "$service_state" ]; then
 		systemctl stop "$LABEL.service"
 		guard_restore "$UNIT"
@@ -873,10 +873,6 @@ remove_units() {
 	if [ -n "$PURGE" ]; then purge_runtime; fi
 }
 
-validate_schedule() {
-	systemd-analyze calendar -- "$SCHEDULE" >/dev/null
-}
-
 render_timer() {
 	{
 		echo "# Written by $DIR/ctl. Do not edit: rebuild the bundle."
@@ -885,8 +881,13 @@ render_timer() {
 		echo "Description=example-schedule node-1/example-schedule-01"
 		echo
 		echo "[Timer]"
-		printf 'OnCalendar=%s\n' "$SCHEDULE"
-		echo "Persistent=true"
+		echo "OnCalendar=*-*-* *:00:00"
+		echo "OnCalendar=*-*-* *:15:00"
+		echo "OnCalendar=*-*-* *:30:00"
+		echo "OnCalendar=*-*-* *:45:00"
+		echo "Persistent=false"
+		# Not up to a minute late, which is the default.
+		echo "AccuracySec=1s"
 		echo "Unit=$LABEL.service"
 		echo
 		echo "[Install]"
@@ -974,24 +975,25 @@ case "${1:-}" in
 install)
 	as_root "$@"
 	limits_preflight
-	validate_schedule
-	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed
+	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
-	# boot link before the oneshot unit takes its name.
-	case "$service_state" in
+	# boot link before the oneshot unit takes its name. With a timer it is a run in
+	# progress, which goes on.
+	has_record "$TIMER" || case "$service_state" in
 		enabled\ *) systemctl disable --now "$LABEL.service" ;;
 		*\ active) systemctl stop "$LABEL.service" ;;
 	esac
 	write_unit
 	begin_installed "$timer_state"
+	say_status
 	systemctl --no-pager list-timers "$LABEL.timer"
 	notice
 	;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
-status) if systemctl is-active --quiet "$STARTS"; then echo "schedule on; $(run_when)"; else echo "schedule paused; $(run_when)"; fi; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
-trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
+status) say_status; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
+trigger) as_root "$@"; verify_action "$1"; trigger ;;
 logs) log_options "$@"; show_logs ;;
 link) as_root "$@"; link ;;
 unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;

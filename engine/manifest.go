@@ -11,7 +11,6 @@ import (
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/envfile"
 	"github.com/d0u9/rhumb/internal/platform"
-	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
@@ -66,7 +65,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 
 	deployment := m.Data.Deployments[t.Service]
 	var err error
-	if man.Mode, err = runMode(deployment.Shared, inst.Deploy); err != nil {
+	if man.Mode, man.Schedule, err = deployment.RunOf(inst.Deploy); err != nil {
 		return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 	}
 	if deployment.Container != nil && inst.Containerised() {
@@ -81,9 +80,11 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
-		dropSharedRestart(deployment, inst.Deploy, &man)
 	}
 
+	if err := checkRun(instance, man); err != nil {
+		return nil, err
+	}
 	if man.Host != nil || man.Container != nil && man.Container.Compose == "" {
 		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
 			return nil, err
@@ -184,7 +185,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 	}
 	if deployment := m.Data.Deployments[ci.Service]; deployment.Host != nil {
 		var err error
-		if man.Mode, err = runMode(deployment.Shared, node.Profiles[ci.Profile].Deploy); err != nil {
+		if man.Mode, man.Schedule, err = deployment.RunOf(node.Profiles[ci.Profile].Deploy); err != nil {
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 		view := func() (render.Input, error) {
@@ -197,7 +198,9 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
-		dropSharedRestart(deployment, node.Profiles[ci.Profile].Deploy, &man)
+		if err := checkRun(instance, man); err != nil {
+			return nil, err
+		}
 		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
 			return nil, err
 		}
@@ -205,20 +208,12 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 	return &man, nil
 }
 
-// dropSharedRestart takes a service's own restart out of the manifest of a
-// scheduled program when the service has a container section, which it is then
-// for. One the program's own deploy writes stays, and is refused.
-func dropSharedRestart(service confgen.Deployment, deploy map[string]any, man *bundle.Manifest) {
-	if _, own := deploy["restart"]; !own && service.Container != nil && man.Host.Schedule != "" {
-		man.Restart = ""
+// checkRun refuses a run mode and a schedule no platform could keep together.
+func checkRun(instance string, man bundle.Manifest) error {
+	if err := man.CheckRun(); err != nil {
+		return fmt.Errorf("%s: %s: %w", instance, confgen.DeployFilename, err)
 	}
-}
-
-// runMode is how a program is kept running: its own deploy laid over what its
-// service writes.
-func runMode(service confgen.Shared, deploy map[string]any) (runmode.Mode, error) {
-	own, err := runmode.Of(deploy)
-	return own.Over(service.Mode), err
+	return nil
 }
 
 // checkEnvFiles refuses a rendered file of env_files that is not in the format

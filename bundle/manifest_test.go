@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/internal/argv"
@@ -13,6 +14,7 @@ import (
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
+	"github.com/d0u9/rhumb/internal/schedule"
 )
 
 // Exercise every schema field, including mutually exclusive container
@@ -39,11 +41,12 @@ func TestManifestContract_AllFields(t *testing.T) {
 				Binary:   hostprogram.Binary{Name: "example", Sources: allSources},
 				Tools:    []hostprogram.Binary{{Name: "helper", Sources: allSources}}, Command: []string{"{bin}/example"},
 				Requires: []string{"curl"}, Expose: []string{"example"}, Capabilities: []string{"CAP_NET_BIND_SERVICE"},
-				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"}, Schedule: "daily",
+				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"},
 			},
 			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"},
 		},
-		Mode: runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
+		Mode:     runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
+		Schedule: &schedule.Schedule{Every: "15m", At: schedule.Times{"03:00"}, Weekdays: []string{"mon"}, Monthdays: []int{1}, CatchUp: true},
 		Container: &Container{
 			Assets: assets,
 			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", User: "1001:1002",
@@ -54,7 +57,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Command: new(argv.List{"example", "run"}),
 			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
-			Compose:        "custom.yaml", Teardown: "teardown.sh",
+			Compose:        "custom.yaml", Run: "run.sh", Teardown: "teardown.sh",
 		},
 	}
 	want.Host.Hooks.Start, want.Host.Hooks.Stop = []string{"{bin}/up"}, []string{"{bin}/down"}
@@ -166,5 +169,14 @@ func TestParseRejectsInvalidCommands(t *testing.T) {
 		if _, err := Parse([]byte(base + body)); err == nil {
 			t.Errorf("accepted invalid command %q", body)
 		}
+	}
+}
+
+// A manifest written before schedule moved is refused: read as it is, its
+// program would keep running.
+func TestParse_RefusesAnOldSchedule(t *testing.T) {
+	const old = "schema: 1\nnode: node-1\ninstance: a\nservice: a\nruntime: host\nhost: {binary: {name: a, path: /a}, command: [/a], schedule: daily}\n"
+	if _, err := Parse([]byte(old)); err == nil || !strings.Contains(err.Error(), "host.schedule is no longer read") {
+		t.Errorf("got %v", err)
 	}
 }

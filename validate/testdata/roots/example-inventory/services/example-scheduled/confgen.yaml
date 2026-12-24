@@ -1,0 +1,4 @@
+auth: none
+template: templates/app.conf.tmpl
+output: app.conf
+defaults: document

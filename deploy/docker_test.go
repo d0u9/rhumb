@@ -219,7 +219,7 @@ container:
 		"network_create 'apps' '172.29.0.0/24'\n",
 		"place 'run' '/srv/docker/job/run' 0700",
 		"(cd \"$DIR\" && as_user CHANGED=\"$(changed_env)\" RUNTIME=\"$RUNTIME\" sh ./'setup.sh')",
-		"(cd \"$DIR\" && RUNTIME=$RUNTIME sh ./'teardown.sh')\n\tcompose down",
+		"(cd \"$DIR\" && as_user RUNTIME=\"$RUNTIME\" sh ./'teardown.sh')\n\tcompose down",
 	} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)

@@ -2,9 +2,11 @@ package deploy
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/schedule"
 )
 
 const clientLabel = "rhumb.laptop.laptop-sea-01-ss-example-server-json-browser"
@@ -89,14 +92,14 @@ func TestLaunchd_StartsAtLoginUntilStopped(t *testing.T) {
 // A program started by hand has no login item, and an install starts it only
 // when it ran.
 func TestLaunchd_Manual(t *testing.T) {
-	dst, run := launchdBundle(t, "start: manual\nrestart: on-failure\nstop_timeout: 2m\n")
+	dst, run := launchdBundle(t, "start: manual\nrestart: on-failure\nstop_timeout: 45s\n")
 	run(true, "install", "--yes")
 	if calls := launchdCalls(t); calls != "" {
 		t.Errorf("install called\n%s", calls)
 	}
 	session := filepath.Join(dst, clientLabel+".plist")
 	plist := readString(t, session)
-	for _, want := range []string{"<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>", "<key>ExitTimeOut</key><integer>120</integer>"} {
+	for _, want := range []string{"<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>", "<key>ExitTimeOut</key><integer>45</integer>"} {
 		if !strings.Contains(plist, want) {
 			t.Errorf("plist lacks %s", want)
 		}
@@ -372,5 +375,127 @@ func TestLaunchdPlistKeyFollowsTheToolWhenWritten(t *testing.T) {
 	run("example", "install")
 	if now := readString(t, plist); now != strings.Replace(old, "RhumbBundle", "ExampleBundle", 1) {
 		t.Fatalf("plist:\n%s", now)
+	}
+}
+
+// On a schedule launchd starts the program at its times and not as it loads the
+// job. What is on stays on, and a run in progress is not cut short by an install.
+func TestLaunchd_Schedule(t *testing.T) {
+	_, run := launchdBundle(t, "schedule: {at: [\"15:00\", \"03:30\"], weekdays: [sun, thu]}\n")
+	home := testHome(t)
+	job := filepath.Join(home, "job")
+	idle := []byte("\tstate = not running\n\tlast exit code = 0\n")
+	writeGoldenInput(t, job, idle, 0o600)
+	for _, step := range []struct{ verb, calls, status string }{
+		{"install", "enable label\nbootstrap label.plist\n", "schedule on, at 15:00, 03:30 on sun, thu; starts at login\n"},
+		{"start", "", "schedule on, "},
+		{"restart", "", "schedule on, "},
+		{"trigger", "kickstart label\n", "schedule on, "},
+		{"stop", "disable label\nbootout label\n", "schedule paused, at 15:00, 03:30 on sun, thu; does not start at login until ./ctl start\n"},
+		{"start", "enable label\nbootstrap label.plist\n", "schedule on, "},
+		{"install", "bootout label\nenable label\nbootstrap label.plist\n", "schedule on, "},
+	} {
+		run(true, step.verb, "--yes")
+		if got := launchdCalls(t); got != step.calls {
+			t.Errorf("%s called\n%swant\n%s", step.verb, got, step.calls)
+		}
+		if got := run(true, "status"); !strings.HasPrefix(got, step.status) {
+			t.Errorf("status after %s: %q, want %q", step.verb, got, step.status)
+		}
+	}
+	plist := readString(t, filepath.Join(home, agentDir, clientLabel+".plist"))
+	const day = "\t\t<dict><key>Weekday</key><integer>%d</integer><key>Hour</key><integer>%d</integer><key>Minute</key><integer>%d</integer></dict>\n"
+	want := "\t<key>StartCalendarInterval</key>\n\t<array>\n" + fmt.Sprintf(day+day+day+day, 0, 3, 30, 0, 15, 0, 4, 3, 30, 4, 15, 0) + "\t</array>\n"
+	if !strings.Contains(plist, want) || strings.Contains(plist, "RunAtLoad") || strings.Contains(plist, "KeepAlive") {
+		t.Errorf("plist\n%s\nwant\n%s", plist, want)
+	}
+
+	writeGoldenInput(t, job, []byte("\tstate = not running\n\tlast exit code = 3\n"), 0o600)
+	if got := run(false, "trigger"); !strings.Contains(got, "the run failed with exit code 3") {
+		t.Errorf("trigger of a program that fails: %s", got)
+	}
+	if got := run(true, "status"); !strings.Contains(got, "the last run failed with exit code 3\n") {
+		t.Errorf("status: %s", got)
+	}
+	writeGoldenInput(t, job, []byte("\tstate = spawn scheduled\n\tlast exit code = 0\n"), 0o600)
+	if got := run(true, "status"); !strings.Contains(got, "a run is in progress\n") {
+		t.Errorf("status of a run held back: %s", got)
+	}
+	writeGoldenInput(t, job, []byte("\tstate = not running\n\tlast exit code = 3\n"), 0o600)
+	writeGoldenInput(t, filepath.Join(home, "gone"), nil, 0o600)
+	if got := run(false, "trigger"); !strings.Contains(got, "the schedule was stopped, and the run with it") {
+		t.Errorf("trigger of a run that is stopped: %s", got)
+	}
+	if err := os.Remove(filepath.Join(home, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	run(true, "start")
+	// Held back at first, it is waited for, and one that never starts is no success.
+	writeGoldenInput(t, filepath.Join(home, "hold"), nil, 0o600)
+	if got := run(false, "trigger"); !strings.Contains(got, "the run failed with exit code 3") {
+		t.Errorf("trigger of a run held back: %s", got)
+	}
+	writeGoldenInput(t, filepath.Join(home, "never"), nil, 0o600)
+	if err := os.Remove(filepath.Join(home, "hold")); err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, job, idle, 0o600)
+	if got := run(false, "trigger"); !strings.Contains(got, "launchd has not started the run") {
+		t.Errorf("trigger of a run that does not start: %s", got)
+	}
+	if err := os.Remove(job); err != nil { // running
+		t.Fatal(err)
+	}
+	launchdCalls(t)
+	if got := run(false, "install", "--yes"); !strings.Contains(got, "an install would end that run") || launchdCalls(t) != "" {
+		t.Errorf("install during a run: %s", got)
+	}
+	if got := run(true, "status"); !strings.Contains(got, "a run is in progress\n") {
+		t.Errorf("status during a run: %s", got)
+	}
+	run(true, "stop")
+	launchdCalls(t)
+	if got := run(false, "trigger"); !strings.Contains(got, "run ./ctl start first") || launchdCalls(t) != "" {
+		t.Errorf("trigger while paused: %s", got)
+	}
+}
+
+func TestCalendars(t *testing.T) {
+	for _, tc := range []struct {
+		schedule         schedule.Schedule
+		systemd, launchd []string
+	}{
+		{schedule.Schedule{Every: "30m"},
+			[]string{"*-*-* *:00:00", "*-*-* *:30:00"},
+			[]string{"<dict><key>Minute</key><integer>0</integer></dict>", "<dict><key>Minute</key><integer>30</integer></dict>"}},
+		{schedule.Schedule{At: schedule.Times{"03:05"}, Monthdays: []int{31, 1}},
+			[]string{"*-*-31,1 03:05:00"},
+			[]string{"<dict><key>Day</key><integer>31</integer><key>Hour</key><integer>3</integer><key>Minute</key><integer>5</integer></dict>",
+				"<dict><key>Day</key><integer>1</integer><key>Hour</key><integer>3</integer><key>Minute</key><integer>5</integer></dict>"}},
+		{schedule.Schedule{Every: "1h", Weekdays: []string{"sat", "sun"}},
+			[]string{"Sun,Sat *-*-* *:00:00"},
+			[]string{"<dict><key>Weekday</key><integer>0</integer><key>Minute</key><integer>0</integer></dict>",
+				"<dict><key>Weekday</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>"}},
+	} {
+		if got := systemdCalendar(&tc.schedule); !slices.Equal(got, tc.systemd) {
+			t.Errorf("%s: systemd %q", &tc.schedule, got)
+		}
+		if got := launchdCalendar(&tc.schedule); !slices.Equal(got, tc.launchd) {
+			t.Errorf("%s: launchd %q", &tc.schedule, got)
+		}
+	}
+}
+
+// An install that fails half way leaves the schedule as it was: on.
+func TestLaunchd_AFailedInstallResumesTheSchedule(t *testing.T) {
+	dst, run := launchdBundle(t, "schedule: {every: 6h}\n")
+	writeGoldenInput(t, filepath.Join(testHome(t), "job"), []byte("\tstate = not running\n\tlast exit code = 0\n"), 0o600)
+	run(true, "install", "--yes")
+	launchdCalls(t)
+	ctl := filepath.Join(dst, "ctl")
+	writeGoldenInput(t, ctl, []byte(strings.Replace(readString(t, ctl), "\ncheck_home\n", "\npublish_binary() { echo files >>\"$HOME/calls\"; exit 1; }\ncheck_home\n", 1)), 0o755)
+	run(false, "install", "--yes")
+	if got := launchdCalls(t); got != "bootout label\nfiles\nbootstrap label.plist\n" {
+		t.Errorf("called\n%s", got)
 	}
 }

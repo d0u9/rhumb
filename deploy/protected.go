@@ -19,7 +19,7 @@ const recordSuffix = ".rhumb-managed"
 var commandName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 
 func hostPlan(m bundle.Manifest, svc hostprogram.Service, source binarySource, mgr manager, label string) []string {
-	plan := mgr.registrations(m, svc, label)
+	plan := mgr.registrations(m, label)
 	if summary := packageSummary(svc, source); summary != "" {
 		plan = append(plan, "System packages: "+summary)
 	}

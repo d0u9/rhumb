@@ -13,6 +13,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/schedule"
 )
 
 // defined puts the definition of src's service, defs/<service>.yaml in the form
@@ -24,7 +25,11 @@ func defined(t *testing.T, src, defs string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Host = definition(t, m.Service, defs)
+	host, times := definitionAndSchedule(t, m.Service, defs)
+	m.Host = host
+	if times != nil {
+		m.Schedule = times
+	}
 	files, err := os.ReadDir(filepath.Join(defs, m.Service))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
@@ -45,17 +50,26 @@ func defined(t *testing.T, src, defs string) string {
 
 func definition(t *testing.T, service, defs string) *hostprogram.Service {
 	t.Helper()
+	host, _ := definitionAndSchedule(t, service, defs)
+	return host
+}
+
+func definitionAndSchedule(t *testing.T, service, defs string) (*hostprogram.Service, *schedule.Schedule) {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join(defs, service+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s hostprogram.Service
+	var s struct {
+		hostprogram.Service `yaml:",inline"`
+		Schedule            *schedule.Schedule `yaml:"schedule"`
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {
 		t.Fatal(err)
 	}
-	return &s
+	return &s.Service, s.Schedule
 }
 
 // redefine gives src's service the definition text.

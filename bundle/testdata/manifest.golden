@@ -50,6 +50,13 @@ limits:
 start: manual
 restart: on-failure
 stop_timeout: 30s
+schedule:
+  every: 15m
+  at:
+    - "03:00"
+  weekdays: [mon]
+  monthdays: [1]
+  catch_up: true
 host:
   packages:
     example:
@@ -104,7 +111,6 @@ host:
       - '{bin}/down'
   notice:
     - '{bin}/notice'
-  schedule: daily
   assets:
     - github: example-org/project
       version: "1"
@@ -177,4 +183,5 @@ container:
   compose_storage:
     external:
       - /srv/www
+  run: run.sh
   teardown: teardown.sh

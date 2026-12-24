@@ -13,7 +13,7 @@ import (
 // what neither writes stays out of the manifest.
 func TestRunModeOfAnInstance(t *testing.T) {
 	const host = "host: {binary: {name: app, path: /app}, command: [/app]}\n"
-	const scheduled = "host: {binary: {name: app, path: /app}, command: [/app], schedule: daily}\n"
+	const hooked = "host: {binary: {name: app, path: /app}, command: [/app], hooks: {start: [/up]}}\n"
 	own := "container: {compose: tools/run.sh}\n"
 	for _, tc := range []struct {
 		name, deployment, instance string
@@ -23,8 +23,11 @@ func TestRunModeOfAnInstance(t *testing.T) {
 		{"nothing", host, "", runmode.Mode{}, ""},
 		{"a service's", "start: manual\nstop_timeout: 10s\n" + host, "", runmode.Mode{Start: "manual", StopTimeout: "10s"}, ""},
 		{"an instance's over it", "start: manual\nstop_timeout: 10s\n" + host, "{start: boot, restart: never}", runmode.Mode{Start: "boot", Restart: "never", StopTimeout: "10s"}, ""},
-		{"a schedule beside a container", "restart: always\nstop_timeout: 10s\n" + scheduled + "container: {}\n", "", runmode.Mode{StopTimeout: "10s"}, ""},
-		{"a schedule's own", "restart: always\n" + scheduled + "container: {}\n", "{restart: never}", runmode.Mode{Restart: "never"}, ""},
+		{"a schedule of its own beside a restart", "restart: always\n" + host, "{schedule: {every: 1h}}", runmode.Mode{}, "one with a schedule runs again at its next time"},
+		{"a schedule of its own beside hooks", hooked, "{schedule: {every: 1h}}", runmode.Mode{}, "hooks and schedule exclude each other"},
+		{"its own compose file on a schedule", "start: boot\nstop_timeout: 10s\nschedule: {every: 1h}\ncontainer: {compose: tools/run.sh, run: tools/run.sh}\n", "runtime: docker, {stop_timeout: 20s}", runmode.Mode{Start: "boot", StopTimeout: "20s"}, ""},
+		{"its own compose file on a schedule of nothing", "schedule: {every: 1h}\n" + own, "runtime: docker", runmode.Mode{}, "run has to name the script"},
+		{"its own compose file with nothing to run it", "container: {compose: tools/run.sh, run: tools/run.sh}\n", "runtime: docker", runmode.Mode{}, "there is no schedule"},
 		{"beside its own compose file", "start: boot\nrestart: always\n" + host + own, "runtime: docker", runmode.Mode{}, ""},
 		{"its own compose file, by hand", "start: manual\n" + own, "runtime: docker", runmode.Mode{Start: "manual"}, ""},
 		{"its own compose file, by hand here", own, "runtime: docker, {start: manual}", runmode.Mode{Start: "manual"}, ""},
@@ -98,5 +101,38 @@ func TestRunModeOfAProfile(t *testing.T) {
 	man, err := r.manifestFor("laptop-browser", ref, []artefact{{Output: "config.json"}})
 	if err != nil || man.Start != "manual" {
 		t.Errorf("%+v, %v", man, err)
+	}
+}
+
+// An instance replaces the schedule of its service whole, so that no time or day
+// of the one is left in the other.
+func TestScheduleOfAnInstance(t *testing.T) {
+	const host = "host: {binary: {name: app, path: /app}, command: [/app]}\n"
+	for _, tc := range []struct{ service, deploy, want string }{
+		{"", "{}", ""},
+		{"schedule: {at: [\"03:00\"], weekdays: [mon], catch_up: true}\n", "{}", "at 03:00 on mon"},
+		{"schedule: {at: [\"03:00\"], weekdays: [mon], catch_up: true}\n", "{schedule: {every: 2h}}", "every 2h"},
+	} {
+		root := treeRoot(t, treeContainer).RootPath
+		node := "id: srv\nhost: host-a\ninstances:\n  - id: app-01\n    service: app\n    deploy: " + tc.deploy + "\n"
+		for name, body := range map[string]string{"services/app/deploy.yaml": tc.service + host, "nodes/srv.yaml": node} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		l, err := Load(root)
+		if err != nil || len(l.Problems) > 0 {
+			t.Fatal(err, l.Problems)
+		}
+		got := onlyManifest(t, Renderer{Data: l, RootPath: root}, "srv/app-01").Schedule
+		if got == nil {
+			if tc.want != "" {
+				t.Errorf("%q over %q: no schedule", tc.deploy, tc.service)
+			}
+			continue
+		}
+		if got.String() != tc.want || got.CatchUp != (tc.deploy == "{}") {
+			t.Errorf("%q over %q: %+v", tc.deploy, tc.service, got)
+		}
 	}
 }

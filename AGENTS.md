@@ -296,6 +296,7 @@ row names where it names them. A missing guard is not permission.
 | `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/runmode` | How a program is kept running: when it starts on its own, whether it is started again and how long it has to stop; their values, defaults and what is wrong with one | none | `TestRunmodeHasNoRhumbDependencies` |
+| `internal/schedule` | When a program runs that does not keep running: the times as written, what is wrong with them and the times of the day they mean | none | `TestScheduleHasNoRhumbDependencies` |
 | `internal/releaseasset` | The release asset declaration and its static checks | `internal/relpath` | `TestReleaseAssetHasOnlyPathDependency` |
 | `publish` | Writing a file atomically and verified | none | review |
 | `ntlm` | The NT hash | none | review |
@@ -310,7 +311,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/envfile`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset`, `internal/runmode` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/envfile`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset`, `internal/runmode`, `internal/schedule` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -343,7 +344,10 @@ row names where it names them. A missing guard is not permission.
 | Ask the container runtime something from ctl | a function of `dockerShell` | calling the runtime in `ctl.go` |
 | Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
 | Know how a service is deployed | `Loaded.Deployments`; in `validate`, `checkContext.container`; in `deploy`, the manifest's `host` or `container` | reading `deploy.yaml` again |
-| Know how a program is kept running | `runmode.Mode`; `engine`'s `runMode` lays an instance over its service; in `deploy`, the manifest's, which `composeRestart` and each manager's `check` translate or refuse | reading `deploy` again, or a manager's own words |
+| Know how a program is kept running | `runmode.Mode`; `Shared.RunOf` lays an instance over its service; in `deploy`, the manifest's, which `composeRestart` and each manager's `check` translate or refuse | reading `deploy` again, or a manager's own words |
+| Know when a program on a schedule runs | `schedule.Schedule`; `Shared.RunOf` lets an instance replace its service's; in `deploy`, the manifest's, whose `Times` each manager writes in its own words | a manager's expression, or a timer of your own |
+| Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.CheckRun` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
+| Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
@@ -411,11 +415,11 @@ How the shared rules on facts and kinds apply here.
 | `host.go` | The manager interface, `managerFor`, `hostCtl` data and the shared shell blocks: `requires` with the program's `PATH`, `notice`, `environment`, `install_binary`, `prepare_binary`, `self_signed`, `command_line`, `copy_in`, `unlink_shims`, `link` |
 | `protected.go` | `protected`, which guards every file registered outside the instance |
 | `asset_ctl.go` | `asset_preflight` |
-| `run_ctl.go` | What every ctl says and checks about a running program, over three functions of each adapter; the commands that have another name now |
+| `run_ctl.go` | What every ctl says and checks about a running program, over three functions of each adapter, and a fourth on a schedule; the commands that have another name now |
 | `options_ctl.go` | The options every ctl shares, `--yes` among them; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |
 | `ctl_bin.sh`, `ctl_bin.go` | Downloading, recording and choosing a program ctl fetches on the machine; its variables. Names no service manager |
-| `systemd.go` | systemd refusals, ctl template, units, schedules and timers |
-| `launchd.go` | launchd refusals, ctl template and plist, and bootout of its leftover entries |
+| `systemd.go` | systemd refusals, ctl template, units and timers, in parts that the ctl of a container on a schedule uses too |
+| `launchd.go` | launchd refusals, ctl template and plist, in parts that the ctl of a container on a schedule uses too, and bootout of its leftover entries |
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script, which names no runtime |
 | `docker_shell.go` | `dockerShell`: every command ctl gives the container runtime, behind neutral functions, and the versions it needs. Another runtime adds a file with the same functions; an interface in Go waits for that second one |
@@ -487,8 +491,7 @@ A change that cannot keep a rule adds its line here. These break
 [platform independence](#platform-independence--mandatory):
 
 - `migrate/checklist.go` writes the steps of a Linux node with Docker for every node.
-- `internal/hostprogram` takes systemd's and Linux's own terms: `schedule` is an
-  `OnCalendar` expression, `capabilities` are `CAP_` names.
+- `internal/hostprogram` takes Linux's own terms: `capabilities` are `CAP_` names.
 - `confgen/deployment.go` and `internal/logging` pass Compose's own terms through:
   `logging`, `privileges` and a volume's `propagation`.
 - No launchd bundle starts at boot, and no systemd one at login: both managers can.

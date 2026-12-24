@@ -252,7 +252,7 @@ func TestCtl_SystemdLimitsRefusedBeforeChanges(t *testing.T) {
 		}
 		run := systemdHarnessOf(t, root, limitedCtl(t, service, "{memory: 1g}", filepath.Join(root, "no-cgroups")))
 		for _, verb := range []string{"install"} {
-			if calls, err := run(verb, false); err == nil || calls != "as_root\n" {
+			if calls, err := run(verb); err == nil || calls != "as_root\n" {
 				t.Errorf("%s %s: %v, calls %q", service, verb, err, calls)
 			}
 		}

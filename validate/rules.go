@@ -28,6 +28,7 @@ var modelRules = []rule{
 	{[]int{23}, "Runtime values", ruleRuntime},
 	{[]int{49}, "Program limits", ruleLimits},
 	{[]int{50}, "Installed programs", ruleInstalledPrograms},
+	{[]int{51}, "When programs run", ruleRunTogether},
 	{[]int{44}, "Node platform and download options", ruleNodeBuildOptions},
 	{[]int{32}, "Container networks", ruleContainerNetworks},
 	{[]int{48}, "Containers on a network", ruleNetworkJoins},

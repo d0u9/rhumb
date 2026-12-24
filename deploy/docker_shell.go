@@ -5,14 +5,22 @@ package deploy
 // runtime is another file with the same functions, plus its own
 // limits_preflight and container_usage.
 //
+// A program on a schedule is started by the service manager instead, through
+// container_start and container_wait, with what runtime_environment prints.
+//
 // RUNTIME is the runtime's command, which a service's own scripts are given.
 const dockerShell = `{{define "runtime"}}RUNTIME=docker
+{{- if .Schedule}}
+# The service manager starts the container as the user who runs sudo, so all of ctl
+# asks the runtime as that user: root may reach another one.
+docker() { as_user docker "$@"; }
+{{- end}}
 COMPOSE=${COMPOSE:-docker compose}
 # compose_with FILE ARGS... runs compose on FILE, and compose on the
 # instance's own.
 compose_with() {
 	compose_file=$1; shift
-	$COMPOSE --project-directory "$DIR" -f "$compose_file" "$@"
+	{{if .Schedule}}as_user {{end}}$COMPOSE --project-directory "$DIR" -f "$compose_file" "$@"
 }
 compose() { compose_with "$DIR/compose.yaml" "$@"; }
 
@@ -84,7 +92,24 @@ container_state() (
 	*) echo "ended $2" ;;
 	esac
 )
-# container_usage ID... shows what each running container uses, its limits as
+{{if .M.Schedule}}# runtime_environment prints the settings of whoever runs ctl that say which
+# runtime it is, as NAME=VALUE lines: the service manager has none of them.
+runtime_environment() {
+	[ "$COMPOSE" = 'docker compose' ] || printf 'COMPOSE=%s\n' "$COMPOSE"
+	env | grep -E '^DOCKER_(HOST|CONTEXT|CONFIG)=' || :
+}
+# runtime_answers says whether the runtime is up.
+runtime_answers() { docker version >/dev/null 2>&1; }
+container_start() { docker container start "$1" >/dev/null; }
+# container_wait CONTAINER returns once it has ended.
+container_wait() { docker container wait "$1" >/dev/null; }
+# project_stop stops every container of the project, also those a script of the
+# service ran once, which compose stop leaves alone.
+project_stop() {
+	ids=$(docker container ls -q --filter "label=com.docker.compose.project.working_dir=$DIR") || return 1
+	[ -z "$ids" ] || docker container stop $ids >/dev/null
+}
+{{end}}# container_usage ID... shows what each running container uses, its limits as
 # the runtime holds them, and how often it was restarted.
 container_usage() {
 	docker stats --no-stream "$@" || return 0

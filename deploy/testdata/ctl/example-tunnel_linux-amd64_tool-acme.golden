@@ -1010,6 +1010,10 @@ limits_preflight() {
 	:
 }
 plan_systemd() {
+	if [ "$1" != uninstall ] && has_record "${UNIT%.service}.timer"; then
+		echo "$LABEL runs on a schedule here, and this bundle keeps it running. Run $DIR/ctl uninstall first; it keeps the data." >&2
+		exit 1
+	fi
 	service_state= service_before=
 	if [ "$1" != uninstall ] || has_record "$UNIT"; then
 		service_state=$(unit_state "$UNIT")

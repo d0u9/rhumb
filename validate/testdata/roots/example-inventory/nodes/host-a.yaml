@@ -18,3 +18,6 @@ instances:
     service: example-service
     runtime: docker
     deploy: {ports: []}
+  - id: example-scheduled
+    service: example-scheduled
+    deploy: {schedule: {every: 1h}}

@@ -41,7 +41,7 @@ func TestRunModeOfEachManager(t *testing.T) {
 		{"launchd", "", "sometimes", `restart: "sometimes" is not always`},
 	} {
 		name := fmt.Sprintf("%s start %q restart %q", tc.runs, tc.start, tc.restart)
-		mode := "stop_timeout: 2m\n"
+		mode := "stop_timeout: 1m\n"
 		if tc.start != "" {
 			mode += "start: " + tc.start + "\n"
 		}
@@ -50,7 +50,7 @@ func TestRunModeOfEachManager(t *testing.T) {
 		}
 		var src string
 		opt, written, stop := Options{Platform: hosts[tc.runs], Binary: "/bin/sh"}, "ctl", map[string]string{
-			"docker": "stop_grace_period: 120s", "systemd": "TimeoutStopSec=120\"", "launchd": "<key>ExitTimeOut</key><integer>120</integer>"}[tc.runs]
+			"docker": "stop_grace_period: 60s", "systemd": "TimeoutStopSec=60\"", "launchd": "<key>ExitTimeOut</key><integer>60</integer>"}[tc.runs]
 		if tc.runs == "docker" {
 			src, opt, written = writeDockerExport(t), Options{}, "compose.yaml"
 		} else {
@@ -78,6 +78,19 @@ func TestRunModeOfEachManager(t *testing.T) {
 	}
 }
 
+// launchd cuts a longer time to stop short without a word.
+func TestLaunchd_RefusesALongTimeToStop(t *testing.T) {
+	src := defined(t, writeExport(t), testDefs)
+	manifest := filepath.Join(src, bundle.ManifestFile)
+	writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"stop_timeout: 61s\n"), 0o600)
+	for platform, want := range map[string]string{"darwin/arm64": "write 60s or less", "linux/amd64": ""} {
+		err := Build(src, filepath.Join(t.TempDir(), "b"), Options{Platform: platform, Binary: "/bin/sh"})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v", platform, err)
+		}
+	}
+}
+
 func TestRestartOfAScheduleIsRefused(t *testing.T) {
 	src := defined(t, goldenSrc(t, goldenCase{service: "example-schedule", platform: "linux/amd64"}), goldenDefs(t))
 	manifest := filepath.Join(src, bundle.ManifestFile)
@@ -88,7 +101,7 @@ func TestRestartOfAScheduleIsRefused(t *testing.T) {
 }
 
 // systemdModeHarness is systemdHarness of service in mode.
-func systemdModeHarness(t *testing.T, service, mode string) (string, func(string, bool, ...string) (string, error)) {
+func systemdModeHarness(t *testing.T, service, mode string) (string, func(string, ...string) (string, error)) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -136,7 +149,7 @@ func TestSystemd_RunCommands(t *testing.T) {
 	} {
 		_, run := systemdModeHarness(t, "example-path", tc.mode)
 		for _, step := range tc.steps {
-			calls, err := run(step[0], false)
+			calls, err := run(step[0])
 			if got := systemctlCalls(calls, "rhumb.node-1.example-path-01"); err != nil || got != step[1] {
 				t.Errorf("%q %s: %v, called %q, want %q", tc.mode, step[0], err, got, step[1])
 			}
@@ -151,7 +164,7 @@ func TestSystemd_RunCommands(t *testing.T) {
 	for _, name := range []string{unit, "state/" + unit + ".enabled"} {
 		writeGoldenInput(t, filepath.Join(root, name), nil, 0o600)
 	}
-	calls, err := run("install", false)
+	calls, err := run("install")
 	if got := systemctlCalls(calls, "rhumb.node-1.example-path-01"); err != nil || got != "daemon-reload; disable x.service" {
 		t.Errorf("from boot to manual: %v, %q", err, got)
 	}
@@ -162,7 +175,7 @@ func TestSystemd_ManualScheduleStartsNothing(t *testing.T) {
 	for _, step := range [][2]string{
 		{"install", "daemon-reload"}, {"start", "start x.timer"}, {"stop", "stop x.timer; stop x.service"},
 	} {
-		calls, err := run(step[0], false)
+		calls, err := run(step[0])
 		if got := systemctlCalls(calls, "rhumb.node-1.example-schedule-01"); err != nil || got != step[1] {
 			t.Errorf("%s: %v, called %q, want %q", step[0], err, got, step[1])
 		}
@@ -172,11 +185,11 @@ func TestSystemd_ManualScheduleStartsNothing(t *testing.T) {
 func TestSystemd_ReportsAProgramThatDoesNotStayUp(t *testing.T) {
 	root, run := systemdModeHarness(t, "example-path", "")
 	writeGoldenInput(t, filepath.Join(root, "dies"), nil, 0o600)
-	calls, err := run("start", false)
+	calls, err := run("start")
 	if err == nil {
 		t.Fatal("started without being installed")
 	}
-	if calls, err = run("install", false); err == nil || !strings.Contains(calls, "journalctl --no-pager -u rhumb.node-1.example-path-01 -n 20") {
+	if calls, err = run("install"); err == nil || !strings.Contains(calls, "journalctl --no-pager -u rhumb.node-1.example-path-01 -n 20") {
 		t.Errorf("%v\n%s", err, calls)
 	}
 	if !exists(filepath.Join(root, "rhumb.node-1.example-path-01.service")) {
@@ -191,7 +204,7 @@ func TestSystemd_ReportsAProgramThatDoesNotStayUp(t *testing.T) {
 			t.Errorf("how %s: %s, want %s", how, out, want)
 		}
 	}
-	calls, err = run("uninstall", false)
+	calls, err = run("uninstall")
 	if got := systemctlCalls(calls, "rhumb.node-1.example-path-01"); err != nil || got != "disable --now x; daemon-reload; reset-failed x.service" {
 		t.Errorf("uninstall: %v, %q", err, got)
 	}

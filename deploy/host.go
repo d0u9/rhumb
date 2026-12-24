@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,6 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/relpath"
-	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 type hostRuntime struct{}
@@ -103,11 +103,8 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 // checkHost returns why svc cannot run on platform as m says, or nil: what no
 // manager could do, and what mgr cannot.
 func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, platform string) error {
-	if err := m.Mode.Check(); err != nil {
+	if err := m.CheckRun(); err != nil {
 		return err
-	}
-	if svc.Schedule != "" && m.Restart != "" {
-		return runmode.ErrSchedule
 	}
 	return mgr.check(m, svc, platform)
 }
@@ -228,13 +225,12 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 		d.Err = err
 		return d
 	}
-	d.Manager = mgr.name(hostprogram.Service{})
+	d.Manager = mgr.name()
 	svc, err := hostService(m)
 	if err != nil {
 		d.Err = err
 		return d
 	}
-	d.Manager = mgr.name(svc)
 	if err := checkHost(mgr, m, svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
@@ -267,12 +263,15 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 type manager interface {
 	// registrations is what install registers under a label, and when that
 	// starts the program.
-	registrations(bundle.Manifest, hostprogram.Service, string) []string
+	registrations(bundle.Manifest, string) []string
 	// name is Description.Manager.
-	name(svc hostprogram.Service) string
+	name() string
 	// check returns why the manager cannot run m's svc on platform, or nil.
 	// It is the one list of refusals; Build and Describe both use it.
 	check(m bundle.Manifest, svc hostprogram.Service, platform string) error
+	// checkRun is the part of check on when m starts, on a schedule or
+	// not, which holds for the schedule of a container too.
+	checkRun(m bundle.Manifest) error
 	// defaultDir is the shell word ctl sets DIR to when the manifest names
 	// no dir; root is Options.InstallRoot.
 	defaultDir(m bundle.Manifest, root string) string
@@ -289,6 +288,11 @@ type manager interface {
 	machine(arch string) machineCheck
 	// ctl renders the bundle's control script.
 	ctl(h hostCtl) ([]byte, error)
+	// checkJob returns why the manager cannot start container on a schedule.
+	checkJob(container *bundle.Container) error
+	// job renders the shell with which the control script of a container has
+	// this manager start it at the times of its schedule; see newJobCtl.
+	job(h hostCtl) ([]byte, error)
 	// searched is where leftovers looks.
 	searched(Scan) string
 	// leftovers lists the entries whose bundle is gone.
@@ -342,21 +346,18 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 	if m.Dir != "" {
 		dir = shQuote(m.Dir)
 	}
-	schedule := ""
-	if svc.Schedule != "" {
-		schedule = shQuote(svc.Schedule)
-	}
 	_, arch, _ := strings.Cut(platform, "/")
-	return hostCtl{
+	h := newRunCtl(m, label, tool, mgr)
+	maps.Copy(h, hostCtl{
 		"Platform": platform, "Machine": mgr.machine(arch),
-		"PackageScript": packageScript(svc, source), "RecordSuffix": recordSuffix,
-		"SystemPath": mgr.systemPath(),
-		"Manual":     m.Manual(), "Restart": m.RestartOr(), "StopSeconds": m.StopSeconds(), "Settle": settleSeconds,
+		"PackageScript": packageScript(svc, source),
+		"SystemPath":    mgr.systemPath(),
+		"Settle":        settleSeconds,
 		"RuntimeEnv": map[string]string{
 			"HOME": "var", "XDG_DATA_HOME": "var/share", "XDG_CONFIG_HOME": "var/config", "XDG_STATE_HOME": "var/state", "XDG_CACHE_HOME": "var/cache",
 		},
-		"Storage": storageScript(m), "RuntimeDir": bundle.RuntimeDir, "Metadata": assetMetadataDir, "Managed": HostManagedFile, "Tool": tool, "Writer": toolWriter(tool), "BundleKey": toolBundleKey(tool),
-		"M": m, "Label": label, "Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
+		"Storage": storageScript(m), "RuntimeDir": bundle.RuntimeDir, "Metadata": assetMetadataDir, "Managed": HostManagedFile, "Writer": toolWriter(tool),
+		"Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
 		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "BinModule": source.module(svc, platform),
 		"Capabilities": strings.Join(svc.Capabilities, " "),
 		"Requires":     strings.Join(quoteAll(svc.Requires), " "),
@@ -364,9 +365,45 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 		"Notice": shellArgs(svc.Notice),
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
-		"Schedule": schedule,
-		"Manager":  mgr.name(hostprogram.Service{}), "ManagerPresent": mgr.present(),
+	})
+	return h
+}
+
+// newRunCtl is what the shell of a service manager reads, for a host program and
+// for the job of a container.
+func newRunCtl(m bundle.Manifest, label, tool string, mgr manager) hostCtl {
+	return hostCtl{
+		"M": m, "Label": label, "Tool": tool, "BundleKey": toolBundleKey(tool), "RecordSuffix": recordSuffix,
+		"Manual": m.Manual(), "Restart": restartOf(m), "StopSeconds": m.StopSeconds(),
+		"Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
+		"Manager": mgr.name(), "ManagerPresent": mgr.present(),
 	}
+}
+
+// jobStopMargin is how much longer than its container ctl has to end: it stops
+// the container and then says how it ended.
+const jobStopMargin = 10
+
+// newJobCtl holds what manager.job reads. The shell it renders stands in a
+// control script that has set DIR and LABEL and defines say_status and what
+// belongs to it, and job_environment, which prints the environment of the job as
+// NAME=VALUE lines. The job is ctl launch. The shell defines, for that script:
+//
+//	job_preflight VERB  stops a command this user or machine cannot do
+//	job_plan VERB       asks approval of what install or uninstall changes
+//	job_install         registers the job, and starts its schedule as start says
+//	job_remove          stops it and takes the registration back
+//	job_start VERB, job_stop, job_trigger
+//	job_status          prints what the manager says of it
+//	pause_schedule      keeps runs from beginning until job_install
+//	resume_schedule     undoes it, unless job_install did; for an EXIT trap
+//	job_logs            prints the last $LINES lines of what the job itself wrote
+//
+// and run_state, run_when and schedule_on, as runStateShell says.
+func newJobCtl(m bundle.Manifest, label, tool string, mgr manager) hostCtl {
+	h := newRunCtl(m, label, tool, mgr)
+	h["Job"], h["JobStopSeconds"] = true, m.StopSeconds()+jobStopMargin
+	return h
 }
 
 // selfSigned is the body of ctl's self_signed: what makes the service's
@@ -620,7 +657,7 @@ binary_cleanup() {
 	PAYLOAD=
 	BINARY_TMP=
 	PUBLISH_TMP=
-	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; [ -z "${ASSET_STAGE:-}" ] || rm -rf "$ASSET_STAGE"{{end}}' EXIT
+	trap 'if [ -n "$BINARY_TMP" ]; then rm -rf "$BINARY_TMP"; fi; if [ -n "$PUBLISH_TMP" ]; then rm -f "$PUBLISH_TMP"; fi{{if .AssetDigest}}; [ -z "${ASSET_STAGE:-}" ] || rm -rf "$ASSET_STAGE"{{end}}{{if .Schedule}}; resume_schedule{{end}}' EXIT
 }
 program_digest() { file_digest "$1" | cut -d' ' -f1; }
 # program_matches FILE RECORD says whether FILE is the program RECORD describes.

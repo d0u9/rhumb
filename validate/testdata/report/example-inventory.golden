@@ -3,6 +3,7 @@ instance "host-a/example-container": deploy "ports": a port mapping is derived f
 instance "host-a/example-host": deploy dir example-relative is not an absolute path
 instance "host-a/example-host": principal "example-missing" is not a user
 instance "host-a/example-host": principal "example-missing" is unused because service "example-service" declares no upstream
+instance "host-a/example-scheduled", with deploy.yaml of service "example-scheduled": restart is for a program that keeps running; one with a schedule runs again at its next time
 instance "host-a/example-unknown" dials "example-target" at instance "host-a/example-missing", which does not exist
 instance "host-a/example-unknown": port "self" is reserved
 instance "host-a/example-unknown": runtime "example-runtime" is not one of host, docker, podman

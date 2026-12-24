@@ -8,7 +8,6 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/platform"
-	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -79,17 +78,17 @@ func ruleDeployShape(c *checkContext) {
 }
 
 // checkRunMode reports what is wrong with the deploy of a program that runs as
-// a process of its machine: a key that is neither one of runmode nor in others,
+// a process of its machine: a key that is neither one of RunKeys nor in others,
 // or a value of one that means nothing.
 func (c *checkContext) checkRunMode(subject string, deploy map[string]any, others []string) {
-	takes := append(slices.Clone(others), runmode.Keys()...)
+	takes := append(slices.Clone(others), confgen.RunKeys...)
 	for _, key := range deployKeys(deploy) {
 		if !slices.Contains(takes, key) {
 			c.add("%s: deploy %q: the program is a process of its machine, and starts no container: its deploy takes %s",
 				subject, key, strings.Join(takes, ", "))
 		}
 	}
-	if _, err := runmode.Of(deploy); err != nil {
+	if err := confgen.CheckRun(deploy); err != nil {
 		c.add("%s: deploy %v", subject, err)
 	}
 }

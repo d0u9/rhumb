@@ -1,0 +1,2 @@
+restart: on-failure
+host: {binary: {name: app, path: /usr/bin/app}, command: [/usr/bin/app]}

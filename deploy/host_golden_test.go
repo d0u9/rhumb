@@ -74,7 +74,7 @@ capabilities: [CAP_NET_BIND_SERVICE]
   name: sh
   path: /bin/sh
 command: ["/bin/sh", "{conf}/run.sh"]
-schedule: "*:0/15"
+schedule: {every: 15m}
 `), 0o600)
 	writeGoldenInput(t, filepath.Join(dir, "example-limited.yaml"), []byte(`binary:
   name: example-limited

@@ -322,7 +322,7 @@ func TestRemoveUnit_ReadsWhatCtlRecorded(t *testing.T) {
 	if err := os.Symlink(unit, filepath.Join(wants, label+".service")); err != nil {
 		t.Fatal(err)
 	}
-	if calls, err := run("install", false); err != nil {
+	if calls, err := run("install"); err != nil {
 		t.Fatalf("install: %v %s", err, calls)
 	}
 	if bundle, err := markedBundle(unit, Scan{Tool: DefaultTool}.mark()); err != nil || bundle != root {

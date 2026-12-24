@@ -506,11 +506,12 @@ least one. An instance whose section is missing is rendered, and no bundle is bu
 
 | Key | Meaning |
 | --- | --- |
+| `schedule` | The times at which a program runs that does its work and ends; see [schedules](#schedules). |
 | `start`, `restart`, `stop_timeout` | When the program starts on its own, whether it is started again after it ends, and how long it has to stop; see [how a program is kept running](#how-a-program-is-kept-running). |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
 | `env_files` | Rendered files, by output path, that hold the program's [environment](#environment-files), in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
 | `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
-| `host` | How it runs as a process of the machine; see [host programs](#host-programs). |
+| `host` | How it runs as a process of the machine; see [its program](#main-executable) and [its other fields](#other-host-definition-fields). |
 | `container` | How it runs in a container, below. |
 
 The keys at the top level are literal. In `host`, any string value may hold a template expression; in `container`, those
@@ -521,6 +522,9 @@ it gives ends up in a command line or a unit. Credentials go in a rendered file.
 `rhumb check` reports what is wrong with the file, an expression in `host` that
 will not parse included. What an expression becomes is checked when the instance
 is rendered.
+
+A `schedule` in the `host` section, which held the expression of one platform, is
+refused: it is written at the top level, with its [times](#schedules).
 
 A `docker.yaml`, which held a container's part before, is refused: its `ports` and
 `assets` move to the top level, each file with `env_file: true` to `env_files`,
@@ -541,7 +545,7 @@ once named by `--services`, is refused too: `<dir>/<service>.yaml` becomes the
 | `restart` | `always` | However it ends, it is started again. This is what leaving it out means. |
 | | `on-failure` | It is started again after it exits with an error or is killed. |
 | | `never` | It is not started again. |
-| `stop_timeout` | whole seconds, such as `30s` or `2m` | How long it has to end once it is asked to. Then it is killed. `90s` when left out: no manager gives it less on its own, and a database that is cut short loses data. |
+| `stop_timeout` | whole seconds, such as `30s` or `2m` | How long it has to end once it is asked to. Then it is killed. `90s` when left out, and the 60 seconds launchd allows at most there: a database that is cut short loses data. |
 
 An instance's `deploy`, and that of a device profile that `runs` a program, may
 write each key over its service's. What a manager cannot keep is refused when the
@@ -561,13 +565,17 @@ always starts again, and one that it always starts again starts with it.
 - **Boot, for a container, is the start of its runtime.** Whether that starts with
   the machine is the machine's own setting, which ctl does not read or change.
 - Docker applies a restart policy only once a container has been up for ten seconds.
+- **launchd gives a program at most 60 seconds to end**, whatever its plist says. A longer
+  `stop_timeout` is refused there, and one left out is 60 seconds. A container is stopped
+  by its runtime, which gives it the time written.
 - How long a manager waits before it starts a program again is its own: 5 seconds
   under systemd, and at least 10 between starts under launchd.
-- A program with a [`schedule`](#scheduled-host-programs) has no `restart`: the
-  service's own is then for its `container` section, and without one it is an error.
-  `start` says when its schedule runs.
+- A program on a [schedule](#schedules) takes no `restart`: writing both is an error.
+  Its `start` says when the schedule is on, and is what its service manager can keep,
+  for a container too.
 - A service that writes its own compose file says these things there. Of the three it
-  may write `start: manual`: installing then brings nothing up.
+  may write `start: manual`: installing then brings nothing up. On a schedule it may
+  also write any `start` its service manager can keep, and `stop_timeout`.
 
 `ctl` has the same commands however the program runs:
 
@@ -589,6 +597,111 @@ the containers of a service's own compose file.
 
 rhumb and ctl keep no record of this: whether a program is stopped is read from its
 service manager or container runtime.
+
+#### Schedules
+
+A program that does its work and ends runs at the times `schedule` gives:
+
+```yaml
+schedule: {every: 15m}
+```
+
+```yaml
+schedule:
+  at: ["03:00", "15:30"]
+  weekdays: [mon, thu]
+  catch_up: true
+```
+
+| Key | Meaning |
+| --- | --- |
+| `every` | The interval between runs, in whole minutes from `1m` to `12h`. It is counted from midnight, so `15m` means :00, :15, :30 and :45 of each hour, whenever the schedule was started. An interval has to divide a day into equal parts: `7m` is refused. |
+| `at` | One time as `HH:MM`, or a list of them. One of `every` and `at` is written. |
+| `weekdays` | Only on these days: `sun`, `mon`, `tue`, `wed`, `thu`, `fri`, `sat`. |
+| `monthdays` | Only on these days of the month, 1 to 31. A month without one skips it. `weekdays` and `monthdays` exclude each other: launchd runs on a day that is in either, and systemd on one that is in both. |
+| `catch_up` | `true` runs the program once, as soon as it can, when a time passed while the machine was off or the schedule was stopped. Left out, such a time is lost. |
+
+The times are those of the machine's own clock and time zone. systemd starts a run within
+a second of its time, and launchd within a few. A time that the change
+to summer time leaves out, or that the change back brings twice, is handled as the
+service manager does it.
+
+An instance's `deploy`, and that of a device profile that `runs` a program, may write
+a `schedule`. It replaces the service's whole, rather than key by key. It cannot take
+one away: a program that some instances run on a schedule and others keep running has
+its `schedule` in the `deploy` of the first, and none in its service.
+
+- **One run at a time.** A time that comes while the program still runs starts
+  nothing. A run has no time limit, so one that hangs holds up the ones after it until
+  `ctl stop`.
+- **Sleep.** A time that passes while the machine sleeps runs once as it wakes,
+  whatever `catch_up` says.
+- **A schedule takes no `restart` and no `hooks`.** After a failure the program runs
+  again at its next time. Hooks run once around a program that keeps running; put what
+  they do in the program's own command.
+- `stop_timeout` is how long a run has to end when `ctl stop` cuts it short.
+
+The service manager of the machine keeps the schedule, for a container too: Docker has
+none. What it cannot keep is refused when the bundle is built:
+
+| | systemd | launchd |
+| --- | --- | --- |
+| `start: boot` | yes, the default | refused |
+| `start: login` | refused | yes, the default: times pass unused while the user is logged out |
+| `start: manual` | yes | yes |
+| `catch_up: true` | yes | refused: launchd forgets the times at which it did not run |
+
+With a schedule, the commands of `ctl` are about the schedule:
+
+| Command | What it does |
+| --- | --- |
+| `install` | Puts the files in place and starts the schedule. It does not run the program. With `start: manual` a schedule that was not on stays off. |
+| `start`, `restart` | Turn the schedule on. A run in progress goes on. |
+| `stop` | Turns it off, also through the next start of the machine or login, and ends a run in progress. |
+| `trigger` | Runs the program once now, the way the schedule does, waits for it and fails when it fails. During a run it waits for that one. launchd runs only what it has loaded, so there it needs the schedule to be on, and it holds a run back that comes within ten seconds of the last. |
+| `status` | Its first line says whether the schedule is on, its times, and when it starts on its own. The next ones say that a run is in progress, or that the last one failed. |
+
+**An install and a run.** No run begins while an install changes files: the schedule is
+off meanwhile, and a time that passes then is lost unless `catch_up` is `true`. An
+install that fails turns it on again. Under systemd a run in progress goes on, with its
+own container, but what it reads from its files from then on may be new. A run of a
+program that minds is ended first with `ctl stop`. launchd reads a changed job only once
+it has let go of the old one, so there an install stops before it changes anything, or,
+when the run began later, waits for its end.
+
+**Host programs.** Under systemd a bundle registers a service of `Type=oneshot` and a
+timer with an `OnCalendar=` for each time; under launchd one job with
+`StartCalendarInterval`. For a script, render it as `run.sh` and write
+`command: [/bin/sh, "{conf}/run.sh"]`.
+
+**Containers.** Install creates the container and does not start it. At each time the
+service manager runs `ctl launch`, which starts that same container, waits for it, and
+ends with its exit code; so its logs stay in one place, and `ctl logs` shows them. A
+changed one is created anew before its next run.
+
+- The node has to write its `platform`, which says which service manager it has.
+- Under systemd the schedule belongs to the machine, so `install`, `start`, `stop`,
+  `trigger` and `uninstall` run with `sudo`. The runtime is asked as the user who ran
+  `sudo`, by ctl and by each run, with that user's home and so their choice of runtime.
+  An install stops before it changes anything when that user cannot use it. Under
+  launchd they run without `sudo`, so a mount with an `owner`, which needs it, is refused.
+- `COMPOSE`, `DOCKER_HOST`, `DOCKER_CONTEXT` and `DOCKER_CONFIG` are kept from the
+  install, when they are set; `sudo` usually removes them.
+- When the runtime is not up yet, a run waits for it for up to a minute.
+- `reload` and `restart_on` do nothing, since each run reads its files anew. `setup` is
+  refused: it is for a container that is up.
+- What `ctl launch` itself says is in the journal under systemd, and in
+  `.rhumb-schedule.log` of the instance's directory under launchd. `ctl status` shows
+  its last lines.
+
+A service that [writes its own compose file](#a-container-that-writes-its-own-compose-file)
+names the script to run at each time as `run`. `ctl stop` ends the script and stops every
+container of the project, those of `compose run` included.
+
+**To and from a schedule.** Installing a bundle with a schedule over one that keeps the
+program running stops that one. The other way around, run the installed
+`ctl uninstall` first, which keeps the data; an install says so and changes nothing.
+Under launchd a host program needs no such step.
 
 #### Environment files
 
@@ -809,30 +922,36 @@ records and parent directories must stay under trusted administrative control.
 Stop concurrent writers during installation. Path checks cannot protect a
 script that an attacker can replace or a directory swapped during a write.
 
-**A service that writes its own compose file.** Some programs do not fit the
-shape above — several one-shot containers, each with its own mounts and
-network, started by a timer. Such a service renders its compose file like any
-other file and names it:
+#### A container that writes its own compose file
+
+Some programs do not fit the shape above — several one-shot containers, each with its
+own mounts and network, run one after another. Such a service renders its compose file
+like any other file and names it:
 
 ```yaml
 # services/ai-digest/deploy.yaml
-start: manual              # install brings nothing up; something else runs it
+schedule: {at: "06:00"}
 container:
   compose: compose.yaml    # a file the service renders; installed as compose.yaml
+  # Run at each time of the schedule, with RUNTIME as setup has it. It starts the
+  # containers, and its exit code is that of the run. `ctl logs` shows what it prints.
+  run: run.sh
   setup: setup.sh
   # Run before `ctl uninstall` stops the project, with RUNTIME as setup has it.
   teardown: teardown.sh
-  files:
-    run: {mode: "0700"}
 ```
 
+Without a `schedule` there is no `run`: install then brings the project up, or, with
+`start: manual`, leaves it down for something else to start.
+
 rhumb still owns the rest: it creates the networks the instance joins, the
-instance's directory (`deploy.dir`, which with `start: manual` is all its `deploy`
-then takes), places the files and runs `setup`. Everything the compose file says is the
+instance's directory (`deploy.dir`, which with `start: manual`, a `schedule` and that
+schedule's `start` and `stop_timeout` is all its `deploy` then takes), places the files and runs `setup`. Everything the compose file says is the
 service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `reload`,
 `restart_on`, a file's `target`, and any default but `dir` are refused beside
 `compose`: they would be ignored. So are `ports`, `env_files`, `assets`, `restart`,
-`stop_timeout` and any `start` but `manual`, unless a `host` section uses them. Node `logging` is not inherited, and `deploy.logging`
+`stop_timeout` and any `start` but `manual`, unless a `host` section uses them; on a
+schedule, `start` and `stop_timeout` are about its runs. Node `logging` is not inherited, and `deploy.logging`
 is refused.
 
 rhumb does not read that compose file, so migration previews and `ctl`
@@ -1693,73 +1812,6 @@ limits, overlays, validation and installation apply. The built receipt
 records the local source and digest, without the source path. The declaration
 and exported manifest remain unchanged. Overridden assets need no GitHub
 request; other assets retain their usual release selection.
-
-### Scheduled host programs
-
-A service's `host` section can set `schedule` to a systemd `OnCalendar`
-expression; an empty string keeps the resident service. This setting belongs
-only to the definition, with no per-instance override. For example:
-
-```yaml
-host:
-  binary:
-    name: sh
-    path: /bin/sh
-  command: ["/bin/sh", "{conf}/run.sh"]
-  schedule: "*:0/15"
-```
-
-[`systemd.time(7)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html)
-describes the syntax: `*:0/15` runs every 15 minutes, `daily` at midnight,
-and `Mon *-*-* 03:00` on Mondays at 03:00. Building checks for control
-characters and rejects combining hooks with a schedule: `ExecStartPre` and
-`ExecStopPost` run on every oneshot invocation. Other syntax is checked on
-the target by `systemd-analyze calendar` during install, before changing files or
-services. Scheduled bundles support Linux only; launchd refuses the field.
-
-A scheduled bundle writes two units. `<label>.service` keeps the resident
-service's user, environment, working directory and capabilities, but uses
-`Type=oneshot`, with no restart settings and no `[Install]` section.
-`<label>.timer` names that service in `Unit=`, carries the expression in
-`OnCalendar=`, and is enabled under `timers.target` unless `start` is `manual`. `Persistent=true` is
-fixed: if one or more calendar events were missed while the timer was
-inactive, activation can make up one run. Consequently, although install
-and restart do not explicitly start the program, starting a
-timer can trigger a missed run.
-
-For scheduled bundles, ctl verbs work as follows:
-
-- `install` validates, copies the bundle, writes both units, enables and
-  starts the timer, and prints its next run. It does not start the service
-  directly. With `start: manual`, a timer that was not on stays off.
-- `uninstall` disables and stops the timer, stops any service run, removes
-  both units and unlinks command shims. `--purge` also deletes `mnt/var/`.
-- `start` and `restart` start the timer. `stop` stops it, also through the next
-  start of the machine, and stops a run in progress. None of them watches a run.
-- `status` says whether the schedule is on, and shows timer and service state, including the next run and last
-  run's time, result and exit code.
-- `trigger` starts the service immediately under its configured user,
-  environment and capabilities. `run` instead runs in the foreground.
-- `logs`, `link` and `unlink` retain their existing behavior.
-
-Install switches a resident service to a timer by checking the machine's
-`multi-user.target.wants/<label>.service` entry and disabling/stopping it
-before replacing its unit. To switch from scheduled back to resident,
-first run **the old scheduled bundle's `ctl uninstall`**, then install the
-resident bundle. The resident ctl remains unchanged.
-
-As documented by
-[`systemd.timer(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html),
-a timer does not start another copy when the previous oneshot is still
-running. No `TimeoutStartSec` is set. For oneshot services the default is
-no start timeout (see
-[`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)),
-so a hung run blocks subsequent runs until `ctl stop`.
-
-For scripts, render the script as `run.sh` and use `/bin/sh {conf}/run.sh`
-as above. A script shipped in the service's `bin/` cannot be reached with
-`{bin}` when `binary.path` is `/bin/sh`: `{bin}` is the directory of that
-binary, `/bin`. This limitation is unchanged; use the rendered-conf form.
 
 ### Other host definition fields
 

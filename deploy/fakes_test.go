@@ -20,7 +20,10 @@ case $1 in print | print-disabled) ;; bootstrap) echo "$1 ${3##*/}" >>"$HOME/cal
 case $1 in
 print)
 	[ -f "$state/$label.loaded" ] || exit 1
-	if [ -f "$HOME/job" ]; then cat "$HOME/job"; else printf '\tstate = running\n\tpid = 1\n'; fi ;;
+	# A kickstart held back shows for one look.
+	if [ -f "$state/held" ]; then rm "$state/held"; printf '\tstate = spawn scheduled\n\truns = 0\n\tlast exit code = 0\n'; exit; fi
+	if [ -f "$HOME/job" ]; then cat "$HOME/job"; else printf '\tstate = running\n\tpid = 1\n'; fi
+	printf '\truns = %s\n' "$(cat "$state/runs" 2>/dev/null || echo 0)" ;;
 print-disabled) for f in "$state"/*.disabled; do [ ! -e "$f" ] || printf '\t"%s" => disabled\n' "$(basename "$f" .disabled)"; done ;;
 bootstrap)
 	[ -f "$3" ] || exit 5
@@ -31,6 +34,7 @@ bootstrap)
 bootout) rm "$state/$label.loaded"; [ ! -f "$HOME/slow" ] || exit 36 ;;
 enable) rm -f "$state/$label.disabled" ;;
 disable) : >"$state/$label.disabled" ;;
+kickstart) [ -f "$state/$label.loaded" ] || exit 1; [ -f "$HOME/never" ] || echo $(($(cat "$state/runs" 2>/dev/null || echo 0) + 1)) >"$state/runs"; [ ! -f "$HOME/hold" ] || : >"$state/held"; [ ! -f "$HOME/gone" ] || rm "$state/$label.loaded" ;;
 *) exit 99 ;;
 esac
 `
