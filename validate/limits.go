@@ -32,10 +32,10 @@ func (c *checkContext) checkProgramLimits(p inventory.Program) {
 		return
 	}
 	keys := strings.Join(finite, ", ")
-	if docker, ok := c.dockers[p.Service]; !ok {
-		c.add("instance %q: limits %s: service %q holds no %s to start it from, so nothing would enforce them",
-			p.ID, keys, p.Service, confgen.DockerFilename)
-	} else if docker.Compose != "" {
+	if section, ok := c.container(p.Service); !ok {
+		c.add("instance %q: limits %s: service %q has no container section in %s to start it from, so nothing would enforce them",
+			p.ID, keys, p.Service, confgen.DeployFilename)
+	} else if section.Compose != "" {
 		c.add("instance %q: limits %s: service %q writes its own compose file, which has to set them itself",
 			p.ID, keys, p.Service)
 	}

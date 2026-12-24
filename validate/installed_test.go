@@ -26,12 +26,12 @@ func TestRuleInstalledPrograms(t *testing.T) {
 			i.Ports = inventory.Ports{"main": {Number: 53, Protocol: protocol}}
 		}
 	}
-	dockers := map[string]confgen.Docker{
-		"udp": {Ports: map[string]string{"main": "udp"}}, "both": {Ports: map[string]string{"main": "both"}},
+	deployments := containers(map[string]confgen.Container{
+		"udp": publishing("main", "udp"), "both": publishing("main", "both"),
 		"expression": {Defaults: map[string]any{"dir": "/srv/{{ (instance).name }}"}},
 		"own":        {Compose: "compose.yaml"},
 		"placed":     {Defaults: map[string]any{"dir": "/srv/placed"}},
-	}
+	})
 	network := []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}}
 	for _, tc := range []struct {
 		name  string
@@ -46,8 +46,10 @@ func TestRuleInstalledPrograms(t *testing.T) {
 			[]string{`instance "host-a/a": deploy dir: 1 is not a string`}},
 		{"a directory each", []inventory.Instance{container("a", "both"), with(container("b", "both"), dir("/srv/b"))}, nil, nil},
 		{"an expression", []inventory.Instance{container("a", "expression"), container("b", "expression")}, nil, nil},
+		{"protocol of a host program", []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "udp", Ports: inventory.Ports{"main": {Number: 53}}}}, nil,
+			[]string{`instance "host-a/a": port "main" is tcp, and service "udp" listens on it as udp in deploy.yaml: write protocol: udp on the port`}},
 		{"protocol left out", []inventory.Instance{with(container("a", "udp"), port(""))}, nil,
-			[]string{`instance "host-a/a": port "main" is tcp, and service "udp" publishes it as udp in docker.yaml: write protocol: udp on the port`}},
+			[]string{`instance "host-a/a": port "main" is tcp, and service "udp" listens on it as udp in deploy.yaml: write protocol: udp on the port`}},
 		{"protocol agrees", []inventory.Instance{with(container("a", "udp"), port("udp"))}, nil, nil},
 		{"both", []inventory.Instance{with(container("a", "both"), port(""))}, nil, nil},
 		{"dials its own node", []inventory.Instance{
@@ -64,7 +66,7 @@ func TestRuleInstalledPrograms(t *testing.T) {
 			with(container("b", "both"), port(""))}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := installedContext(t, inventory.Node{ID: "host-a", Containers: tc.nets, Instances: tc.insts}, dockers)
+			c := installedContext(t, inventory.Node{ID: "host-a", Containers: tc.nets, Instances: tc.insts}, deployments)
 			ruleInstalledPrograms(c)
 			if got := messages(c.issues); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
@@ -73,12 +75,19 @@ func TestRuleInstalledPrograms(t *testing.T) {
 	}
 }
 
-// A container publishing a port on both transports takes both on its node.
+// A port on both transports takes both on its node, however its program runs.
 func TestBindConflictsSeeBothTransports(t *testing.T) {
+	for _, runtime := range []string{"docker", "host"} {
+		t.Run(runtime, func(t *testing.T) { checkBothTransports(t, runtime) })
+	}
+}
+
+func checkBothTransports(t *testing.T, runtime string) {
+	t.Helper()
 	c := installedContext(t, inventory.Node{ID: "host-a", Instances: []inventory.Instance{
-		{ID: "host-a/a", Name: "a", Service: "both", Runtime: "docker", Bind: "0.0.0.0", Ports: inventory.Ports{"main": {Number: 53}}},
+		{ID: "host-a/a", Name: "a", Service: "both", Runtime: runtime, Bind: "0.0.0.0", Ports: inventory.Ports{"main": {Number: 53}}},
 		{ID: "host-a/b", Name: "b", Service: "other", Bind: "0.0.0.0", Ports: inventory.Ports{"dns": {Number: 53, Protocol: "udp"}}},
-	}}, map[string]confgen.Docker{"both": {Ports: map[string]string{"main": "both"}}})
+	}}, containers(map[string]confgen.Container{"both": publishing("main", "both")}))
 	ruleBindConflicts(c)
 	want := []string{`node "host-a": host-a/a:main, host-a/b:dns bind the same address, port and protocol (0.0.0.0:53/udp)`}
 	if got := messages(c.issues); !slices.Equal(got, want) {
@@ -86,7 +95,25 @@ func TestBindConflictsSeeBothTransports(t *testing.T) {
 	}
 }
 
-func installedContext(t *testing.T, node inventory.Node, dockers map[string]confgen.Docker) *checkContext {
+// containers is a deployment with each container section, and no host one.
+func containers(sections map[string]confgen.Container) map[string]confgen.Deployment {
+	out := map[string]confgen.Deployment{}
+	for service, section := range sections {
+		out[service] = confgen.Deployment{Shared: section.Shared, Container: &section}
+	}
+	return out
+}
+
+// publishing is a container section with these ports and transports.
+func publishing(pairs ...string) confgen.Container {
+	ports := map[string]string{}
+	for i := 0; i < len(pairs); i += 2 {
+		ports[pairs[i]] = pairs[i+1]
+	}
+	return confgen.Container{Shared: confgen.Shared{Ports: ports}}
+}
+
+func installedContext(t *testing.T, node inventory.Node, deployments map[string]confgen.Deployment) *checkContext {
 	t.Helper()
 	g := resolve.Resolve(&inventory.Root{Nodes: []inventory.Node{node}})
 	manifests := map[string]confgen.Manifest{}
@@ -95,7 +122,7 @@ func installedContext(t *testing.T, node inventory.Node, dockers map[string]conf
 		t.Fatal(err)
 	}
 	c := newCheckContext(g, manifests, nil, model, nil)
-	c.dockers = dockers
+	c.deployments = deployments
 	return c
 }
 
@@ -106,7 +133,7 @@ func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
 		{ID: "host-a/x", Name: "x", Process: "p", Runtime: "docker", Ports: inventory.Ports{"a": {Number: 53}}, Dials: map[string]string{"web": "host-a/z:web"}},
 		{ID: "host-a/y", Name: "y", Process: "p", Runtime: "docker", Ports: inventory.Ports{"b": {Number: 53, Protocol: "udp"}}},
 		{ID: "host-a/z", Name: "z", Service: "other", Ports: inventory.Ports{"web": {Number: 80}}},
-	}}, map[string]confgen.Docker{"both": {Ports: map[string]string{"a": "both", "b": "udp"}}})
+	}}, containers(map[string]confgen.Container{"both": publishing("a", "both", "b", "udp")}))
 	c.manifests["both"] = confgen.Manifest{Template: "a.tmpl", Output: "a"}
 	ruleProcesses(c)
 	ruleInstalledPrograms(c)

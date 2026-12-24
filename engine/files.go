@@ -114,7 +114,7 @@ func appendEach(out []fileRender, file confgen.File, values map[string]any) ([]f
 // write, found without executing a template or reading a secret: the
 // render uses the same planner. A problem names the file the instance is
 // declared in, since that is where its values are. It also reports a file
-// docker.yaml places, or restarts on, through an each pattern alone when no
+// deploy.yaml places, or restarts on, through an each pattern alone when no
 // instance renders it: the key part of the name is then likely misspelt.
 func (m Renderer) outputProblems() []diag.Problem {
 	var problems []diag.Problem
@@ -132,8 +132,8 @@ func (m Renderer) outputProblems() []diag.Problem {
 			rendered[t.Service] = append(rendered[t.Service], file.Output)
 		}
 	}
-	for _, service := range slices.Sorted(maps.Keys(m.Data.Dockers)) {
-		problems = append(problems, m.unrenderedDockerNames(service, rendered[service])...)
+	for _, service := range slices.Sorted(maps.Keys(m.Data.Deployments)) {
+		problems = append(problems, m.unrenderedNames(service, rendered[service])...)
 	}
 	return problems
 }
@@ -153,27 +153,31 @@ func (m Renderer) declaredIn(instance string) string {
 	return ""
 }
 
-// unrenderedDockerNames is each file service's docker.yaml places or
+// unrenderedNames is each file service's deploy.yaml places or
 // restarts on that only an each pattern of the service accounts for, and
 // that no instance renders.
-func (m Renderer) unrenderedDockerNames(service string, rendered []string) []diag.Problem {
+func (m Renderer) unrenderedNames(service string, rendered []string) []diag.Problem {
 	manifest, ok := m.Data.Manifests[service]
 	if !ok {
 		return nil
 	}
-	docker := m.Data.Dockers[service]
-	names := slices.Sorted(maps.Keys(docker.Files))
-	for _, entry := range docker.RestartOn {
-		if !strings.HasSuffix(entry, "/") {
-			names = append(names, entry)
+	deployment := m.Data.Deployments[service]
+	names := slices.Clone(deployment.EnvFiles)
+	if c := deployment.Container; c != nil {
+		names = slices.AppendSeq(names, maps.Keys(c.Files))
+		for _, entry := range c.RestartOn {
+			if !strings.HasSuffix(entry, "/") {
+				names = append(names, entry)
+			}
 		}
 	}
+	slices.Sort(names)
 	var problems []diag.Problem
 	for _, name := range names {
 		if !manifest.HasEachOutput(name) || slices.Contains(rendered, name) {
 			continue
 		}
-		file := filepath.Join(m.Data.ServiceDirs[service], confgen.DockerFilename)
+		file := filepath.Join(m.Data.ServiceDirs[service], confgen.DeployFilename)
 		problems = append(problems, diag.FileProblem(file, fmt.Sprintf("%s matches an each output, but no instance renders it", name)))
 	}
 	return problems

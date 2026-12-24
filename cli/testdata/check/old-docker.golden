@@ -1,0 +1,2 @@
+service example-app: docker.yaml is no longer read; move it to deploy.yaml: ports and assets to the top level, each file with env_file: true to the top-level list env_files, and every other field, unchanged, under container
+error: 1 problem found

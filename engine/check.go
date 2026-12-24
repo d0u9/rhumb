@@ -19,7 +19,7 @@ func CheckInput(l Loaded) validate.Input {
 	}
 	return validate.Input{
 		Graph: l.Resolved, Model: l.Derived, Manifests: l.Manifests,
-		Exports: l.Exports, Dockers: l.Dockers, LoadProblems: problems,
+		Exports: l.Exports, Deployments: l.Deployments, LoadProblems: problems,
 	}
 }
 

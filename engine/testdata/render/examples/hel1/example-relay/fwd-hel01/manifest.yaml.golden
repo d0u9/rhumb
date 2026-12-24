@@ -17,3 +17,11 @@ ports:
     bind:
       - 0.0.0.0
     published: relay.example.net
+host:
+  binary:
+    name: example-relay
+    path: /usr/local/bin/example-relay
+  command:
+    - /usr/local/bin/example-relay
+    - --config
+    - '{conf}/config.toml'

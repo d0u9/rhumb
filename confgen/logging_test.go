@@ -22,7 +22,7 @@ func TestDeployLogging(t *testing.T) {
 		}
 		for where, err := range map[string]error{
 			"deploy":   CheckDeploy("deploy", deploy),
-			"defaults": func() error { _, err := loadDockerYAML(t, "defaults: {logging: "+tc.body+"}"); return err }(),
+			"defaults": func() error { _, err := loadContainer(t, "", "defaults: {logging: "+tc.body+"}"); return err }(),
 		} {
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Errorf("%s %s: got %v, want %q", where, tc.body, err, tc.want)

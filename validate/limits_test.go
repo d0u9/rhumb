@@ -17,7 +17,7 @@ func TestRuleLimits(t *testing.T) {
 	manifests := map[string]confgen.Manifest{
 		"generated": {Limits: finite}, "own": {Limits: finite}, "rendered": {Limits: finite},
 	}
-	dockers := map[string]confgen.Docker{"generated": {}, "own": {Compose: "compose.yaml"}}
+	deployments := containers(map[string]confgen.Container{"generated": {}, "own": {Compose: "compose.yaml"}})
 	for _, tc := range []struct {
 		name  string
 		inst  inventory.Instance
@@ -28,8 +28,8 @@ func TestRuleLimits(t *testing.T) {
 		{"host", inventory.Instance{Service: "own"}, nil, nil},
 		{"own compose", inventory.Instance{Service: "own", Runtime: "docker"}, nil,
 			[]string{`instance "host-a/example": limits memory: service "own" writes its own compose file, which has to set them itself`}},
-		{"no docker.yaml", inventory.Instance{Service: "rendered", Runtime: "docker"}, nil,
-			[]string{`instance "host-a/example": limits memory: service "rendered" holds no docker.yaml to start it from, so nothing would enforce them`}},
+		{"no container section", inventory.Instance{Service: "rendered", Runtime: "docker"}, nil,
+			[]string{`instance "host-a/example": limits memory: service "rendered" has no container section in deploy.yaml to start it from, so nothing would enforce them`}},
 		{"opted out", inventory.Instance{Service: "own", Runtime: "docker", Limits: unlimited}, nil, nil},
 		{"member", inventory.Instance{Service: "generated", Process: "program", Limits: finite},
 			map[string]inventory.ProcessDecl{"program": {Service: "generated"}},
@@ -43,7 +43,7 @@ func TestRuleLimits(t *testing.T) {
 			inv := &inventory.Root{Nodes: []inventory.Node{{ID: "host-a", Instances: []inventory.Instance{tc.inst}, ProcessDecls: tc.procs}}}
 			g := resolve.Resolve(inv)
 			c := newCheckContext(g, manifests, nil, derive.Empty(g, manifests), nil)
-			c.dockers = dockers
+			c.deployments = deployments
 			ruleLimits(c)
 			if got := messages(c.issues); !reflect.DeepEqual(got, tc.want) && len(got)+len(tc.want) > 0 {
 				t.Errorf("got %q, want %q", got, tc.want)

@@ -15,3 +15,14 @@ ports:
     port: 443
     bind:
       - 0.0.0.0
+host:
+  binary:
+    name: example-proxy
+    path: /usr/bin/example-proxy
+  command:
+    - /usr/bin/example-proxy
+    - run
+    - --config
+    - '{conf}/Proxyfile'
+  capabilities:
+    - CAP_NET_BIND_SERVICE

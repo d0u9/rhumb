@@ -80,12 +80,22 @@ func (m Renderer) RenderAll(instances []string) ([]File, error) {
 		if err != nil {
 			return nil, err
 		}
-		if manifest != nil {
-			files = append(files, File{
-				Path:  ManifestPath(t.Node, kind, instance),
-				Bytes: manifest,
-			})
+		if manifest == nil {
+			continue
 		}
+		dir := filepath.Join(t.Node, kind, inventory.LocalName(instance))
+		shipped, err := m.shippedFiles(manifest)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range shipped {
+			files = append(files, File{Path: filepath.Join(dir, a.Output), Bytes: a.Bytes, Executable: a.Executable})
+		}
+		data, err := encodeManifest(instance, manifest)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, File{Path: ManifestPath(t.Node, kind, instance), Bytes: data})
 	}
 	return files, nil
 }

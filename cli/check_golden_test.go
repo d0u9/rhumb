@@ -40,7 +40,8 @@ func TestCheckGolden(t *testing.T) {
 		{"routed-broken-names", "names.yaml", "["},
 		{"broken-node", "nodes/host-a.yaml", "["},
 		{"broken-service", "services/example-app/confgen.yaml", "["},
-		{"broken-docker", "services/example-app/docker.yaml", "["},
+		{"old-docker", "services/example-app/docker.yaml", "defaults: {image: example:1}\n"},
+		{"broken-deploy", "services/example-app/deploy.yaml", "["},
 		{"broken-export", "services/example-app/exports/share/confgen.yaml", "["},
 		{"broken-partial", "services/example-app/partials/shared.tmpl", `{{ define "unused" }}{{ end }}`},
 		{"wrong-deploy-key", "nodes/host-a.yaml", checkNode + "    runtime: docker\n    deploy: {unknown-key: true}\n"},
@@ -72,7 +73,7 @@ func TestCheckGolden(t *testing.T) {
 			testfixture.WriteFile(t, filepath.Join(root, "routes.yaml"), "routes: {app: {hops: [host-b/app:main, host-a/app:main]}}\n")
 		}
 		if tc.name == "wrong-deploy-key" {
-			testfixture.WriteFile(t, filepath.Join(root, "services/example-app/docker.yaml"), "defaults: {image: example:1}\n")
+			testfixture.WriteFile(t, filepath.Join(root, "services/example-app/deploy.yaml"), "container: {defaults: {image: example:1}}\n")
 		}
 		if tc.name == "secret-orphaned" {
 			writeSecret(t, store, "host-a/app/self/example-token", "invented-value")

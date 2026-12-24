@@ -1,0 +1,4 @@
+# A server runs this as an instance, and a laptop as the program of a profile.
+host:
+  binary: {name: sslocal, path: /usr/local/bin/sslocal}
+  command: [/usr/local/bin/sslocal, --config, "{conf}/config.json"]

@@ -11,3 +11,11 @@ ports:
     port: 1080
     bind:
       - 0.0.0.0
+host:
+  binary:
+    name: example-local
+    path: /usr/local/bin/example-local
+  command:
+    - /usr/local/bin/example-local
+    - --config
+    - '{conf}/config.json'

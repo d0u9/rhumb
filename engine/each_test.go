@@ -102,18 +102,23 @@ func TestItemRequiresEach(t *testing.T) {
 	}
 }
 
-// A file docker.yaml places through an each pattern alone, which no
+// A file deploy.yaml places through an each pattern alone, which no
 // instance renders, is reported: its key is likely misspelt.
-func TestCheckReportsDockerNameNoInstanceRenders(t *testing.T) {
+func TestCheckReportsDeployNameNoInstanceRenders(t *testing.T) {
 	root := eachRenderer(t, "    values: {sites: {alpha: {listen: apps}}}\n", "", "fixed").RootPath
-	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"),
-		"defaults: {image: example:1}\nfiles: {sites/alpha.conf: {mode: '0600'}, sites/alpah.conf: {mode: '0600'}}\n")
+	testfixture.WriteFile(t, filepath.Join(root, "services/app/deploy.yaml"),
+		"env_files: [sites/bteas.conf]\ncontainer:\n  defaults: {image: example:1}\n  files: {sites/alpha.conf: {mode: '0600'}, sites/alpah.conf: {mode: '0600'}}\n")
 	loaded, err := engine.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "services/app/docker.yaml: sites/alpah.conf matches an each output, but no instance renders it"
-	if p := loaded.Problems; len(p) != 1 || p[0].Message != want {
-		t.Fatalf("load problems = %v, want %q", p, want)
+	var got []string
+	for _, p := range loaded.Problems {
+		got = append(got, p.Message)
+	}
+	const rest = " matches an each output, but no instance renders it"
+	want := []string{"services/app/deploy.yaml: sites/alpah.conf" + rest, "services/app/deploy.yaml: sites/bteas.conf" + rest}
+	if !slices.Equal(got, want) {
+		t.Fatalf("load problems = %q, want %q", got, want)
 	}
 }

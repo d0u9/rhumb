@@ -63,8 +63,8 @@ func ruleDeployShape(c *checkContext) {
 			continue
 		}
 		if !c.manifests[inst.Service].Deploys {
-			c.add("instance %q writes deploy values, and service %q holds no %s to start it from",
-				id, inst.Service, confgen.DockerFilename)
+			c.add("instance %q writes deploy values, and service %q has no container section in %s to start it from",
+				id, inst.Service, confgen.DeployFilename)
 		}
 		for _, key := range deployKeys(inst.Deploy) {
 			switch key {

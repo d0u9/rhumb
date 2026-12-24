@@ -119,7 +119,7 @@ instances:
       admin_enabled: true
       upload_enabled: true
     # What starting the container needs beyond the model, laid over the
-    # defaults in services/microbin/docker.yaml key by key: a machine that
+    # defaults in services/microbin/deploy.yaml key by key: a machine that
     # keeps its services elsewhere names its own `dir`. The port mapping is
     # not here — it is derived from `ports` above and from the edges into
     # that port — and neither is any credential, since the rendered

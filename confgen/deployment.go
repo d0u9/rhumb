@@ -1,6 +1,7 @@
 package confgen
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -13,20 +14,49 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 )
 
-// DockerFilename is a service's description of how its program runs in a
-// container: the image, where the container reads each rendered file, what
-// state it keeps. It is data, not a template — the compose file is
-// generated from it by the deployment tool — so every service's containers
-// are started the same way and a service author writes no compose at all.
-// Only a string value may hold an expression, and it is rendered with the
-// instance's view.
-const DockerFilename = "docker.yaml"
+// DeployFilename is a service's description of how its program is deployed:
+// what holds for the program wherever it runs, and a section for each way of
+// running it. It is data, not a template: the deployment tool writes the
+// compose file, the unit and the plist from it, so every service is started the
+// same way. Only a string value may hold an expression, and it is rendered with
+// the instance's view.
+const DeployFilename = "deploy.yaml"
 
-// Transports a port may declare in DockerFilename.
+// oldDockerFilename held a container's part before DeployFilename, and is
+// refused with where its fields went.
+const oldDockerFilename = "docker.yaml"
+
+var errOldDocker = errors.New(oldDockerFilename + " is no longer read; move it to " + DeployFilename +
+	": ports and assets to the top level, each file with env_file: true to the top-level list env_files, " +
+	"and every other field, unchanged, under container")
+
+// Deployment is a service's DeployFilename.
+type Deployment struct {
+	Shared
+	// Host is how it runs as a process of the machine, and Container how it
+	// runs in one. A nil one is not written, and at least one is.
+	Host      *hostprogram.Program
+	Container *Container
+}
+
+// Shared is what means the same however the program runs.
+type Shared struct {
+	// Ports gives each port the service listens on its transport. A
+	// container's port that this does not name is refused at render.
+	Ports map[string]string `yaml:"ports"`
+	// EnvFiles are the rendered files that hold the program's environment
+	// as KEY=VALUE lines, in the order they are read.
+	EnvFiles []string `yaml:"env_files"`
+	// Assets are release archives that bring configuration.
+	Assets []releaseasset.ReleaseAsset `yaml:"assets"`
+}
+
+// Transports a port may declare in DeployFilename.
 const (
 	TransportTCP  = "tcp"
 	TransportUDP  = "udp"
@@ -34,7 +64,7 @@ const (
 )
 
 // DeployKeys are the keys an instance's `deploy` may write for a service
-// that holds a DockerFilename, and what the service's own `defaults` may
+// with a container section, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
 // does not know is a typo rather than something a template might read.
 var DeployKeys = []string{"image", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
@@ -48,7 +78,7 @@ func DefaultDir(service string) string { return path.Join("/srv/docker", service
 // files write it: its `deploy`'s dir, else the defaults', else DefaultDir. It
 // is the one place that decides which; an expression in it is not rendered. A
 // dir written empty is DefaultDir.
-func (d Docker) WrittenDir(service string, deploy map[string]any) (string, error) {
+func (d Container) WrittenDir(service string, deploy map[string]any) (string, error) {
 	value, written := deploy["dir"]
 	if !written {
 		value = d.Defaults["dir"]
@@ -60,9 +90,9 @@ func (d Docker) WrittenDir(service string, deploy map[string]any) (string, error
 	return cmp.Or(dir, DefaultDir(service)), nil
 }
 
-// Transports is every transport a port listens on: both when its service's
-// container publishes both, and otherwise protocol, what the port itself says.
-func (d Docker) Transports(port, protocol string) []string {
+// Transports is every transport a port listens on: both when its service says
+// both, and otherwise protocol, what the port itself says.
+func (d Shared) Transports(port, protocol string) []string {
 	if d.Ports[port] == TransportBoth {
 		return []string{TransportTCP, TransportUDP}
 	}
@@ -73,27 +103,26 @@ func (d Docker) Transports(port, protocol string) []string {
 // container beyond what every container gets.
 var Privileges = []string{"devices", "cap_add", "cap_drop", "sysctls", "read_only", "security_opt", "tmpfs"}
 
-// Docker is a service's DockerFilename.
-type Docker struct {
-	Assets []releaseasset.ReleaseAsset `yaml:"assets,omitempty"`
+// Container is the container section of DeployFilename: the image, where the
+// container reads each rendered file, what state it keeps.
+type Container struct {
+	// Shared is the file's own top level, filled as it is loaded.
+	Shared `yaml:"-"`
 	// Command replaces the image's default arguments.
 	Command argv.List `yaml:"command"`
-	// Ports gives each port the service listens on its transport. A port
-	// the instance declares and this does not name is refused at render.
-	Ports map[string]string `yaml:"ports"`
 	// Files says where each rendered file goes, by output name. A file not
 	// named here is still installed, into the instance's directory.
-	Files map[string]DockerFile `yaml:"files"`
+	Files map[string]ContainerFile `yaml:"files"`
 	// Runtime lists logical output directories carried inside the runtime tree.
 	Runtime []string `yaml:"runtime"`
 	// Mounts are directories of the instance's directory mounted into the
 	// container, by their path there, which is their path among the
 	// service's outputs: a mount holds every output below it.
-	Mounts map[string]DockerMount `yaml:"mounts"`
+	Mounts map[string]ContainerMount `yaml:"mounts"`
 	// State is what the program keeps between runs, by name: a directory
 	// of the instance's directory, or a named volume. Reinstalling leaves
 	// it alone.
-	State map[string]DockerState `yaml:"state"`
+	State map[string]ContainerState `yaml:"state"`
 	// Volumes are machine paths every instance mounts, in the shape of an
 	// instance's deploy.volumes, which are added after them. A source that
 	// renders empty drops its entry.
@@ -154,26 +183,24 @@ type ComposeStorage struct {
 	External []string `yaml:"external"`
 }
 
-// DockerFile is where one rendered file goes.
-type DockerFile struct {
+// ContainerFile is where one rendered file goes.
+type ContainerFile struct {
 	// Target mounts the file alone at this path in the container.
 	Target string `yaml:"target"`
-	// EnvFile hands the file to the container as its environment.
-	EnvFile bool `yaml:"env_file"`
 	// Host copies the file into this directory of the machine, outside the
 	// instance's directory, and mounts nothing.
 	Host string `yaml:"host"`
 	// External says the file is outside the instance's runtime directory by
 	// design, so storage checks do not report it. Only with Host.
 	External bool `yaml:"external"`
-	// Mode is the file's permission bits, 0644 unless written. An env
-	// file is 0600, since only the runtime reads it.
+	// Mode is the file's permission bits, 0644 unless written. One of
+	// env_files is 0600, since only the runtime reads it.
 	Mode string `yaml:"mode"`
 }
 
-// DockerMount is one directory of rendered files mounted into the
+// ContainerMount is one directory of rendered files mounted into the
 // container.
-type DockerMount struct {
+type ContainerMount struct {
 	Target string `yaml:"target"`
 	// Writable mounts it read-write, for a program that writes its own
 	// configuration back.
@@ -198,28 +225,28 @@ func RestartOnMatches(entry, output string) bool {
 	return entry == output
 }
 
-// DockerState is one place the program keeps state. Written as a bare
+// ContainerState is one place the program keeps state. Written as a bare
 // string it is the container path, kept in a directory of the instance's
 // directory.
-type DockerState struct {
+type ContainerState struct {
 	Target string `yaml:"target"`
 	// Named keeps it in a named volume rather than a directory.
 	Named bool `yaml:"named"`
 }
 
-func (s *DockerState) UnmarshalYAML(n *yaml.Node) error {
+func (s *ContainerState) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
 		s.Target = n.Value
 		return nil
 	}
-	type plain DockerState
+	type plain ContainerState
 	return n.Decode((*plain)(s))
 }
 
 // UnmarshalYAML distinguishes an omitted command or compose_storage from a
 // YAML null.
-func (d *Docker) UnmarshalYAML(decode func(any) error) error {
-	type fields Docker
+func (d *Container) UnmarshalYAML(decode func(any) error) error {
+	type fields Container
 	if err := decode((*fields)(d)); err != nil {
 		return err
 	}
@@ -240,16 +267,45 @@ func (d *Docker) UnmarshalYAML(decode func(any) error) error {
 
 var errComposeStorage = errors.New("compose_storage: external is required; write external: [] when all storage is inside the instance")
 
-func loadDocker(path string) (*Docker, error) {
+// deployFile is DeployFilename as it is written.
+type deployFile struct {
+	Shared    `yaml:",inline"`
+	Host      *hostprogram.Program `yaml:"host"`
+	Container *Container           `yaml:"container"`
+}
+
+// rejectEmptySections refuses a section with nothing after its key, which
+// would read as one that is not written.
+func rejectEmptySections(data []byte) error {
+	var keys map[string]yaml.Node
+	if yaml.Unmarshal(data, &keys) != nil {
+		return nil // decoding the file says what is wrong.
+	}
+	for _, name := range []string{"host", "container"} {
+		if n, written := keys[name]; written && n.Tag == "!!null" {
+			return fmt.Errorf("%s: is empty; write its fields, or leave it out", name)
+		}
+	}
+	return nil
+}
+
+func loadDeployment(path string) (*Deployment, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	var d Docker
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
-	dec.KnownFields(true)
-	if err := dec.Decode(&d); err != nil {
+	if err := rejectEmptySections(data); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	var file deployFile
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&file); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	d := Deployment{Shared: file.Shared, Host: file.Host, Container: file.Container}
+	if d.Container != nil {
+		d.Container.Shared = d.Shared
 	}
 	if err := d.check(); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
@@ -257,9 +313,55 @@ func loadDocker(path string) (*Docker, error) {
 	return &d, nil
 }
 
+func (d Deployment) check() error {
+	if d.Host == nil && d.Container == nil {
+		return errors.New("write a host section, a container section or both; an empty one is {}")
+	}
+	for name, t := range d.Ports {
+		switch t {
+		case TransportTCP, TransportUDP, TransportBoth:
+		default:
+			return fmt.Errorf("ports.%s: %q is not tcp, udp or both", name, t)
+		}
+	}
+	for i, name := range d.EnvFiles {
+		if err := CheckOutput(name); err != nil {
+			return fmt.Errorf("env_files: %w", err)
+		}
+		if slices.Contains(d.EnvFiles[:i], name) {
+			return fmt.Errorf("env_files: %s is listed twice", name)
+		}
+	}
+	if d.Container != nil {
+		if err := d.Container.check(d.Host != nil); err != nil {
+			return fmt.Errorf("container: %w", err)
+		}
+	}
+	return d.checkHost()
+}
+
+// checkHost checks the host section as it is written. What an expression in it
+// becomes is checked once it is rendered.
+func (d Deployment) checkHost() error {
+	if d.Host == nil {
+		return nil
+	}
+	if err := d.HostService(*d.Host, nil).CheckWritten(); err != nil {
+		return fmt.Errorf("host: %w", err)
+	}
+	return nil
+}
+
+// HostService is what a manifest carries of a host program: program, the host
+// section with its expressions rendered, the shared fields, and the files it
+// ships.
+func (d Deployment) HostService(program hostprogram.Program, ships []string) hostprogram.Service {
+	return hostprogram.Service{Program: program, Assets: d.Assets, EnvFiles: d.EnvFiles, Ships: ships}
+}
+
 // MountOf is the mount an output is placed in: the one whose directory
 // holds it, or "" for none.
-func (d Docker) MountOf(output string) string {
+func (d Container) MountOf(output string) string {
 	for name := range d.Mounts {
 		if strings.HasPrefix(output, name+"/") {
 			return name
@@ -269,7 +371,7 @@ func (d Docker) MountOf(output string) string {
 }
 
 // RuntimeOutput reports whether a declared runtime directory contains output.
-func (d Docker) RuntimeOutput(output string) bool {
+func (d Container) RuntimeOutput(output string) bool {
 	for _, root := range d.Runtime {
 		if strings.HasPrefix(output, root+"/") {
 			return true
@@ -278,7 +380,8 @@ func (d Docker) RuntimeOutput(output string) bool {
 	return false
 }
 
-func (d Docker) check() error {
+// check takes whether a host section uses the shared fields too.
+func (d Container) check(shared bool) error {
 	if err := d.checkAssets(); err != nil {
 		return err
 	}
@@ -301,13 +404,6 @@ func (d Docker) check() error {
 	if len(d.RestartOn) > 0 && d.OneShot {
 		return errors.New("restart_on with oneshot: nothing runs, so nothing is restarted")
 	}
-	for name, t := range d.Ports {
-		switch t {
-		case TransportTCP, TransportUDP, TransportBoth:
-		default:
-			return fmt.Errorf("ports.%s: %q is not tcp, udp or both", name, t)
-		}
-	}
 	if err := d.checkFilesAndMounts(); err != nil {
 		return err
 	}
@@ -315,7 +411,7 @@ func (d Docker) check() error {
 		if script.name == "" {
 			continue
 		}
-		if f, ok := d.Files[script.name]; ok && (f.Target != "" || f.EnvFile || f.Host != "") {
+		if d.placed(script.name) {
 			return fmt.Errorf("%s: %s is placed elsewhere; it is used from the instance's directory", script.key, script.name)
 		}
 	}
@@ -328,14 +424,14 @@ func (d Docker) check() error {
 		}
 	}
 	if d.Compose != "" {
-		if err := d.checkCompose(); err != nil {
+		if err := d.checkCompose(shared); err != nil {
 			return err
 		}
 	} else if d.OneShot || d.Teardown != "" {
 		return errors.New("oneshot and teardown are only for a service that writes its own compose")
 	}
 	if d.Setup != "" {
-		if f, ok := d.Files[d.Setup]; ok && (f.Target != "" || f.EnvFile || f.Host != "") {
+		if d.placed(d.Setup) {
 			return fmt.Errorf("setup: %s is placed elsewhere; it runs from the instance's directory", d.Setup)
 		}
 		if m := d.MountOf(d.Setup); m != "" {
@@ -353,8 +449,14 @@ func (d Docker) check() error {
 	return CheckDeploy("defaults", d.Defaults)
 }
 
+// placed reports whether files or env_files put an output somewhere.
+func (d Container) placed(output string) bool {
+	f := d.Files[output]
+	return f.Target != "" || f.Host != "" || slices.Contains(d.EnvFiles, output)
+}
+
 // checkRuntime checks the output directories placed in the runtime tree.
-func (d Docker) checkRuntime() error {
+func (d Container) checkRuntime() error {
 	for _, root := range d.Runtime {
 		if err := CheckOutput(root); err != nil {
 			return err
@@ -373,7 +475,7 @@ func (d Docker) checkRuntime() error {
 	return nil
 }
 
-func (d Docker) checkState() error {
+func (d Container) checkState() error {
 	for name, s := range d.State {
 		if err := CheckOutput(name); err != nil {
 			return fmt.Errorf("state.%s: %w", name, err)
@@ -393,22 +495,24 @@ func (d Docker) checkState() error {
 	return nil
 }
 
-func (d Docker) checkFilesAndMounts() error {
+func (d Container) checkFilesAndMounts() error {
 	for name, f := range d.Files {
-		n := 0
-		for _, set := range []bool{f.Target != "", f.EnvFile, f.Host != ""} {
-			if set {
-				n++
-			}
+		if f.Target != "" && f.Host != "" {
+			return fmt.Errorf("files.%s: target and host exclude each other", name)
 		}
-		if n > 1 {
-			return fmt.Errorf("files.%s: target, env_file and host exclude each other", name)
+		if (f.Target != "" || f.Host != "") && slices.Contains(d.EnvFiles, name) {
+			return fmt.Errorf("files.%s: in env_files, and placed elsewhere too", name)
 		}
 		if f.External && f.Host == "" {
 			return fmt.Errorf("files.%s: external is only for a file with host", name)
 		}
-		if m := d.MountOf(name); n == 1 && m != "" {
+		if m := d.MountOf(name); m != "" && d.placed(name) {
 			return fmt.Errorf("files.%s: in mount %s, and placed elsewhere too", name, m)
+		}
+	}
+	for _, name := range d.EnvFiles {
+		if m := d.MountOf(name); m != "" {
+			return fmt.Errorf("env_files: %s is in mount %s", name, m)
 		}
 	}
 	for name, m := range d.Mounts {
@@ -431,11 +535,12 @@ func (d Docker) checkFilesAndMounts() error {
 }
 
 // checkCompose refuses, beside Compose, whatever would have been written into
-// a generated compose file: with the service's own, it would be ignored.
-func (d Docker) checkCompose() error {
+// a generated compose file: with the service's own, it would be ignored. The
+// shared fields are not, when a host section uses them.
+func (d Container) checkCompose(shared bool) error {
 	var set []string
 	for key, on := range map[string]bool{
-		"assets": len(d.Assets) > 0, "ports": len(d.Ports) > 0, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
+		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
@@ -445,8 +550,8 @@ func (d Docker) checkCompose() error {
 		}
 	}
 	for name, f := range d.Files {
-		if f.Target != "" || f.EnvFile {
-			set = append(set, "files."+name+" target or env_file")
+		if f.Target != "" {
+			set = append(set, "files."+name+" target")
 		}
 	}
 	for key := range d.Defaults {
@@ -461,8 +566,8 @@ func (d Docker) checkCompose() error {
 	return fmt.Errorf("compose: the service writes its own compose file, so %s would be ignored", strings.Join(set, ", "))
 }
 
-// CheckDeploy refuses what an instance's `deploy`, or a service's docker
-// defaults, may not hold: a key not in DeployKeys, or invalid logging
+// CheckDeploy refuses what an instance's `deploy`, or a service's
+// container defaults, may not hold: a key not in DeployKeys, or invalid logging
 // settings. Logging is literal, so it is checked here, before anything
 // renders.
 func CheckDeploy(where string, m map[string]any) error {
@@ -484,7 +589,7 @@ func CheckDeploy(where string, m map[string]any) error {
 	return fmt.Errorf("%s: unknown %s; a container's deploy takes %s", where, strings.Join(bad, ", "), strings.Join(DeployKeys, ", "))
 }
 
-func (d Docker) checkAssets() error {
+func (d Container) checkAssets() error {
 	if err := releaseasset.CheckDeclarations(d.Assets); err != nil {
 		return err
 	}
@@ -503,6 +608,6 @@ func (d Docker) checkAssets() error {
 }
 
 // HasAssetMount reports whether a mount is supplied by an archive.
-func (d Docker) HasAssetMount(name string) bool {
+func (d Container) HasAssetMount(name string) bool {
 	return slices.ContainsFunc(d.Assets, func(a releaseasset.ReleaseAsset) bool { return a.Destination == name })
 }

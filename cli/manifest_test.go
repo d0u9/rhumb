@@ -72,7 +72,7 @@ func checkManifests(t *testing.T, files map[string]string, wantAtLeast int) {
 		}
 		if man.Container != nil {
 			if ok {
-				t.Errorf("%s: a docker.yaml service renders a compose.yaml of its own", p)
+				t.Errorf("%s: a service with a container section renders a compose.yaml of its own", p)
 			}
 			compose, ok = composeFromManifest(t, body), true
 		}

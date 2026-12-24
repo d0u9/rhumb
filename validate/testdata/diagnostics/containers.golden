@@ -1,4 +1,4 @@
-instance "host-a/example-c": limits swap: service "example-server" holds no docker.yaml to start it from, so nothing would enforce them
+instance "host-a/example-c": limits swap: service "example-server" has no container section in deploy.yaml to start it from, so nothing would enforce them
 node "host-a": instances "host-a/example-d" and "host-a/example-e" are both installed in /srv/example: give one a deploy.dir of its own
 node "host-a": a container network has no name
 node "host-a": container network "example-net": gateway "198.51.100.1" is not an address inside 192.0.2.0/24

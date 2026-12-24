@@ -19,7 +19,7 @@ type Input struct {
 	Graph        *resolve.Graph
 	Manifests    map[string]confgen.Manifest
 	Exports      map[string]confgen.Export
-	Dockers      map[string]confgen.Docker
+	Deployments  map[string]confgen.Deployment
 	Model        *derive.Model
 	LoadProblems []diag.Problem
 	Previous     map[string]time.Time
@@ -39,7 +39,7 @@ type SecretsView struct {
 // Check reports load problems first, then the rules in report order.
 func Check(in Input) []Issue {
 	c := newCheckContext(in.Graph, in.Manifests, in.Exports, in.Model, in.Previous)
-	c.dockers, c.secrets = in.Dockers, in.Secrets
+	c.deployments, c.secrets = in.Deployments, in.Secrets
 	for _, problem := range in.LoadProblems {
 		c.add("%s", problem.Message)
 	}
@@ -49,10 +49,10 @@ func Check(in Input) []Issue {
 	return c.issues
 }
 
-func ruleDockerDeployKeys(c *checkContext) {
+func ruleContainerDeployKeys(c *checkContext) {
 	for _, n := range c.inv.Nodes {
 		for inst := range c.g.Programs(n) {
-			if _, ok := c.dockers[inst.Service]; ok && inst.Deploy != nil {
+			if _, ok := c.container(inst.Service); ok && inst.Deploy != nil {
 				if err := confgen.CheckDeploy("instance "+strconv.Quote(inst.ID), inst.Deploy); err != nil {
 					c.add("%s", err)
 				}

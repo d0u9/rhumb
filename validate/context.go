@@ -22,7 +22,7 @@ type checkContext struct {
 	exports                                                   map[string]confgen.Export
 	model                                                     *derive.Model
 	previous                                                  map[string]time.Time
-	dockers                                                   map[string]confgen.Docker
+	deployments                                               map[string]confgen.Deployment
 	secrets                                                   *SecretsView
 	issues                                                    []Issue
 	nodeByID                                                  map[string]inventory.Node
@@ -105,4 +105,12 @@ func sortIssues(issues []Issue) {
 	slices.SortFunc(issues, func(a, b Issue) int {
 		return cmp.Compare(a.Message, b.Message)
 	})
+}
+
+// container is the container section of service's deploy.yaml.
+func (c *checkContext) container(service string) (confgen.Container, bool) {
+	if section := c.deployments[service].Container; section != nil {
+		return *section, true
+	}
+	return confgen.Container{}, false
 }

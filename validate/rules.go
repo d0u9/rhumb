@@ -13,7 +13,7 @@ type rule struct {
 
 // inputRules check service and deploy files before the model.
 var inputRules = []rule{
-	{[]int{45}, "Docker deploy keys", ruleDockerDeployKeys},
+	{[]int{45}, "container deploy keys", ruleContainerDeployKeys},
 	{[]int{46}, "Service render roles", ruleServiceRenders},
 }
 

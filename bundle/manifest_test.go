@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
@@ -16,6 +17,10 @@ import (
 // Exercise every schema field, including mutually exclusive container
 // shapes (generated compose and service-owned compose) in one codec probe.
 func TestManifestContract_AllFields(t *testing.T) {
+	// No definition writes more than one; the encoding is what is held here.
+	assets := []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}}
+	allSources := hostprogram.Sources{Release: &hostprogram.Release{GitHub: "example/project", Version: "1", Tag: "v{version}", Member: "example",
+		URL: "example-{target}.tar.gz", Targets: map[string]string{"linux/amd64": "linux"}}, Go: &hostprogram.GoSource{Package: "example.com/tool", Version: "v1.0.0"}, Package: "example", Path: "/usr/bin/example"}
 	want := Manifest{
 		Schema: 1, Node: "node-1", Instance: "example-01", Service: "example", Runtime: "docker",
 		Platform: "linux/amd64", ServiceManager: "systemd", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},
@@ -27,8 +32,18 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
 		Limits: &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}, Swap: &limits.Limit{Written: "0"},
 			CPUs: &limits.Limit{Max: 1500, Written: "1.5"}, PIDs: &limits.Limit{Written: limits.Unlimited}},
+		Host: &hostprogram.Service{
+			Program: hostprogram.Program{
+				Packages: map[string]hostprogram.SystemPackage{"example": {"apt": {Name: "example", Version: "1.0"}}},
+				Binary:   hostprogram.Binary{Name: "example", Sources: allSources},
+				Tools:    []hostprogram.Binary{{Name: "helper", Sources: allSources}}, Command: []string{"{bin}/example"},
+				Requires: []string{"curl"}, Expose: []string{"example"}, Capabilities: []string{"CAP_NET_BIND_SERVICE"},
+				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"}, Schedule: "daily",
+			},
+			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"},
+		},
 		Container: &Container{
-			Assets: []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}},
+			Assets: assets,
 			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
 			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
 			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
@@ -40,6 +55,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Compose:        "custom.yaml", OneShot: true, Teardown: "teardown.sh",
 		},
 	}
+	want.Host.Hooks.Start, want.Host.Hooks.Stop = []string{"{bin}/up"}, []string{"{bin}/down"}
 	// Adding a writer field requires giving it a value here, so a new field
 	// cannot quietly escape the contract check behind omitempty.
 	assertManifestFieldsSet(t, reflect.ValueOf(want))

@@ -21,14 +21,17 @@ func ruleInstalledPrograms(c *checkContext) {
 		if !ok || program.ID != id {
 			continue // its process is what is installed.
 		}
+		if deployment, ok := c.deployments[program.Service]; ok {
+			c.checkTransports(*program, deployment.Ports)
+		}
 		dir, _ := program.Deploy["dir"].(string)
-		if docker, ok := c.dockers[program.Service]; ok && program.Containerised() {
+		if section, ok := c.container(program.Service); ok && program.Containerised() {
 			var err error
-			if dir, err = docker.WrittenDir(program.Service, program.Deploy); err != nil {
+			if dir, err = section.WrittenDir(program.Service, program.Deploy); err != nil {
 				c.add("instance %q: %v", id, err)
 				continue
 			}
-			c.checkGeneratedContainer(*program, docker)
+			c.checkGeneratedContainer(*program, section)
 		}
 		// What an expression renders to is not known here.
 		if dir == "" || strings.Contains(dir, "{{") {
@@ -43,8 +46,8 @@ func ruleInstalledPrograms(c *checkContext) {
 	}
 }
 
-func (c *checkContext) checkGeneratedContainer(program inventory.Program, docker confgen.Docker) {
-	if docker.Compose != "" {
+func (c *checkContext) checkGeneratedContainer(program inventory.Program, section confgen.Container) {
+	if section.Compose != "" {
 		return // the service's own file says both.
 	}
 	if len(program.Containers) == 0 {
@@ -52,11 +55,16 @@ func (c *checkContext) checkGeneratedContainer(program inventory.Program, docker
 			c.add("instance %q dials %s:%s at loopback, and its generated container has a network of its own: list a container network in the node's containers", program.ID, to.Instance, to.Port)
 		}
 	}
+}
+
+// checkTransports compares each port's protocol with the transport its
+// service's deploy.yaml gives it, however the program runs.
+func (c *checkContext) checkTransports(program inventory.Program, ports map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(program.Ports)) {
-		transport, protocol := docker.Ports[name], program.Ports[name].ProtocolOr()
+		transport, protocol := ports[name], program.Ports[name].ProtocolOr()
 		if transport != "" && transport != confgen.TransportBoth && transport != protocol {
-			c.add("instance %q: port %q is %s, and service %q publishes it as %s in %s: write protocol: %s on the port",
-				program.ID, name, protocol, program.Service, transport, confgen.DockerFilename, transport)
+			c.add("instance %q: port %q is %s, and service %q listens on it as %s in %s: write protocol: %s on the port",
+				program.ID, name, protocol, program.Service, transport, confgen.DeployFilename, transport)
 		}
 	}
 }
@@ -64,9 +72,9 @@ func (c *checkContext) checkGeneratedContainer(program inventory.Program, docker
 // protocols is every transport a port of the instance or process id listens
 // on, by what the port says and what starts its program.
 func (c *checkContext) protocols(id, name string, port inventory.Port) []string {
-	var docker confgen.Docker
-	if runner, _, ok := c.g.Runner(id, resolve.SkipBroken); ok && runner.Containerised() {
-		docker = c.dockers[runner.Service]
+	var shared confgen.Shared
+	if runner, _, ok := c.g.Runner(id, resolve.SkipBroken); ok {
+		shared = c.deployments[runner.Service].Shared
 	}
-	return docker.Transports(name, port.ProtocolOr())
+	return shared.Transports(name, port.ProtocolOr())
 }

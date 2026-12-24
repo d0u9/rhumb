@@ -187,7 +187,7 @@ type Name struct {
 
 // Mapping is where a container runtime publishes one of this instance's
 // ports on the machine it runs on: the addresses it binds, and the number,
-// which is the port's own on both sides. A docker.yaml expression reads one as
+// which is the port's own on both sides. A deploy.yaml expression reads one as
 // `mapping "<port>"` and writes one published port per address. It is
 // derived from the model and never written; see
 // docs/export.md#where-a-containers-ports-are-published.
@@ -217,7 +217,7 @@ type Input struct {
 	RejectMissingKeys bool
 	// Partials is the defines the service shares between its templates,
 	// added to Template before it runs. An export and
-	// a docker.yaml expression are given none.
+	// a deploy.yaml expression are given none.
 	Partials Partials
 
 	// Defaults is the role's defaults.yaml content. Nil or empty means no
@@ -248,14 +248,14 @@ type Input struct {
 	// other instance. See docs/inventory.md#processes.
 	Members []Member
 	// Overlay is what lays over Defaults for a document render, when it is
-	// not the instance's own values: a docker.yaml expression sees the
+	// not the instance's own values: a deploy.yaml expression sees the
 	// instance's `deploy` mapping instead, key by key, exactly as values
 	// lays over the service's own defaults. Nil means values, which is
 	// every other render — so an empty, non-nil map is how a deploy render
 	// of an instance that writes no `deploy` says the defaults stand alone.
 	Overlay map[string]any
 	// Mapping is this instance's ports' host mappings, by port. It is what
-	// a docker.yaml describes, and it is absent from every other
+	// a deploy.yaml describes, and it is absent from every other
 	// render: a configuration file describes what the program listens on
 	// inside its own namespace, which is what Instance already says.
 	Mapping map[string]Mapping
@@ -389,6 +389,18 @@ func newTemplate(name string, defaults map[string]any, in Input) *template.Templ
 	return t.Funcs(template.FuncMap{"include": includeFunc(t)})
 }
 
+// ParseExpression returns why text will not parse as a template, or nil.
+func ParseExpression(text string) error {
+	_, err := newTemplate("expression", nil, Input{}).Parse(text)
+	return err
+}
+
+// CheckExpression returns why text will not parse as a template, or nil.
+func CheckExpression(text string) error {
+	_, err := newTemplate("expression", nil, Input{}).Parse(text)
+	return err
+}
+
 // parseWith parses text into t and adds p's defines, refusing a define of
 // t's own that a partial also declares: text/template would let one replace
 // the other without a word.
@@ -425,7 +437,7 @@ func DecodeDefaults(data []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// DeployValues is the document a docker.yaml is read against: its
+// DeployValues is the document a deploy.yaml is read against: its
 // defaults with the instance's `deploy` laid over them, the same merge
 // Render performs for a document render.
 func DeployValues(defaults []byte, overlay map[string]any) (map[string]any, error) {

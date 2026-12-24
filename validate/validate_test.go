@@ -897,16 +897,16 @@ func TestValidate_KnownRuntimeIsNotAnIssue(t *testing.T) {
 	}
 }
 
-// TestValidate_DeployWithoutADockerFile is rule 24: the values would be read
+// TestValidate_DeployWithoutAContainerSection is rule 24: the values would be read
 // by nothing.
-func TestValidate_DeployWithoutADockerFile(t *testing.T) {
+func TestValidate_DeployWithoutAContainerSection(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Runtime = platform.Docker
 	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1"}
 	manifests := validManifests()
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
-	if !containsSubstring(got, `holds no docker.yaml to start it from`) {
-		t.Fatalf("Validate = %v, want a missing docker.yaml issue", messages(got))
+	if !containsSubstring(got, `has no container section in deploy.yaml to start it from`) {
+		t.Fatalf("Validate = %v, want a missing section", messages(got))
 	}
 }
 

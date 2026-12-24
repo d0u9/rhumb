@@ -15,7 +15,7 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 	testfixture.WriteFile(t, filepath.Join(root, "networks.yaml"), "networks: [{name: internet}]\nuniversal: internet\n")
 	testfixture.WriteFile(t, filepath.Join(root, "nodes/host-a.yaml"), checkNode)
 	testfixture.WriteFile(t, filepath.Join(root, "services/example-app/confgen.yaml"), checkService)
-	testfixture.WriteFile(t, filepath.Join(root, "services/example-app/docker.yaml"), "[")
+	testfixture.WriteFile(t, filepath.Join(root, "services/example-app/deploy.yaml"), "[")
 	for _, tc := range []struct {
 		name  string
 		args  []string
@@ -30,8 +30,8 @@ func TestCommandsRejectBrokenServiceFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
 			err := Call(nil, &out, io.Discard, tc.args, tc.flags, Settings{Root: root, Secrets: t.TempDir()})
-			if err == nil || !strings.Contains(err.Error(), "docker.yaml") || !strings.Contains(err.Error(), "yaml:") {
-				t.Fatalf("error = %v, want the broken docker.yaml diagnostic", err)
+			if err == nil || !strings.Contains(err.Error(), "deploy.yaml") || !strings.Contains(err.Error(), "yaml:") {
+				t.Fatalf("error = %v, want the broken deploy.yaml diagnostic", err)
 			}
 			if out.Len() > 0 {
 				t.Fatalf("unexpected output: %s", out.String())

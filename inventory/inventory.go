@@ -175,7 +175,7 @@ type Program struct {
 	Values map[string]any `yaml:"values"`
 	// Deploy is what starting this instance needs beyond the model: an
 	// image, volumes, a restart policy. rhumb reads no key of it, exactly as
-	// it reads no key of Values; the service's docker.yaml does. It is
+	// it reads no key of Values; the service's deploy.yaml does. It is
 	// a second mapping rather than a corner of Values because the two have
 	// different readers — Values configures the program, Deploy starts it.
 	// Ports are not in it, and neither are secrets: the mapping is derived,
@@ -293,7 +293,7 @@ func (i Program) ContainerNames() []string {
 // Containerised reports whether this instance's process runs in a
 // container, which is every runtime but platform.Host. It is what decides
 // whether `bind` is a host's interfaces or a container's, and so what the
-// graph badges and what a docker.yaml describes.
+// graph badges and what a deploy.yaml describes.
 func (i Program) Containerised() bool { return i.RuntimeOr() != platform.Host }
 
 // IsUser reports whether a name is a user key, which is how a node group

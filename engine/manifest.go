@@ -9,14 +9,15 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
+	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
 )
 
-// manifestFor renders instance's manifest from the same values its
+// manifestFor assembles instance's manifest from the same values its
 // configuration files were rendered from, given the files
 // already rendered for it. It returns nil for a file written for a person,
 // which is not deployed.
-func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([]byte, error) {
+func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*bundle.Manifest, error) {
 	inst := m.programByID(instance)
 	if inst == nil {
 		return m.profileManifest(instance, t, files)
@@ -69,17 +70,26 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) ([
 		}
 	}
 
-	if docker, ok := m.Data.Dockers[t.Service]; ok && inst.Containerised() {
-		if err := m.containerFor(instance, *inst, node, docker, &man); err != nil {
+	deployment := m.Data.Deployments[t.Service]
+	if deployment.Container != nil && inst.Containerised() {
+		if err := m.containerFor(instance, *inst, node, *deployment.Container, &man); err != nil {
+			return nil, err
+		}
+	}
+	if deployment.Host != nil && !inst.Containerised() {
+		view := func() (render.Input, error) {
+			return m.deploymentInput(m.deploymentSpec(*inst, node), composeTemplate, nil)
+		}
+		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
 	}
 
 	if len(inst.Networks) > 0 && (man.Container == nil || man.Container.Compose != "") {
-		return nil, fmt.Errorf("%s: writes networks, and service %s writes its own compose file: only a compose file generated from docker.yaml joins one", instance, t.Service)
+		return nil, fmt.Errorf("%s: writes networks, and service %s writes its own compose file: only a compose file generated from deploy.yaml joins one", instance, t.Service)
 	}
 
-	return encodeManifest(instance, man)
+	return &man, nil
 }
 
 // memberships is the networks inst's container is itself a member of.
@@ -122,8 +132,8 @@ func (m Renderer) manifestPorts(instance string, ports inventory.Ports) []bundle
 	return out
 }
 
-func encodeManifest(instance string, man bundle.Manifest) ([]byte, error) {
-	data, err := bundle.Encode(man)
+func encodeManifest(instance string, man *bundle.Manifest) ([]byte, error) {
+	data, err := bundle.Encode(*man)
 	if err != nil {
 		return nil, fmt.Errorf("%s: manifest: %w", instance, err)
 	}
@@ -135,7 +145,7 @@ func encodeManifest(instance string, man bundle.Manifest) ([]byte, error) {
 // is one process: its configuration is its whole setup on the device, so
 // the manifest carries no ports, networks or accounts, and names the routes
 // the configuration was rendered with.
-func (m Renderer) profileManifest(instance string, t targetRef, files []artefact) ([]byte, error) {
+func (m Renderer) profileManifest(instance string, t targetRef, files []artefact) (*bundle.Manifest, error) {
 	ci, ok := m.Data.Derived.ExportInstance(instance)
 	if !ok || ci.Profile == "" || ci.Export != "" {
 		return nil, nil
@@ -155,5 +165,17 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		Files:          manifestFiles(files),
 		Limits:         m.Data.Manifests[ci.Service].LimitsFor(node.Profiles[ci.Profile].Limits),
 	}
-	return encodeManifest(instance, man)
+	if deployment := m.Data.Deployments[ci.Service]; deployment.Host != nil {
+		view := func() (render.Input, error) {
+			plan, err := m.planTarget(instance, t)
+			if err != nil {
+				return render.Input{}, err
+			}
+			return m.profileInput(instance, plan.spec)
+		}
+		if err := m.hostFor(instance, deployment, view, &man); err != nil {
+			return nil, err
+		}
+	}
+	return &man, nil
 }

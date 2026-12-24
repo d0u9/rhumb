@@ -18,7 +18,7 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 		"nodes/node-a.yaml":               "id: node-a\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    runtime: docker\n    ports:\n      main: {port: 53, published: service.example.test}\n",
 		"services/dns/confgen.yaml":       "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n",
 		"services/dns/templates/dns.tmpl": template,
-		"services/dns/docker.yaml":        "defaults: {image: example:1}\nports: {main: udp}\nenvironment: {EXAMPLE: " + strconv.Quote(template) + "}\n",
+		"services/dns/deploy.yaml":        "ports: {main: udp}\ncontainer:\n  defaults: {image: example:1}\n  environment: {EXAMPLE: " + strconv.Quote(template) + "}\n",
 		"names.yaml":                      "names: {service.example.test: missing.example.test}\n",
 	}
 	for path, content := range files {
@@ -38,7 +38,7 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 }
 
 // testDNSDeployment renders the instance's manifest alone, which holds what
-// docker.yaml's expressions became.
+// deploy.yaml's expressions became.
 func testDNSDeployment(t *testing.T, r Renderer) (string, error) {
 	t.Helper()
 	const instance = "node-a/resolver"
@@ -47,7 +47,11 @@ func testDNSDeployment(t *testing.T, r Renderer) (string, error) {
 		t.Fatal(err)
 	}
 	manifest, err := r.manifestFor(instance, ref, nil)
-	return string(manifest), err
+	if err != nil {
+		return "", err
+	}
+	data, err := encodeManifest(instance, manifest)
+	return string(data), err
 }
 
 func TestDNSInvalidGraphStopsInstanceAndDeployRendering(t *testing.T) {

@@ -65,7 +65,7 @@ type renderSource interface {
 var renderSources = []renderSource{serviceSource{}, exportSource{}}
 
 // deploymentSpec is the render spec of a containerised program's
-// docker.yaml: its own program and node, which deployment always has, and the
+// deploy.yaml: its own program and node, which deployment always has, and the
 // service's fan-out.
 func (m Renderer) deploymentSpec(inst inventory.Program, node inventory.Node) renderSpec {
 	return renderSpec{

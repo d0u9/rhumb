@@ -172,7 +172,7 @@ files:
   - {template: site.tmpl, each: flat, output: '{key}'}
   - {template: site.tmpl, each: nested, output: '{key}/site.conf'}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf("defaults: {image: example:1, dir: %q}\n", dir))
+	testfixture.WriteFile(t, filepath.Join(root, "services/app/deploy.yaml"), fmt.Sprintf("container:\n  defaults: {image: example:1, dir: %q}\n", dir))
 	env = []string{"COMPOSE=" + fakeCompose(t, base), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH"),
 		"SUDO_UID=" + strconv.Itoa(os.Getuid()), "SUDO_GID=" + strconv.Itoa(os.Getgid())}
 	return root, dir, dst, env
@@ -190,10 +190,11 @@ files:
 `,
 		"services/app/app.tmpl":  "main\n",
 		"services/app/site.tmpl": "{{ (item).value }}\n",
-		"services/app/docker.yaml": fmt.Sprintf(`defaults: {image: example:1, dir: %q}
-mounts: {sites: {target: /etc/app/sites, writable: %t}}
-restart_on: [sites/]
-check: [example, check]
+		"services/app/deploy.yaml": fmt.Sprintf(`container:
+  defaults: {image: example:1, dir: %q}
+  mounts: {sites: {target: /etc/app/sites, writable: %t}}
+  restart_on: [sites/]
+  check: [example, check]
 `, dir, writable),
 		"networks.yaml": "networks: [{name: internet}]\nuniversal: internet\n",
 		"hosts.yaml":    "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n",
@@ -241,10 +242,11 @@ files:
   - {template: app.tmpl, output: app.conf}
   - {template: site.tmpl, each: sites, output: 'sites/{key}/site.conf'}
 `)
-	testfixture.WriteFile(t, filepath.Join(root, "services/app/docker.yaml"), fmt.Sprintf(`defaults: {image: example:1, dir: %q}
-mounts: {sites/alpha: {target: /etc/app/sites/alpha}}
-files: {sites/alpha/site.conf: {mode: '0600'}}
-restart_on: [sites/alpha/, sites/alpha/site.conf]
+	testfixture.WriteFile(t, filepath.Join(root, "services/app/deploy.yaml"), fmt.Sprintf(`container:
+  defaults: {image: example:1, dir: %q}
+  mounts: {sites/alpha: {target: /etc/app/sites/alpha}}
+  files: {sites/alpha/site.conf: {mode: '0600'}}
+  restart_on: [sites/alpha/, sites/alpha/site.conf]
 `, dir))
 	buildEachBundle(t, root, dst, "{sites: {alpha: apps}}")
 	man, err := bundle.Read(dst)

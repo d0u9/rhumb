@@ -1,0 +1,10 @@
+# How Caddy runs as a process of the machine. A deployment reads this from the
+# exported manifest and writes the unit or the plist; nothing here is one.
+host:
+  # A program already on the machine. A release, a system package or a Go
+  # module may be named instead, and install fetches it.
+  binary: {name: caddy, path: /usr/bin/caddy}
+  # {conf} is the directory of the rendered files.
+  command: [/usr/bin/caddy, run, --config, "{conf}/Caddyfile"]
+  # It listens below 1024.
+  capabilities: [CAP_NET_BIND_SERVICE]

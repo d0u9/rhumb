@@ -47,6 +47,75 @@ limits:
   swap: 0
   cpus: 1.5
   pids: unlimited
+host:
+  packages:
+    example:
+      apt:
+        name: example
+        version: "1.0"
+  binary:
+    name: example
+    release:
+      github: example/project
+      version: "1"
+      tag: v{version}
+      member: example
+      url: example-{target}.tar.gz
+      targets:
+        linux/amd64: linux
+    go:
+      package: example.com/tool
+      version: v1.0.0
+    package: example
+    path: /usr/bin/example
+  tools:
+    - name: helper
+      release:
+        github: example/project
+        version: "1"
+        tag: v{version}
+        member: example
+        url: example-{target}.tar.gz
+        targets:
+          linux/amd64: linux
+      go:
+        package: example.com/tool
+        version: v1.0.0
+      package: example
+      path: /usr/bin/example
+  command:
+    - '{bin}/example'
+  requires:
+    - curl
+  expose:
+    - example
+  capabilities:
+    - CAP_NET_BIND_SERVICE
+  self_signed:
+    cert: tls/cert.pem
+    key: tls/key.pem
+  hooks:
+    start:
+      - '{bin}/up'
+    stop:
+      - '{bin}/down'
+  notice:
+    - '{bin}/notice'
+  schedule: daily
+  assets:
+    - github: example-org/project
+      version: "1"
+      tag: v{version}
+      name: resources.tar.gz
+      destination: etc/resources
+      overlay:
+        settings.json: run.sh
+      required:
+        - settings.json
+  env_files:
+    - example.env
+  ships:
+    - notice
 container:
   assets:
     - github: example-org/project

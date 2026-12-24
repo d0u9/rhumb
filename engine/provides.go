@@ -53,16 +53,19 @@ func (l *Loaded) ResolveProvidedValues() {
 }
 
 func (m Renderer) providedValues(p inventory.Program, node inventory.Node, declarations map[string]string) (map[string]string, error) {
-	defaults, err := yaml.Marshal(m.Data.Dockers[p.Service].Defaults)
-	if err != nil {
-		return nil, err
+	var defaults []byte
+	if c := m.Data.Deployments[p.Service].Container; c != nil {
+		var err error
+		if defaults, err = yaml.Marshal(c.Defaults); err != nil {
+			return nil, err
+		}
 	}
 	input, err := m.deploymentInput(m.deploymentSpec(p, node), composeTemplate, defaults)
 	if err != nil {
 		return nil, err
 	}
 	input.RejectMissingKeys = true
-	view := dockerView{in: input}
+	view := deployView{in: input}
 	values := make(map[string]string)
 	for _, name := range slices.Sorted(maps.Keys(declarations)) {
 		value, err := view.str(declarations[name])

@@ -182,9 +182,10 @@ type Manifest struct {
 	// own ExportsDir, so the directories that exist are the list, and the
 	// two cannot disagree.
 	Exports []string `yaml:"-"`
-	// Deploys is true when this service holds a DockerFilename. Like
-	// Exports, it is not written in confgen.yaml: Load fills it from the
-	// file that is there, so the two cannot disagree. It is what rule 24
+	// Deploys is true when this service's DeployFilename has a container
+	// section, or will not load. Like Exports, it is not written in
+	// confgen.yaml: Load fills it from the file that is there, so the two
+	// cannot disagree. It is what rule 24
 	// reads, since an instance writing `deploy` values for a service that
 	// deploys nothing has written a mapping nothing reads.
 	Deploys bool `yaml:"-"`
@@ -524,8 +525,8 @@ type Service struct {
 	// renders it; the diagnostic is in Root.Problems.
 	Manifest Manifest
 	Invalid  bool
-	// Docker is the parsed DockerFilename, if present and valid.
-	Docker *Docker
+	// Deployment is the parsed DeployFilename, if present and valid.
+	Deployment *Deployment
 	// Partials is every file of the service's PartialsDir, relative to the
 	// service directory as a File's Template is, in name order.
 	Partials []string
@@ -615,7 +616,7 @@ func Load(root string) (*Root, error) {
 		}
 		slices.Sort(svc.Manifest.Exports)
 
-		out.loadDocker(root, &svc)
+		out.loadDeployment(root, &svc)
 		out.loadPartials(root, &svc)
 
 		out.Services = append(out.Services, svc)
@@ -631,21 +632,28 @@ func Load(root string) (*Root, error) {
 	return out, nil
 }
 
-// loadDocker reads the file that starts the service, separately from
-// exports that a person or device can select.
-func (r *Root) loadDocker(root string, svc *Service) {
-	file := filepath.Join(svc.Dir, DockerFilename)
-	path := filepath.Join(root, file)
+// loadDeployment reads the file that deploys the service, separately from
+// exports that a person or device can select. One left in the old form is
+// refused, and nothing of it is read.
+func (r *Root) loadDeployment(root string, svc *Service) {
+	report := func(name string, err error) {
+		svc.Manifest.Deploys = true
+		r.Problems = append(r.Problems, diag.Problem{File: filepath.Join(svc.Dir, name), Message: fmt.Sprintf("service %s: %s", svc.Name, err), Kind: diag.File})
+	}
+	if _, err := os.Stat(filepath.Join(root, svc.Dir, oldDockerFilename)); err == nil {
+		report(oldDockerFilename, errOldDocker)
+	}
+	path := filepath.Join(root, svc.Dir, DeployFilename)
 	if _, err := os.Stat(path); err != nil {
 		return
 	}
-	svc.Manifest.Deploys = true
-	docker, err := loadDocker(path)
+	deployment, err := loadDeployment(path)
 	if err != nil {
-		r.Problems = append(r.Problems, diag.Problem{File: file, Message: fmt.Sprintf("service %s: %s", svc.Name, err), Kind: diag.File})
+		report(DeployFilename, err)
 		return
 	}
-	svc.Docker = docker
+	svc.Manifest.Deploys = svc.Manifest.Deploys || deployment.Container != nil
+	svc.Deployment = deployment
 }
 
 // loadPartials lists the service's PartialsDir: files only, each a

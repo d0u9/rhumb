@@ -1,0 +1,3 @@
+host:
+  binary: {name: ssserver, path: /usr/local/bin/ssserver}
+  command: [/usr/local/bin/ssserver, --config, "{conf}/config.json"]

@@ -26,7 +26,7 @@ func checkManifestContract(t *testing.T, data []byte, want bundle.Manifest) {
 func TestManifestContract_RenderAll(t *testing.T) {
 	for _, runtime := range []string{"host", "docker"} {
 		t.Run(runtime, func(t *testing.T) {
-			m := treeRoot(t, treeDocker)
+			m := treeRoot(t, treeContainer)
 			if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/bundle/setup.sh"), []byte("echo setup\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -37,18 +37,16 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			node += "instances:\n  - id: app-01\n    service: app\n    ports: {web: {port: 8443, published: web.example.com}}\n"
 			if runtime == "docker" {
 				node += "    containers: {example-net: 10.0.0.2}\n"
-				docker := treeDocker + `
-ports: {web: tcp}
-environment: {EXAMPLE: value}
-privileges: {read_only: true}
-restart_on: [conf/app.json]
-check: [example, check]
-setup: setup.sh
-volumes: [{source: /srv/example-data, target: /data, ro: true, propagation: rslave}]
-state: {cache: {target: /cache, named: true}, store: /store}
+				deployment := "ports: {web: tcp}\n" + treeContainer + `  environment: {EXAMPLE: value}
+  privileges: {read_only: true}
+  restart_on: [conf/app.json]
+  check: [example, check]
+  setup: setup.sh
+  volumes: [{source: /srv/example-data, target: /data, ro: true, propagation: rslave}]
+  state: {cache: {target: /cache, named: true}, store: /store}
 `
-				docker = strings.Replace(docker, "defaults: {image: example:1}", "defaults: {image: 'example:1', restart: unless-stopped, account: alice, dns: [192.0.2.53]}", 1)
-				if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/docker.yaml"), []byte(docker), 0o600); err != nil {
+				deployment = strings.Replace(deployment, "defaults: {image: example:1}", "defaults: {image: 'example:1', restart: unless-stopped, account: alice, dns: [192.0.2.53]}", 1)
+				if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/deploy.yaml"), []byte(deployment), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -148,10 +146,10 @@ func TestManifestMembership(t *testing.T) {
 		m.Data = l
 		return m.RenderAll([]string{"srv/app-01"})
 	}
-	if _, err := render("compose: input.json\n"); err == nil || !strings.Contains(err.Error(), "its own compose file") {
+	if _, err := render("container: {compose: input.json}\n"); err == nil || !strings.Contains(err.Error(), "its own compose file") {
 		t.Fatalf("own compose file: err = %v", err)
 	}
-	files, err := render(treeDocker + "\nports: {web: tcp}\n")
+	files, err := render(treeContainer + "\nports: {web: tcp}\n")
 	if err != nil {
 		t.Fatal(err)
 	}

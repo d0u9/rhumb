@@ -19,13 +19,13 @@ import (
 	"github.com/d0u9/rhumb/render"
 )
 
-// dockerView renders the expressions of one instance's docker.yaml: each
+// deployView renders the expressions of one instance's declared.yaml: each
 // string value is a template executed with the instance's deployment view.
-type dockerView struct {
+type deployView struct {
 	in render.Input
 }
 
-func (v dockerView) str(s string) (string, error) {
+func (v deployView) str(s string) (string, error) {
 	if !strings.Contains(s, "{{") {
 		return s, nil
 	}
@@ -41,7 +41,7 @@ func (v dockerView) str(s string) (string, error) {
 // hostPlace is where a file with `host` is copied to, or "" when the
 // expression chose nowhere and the file is not placed. A place marked
 // external but inside the instance's own mnt/ is refused.
-func (v dockerView) hostPlace(c *bundle.Container, output string, spec confgen.DockerFile) (string, error) {
+func (v deployView) hostPlace(c *bundle.Container, output string, spec confgen.ContainerFile) (string, error) {
 	host, err := v.str(spec.Host)
 	if err != nil || host == "" {
 		return "", err
@@ -68,14 +68,14 @@ func checkExternal(c *bundle.Container, name string) error {
 	return nil
 }
 
-// containerFor resolves instance's container from its service's docker.yaml
+// containerFor resolves instance's container from its service's declared.yaml
 // and fills files' places and ports' transports.
-func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker, man *bundle.Manifest) error {
-	settings, err := m.composeSettings(instance, inst, node, docker)
+func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, declared confgen.Container, man *bundle.Manifest) error {
+	settings, err := m.composeSettings(instance, inst, node, declared)
 	if err != nil {
 		return err
 	}
-	dir, err := docker.WrittenDir(inst.Service, inst.Deploy)
+	dir, err := declared.WrittenDir(inst.Service, inst.Deploy)
 	if err != nil {
 		return settings.fail("%v", err)
 	}
@@ -87,35 +87,35 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if !path.IsAbs(dir) {
 		return settings.fail("dir %q is not absolute", dir)
 	}
-	c := bundle.Container{Dir: dir, Assets: docker.Assets}
-	if err := settings.checkRuntimeRoots(docker, man.Files); err != nil {
+	c := bundle.Container{Dir: dir, Assets: declared.Assets}
+	if err := settings.checkRuntimeRoots(declared, man.Files); err != nil {
 		return err
 	}
-	if docker.Compose != "" {
-		return m.ownCompose(instance, inst.Deploy, docker, c, man, settings.view)
+	if declared.Compose != "" {
+		return m.ownCompose(instance, inst.Deploy, declared, c, man, settings.view)
 	}
-	if err := settings.applyFields(&c, instance, node, inst.Deploy, docker.Defaults); err != nil {
+	if err := settings.applyFields(&c, instance, node, inst.Deploy, declared.Defaults); err != nil {
 		return err
 	}
 	// Ports: every one the instance listens on has a transport.
 	for i, p := range man.Ports {
-		t, ok := docker.Ports[p.Name]
+		t, ok := declared.Ports[p.Name]
 		if !ok {
 			return settings.fail("port %s has no transport in ports", p.Name)
 		}
 		man.Ports[i].Transport = t
 	}
 
-	if err := settings.placeComposeFiles(&c, docker, man); err != nil {
+	if err := settings.placeComposeFiles(&c, declared, man); err != nil {
 		return err
 	}
-	if err := settings.composeEnvironment(&c, docker.Environment); err != nil {
+	if err := settings.composeEnvironment(&c, declared.Environment); err != nil {
 		return err
 	}
-	if err := settings.composeVolumes(&c, docker.Volumes); err != nil {
+	if err := settings.composeVolumes(&c, declared.Volumes); err != nil {
 		return err
 	}
-	if err := settings.composeLifecycle(&c, docker, man); err != nil {
+	if err := settings.composeLifecycle(&c, declared, man); err != nil {
 		return err
 	}
 	man.Container = &c
@@ -125,18 +125,18 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 type composeSettings struct {
 	service confgen.Manifest
 	values  map[string]any
-	view    dockerView
+	view    deployView
 	fail    func(string, ...any) error
 }
 
-func (m Renderer) composeSettings(instance string, inst inventory.Program, node inventory.Node, docker confgen.Docker) (composeSettings, error) {
+func (m Renderer) composeSettings(instance string, inst inventory.Program, node inventory.Node, declared confgen.Container) (composeSettings, error) {
 	fail := func(format string, args ...any) error {
-		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
+		return fmt.Errorf("%s: %s: %s", instance, confgen.DeployFilename, fmt.Sprintf(format, args...))
 	}
 	if err := confgen.CheckDeploy("deploy", inst.Deploy); err != nil {
 		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
-	defaults, err := yaml.Marshal(docker.Defaults)
+	defaults, err := yaml.Marshal(declared.Defaults)
 	if err != nil {
 		return composeSettings{}, err
 	}
@@ -150,7 +150,7 @@ func (m Renderer) composeSettings(instance string, inst inventory.Program, node 
 		return composeSettings{}, fmt.Errorf("%s: %w", instance, err)
 	}
 
-	view := dockerView{in: input}
+	view := deployView{in: input}
 
 	return composeSettings{service: m.Data.Manifests[inst.Service], values: values, view: view, fail: fail}, nil
 }
@@ -243,14 +243,14 @@ func (s composeSettings) composeAccount(c *bundle.Container, node inventory.Node
 
 // checkComposeOutput refuses an output whose path install keeps for
 // itself or the program.
-func (s composeSettings) checkComposeOutput(output string, docker confgen.Docker) error {
+func (s composeSettings) checkComposeOutput(output string, declared confgen.Container) error {
 	if output == "compose.yaml" {
 		return s.fail("compose.yaml is the compose file install writes; name the output otherwise")
 	}
 	if first, _, _ := strings.Cut(output, "/"); strings.EqualFold(first, bundle.RuntimeDir) {
 		return s.fail("%s: %s/ is where install puts what the container sees; name the output without it", output, bundle.RuntimeDir)
 	}
-	if first, _, _ := strings.Cut(output, "/"); docker.State[first].Target != "" && !docker.State[first].Named {
+	if first, _, _ := strings.Cut(output, "/"); declared.State[first].Target != "" && !declared.State[first].Named {
 		return s.fail("%s is inside state.%s, which is the program's own", output, first)
 	}
 	return nil
@@ -258,8 +258,8 @@ func (s composeSettings) checkComposeOutput(output string, docker confgen.Docker
 
 // checkRuntimeRoots refuses a runtime directory that holds no output, which
 // would leave a misnamed one's files outside the runtime tree.
-func (s composeSettings) checkRuntimeRoots(docker confgen.Docker, files []bundle.File) error {
-	for _, root := range docker.Runtime {
+func (s composeSettings) checkRuntimeRoots(declared confgen.Container, files []bundle.File) error {
+	for _, root := range declared.Runtime {
 		if first, _, _ := strings.Cut(root, "/"); strings.EqualFold(first, bundle.RuntimeDir) {
 			return s.fail("runtime: name %q without %s/", root, bundle.RuntimeDir)
 		}
@@ -271,26 +271,25 @@ func (s composeSettings) checkRuntimeRoots(docker confgen.Docker, files []bundle
 	return nil
 }
 
-func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
+func (s composeSettings) placeComposeFiles(c *bundle.Container, declared confgen.Container, man *bundle.Manifest) error {
 	// Files: each rendered file's place in the instance's directory, or on
 	// the machine, and the mounts that reach them.
 	for i, f := range man.Files {
-		spec := docker.Files[f.Path]
+		spec := declared.Files[f.Path]
 		mode := spec.Mode
 		place := f.Path
-		mount := docker.MountOf(f.Path)
-		if err := s.checkComposeOutput(f.Path, docker); err != nil {
+		mount := declared.MountOf(f.Path)
+		if err := s.checkComposeOutput(f.Path, declared); err != nil {
 			return err
 		}
 		switch {
 		case mount != "":
 			place = bundle.RuntimePath(f.Path)
 			if mode == "" {
-				mode = docker.Mounts[mount].Mode
+				mode = declared.Mounts[mount].Mode
 			}
-		case spec.EnvFile:
+		case slices.Contains(declared.EnvFiles, f.Path):
 			place = bundle.RuntimePath(f.Path)
-			c.EnvFiles = append(c.EnvFiles, place)
 			if mode == "" {
 				mode = "0600"
 			}
@@ -302,27 +301,35 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, docker confgen.D
 		case spec.Target != "":
 			place = bundle.RuntimePath(f.Path)
 			c.Mounts = append(c.Mounts, bundle.Mount{Source: path.Join(c.Dir, place), Target: spec.Target, ReadOnly: true})
-		case docker.RuntimeOutput(f.Path):
+		case declared.RuntimeOutput(f.Path):
 			place = bundle.RuntimePath(f.Path)
 		}
 		man.Files[i].Place = place
 		man.Files[i].Mode = fileMode(mode, f.Executable)
 		man.Files[i].External = spec.External && place != ""
 	}
-	for name := range docker.Files {
+	for name := range declared.Files {
 		if !hasFile(man.Files, name) && !s.service.HasEachOutput(name) {
 			return s.fail("files.%s: the service renders no such file", name)
 		}
 	}
-	return s.placeComposeMounts(c, docker, man)
+	if err := checkEnvFiles(s.service, declared.EnvFiles, man.Files); err != nil {
+		return s.fail("%v", err)
+	}
+	for _, name := range declared.EnvFiles {
+		if hasFile(man.Files, name) {
+			c.EnvFiles = append(c.EnvFiles, bundle.RuntimePath(name))
+		}
+	}
+	return s.placeComposeMounts(c, declared, man)
 }
 
-func (s composeSettings) placeComposeMounts(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
-	for _, name := range slices.Sorted(maps.Keys(docker.Mounts)) {
-		mt := docker.Mounts[name]
-		asset := docker.HasAssetMount(name)
+func (s composeSettings) placeComposeMounts(c *bundle.Container, declared confgen.Container, man *bundle.Manifest) error {
+	for _, name := range slices.Sorted(maps.Keys(declared.Mounts)) {
+		mt := declared.Mounts[name]
+		asset := declared.HasAssetMount(name)
 		allowEmpty := s.service.HasEachOutput(name + "/")
-		held := slices.ContainsFunc(man.Files, func(f bundle.File) bool { return docker.MountOf(f.Path) == name })
+		held := slices.ContainsFunc(man.Files, func(f bundle.File) bool { return declared.MountOf(f.Path) == name })
 		if !held && !allowEmpty && !asset {
 			return s.fail("mounts.%s: the service renders no file below %s/", name, name)
 		}
@@ -341,8 +348,8 @@ func (s composeSettings) placeComposeMounts(c *bundle.Container, docker confgen.
 		}
 		c.Mounts = append(c.Mounts, mount)
 	}
-	for _, name := range slices.Sorted(maps.Keys(docker.State)) {
-		s := docker.State[name]
+	for _, name := range slices.Sorted(maps.Keys(declared.State)) {
+		s := declared.State[name]
 		if s.Named {
 			if c.Volumes == nil {
 				c.Volumes = map[string]string{}
@@ -397,10 +404,10 @@ func (s composeSettings) composeVolumes(c *bundle.Container, serviceVolumes []ma
 	return nil
 }
 
-func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Docker, man *bundle.Manifest) error {
-	c.Privileges = docker.Privileges
-	c.Reload = docker.Reload
-	for _, e := range docker.RestartOn {
+func (s composeSettings) composeLifecycle(c *bundle.Container, declared confgen.Container, man *bundle.Manifest) error {
+	c.Privileges = declared.Privileges
+	c.Reload = declared.Reload
+	for _, e := range declared.RestartOn {
 		matched := false
 		for _, f := range man.Files {
 			if confgen.RestartOnMatches(e, f.Path) {
@@ -411,17 +418,17 @@ func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Do
 			return s.fail("restart_on %q names no output of the service", e)
 		}
 	}
-	c.RestartOn = docker.RestartOn
-	if docker.Command != nil {
-		args := slices.Clone(docker.Command)
+	c.RestartOn = declared.RestartOn
+	if declared.Command != nil {
+		args := slices.Clone(declared.Command)
 		c.Command = &args
 	}
-	c.Check = docker.Check
-	if docker.Setup != "" {
-		if !hasFile(man.Files, docker.Setup) {
-			return s.fail("setup: the service renders no file %s", docker.Setup)
+	c.Check = declared.Check
+	if declared.Setup != "" {
+		if !hasFile(man.Files, declared.Setup) {
+			return s.fail("setup: the service renders no file %s", declared.Setup)
 		}
-		c.Setup = docker.Setup
+		c.Setup = declared.Setup
 	}
 
 	return nil
@@ -429,24 +436,24 @@ func (s composeSettings) composeLifecycle(c *bundle.Container, docker confgen.Do
 
 // ownCompose resolves the container of a service that writes its own compose
 // file: only the directory, the files' places and the scripts.
-func (m Renderer) ownCompose(instance string, overlay map[string]any, docker confgen.Docker, c bundle.Container, man *bundle.Manifest, view dockerView) error {
+func (m Renderer) ownCompose(instance string, overlay map[string]any, declared confgen.Container, c bundle.Container, man *bundle.Manifest, view deployView) error {
 	fail := func(format string, args ...any) error {
-		return fmt.Errorf("%s: %s: %s", instance, confgen.DockerFilename, fmt.Sprintf(format, args...))
+		return fmt.Errorf("%s: %s: %s", instance, confgen.DeployFilename, fmt.Sprintf(format, args...))
 	}
 	for key := range overlay {
 		if key != "dir" {
 			return fail("deploy.%s: the service writes its own compose file; its deploy takes only dir", key)
 		}
 	}
-	for _, name := range []string{docker.Compose, docker.Setup, docker.Teardown} {
+	for _, name := range []string{declared.Compose, declared.Setup, declared.Teardown} {
 		if name != "" && !hasFile(man.Files, name) {
 			return fail("the service renders no file %s", name)
 		}
 	}
 	for i, f := range man.Files {
-		spec := docker.Files[f.Path]
+		spec := declared.Files[f.Path]
 		place := f.Path
-		if docker.RuntimeOutput(f.Path) {
+		if declared.RuntimeOutput(f.Path) {
 			place = bundle.RuntimePath(f.Path)
 		}
 		if spec.Host != "" {
@@ -455,7 +462,7 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 				return fail("%v", err)
 			}
 		}
-		if f.Path == docker.Compose {
+		if f.Path == declared.Compose {
 			// Installed as compose.yaml, as every instance's is.
 			place = ""
 		}
@@ -463,15 +470,15 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 		man.Files[i].Mode = fileMode(spec.Mode, f.Executable)
 		man.Files[i].External = spec.External && place != ""
 	}
-	storage, err := composeStorage(docker.ComposeStorage, &c, view)
+	storage, err := composeStorage(declared.ComposeStorage, &c, view)
 	if err != nil {
 		return fail("compose_storage.%v", err)
 	}
-	c.Compose = docker.Compose
+	c.Compose = declared.Compose
 	c.ComposeStorage = storage
-	c.OneShot = docker.OneShot
-	c.Setup = docker.Setup
-	c.Teardown = docker.Teardown
+	c.OneShot = declared.OneShot
+	c.Setup = declared.Setup
+	c.Teardown = declared.Teardown
 	man.Container = &c
 	return nil
 }
@@ -480,7 +487,7 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, docker con
 // file's storage, or nil when it declares nothing. A path rendering empty
 // drops its entry, as a volume's source does. A path stands for itself and
 // not for what is below it, so no entry can turn the check off.
-func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view dockerView) (*bundle.ComposeStorage, error) {
+func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view deployView) (*bundle.ComposeStorage, error) {
 	if declared == nil {
 		return nil, nil
 	}
@@ -508,7 +515,7 @@ func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view 
 // external.
 // A source rendering empty drops the entry, which is how a mount is
 // conditional.
-func volumeOf(v any, view dockerView) (bundle.Mount, error) {
+func volumeOf(v any, view deployView) (bundle.Mount, error) {
 	var mv bundle.Mount
 	entry, ok := v.(map[string]any)
 	if !ok {

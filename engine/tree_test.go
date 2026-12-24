@@ -13,8 +13,8 @@ import (
 )
 
 // treeRoot is one containerised instance of a service whose files are a
-// tree, and whose docker.yaml is docker.
-func treeRoot(t *testing.T, docker string) Renderer {
+// tree, and whose deploy.yaml is deployment.
+func treeRoot(t *testing.T, deployment string) Renderer {
 	t.Helper()
 	root := t.TempDir()
 	write := func(path, body string, mode os.FileMode) {
@@ -35,24 +35,25 @@ func treeRoot(t *testing.T, docker string) Renderer {
 	write("services/app/bundle/tools/run.sh", "echo run\n", 0o644)
 	write("services/app/bundle/tools/helper", "#!/bin/sh\n", 0o755)
 	write("services/app/bundle/input.json.tmpl", "{}", 0o644)
-	write("services/app/docker.yaml", docker, 0o644)
+	write("services/app/deploy.yaml", deployment, 0o644)
 	write("nodes/srv.yaml", "id: srv\nhost: host-a\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n", 0o644)
 	write("networks.yaml", "networks: [{name: internet}]\nuniversal: internet\n", 0o644)
 	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n", 0o644)
 	l, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(l.Problems) > 0 {
+		t.Fatal(err, l.Problems)
 	}
 	return Renderer{Data: l, RootPath: root}
 }
 
-const treeDocker = `
-mounts:
-  conf: {target: /etc/app}
-  tools: {target: /opt/tools, mode: "0600", owner: "1000:1000"}
-files:
-  input.json: {mode: "0600"}
-defaults: {image: example:1}
+const treeContainer = `
+container:
+  mounts:
+    conf: {target: /etc/app}
+    tools: {target: /opt/tools, mode: "0600", owner: "1000:1000"}
+  files:
+    input.json: {mode: "0600"}
+  defaults: {image: example:1}
 `
 
 // A tree's files reach the export at their paths: a template rendered, a
@@ -60,7 +61,7 @@ defaults: {image: example:1}
 // outputs below its directory, each placed at its own path there, and an
 // executable file gets an execute bit wherever its mode reads.
 func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
-	m := treeRoot(t, treeDocker)
+	m := treeRoot(t, treeContainer)
 	files, err := m.RenderAll([]string{"srv/app-01"})
 	if err != nil {
 		t.Fatal(err)
@@ -126,14 +127,15 @@ func TestRenderAll_TreeAndMountsByDirectory(t *testing.T) {
 }
 
 func TestRenderAll_RefusesWhatPlacementCannotDo(t *testing.T) {
-	empty := strings.Replace(treeDocker, "tools: {", "empty: {", 1)
-	for _, tc := range []struct{ name, docker, want string }{
+	empty := strings.Replace(treeContainer, "tools: {", "empty: {", 1)
+	for _, tc := range []struct{ name, deployment, want string }{
 		{"a mount holding nothing", empty, "renders no file below"},
-		{"restart_on naming no output", treeDocker + "restart_on: [conf/nothing.json, gone/]\n", "restart_on \"conf/nothing.json\" names no output"},
-		{"an output inside state", "state: {conf: /etc/app}\ndefaults: {image: example:1}\n", "inside state.conf"},
+		{"restart_on naming no output", treeContainer + "  restart_on: [conf/nothing.json, gone/]\n", "restart_on \"conf/nothing.json\" names no output"},
+		{"an env file nothing renders", "env_files: [missing.env]\n" + treeContainer, "env_files: the service renders no file missing.env"},
+		{"an output inside state", "container: {state: {conf: /etc/app}, defaults: {image: example:1}}\n", "inside state.conf"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := treeRoot(t, tc.docker).RenderAll([]string{"srv/app-01"})
+			_, err := treeRoot(t, tc.deployment).RenderAll([]string{"srv/app-01"})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -141,7 +143,7 @@ func TestRenderAll_RefusesWhatPlacementCannotDo(t *testing.T) {
 	}
 }
 
-func TestRenderAll_CarriesDockerCommand(t *testing.T) {
+func TestRenderAll_CarriesContainerCommand(t *testing.T) {
 	for _, tc := range []struct {
 		yaml string
 		want []string
@@ -149,7 +151,7 @@ func TestRenderAll_CarriesDockerCommand(t *testing.T) {
 		{"[run, 'two words', '']", []string{"run", "two words", ""}},
 		{"[]", []string{}},
 	} {
-		r := treeRoot(t, treeDocker+"command: "+tc.yaml+"\n")
+		r := treeRoot(t, treeContainer+"  command: "+tc.yaml+"\n")
 		files, err := r.RenderAll([]string{"srv/app-01"})
 		if err != nil {
 			t.Fatal(err)
@@ -169,7 +171,7 @@ func TestRenderAll_CarriesDockerCommand(t *testing.T) {
 }
 
 func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
-	root := treeRoot(t, "defaults: {image: example:1}\n").RootPath
+	root := treeRoot(t, "container: {defaults: {image: example:1}}\n").RootPath
 	p := filepath.Join(root, "services/app/bundle", bundle.RuntimeDir, "x.json")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
@@ -187,8 +189,9 @@ func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
 	}
 }
 
-func TestDockerEnvironmentFileMovesWithRuntime(t *testing.T) {
-	r := treeRoot(t, strings.Replace(treeDocker, `input.json: {mode: "0600"}`, `input.json: {env_file: true}`, 1))
+func TestContainerEnvironmentFileMovesWithRuntime(t *testing.T) {
+	// In the order they are written, which is the order they are read.
+	r := treeRoot(t, "env_files: [input.json, conf/raw.json]\ncontainer: {defaults: {image: example:1}}\n")
 	files, err := r.RenderAll([]string{"srv/app-01"})
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +204,7 @@ func TestDockerEnvironmentFileMovesWithRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(m.Container.EnvFiles, []string{"mnt/input.json"}) {
+		if !slices.Equal(m.Container.EnvFiles, []string{"mnt/input.json", "mnt/conf/raw.json"}) {
 			t.Fatalf("env_files: %v", m.Container.EnvFiles)
 		}
 		for _, f := range m.Files {
@@ -215,8 +218,8 @@ func TestDockerEnvironmentFileMovesWithRuntime(t *testing.T) {
 
 func TestDeclaredRuntimeOutputs(t *testing.T) {
 	for _, tc := range []string{
-		"runtime: [conf]\nfiles: {conf/raw.json: {mode: \"0600\"}}\ndefaults: {image: example:1}\n",
-		"runtime: [conf]\ncompose: input.json\nfiles: {conf/raw.json: {mode: \"0600\"}}\n",
+		"container:\n  runtime: [conf]\n  files: {conf/raw.json: {mode: \"0600\"}}\n  defaults: {image: example:1}\n",
+		"container:\n  runtime: [conf]\n  compose: input.json\n  files: {conf/raw.json: {mode: \"0600\"}}\n",
 	} {
 		r := treeRoot(t, tc)
 		files, err := r.RenderAll([]string{"srv/app-01"})
@@ -250,7 +253,7 @@ func TestDeclaredRuntimeOutputs(t *testing.T) {
 func TestRuntimeDirectoryMustHoldAnOutput(t *testing.T) {
 	for root, want := range map[string]string{"cnof": "renders no file below cnof/", "MNT/conf": "without mnt/"} {
 		for _, service := range []string{"defaults: {image: example:1}\n", "compose: input.json\n"} {
-			r := treeRoot(t, "runtime: ["+root+"]\n"+service)
+			r := treeRoot(t, "container:\n  runtime: ["+root+"]\n  "+service)
 			if _, err := r.RenderAll([]string{"srv/app-01"}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: %v", root, err)
 			}
@@ -258,8 +261,8 @@ func TestRuntimeDirectoryMustHoldAnOutput(t *testing.T) {
 	}
 }
 
-func TestRenderAll_CarriesDockerAssets(t *testing.T) {
-	r := treeRoot(t, strings.Replace(treeDocker, "mounts:\n", "mounts:\n  resources: {target: /app/resources, mode: \"0600\"}\n", 1)+`
+func TestRenderAll_CarriesContainerAssets(t *testing.T) {
+	r := treeRoot(t, strings.Replace(treeContainer, "mounts:\n", "mounts:\n    resources: {target: /app/resources, mode: \"0600\"}\n", 1)+`
 assets:
   - github: example-org/project
     version: latest

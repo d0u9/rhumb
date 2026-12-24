@@ -16,3 +16,11 @@ ports:
     bind:
       - 0.0.0.0
     published: xs.example.net
+host:
+  binary:
+    name: example-server
+    path: /usr/local/bin/example-server
+  command:
+    - /usr/local/bin/example-server
+    - --config
+    - '{conf}/config.json'

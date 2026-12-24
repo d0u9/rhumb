@@ -10,3 +10,11 @@ routes:
   - sea-01-xs
 files:
   - path: config.json
+host:
+  binary:
+    name: example-local
+    path: /usr/local/bin/example-local
+  command:
+    - /usr/local/bin/example-local
+    - --config
+    - '{conf}/config.json'

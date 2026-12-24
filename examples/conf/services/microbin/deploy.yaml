@@ -11,17 +11,17 @@ ports:
 
 # The rendered configuration is the container's environment. An env file is
 # installed 0600: it holds every password, and only the runtime reads it.
-files:
-  server.env: {env_file: true}
+env_files: [server.env]
 
-# What MicroBin keeps between runs: pastes and uploads. A named volume, so
-# reinstalling replaces the container and leaves this alone.
-state:
-  data: {target: /var/lib/microbin/data_dir, named: true}
+container:
+  # What MicroBin keeps between runs: pastes and uploads. A named volume, so
+  # reinstalling replaces the container and leaves this alone.
+  state:
+    data: {target: /var/lib/microbin/data_dir, named: true}
 
-# What an instance's `deploy` overrides key by key. The image tag is the
-# clear case for writing one here and overriding it on a machine that has
-# not been updated yet.
-defaults:
-  image: danielszabo99/microbin:2.0.4
-  restart: unless-stopped
+  # What an instance's `deploy` overrides key by key. The image tag is the
+  # clear case for writing one here and overriding it on a machine that has
+  # not been updated yet.
+  defaults:
+    image: danielszabo99/microbin:2.0.4
+    restart: unless-stopped

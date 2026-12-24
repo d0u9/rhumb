@@ -342,33 +342,41 @@ output: config.toml
 	}
 }
 
-// TestLoad_DeploysFollowsTheDockerFile is what rule 24 reads: a service
-// deploys when it holds a docker.yaml, even one that will not load.
-func TestLoad_DeploysFollowsTheDockerFile(t *testing.T) {
+// TestLoad_DeploysFollowsTheContainerSection is what rule 24 reads: a service
+// deploys containers when its deploy.yaml has a section for them, or will not
+// load. One in the old form is refused, and says where its fields went.
+func TestLoad_DeploysFollowsTheContainerSection(t *testing.T) {
 	for _, tc := range []struct {
-		name, docker    string
-		deploys, loaded bool
+		name, file, text string
+		deploys, loaded  bool
+		problem          string
 	}{
-		{"none", "", false, false},
-		{"valid", "defaults: {image: example:1}\n", true, true},
-		{"broken", "[", true, false},
+		{"none", "", "", false, false, ""},
+		{"container", DeployFilename, "container: {defaults: {image: example:1}}\n", true, true, ""},
+		{"host", DeployFilename, "host: {binary: {name: a, path: /a}, command: [/a]}\n", false, true, ""},
+		{"broken", DeployFilename, "[", true, false, "parsing"},
+		{"old", oldDockerFilename, "defaults: {image: example:1}\n", true, false, "no longer read; move it to deploy.yaml"},
+		{"old beside new", oldDockerFilename, "defaults: {image: example:1}\n", true, true, "no longer read"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			svc := filepath.Join(root, ServicesDir, "app")
 			writeFile(t, filepath.Join(svc, ManifestFilename), "defaults: document\ntemplate: t\noutput: server.env\n")
-			if tc.docker != "" {
-				writeFile(t, filepath.Join(svc, DockerFilename), tc.docker)
+			if tc.name == "old beside new" {
+				writeFile(t, filepath.Join(svc, DeployFilename), "host: {binary: {name: a, path: /a}, command: [/a]}\n")
+			}
+			if tc.file != "" {
+				writeFile(t, filepath.Join(svc, tc.file), tc.text)
 			}
 			got, err := Load(root)
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
 			s := got.Services[0]
-			if s.Manifest.Deploys != tc.deploys || (s.Docker != nil) != tc.loaded {
-				t.Errorf("Deploys = %t, Docker = %v", s.Manifest.Deploys, s.Docker)
+			if s.Manifest.Deploys != tc.deploys || (s.Deployment != nil) != tc.loaded {
+				t.Errorf("Deploys = %t, Deployment = %v", s.Manifest.Deploys, s.Deployment)
 			}
-			if problem := problemMessage(got, s.Dir, DockerFilename); (problem != "") != (tc.name == "broken") {
+			if problem := problemMessage(got, s.Dir, tc.file); (problem == "") != (tc.problem == "") || !strings.Contains(problem, tc.problem) {
 				t.Errorf("problem = %q", problem)
 			}
 		})

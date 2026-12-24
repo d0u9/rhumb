@@ -22,7 +22,7 @@ func TestComposeFieldsGolden(t *testing.T) {
 	node.Accounts = map[string]inventory.Account{
 		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: 1003},
 	}
-	docker := confgen.Docker{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
+	docker := confgen.Container{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
 	expected := map[string][]byte{}
 	for _, tc := range []struct {
 		name   string
@@ -79,7 +79,7 @@ func TestComposeVolumes_External(t *testing.T) {
 		{"not a flag", map[string]any{"source": "/shared/media", "target": "/media", "external": "yes"}, "external: yes is not true or false"},
 		{"inside mnt", map[string]any{"source": "/srv/example/mnt/data", "target": "/data", "external": true}, "is inside /srv/example/mnt"},
 	} {
-		docker := confgen.Docker{Defaults: map[string]any{"image": "example:1", "dir": "/srv/example", "volumes": []any{tc.volume}}}
+		docker := confgen.Container{Defaults: map[string]any{"image": "example:1", "dir": "/srv/example", "volumes": []any{tc.volume}}}
 		var manifest bundle.Manifest
 		err := r.containerFor(id, inst, node, docker, &manifest)
 		if tc.wantErr != "" {
@@ -117,9 +117,9 @@ func TestHostFiles_External(t *testing.T) {
 		{name: "relative inside mnt", host: "mnt/www", external: true, wantErr: "is inside /srv/example/mnt"},
 	} {
 		for _, own := range []bool{false, true} {
-			docker := confgen.Docker{
+			docker := confgen.Container{
 				Defaults: map[string]any{"dir": "/srv/example"},
-				Files:    map[string]confgen.DockerFile{"page": {Host: tc.host, External: tc.external}},
+				Files:    map[string]confgen.ContainerFile{"page": {Host: tc.host, External: tc.external}},
 			}
 			manifest := bundle.Manifest{Files: []bundle.File{{Path: "page"}}}
 			if own {
@@ -167,7 +167,7 @@ func TestComposeStorage(t *testing.T) {
 		{name: "inside mnt", declared: &confgen.ComposeStorage{External: []string{"/srv/www", "/srv/example/mnt/data"}}, wantErr: "compose_storage.external[1]: external path /srv/example/mnt/data is inside /srv/example/mnt"},
 		{name: "mnt through dots", declared: &confgen.ComposeStorage{External: []string{"/srv/www/../example/mnt"}}, wantErr: "is inside /srv/example/mnt"},
 	} {
-		docker := confgen.Docker{Compose: "own.yaml", ComposeStorage: tc.declared, Defaults: map[string]any{"dir": "/srv/example"}}
+		docker := confgen.Container{Compose: "own.yaml", ComposeStorage: tc.declared, Defaults: map[string]any{"dir": "/srv/example"}}
 		manifest := bundle.Manifest{Files: []bundle.File{{Path: "own.yaml"}}}
 		err := r.containerFor(id, inst, node, docker, &manifest)
 		if tc.wantErr != "" {

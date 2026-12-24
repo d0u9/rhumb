@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
@@ -55,8 +56,11 @@ type Manifest struct {
 	// Limits is what the whole program may use at most, the service's
 	// defaults already merged in. A build refuses one it cannot enforce.
 	Limits *limits.Limits `yaml:"limits,omitempty"`
-	// Container is how a containerised instance of a service holding a
-	// docker.yaml is started.
+	// Host is how the program of a host instance is fetched and started,
+	// from the host section of its service's deploy.yaml.
+	Host *hostprogram.Service `yaml:"host,omitempty"`
+	// Container is how a containerised instance is started, when its
+	// service's deploy.yaml has a container section.
 	Container *Container `yaml:"container,omitempty"`
 }
 
@@ -126,7 +130,7 @@ func (c *Container) InRuntime(source string) bool {
 }
 
 // Container is how a containerised instance is started, resolved
-// from its service's docker.yaml and its own `deploy`: everything the
+// from its service's deploy.yaml and its own `deploy`: everything the
 // deployment tool needs to write the compose file and install the files,
 // with no expression left in it.
 type Container struct {

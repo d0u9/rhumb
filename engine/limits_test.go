@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
 )
 
@@ -27,11 +26,7 @@ func TestManifestLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest.Limits, inst.Limits = tc.service, tc.own
 			r.Data.Manifests[inst.Service] = manifest
-			data, err := r.manifestFor(id, targetRef{Node: "host-b", Service: inst.Service}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := bundle.Parse(data)
+			got, err := r.manifestFor(id, targetRef{Node: "host-b", Service: inst.Service}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

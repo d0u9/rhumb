@@ -32,7 +32,7 @@ func TestContainerLoggingPrecedence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node.Logging = tc.node
-			docker := confgen.Docker{Defaults: map[string]any{"image": "example:1"}}
+			docker := confgen.Container{Defaults: map[string]any{"image": "example:1"}}
 			if tc.service != nil {
 				docker.Defaults["logging"] = tc.service
 			}
@@ -63,7 +63,7 @@ func TestOwnComposeDoesNotInheritLogging(t *testing.T) {
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
 	node.Logging = &logging.Logging{Driver: "json-file"}
-	docker := confgen.Docker{Compose: "custom.yaml"}
+	docker := confgen.Container{Compose: "custom.yaml"}
 	manifest := bundle.Manifest{Files: []bundle.File{{Path: "custom.yaml"}}}
 	inst.Deploy = nil
 	if err := r.containerFor(id, inst, node, docker, &manifest); err != nil {

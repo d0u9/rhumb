@@ -1,0 +1,3 @@
+host:
+  binary: {name: realm, path: /usr/local/bin/realm}
+  command: [/usr/local/bin/realm, --config, "{conf}/config.toml"]

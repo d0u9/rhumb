@@ -13,7 +13,7 @@ import (
 )
 
 func TestProvidedValueFollowsInstanceRename(t *testing.T) {
-	root := treeRoot(t, treeDocker).RootPath
+	root := treeRoot(t, treeContainer).RootPath
 	write := func(file, body string) {
 		path := filepath.Join(root, file)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -24,7 +24,7 @@ func TestProvidedValueFollowsInstanceRename(t *testing.T) {
 		}
 	}
 	write("services/app/confgen.yaml", "auth: none\ndefaults: document\nfiles: [{tree: bundle}]\nprovides:\n  hostname: '{{ (node).id }}-{{ (instance).id }}'\n")
-	write("services/app/docker.yaml", "defaults: {image: example:1}\nenvironment: {DEVICE: '{{ (instance).provides.hostname }}'}\n")
+	write("services/app/deploy.yaml", "container:\n  defaults: {image: example:1}\n  environment: {DEVICE: '{{ (instance).provides.hostname }}'}\n")
 	write("services/client/confgen.yaml", "auth: none\ndefaults: document\nfiles: [{tree: bundle}]\n")
 	write("services/client/defaults.yaml", "{}\n")
 
@@ -44,7 +44,7 @@ func TestProvidedValueFollowsInstanceRename(t *testing.T) {
 		}
 		p, n, _ := l.Resolved.Program(provider, resolve.SkipBroken)
 		var man bundle.Manifest
-		if err := m.containerFor(provider, *p, n, l.Dockers[p.Service], &man); err != nil {
+		if err := m.containerFor(provider, *p, n, *l.Deployments[p.Service].Container, &man); err != nil {
 			t.Fatal(err)
 		}
 		if man.Container.Environment["DEVICE"] != want {
@@ -78,7 +78,7 @@ func TestProvidedValueFollowsInstanceRename(t *testing.T) {
 }
 
 func TestProvidedValueRejectsMissingTemplateMapKey(t *testing.T) {
-	m := treeRoot(t, treeDocker)
+	m := treeRoot(t, treeContainer)
 	p, n, _ := m.Data.Resolved.Program("srv/app-01", resolve.SkipBroken)
 	for _, expr := range []string{"{{ (node).alias }}", `{{ index (node) "missing" }}`} {
 		if _, err := m.providedValues(*p, n, map[string]string{"hostname": expr}); err == nil {
@@ -88,7 +88,7 @@ func TestProvidedValueRejectsMissingTemplateMapKey(t *testing.T) {
 }
 
 func TestProcessValueUpstream(t *testing.T) {
-	root := treeRoot(t, treeDocker).RootPath
+	root := treeRoot(t, treeContainer).RootPath
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {
@@ -125,7 +125,7 @@ func TestProcessValueUpstream(t *testing.T) {
 }
 
 func TestFailedProviderIsReportedOnce(t *testing.T) {
-	root := treeRoot(t, treeDocker).RootPath
+	root := treeRoot(t, treeContainer).RootPath
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {
@@ -151,7 +151,7 @@ func TestFailedProviderIsReportedOnce(t *testing.T) {
 }
 
 func TestUpstreamOfServiceProvidingNothing(t *testing.T) {
-	root := treeRoot(t, treeDocker).RootPath
+	root := treeRoot(t, treeContainer).RootPath
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {

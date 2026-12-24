@@ -27,6 +27,9 @@ type contextView struct {
 var (
 	programTemplate = contextView{credentials: true, downstreams: true}
 	composeTemplate = contextView{deployment: true, subnets: true, node: true}
+	// profileTemplate is composeTemplate for a device profile, which writes
+	// no deploy and joins no container network.
+	profileTemplate = contextView{node: true}
 )
 
 // instanceContext builds one instance's part of the render context. view
@@ -120,7 +123,24 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 	return data
 }
 
-// deploymentInput is the context the docker.yaml of a containerised program is
+// profileInput is the context the deploy.yaml of a device profile's program is
+// rendered with. Like deploymentInput's it holds no credential: what it gives
+// ends up in a command line.
+func (m Renderer) profileInput(id string, spec renderSpec) (render.Input, error) {
+	context, err := m.instanceContext(id, spec, profileTemplate, nil)
+	if err != nil {
+		return render.Input{}, err
+	}
+	node, nodeErr := m.nodeMap(spec, profileTemplate)
+	input := render.Input{
+		Target:       render.Target{Service: context.Service, Instance: context.Name},
+		DefaultsKind: spec.defaults, InstanceContext: context, Node: node, NodeError: nodeErr,
+	}
+	m.setNames(&input, spec.node.ID)
+	return input, nil
+}
+
+// deploymentInput is the context the deploy.yaml of a containerised program is
 // rendered with.
 func (m Renderer) deploymentInput(spec renderSpec, view contextView, defaults []byte) (render.Input, error) {
 	id := spec.program.ID

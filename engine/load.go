@@ -18,9 +18,9 @@ type Loaded struct {
 	Exports     map[string]confgen.Export
 	ExportDirs  map[string]string
 	ServiceDirs map[string]string
-	// Dockers holds the docker.yaml of the services that declare one: how
-	// the deployment tool starts their containers.
-	Dockers        map[string]confgen.Docker
+	// Deployments holds the deploy.yaml of the services that have one: how
+	// the deployment tool starts their programs.
+	Deployments    map[string]confgen.Deployment
 	Problems       []diag.Problem
 	Derived        *derive.Model
 	Resolved       *resolve.Graph
@@ -63,6 +63,7 @@ func Load(rootPath string) (Loaded, error) {
 	l.Problems = append(l.Problems, confRoot.Problems...)
 	l.addServices(confRoot.Services)
 	l.loadTemplates(rootPath, confRoot.Services, confRoot.Exports)
+	l.checkHostExpressions()
 
 	// An export is keyed by the service it writes out as well as its own
 	// name: two services may both offer a "link", and they are two exports
@@ -94,14 +95,14 @@ func Load(rootPath string) (Loaded, error) {
 
 // addServices fills l's per-service maps from the services confgen read.
 // A service whose manifest will not load contributes only its
-// docker.yaml; its problem is already among confgen's.
+// deploy.yaml; its problem is already among confgen's.
 func (l *Loaded) addServices(services []confgen.Service) {
 	l.Manifests = map[string]confgen.Manifest{}
 	l.ServiceDirs = map[string]string{}
-	l.Dockers = map[string]confgen.Docker{}
+	l.Deployments = map[string]confgen.Deployment{}
 	for _, svc := range services {
-		if svc.Docker != nil {
-			l.Dockers[svc.Name] = *svc.Docker
+		if svc.Deployment != nil {
+			l.Deployments[svc.Name] = *svc.Deployment
 		}
 		if !svc.Invalid {
 			l.Manifests[svc.Name] = svc.Manifest
