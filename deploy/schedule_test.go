@@ -115,8 +115,8 @@ confirm_changes() {
 	[ ! -e "$DIR/decline" ] || exit 1
 	if [ -e "$DIR/change" ]; then : >"$DIR/changed"; fi
 }
-file_meta() { /usr/bin/stat -c '%u:%g:%a' "$1" 2>/dev/null || /usr/bin/stat -f '%u:%g:%Lp' "$1"; }
-sha256sum() { shasum -a 256; }
+file_meta() { ` + real("stat") + ` -c '%u:%g:%a' "$1" 2>/dev/null || ` + real("stat") + ` -f '%u:%g:%Lp' "$1"; }
+` + digestShell + `
 chown() { :; }
 check_files() { :; }
 record() { printf '%s\n' "$*" >>"$DIR/calls"; }

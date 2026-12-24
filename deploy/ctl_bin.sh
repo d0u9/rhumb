@@ -77,11 +77,17 @@ bin_download() {
 	bin_put "$file" "$BINARY_TMP/record" next
 }
 
-# bin_select sets SLOT to the one install uses. The network comes last.
-bin_select() {
+# bin_have sets SLOT to the one that holds the declared program already, if any.
+bin_have() {
 	for SLOT in next current previous; do
 		if bin_declared "$SLOT"; then return; fi
 	done
+	return 1
+}
+
+# bin_select sets SLOT to the one install uses. The network comes last.
+bin_select() {
+	if bin_have; then return; fi
 	bin_download
 	SLOT=next
 }

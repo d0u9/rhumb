@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -330,7 +330,7 @@ hooks: {start: ["{conf}/bin/hook", up], stop: ["{conf}/bin/hook", down]}
 	}
 	// An interrupt reaches the program too, which ignores it as a background
 	// child does; the one launchd sends is TERM.
-	if err := exec.Command("kill", "-TERM", strconv.Itoa(cmd.Process.Pid)).Run(); err != nil {
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	err := cmd.Wait()

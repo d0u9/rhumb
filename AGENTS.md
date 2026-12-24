@@ -357,8 +357,9 @@ row names where it names them. A missing guard is not permission.
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
 | Know what a host program is on a platform | `hostprogram.Section.For`; every one it can be, `Section.Programs`; in `deploy`, the manifest's `host` | reading `platforms` |
+| Say which programs ctl needs on the machine | `machineTools`, which asks the source; the utilities of every ctl, `check_base_tools`; what the service needs is its `requires` | a check halfway through an install |
 | Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
-| Know where an instance is installed | `Node.InstallDir`; for a container `confgen.Container.WrittenDir` over it, then its expression rendered by `engine`; in `deploy`, the manifest's `dir` | reading `deploy.dir` and the defaults, or a directory in code |
+| Know where an instance is installed | `Node.HostDir`; for a container, `confgen.Container.WrittenDir` over `Node.InstallDir`, then its expression rendered by `engine`; in `deploy`, the manifest's `dir` | reading `deploy.dir` and the defaults, or a directory in code |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
 | Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
@@ -505,4 +506,3 @@ A change that cannot keep a rule adds its line here. These break
 - A container's `privileges` and a volume's `propagation` are Compose's own terms.
 - No launchd bundle starts at boot, and no systemd one at login: both managers can.
 - `inventory.ContainerBind` and `derive.PublishEverywhere` are IPv4 addresses.
-- `deploy/source_go.go` passes the builder's `GOARM` and `GOAMD64` on to the target.

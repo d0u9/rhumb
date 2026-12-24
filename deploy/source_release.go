@@ -52,6 +52,10 @@ func (releaseAtInstall) artifact(hostprogram.Service, string, Options, string, *
 	return "", nil
 }
 
+func (releaseAtInstall) machineTools(svc hostprogram.Service) []machineTool {
+	return downloadTools(*svc.Binary.Release)
+}
+
 func (releaseAtInstall) module(svc hostprogram.Service, platform string) string {
 	return binModule(svc, platform)
 }

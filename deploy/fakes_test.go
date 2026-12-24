@@ -62,6 +62,19 @@ for real in /usr/bin/uname /bin/uname; do [ ! -x "$real" ] || break; done
 echo Linux
 `
 
+// digestShell has a ctl for Linux take its digests on any machine.
+const digestShell = `sha256sum() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else command sha256sum "$@"; fi; }`
+
+// real is the machine's own program called name, whatever stands before it on PATH.
+func real(name string) string {
+	for _, dir := range []string{"/usr/bin/", "/bin/"} {
+		if _, err := os.Stat(dir + name); err == nil {
+			return dir + name
+		}
+	}
+	return name
+}
+
 // The tests install launchd bundles for darwin/arm64 on any machine, so a
 // launchctl of their own stands first on PATH, and elsewhere a sysctl that tells
 // of such a Mac. uname says Linux of the machine a container runs on. sleep takes no time: ctl watches what it starts.
@@ -133,7 +146,7 @@ func ctlIn(t *testing.T, dst, home string) func(verb string, wantOK bool) {
 func asRoot(t *testing.T, env ...string) []string {
 	t.Helper()
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\nif [ \"$*\" = -u ]; then echo 0; else exec /usr/bin/id \"$@\"; fi\n"), 0o755)
+	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\nif [ \"$*\" = -u ]; then echo 0; else exec "+real("id")+" \"$@\"; fi\n"), 0o755)
 	writeGoldenInput(t, filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nshift 4\nexec \"$@\"\n"), 0o755)
 	last := len(env) - 1
 	env[last] = strings.Replace(env[last], "PATH=", "PATH="+bin+":", 1)

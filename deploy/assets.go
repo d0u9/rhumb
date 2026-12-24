@@ -29,16 +29,20 @@ const AssetSourceLocal = "local"
 
 // ResolvedAsset identifies the archive used by a built bundle.
 type ResolvedAsset struct {
-	GitHub      string `yaml:"github"`
-	Tag         string `yaml:"tag"`
+	GitHub      string `yaml:"github,omitempty"`
+	Tag         string `yaml:"tag,omitempty"`
+	URL         string `yaml:"url,omitempty"`
 	Name        string `yaml:"name"`
-	ID          int64  `yaml:"id"`
+	ID          int64  `yaml:"id,omitempty"`
 	Digest      string `yaml:"digest"`
 	Destination string `yaml:"destination"`
 	Source      string `yaml:"source,omitempty"`
 }
 
 func resolveAsset(a ReleaseAsset, r *releaseResolver) (ResolvedAsset, string, error) {
+	if a.URL != "" {
+		return ResolvedAsset{URL: releaseasset.ShownAddress(a.URL), Name: a.ArchiveName(), Digest: "sha256:" + strings.ToLower(a.SHA256), Destination: a.Destination}, a.URL, nil
+	}
 	policy := hostprogram.Release{GitHub: a.GitHub, Tag: a.Tag}
 	version := a.Version
 	if version != "latest" {
@@ -74,9 +78,9 @@ func resolveAsset(a ReleaseAsset, r *releaseResolver) (ResolvedAsset, string, er
 func stageAssets(assets []ReleaseAsset, stage string, r *releaseResolver, overrides map[string]*assetOverride) ([]ResolvedAsset, error) {
 	var resolved []ResolvedAsset
 	for _, a := range assets {
-		item, err := stageAsset(a, stage, r, overrides[a.Name])
+		item, err := stageAsset(a, stage, r, overrides[a.ArchiveName()])
 		if err != nil {
-			return nil, fmt.Errorf("asset %s/%s: %w", a.GitHub, a.Name, err)
+			return nil, fmt.Errorf("asset %s: %w", strings.TrimPrefix(a.GitHub+"/"+a.ArchiveName(), "/"), err)
 		}
 		resolved = append(resolved, item)
 	}
@@ -232,6 +236,9 @@ func checkUsedAssetOverrides(overrides map[string]*assetOverride, stages []*stag
 func (a ResolvedAsset) Reference(includeAsset bool) string {
 	if a.Source == AssetSourceLocal {
 		return a.Name + "@" + a.Digest
+	}
+	if a.URL != "" {
+		return a.URL
 	}
 	ref := a.GitHub + "@" + a.Tag
 	if includeAsset {

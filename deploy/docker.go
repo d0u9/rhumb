@@ -591,7 +591,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript, "join": func(items []string) string { return strings.Join(items, ", ") }}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + dockerConfineShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript, "join": func(items []string) string { return strings.Join(items, ", ") }}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + dockerConfineShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + baseToolShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -664,7 +664,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Job": string(job), "Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
 		"Manual": m.Manual(), "Restart": restartOf(m), "Settle": settleSeconds,
-		"Reload": reload, "Confine": confinementOf(m),
+		"Reload": reload, "Confine": confinementOf(m), "Digest": m.Schedule != nil || assets.indexDigest != "",
 		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})

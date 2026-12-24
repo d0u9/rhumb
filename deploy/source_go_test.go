@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"debug/buildinfo"
 	"debug/elf"
+	"github.com/d0u9/rhumb/internal/hostprogram"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +37,9 @@ func TestGoSourceBundle(t *testing.T) {
 	writeGoldenInput(t, goEnv, []byte("GOBIN="+personalBin+"\nGOFLAGS=-tags=example\n"), 0o600)
 	t.Setenv("GOENV", goEnv)
 	t.Setenv("GOBIN", "")
+	// What the building machine has for itself is not for the target.
+	t.Setenv("GOAMD64", "v3")
+	t.Setenv("GOEXPERIMENT", "nojsonv2")
 	src, defs, root := writeExport(t), t.TempDir(), t.TempDir()
 	dst := filepath.Join(root, "bundle")
 	manifest := filepath.Join(src, bundle.ManifestFile)
@@ -79,6 +85,24 @@ func TestGoSourceBundle(t *testing.T) {
 	if executable.Machine != elf.EM_X86_64 {
 		t.Fatalf("wrong architecture: %s", executable.Machine)
 	}
+	if got := amd64Level(t, bytes.NewReader(binary.Bytes())); got != "v1" {
+		t.Errorf("built for GOAMD64=%s, want the toolchain's default", got)
+	}
+	if info, err := buildinfo.Read(bytes.NewReader(binary.Bytes())); err != nil || strings.Contains(info.String(), "jsonv2") {
+		t.Errorf("built with the builder's experiments: %v\n%v", err, info)
+	}
+	chosen, err := goBuild(hostprogram.Sources{Go: &hostprogram.GoSource{Package: "example.test/tool", Version: "v1.0.0", Settings: map[string]string{"GOAMD64": "v2"}}}, "linux/amd64", opt, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(chosen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if got := amd64Level(t, file); got != "v2" {
+		t.Errorf("built for GOAMD64=%s, want the one written", got)
+	}
 	helper := filepath.Join(defs, "example-client", "example-client")
 	if err := os.MkdirAll(filepath.Dir(helper), 0o700); err != nil {
 		t.Fatal(err)
@@ -98,6 +122,21 @@ func TestGoSourceBundle(t *testing.T) {
 	if err != nil || !bytes.Equal(remaining, compressed) {
 		t.Fatalf("failed build changed the bundle: %v", err)
 	}
+}
+
+// amd64Level is the GOAMD64 a program was built with.
+func amd64Level(t *testing.T, program io.ReaderAt) string {
+	t.Helper()
+	info, err := buildinfo.Read(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range info.Settings {
+		if s.Key == "GOAMD64" {
+			return s.Value
+		}
+	}
+	return ""
 }
 
 func goTestProxy(t *testing.T) string {

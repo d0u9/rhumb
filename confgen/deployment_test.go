@@ -205,3 +205,13 @@ func TestCheckDeploy_Propagation(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDeployment_GoSettingExpression(t *testing.T) {
+	const text = "host:\n  binary: {name: app, go: {package: example.test/a, version: v1, settings: {GOARM: VALUE}}}\n  command: ['{bin}/app']\n"
+	if _, err := loadDeployYAML(t, strings.Replace(text, "VALUE", "'{{ x }}'", 1)); err != nil {
+		t.Errorf("an expression: %v", err)
+	}
+	if _, err := loadDeployYAML(t, strings.Replace(text, "VALUE", "'6 7'", 1)); err == nil || !strings.Contains(err.Error(), `go.settings.GOARM: "6 7" is not a value`) {
+		t.Errorf("no value: %v", err)
+	}
+}

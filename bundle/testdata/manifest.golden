@@ -88,6 +88,8 @@ host:
     go:
       package: example.com/tool
       version: v1.0.0
+      settings:
+        GOARM: "6"
     package: example
     path: /usr/bin/example
   tools:
@@ -103,6 +105,8 @@ host:
       go:
         package: example.com/tool
         version: v1.0.0
+        settings:
+          GOARM: "6"
       package: example
       path: /usr/bin/example
   command:
@@ -126,6 +130,8 @@ host:
       version: "1"
       tag: v{version}
       name: resources.tar.gz
+      url: https://example.com/resources.tar.gz
+      sha256: "00"
       destination: etc/resources
       overlay:
         settings.json: run.sh
@@ -142,6 +148,8 @@ container:
       version: "1"
       tag: v{version}
       name: resources.tar.gz
+      url: https://example.com/resources.tar.gz
+      sha256: "00"
       destination: etc/resources
       overlay:
         settings.json: run.sh

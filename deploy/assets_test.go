@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,7 +245,7 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 	writeGoldenInput(t, old, []byte("old configuration"), 0600)
 	ctl := filepath.Join(dst, "ctl")
 	script := strings.NewReplacer(systemdRun, t.TempDir(), "$(uname -m)", "x86_64").Replace(readString(t, ctl))
-	script = strings.Replace(script, "set -eu", "set -eu\nstat() { printf '%s\\n' owner; }\ngetent() { echo 'owner:x:0:0::/tmp:/bin/sh'; }\nsha256sum() { shasum -a 256 \"$@\"; }", 1)
+	script = strings.Replace(script, "set -eu", "set -eu\nstat() { printf '%s\\n' owner; }\ngetent() { echo 'owner:x:0:0::/tmp:/bin/sh'; }\n"+digestShell, 1)
 	script = strings.Replace(script, "case \"${1:-}\" in", "as_root() { :; }\nfind() { if [ \"$1\" != \"$HERE\" ]; then command find \"$@\"; fi; }\nprepare_binary() { echo unexpected-prepare; exit 91; }\nsystemctl() { echo unexpected-systemctl; exit 92; }\ncase \"${1:-}\" in", 1)
 	writeGoldenInput(t, ctl, []byte(script), 0755)
 	asset := filepath.Join(dst, "mnt", "etc/dashboard/index.html")
@@ -306,5 +307,46 @@ func TestHostAssetDestinationRemainsUnderEtc(t *testing.T) {
 	redefine(t, src, strings.Replace(assetDefinition, "destination: etc/dashboard", "destination: dashboard", 1))
 	if _, err := buildAll([]BuildTarget{{src, filepath.Join(t.TempDir(), "bundle")}}, opt, (&releaseFixture{}).resolver()); err == nil || !strings.Contains(err.Error(), "below etc/") {
 		t.Fatalf("host asset destination: %v", err)
+	}
+}
+
+// An archive outside GitHub is what its digest says, whoever serves it.
+func TestAssetOfAnyAddress(t *testing.T) {
+	archive := assetArchive(t, "index.html")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(archive) }))
+	defer server.Close()
+	asset := ReleaseAsset{URL: server.URL + "/files/site.tar.gz?token=hidden", SHA256: fmt.Sprintf("%X", sha256.Sum256(archive)), Destination: "etc/site", Required: []string{"index.html"}}
+	if err := asset.Check(); err != nil || asset.ArchiveName() != "site.tar.gz" {
+		t.Fatal(err, asset.ArchiveName())
+	}
+	stage := t.TempDir()
+	got, err := stageAssets([]ReleaseAsset{asset}, stage, newReleaseResolver(), nil)
+	if err != nil || len(got) != 1 || got[0].Reference(true) != server.URL+"/files/site.tar.gz" || strings.Contains(fmt.Sprint(got), "hidden") || !exists(filepath.Join(stage, "etc/site/index.html")) {
+		t.Fatalf("%v, %+v", err, got)
+	}
+	asset.SHA256 = strings.Repeat("0", 64)
+	if _, err := stageAssets([]ReleaseAsset{asset}, t.TempDir(), newReleaseResolver(), nil); err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Errorf("another archive: %v", err)
+	}
+	server.Close()
+	for _, address := range []string{asset.URL, "https://example.invalid/a.tgz?token=hidden"} {
+		asset.URL = address
+		if _, err := stageAssets([]ReleaseAsset{asset}, t.TempDir(), newReleaseResolver(), nil); err == nil || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("a server that does not answer: %v", err)
+		}
+	}
+}
+
+// Whatever goes wrong with a download, its address is told without what may be secret.
+func TestReceiveDownload_TellsNoSecret(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	address := strings.Replace(server.URL, "http://", "http://alice:hidden@", 1) + "/app?token=hidden"
+	missing := receiveDownload(http.DefaultClient, address, io.Discard, 0)
+	server.Close()
+	down := receiveDownload(http.DefaultClient, address, io.Discard, 0)
+	for name, err := range map[string]error{"404": missing, "refused": down} {
+		if err == nil || strings.Contains(err.Error(), "hidden") || !strings.Contains(err.Error(), server.URL+"/app: ") || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

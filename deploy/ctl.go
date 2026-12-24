@@ -875,7 +875,7 @@ review_storage() {
 }
 
 {{storage .M}}
-ASSET_STAGE="$HERE"
+{{template "base_tools" .}}ASSET_STAGE="$HERE"
 {{- if .AssetDigest}}
 {{template "checksum_tool" .}}{{template "asset_preflight" .}}
 asset_entries() {

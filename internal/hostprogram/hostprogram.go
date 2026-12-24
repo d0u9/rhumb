@@ -147,7 +147,16 @@ func (s Sources) Names() []string {
 type GoSource struct {
 	Package string `yaml:"package"`
 	Version string `yaml:"version"`
+	// Settings are toolchain settings of one architecture, such as GOARM: which of its
+	// processors the program needs. Unwritten, it is the toolchain's own default,
+	// whatever the building machine has set.
+	Settings map[string]string `yaml:"settings,omitempty"`
 }
+
+// GoSettings are the settings of an architecture that may be written, as go help
+// environment lists them. They stay in code by the maintainer's decision: they are the
+// toolchain's own words.
+var GoSettings = []string{"GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64"}
 
 var exposedName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 
@@ -210,7 +219,7 @@ func checkAssets(assets []releaseasset.ReleaseAsset) error {
 	}
 	for _, a := range assets {
 		if !strings.HasPrefix(a.Destination, "etc/") || relpath.PathEncloses("etc/"+releaseasset.MetadataDir, a.Destination) {
-			return fmt.Errorf("asset %q: destination must be a managed subtree below etc/, and a container section beside this one mounts that same name", a.Name)
+			return fmt.Errorf("asset %q: destination must be a managed subtree below etc/, and a container section beside this one mounts that same name", a.ArchiveName())
 		}
 	}
 	return nil
@@ -314,6 +323,14 @@ func (b Binary) check(open func(string) bool) error {
 			!open(g.Version) && (g.Version == "" || strings.ContainsAny(g.Version, "@ \t\r\n")) {
 			return errors.New("go source needs a package path and version")
 		}
+		for _, name := range slices.Sorted(maps.Keys(g.Settings)) {
+			if !slices.Contains(GoSettings, name) {
+				return fmt.Errorf("go.settings.%s: not one of %s", name, strings.Join(GoSettings, ", "))
+			}
+			if value := g.Settings[name]; !open(value) && (value == "" || strings.ContainsAny(value, " \t\r\n\x00")) {
+				return fmt.Errorf("go.settings.%s: %q is not a value", name, value)
+			}
+		}
 	}
 	if names := b.Names(); len(names) != 1 {
 		return fmt.Errorf("binary writes %d of release, go, package and path; it takes one", len(names))
@@ -349,12 +366,23 @@ func (r Release) TagPattern() string {
 // These two tables stay in code by the maintainer's decision: they name file
 // formats, which no user would set differently.
 
-// tarSuffixes end the name of a tar archive that spells no ".tar".
-var tarSuffixes = []string{".tgz", ".taz", ".tbz", ".tbz2", ".txz", ".tlz", ".tzst"}
+type compression struct {
+	suffix  string
+	tar     []string
+	program string
+}
+
+// compressions are the forms a tar archive is compressed in: the end of its name after
+// ".tar", those that stand for both, and the program GNU tar starts to unpack it.
+var compressions = []compression{
+	{".gz", []string{".tgz", ".taz"}, "gzip"}, {".bz2", []string{".tbz", ".tbz2"}, "bzip2"},
+	{".xz", []string{".txz"}, "xz"}, {".lzma", []string{".tlz"}, "lzma"},
+	{".lz", nil, "lzip"}, {".zst", []string{".tzst"}, "zstd"},
+}
 
 // packedSuffixes end the name of a file that holds a program and is none,
 // in a form no source unpacks.
-var packedSuffixes = []string{".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".lzma", ".zst", ".deb", ".rpm", ".apk", ".pkg", ".dmg", ".msi"}
+var packedSuffixes = []string{".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".lzma", ".lz", ".zst", ".deb", ".rpm", ".apk", ".pkg", ".dmg", ".msi"}
 
 func hasSuffix(name string, suffixes []string) bool {
 	return slices.ContainsFunc(suffixes, func(s string) bool { return strings.HasSuffix(strings.ToLower(name), s) })
@@ -364,7 +392,19 @@ func hasSuffix(name string, suffixes []string) bool {
 // rather than the binary itself.
 func (r Release) Archive() bool {
 	name := path.Base(r.URL)
-	return strings.Contains(name, ".tar") || hasSuffix(name, tarSuffixes)
+	return strings.Contains(name, ".tar") || slices.ContainsFunc(compressions, func(c compression) bool { return hasSuffix(name, c.tar) })
+}
+
+// Unpacker is the program GNU tar starts to unpack the release's archive, or empty for
+// one that is not compressed in a form known here.
+func (r Release) Unpacker() string {
+	name := path.Base(r.URL)
+	for _, c := range compressions {
+		if r.Archive() && hasSuffix(name, append([]string{c.suffix}, c.tar...)) {
+			return c.program
+		}
+	}
+	return ""
 }
 
 // check refuses a release that would be installed as the program unopened.

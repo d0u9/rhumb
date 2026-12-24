@@ -30,6 +30,12 @@ func TestServiceCheck(t *testing.T) {
 		want string
 	}{
 		{"valid", func(*Service) {}, ""},
+		{"a Go setting", func(s *Service) {
+			s.Binary.Sources = Sources{Go: &GoSource{Package: "example.test/a", Version: "v1", Settings: map[string]string{"GOARM": "6"}}}
+		}, ""},
+		{"a setting that is no architecture's", func(s *Service) {
+			s.Binary.Sources = Sources{Go: &GoSource{Package: "example.test/a", Version: "v1", Settings: map[string]string{"GOFLAGS": "-x"}}}
+		}, "go.settings.GOFLAGS: not one of GO386"},
 		{"no source", func(s *Service) { s.Binary.Path = "" }, "binary writes 0 of release, go, package and path; it takes one"},
 		{"two sources", func(s *Service) { s.Binary.Package = "app" }, "binary writes 2 of"},
 		{"a certificate outside", func(s *Service) { s.SelfSigned = &SelfSigned{Cert: "../a", Key: "b"} }, "self_signed needs cert and key"},

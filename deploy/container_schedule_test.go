@@ -265,7 +265,7 @@ func TestContainerSchedule_LaunchOfAnOwnCompose(t *testing.T) {
 	cmd.Process.Signal(syscall.SIGTERM)
 	cmd.Wait()
 	script := strings.TrimSpace(readString(t, filepath.Join(dir, "pid")))
-	if calls := takeCalls(t, filepath.Join(root, "calls")); cmd.ProcessState.ExitCode() != 143 || calls != "container stop once" || exec.Command("kill", "-0", script).Run() == nil {
+	if calls := takeCalls(t, filepath.Join(root, "calls")); cmd.ProcessState.ExitCode() != 143 || calls != "container stop once" || alive(t, script) {
 		t.Errorf("after a signal: %v, %q", cmd.ProcessState, calls)
 	}
 }
@@ -303,7 +303,7 @@ func TestContainerSchedule_Systemd(t *testing.T) {
 	for name, body := range map[string]string{
 		"id":    "case $1 in -un) echo alice ;; -gn) echo staff ;; *) cat '" + root + "/uid' ;; esac",
 		"chown": ":",
-		"stat":  "exec /bin/sh -c '/usr/bin/stat -c \"%u:%g:%a\" \"$0\" 2>/dev/null || /usr/bin/stat -f \"%u:%g:%Lp\" \"$0\"' \"$3\"",
+		"stat":  "exec /bin/sh -c '" + real("stat") + " -c \"%u:%g:%a\" \"$0\" 2>/dev/null || " + real("stat") + " -f \"%u:%g:%Lp\" \"$0\"' \"$3\"",
 		"systemctl": `cd '` + root + `'
 for unit; do :; done
 case "$1 $*" in
@@ -411,5 +411,45 @@ func TestContainerSchedule_Refusals(t *testing.T) {
 	}
 	if d := Describe(m, Options{}); d.Err != nil || !strings.Contains(strings.Join(d.Plan, "\n"), "Runs every 6h, from now and after every boot") {
 		t.Errorf("%+v", d)
+	}
+}
+
+// alive reports whether the process numbered pid is there.
+func alive(t *testing.T, pid string) bool {
+	t.Helper()
+	n, err := strconv.Atoi(strings.TrimSpace(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return syscall.Kill(n, 0) == nil
+}
+
+// What a container keeps is all over mnt/, beside files ctl placed, so its directory moves
+// whole; a process keeps everything in mnt/var/. An instance that is moved is told the right one.
+func TestMovedInstance_NamesItsData(t *testing.T) {
+	src := t.TempDir()
+	manifest := strings.NewReplacer("  - {path: conf/a.conf, place: conf/a.conf, mode: \"0644\"}\n", "", "  - {path: conf/b.conf, place: conf/b.conf, mode: \"0644\"}\n", "",
+		"  setup: setup.sh\n", "", "runtime: docker\n", "runtime: docker\nplatform: linux/amd64\nschedule: {every: 1h}\n").Replace(changesManifest("/srv/app", ""))
+	writeGoldenInput(t, filepath.Join(src, "setup.sh"), nil, 0o600)
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(manifest), 0o600)
+	dst := filepath.Join(t.TempDir(), "b")
+	if err := Build(src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if ctl := readString(t, filepath.Join(dst, "ctl")); !strings.Contains(ctl, "Move that whole directory to the new place") || strings.Contains(ctl, "mnt/var/ to the new one") {
+		t.Error("a container is told the data of a process")
+	}
+}
+
+// A container started from another directory says where its data is.
+func TestMovedContainer_SaysWhereItsDataIs(t *testing.T) {
+	for home, want := range map[string]string{"/srv/old/app": "It was started from /srv/old/app, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to ", "": ""} {
+		dir, bin := filepath.Join(t.TempDir(), "app"), t.TempDir()
+		b := buildChangesBundle(t, dir, "", "")
+		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in *working_dir*) echo '"+home+"' ;; 'container ls -a'*) echo srv.app ;; *SecurityOptions*) echo name=seccomp ;; esac\n"), 0o755)
+		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "install", "--yes")
+		if err == nil || !strings.Contains(out, "starts empty") || !strings.Contains(out, want) || strings.Contains(out, "It was started from") != (want != "") || exists(dir) {
+			t.Errorf("%q: %v\n%s", home, err, out)
+		}
 	}
 }

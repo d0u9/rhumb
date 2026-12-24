@@ -86,6 +86,17 @@ check_architecture() {
 }
 case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
+# check_base_tools stops an install or a check on a machine without the utilities ctl runs.
+check_base_tools() {
+	missing=
+	for tool in awk cmp find grep sed getent; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+	command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || missing="$missing sha256sum"
+	[ -z "$missing" ] || {
+		echo "ctl needs programs that are not on \$PATH:$missing. Nothing was changed." >&2
+		exit 1
+	}
+}
+case ${1:-} in install | check) check_base_tools ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-proxy'
 # DIR is written as it is declared, everywhere and in every record, also where a
@@ -306,11 +317,11 @@ install_packages() { :; }
 # whoever runs ctl finds elsewhere, so that the program runs the one they do.
 SERVICE_PATH="$ROOT/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 requires() {
-	own_path=
+	own_path= missing=
 	for p in ; do
 		found=$(command -v "$p" 2>/dev/null) || found=
 		case $found in
-		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		'') missing="$missing $p"; continue ;;
 		# Version managers keep such stand-ins in a directory of this name. One
 		# finds the program by the home and settings of a person, which a service
 		# does not have, and may run another version without a word.
@@ -325,6 +336,7 @@ requires() {
 		own_path="$own_path:${found%/*}"
 		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	[ -z "$missing" ] || { echo "this bundle needs programs that are not on \$PATH:$missing; install them and run ./ctl install again" >&2; exit 1; }
 	SERVICE_PATH="$ROOT/bin$own_path:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 }
 # run_path gives a run in the foreground the PATH the installed service has.
@@ -462,11 +474,17 @@ bin_download() {
 	bin_put "$file" "$BINARY_TMP/record" next
 }
 
-# bin_select sets SLOT to the one install uses. The network comes last.
-bin_select() {
+# bin_have sets SLOT to the one that holds the declared program already, if any.
+bin_have() {
 	for SLOT in next current previous; do
 		if bin_declared "$SLOT"; then return; fi
 	done
+	return 1
+}
+
+# bin_select sets SLOT to the one install uses. The network comes last.
+bin_select() {
+	if bin_have; then return; fi
 	bin_download
 	SLOT=next
 }
@@ -593,6 +611,17 @@ publish_binary() {
 }
 self_signed() {
 	:
+}
+# check_tools stops an install that would come to need a program this machine lacks.
+check_tools() {
+	missing=
+	if ! bin_have; then command -v curl >/dev/null 2>&1 || missing="$missing curl"; fi
+	if ! bin_have; then command -v tar >/dev/null 2>&1 || missing="$missing tar"; fi
+	if ! bin_have && tar --version 2>/dev/null | grep -q GNU; then command -v gzip >/dev/null 2>&1 || missing="$missing gzip"; fi
+	[ -z "$missing" ] || {
+		echo "installing this needs programs that are not on \$PATH:$missing. Nothing was changed." >&2
+		exit 1
+	}
 }
 # CALLER is the user who had a program such as sudo or doas run ctl as root, with
 # CALLER_UID and CALLER_GID. All are empty when nobody did, it does not say, or that
@@ -746,7 +775,8 @@ Nothing was changed. Add this rule once on this machine, then install again:
 
   sudo semanage fcontext -a -t bin_t '$scope/mnt/bin(/.*)?'
 
-semanage is in the package policycoreutils-python-utils.
+semanage is one of the tools for managing the SELinux policy, which your distribution
+may hold in a package of their own.
 EOF
 	exit 1
 }
@@ -1199,7 +1229,7 @@ EOF
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; check_capabilities; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+install) as_root "$@"; check_capabilities; limits_preflight; check_tools; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

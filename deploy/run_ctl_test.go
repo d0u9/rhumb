@@ -335,7 +335,7 @@ func TestServicePathIsNotTheInstallers(t *testing.T) {
 	}
 	tools, other := t.TempDir(), t.TempDir()
 	path := "PATH=" + other + ":" + tools + ":" + os.Getenv("PATH")
-	if out, err := ctlRun(t, dst, []string{path}, "install", "--yes"); err == nil || !strings.Contains(out, "this bundle needs example-helper") {
+	if out, err := ctlRun(t, dst, []string{path}, "install", "--yes"); err == nil || !strings.Contains(out, "this bundle needs programs that are not on $PATH: example-helper;") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	writeGoldenInput(t, filepath.Join(tools, "example-helper"), []byte("#!/bin/sh\n"), 0o755)

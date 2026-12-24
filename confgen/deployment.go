@@ -732,7 +732,7 @@ func (d Container) checkAssets() error {
 		}
 		for state := range d.State {
 			if Encloses(state, a.Destination) || Encloses(a.Destination, state) {
-				return fmt.Errorf("asset %q overlaps state %q", a.Name, state)
+				return fmt.Errorf("asset %q overlaps state %q", a.ArchiveName(), state)
 			}
 		}
 	}

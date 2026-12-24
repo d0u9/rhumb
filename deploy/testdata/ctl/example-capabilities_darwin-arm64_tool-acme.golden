@@ -82,6 +82,17 @@ check_architecture() {
 }
 case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
+# check_base_tools stops an install or a check on a machine without the utilities ctl runs.
+check_base_tools() {
+	missing=
+	for tool in awk cmp find grep sed; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+	command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || missing="$missing sha256sum"
+	[ -z "$missing" ] || {
+		echo "ctl needs programs that are not on \$PATH:$missing. Nothing was changed." >&2
+		exit 1
+	}
+}
+case ${1:-} in install | check) check_base_tools ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR="$HERE"
 # DIR is written as it is declared, everywhere and in every record, also where a
@@ -303,11 +314,11 @@ install_packages() { :; }
 # whoever runs ctl finds elsewhere, so that the program runs the one they do.
 SERVICE_PATH="$ROOT/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 requires() {
-	own_path=
+	own_path= missing=
 	for p in ; do
 		found=$(command -v "$p" 2>/dev/null) || found=
 		case $found in
-		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		'') missing="$missing $p"; continue ;;
 		# Version managers keep such stand-ins in a directory of this name. One
 		# finds the program by the home and settings of a person, which a service
 		# does not have, and may run another version without a word.
@@ -322,6 +333,7 @@ requires() {
 		own_path="$own_path:${found%/*}"
 		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	[ -z "$missing" ] || { echo "this bundle needs programs that are not on \$PATH:$missing; install them and run ./ctl install again" >&2; exit 1; }
 	SERVICE_PATH="$ROOT/bin$own_path:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 }
 # run_path gives a run in the foreground the PATH the installed service has.

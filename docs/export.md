@@ -511,7 +511,7 @@ least one. An instance whose section is missing is rendered, and no bundle is bu
 | `capabilities`, `drop_capabilities`, `new_privileges` | What the program may do beyond an ordinary user's rights; see [what a program may do](#what-a-program-may-do). |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
 | `env_files` | Rendered files, by output path, that hold the program's [environment](#environment-files), in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
-| `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
+| `assets` | Archives of a GitHub release, or of any address, that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
 | `host` | How it runs as a process of the machine; see [its program](#main-executable) and [its other fields](#other-host-definition-fields). |
 | `container` | How it runs in a container, below. |
 
@@ -1853,8 +1853,8 @@ current tool, rebuild with the previous name and relink.
 
 ### Release assets
 
-A service's `deploy.yaml` can bring configuration files from a public GitHub release.
-List one archive per managed subtree:
+A service's `deploy.yaml` can bring configuration files from a public GitHub release, or
+from any other address. List one archive per managed subtree:
 
 ```yaml
 assets:
@@ -1864,12 +1864,21 @@ assets:
     destination: etc/dashboard
     overlay: {config.js: dashboard-settings.js}
     required: [index.html, config.js]
+  - url: https://downloads.example.com/icons-2.4.tar.gz
+    sha256: 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+    destination: etc/icons
 ```
+
+`url` and `sha256` name one archive on any server: its digest says what it is, so there is
+no `latest`. Its name is the end of the address's path; `name` replaces it, for an address
+that ends in none or in one another asset has. The address holds no user or password. The
+manifest carries it whole, and what is printed or recorded in a bundle leaves out its query,
+which may be a token. Everything below holds for both forms.
 
 `github`, `version`, and the optional `tag` follow the binary release
 convention. A fixed version fills the tag template. `latest` uses GitHub's
 latest full release at build time. `name` is the exact uploaded asset name.
-Asset names are unique within a service. The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) with a GitHub SHA-256 digest, regular files
+Asset names are unique within a service. The archive must be a `.tar.gz` or `.tgz` (the same gzip tar) whose SHA-256 digest GitHub or the definition gives, regular files
 and directories. Its internal layout is preserved. The builder limits each
 archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
 
@@ -2010,6 +2019,16 @@ rules as generated configuration. The service and `ctl run` search this
 directory first. Installer commands and the calling shell keep their own
 search paths. Keep host prerequisites in `requires`.
 
+**Programs that `ctl install` itself needs** are on the plan of a build: `curl`, `tar` and
+the archive's unpacker for a release downloaded on the machine, `gzip` for a Go program and
+`openssl` for a self-signed certificate. `ctl install` looks for those this install comes to
+need, and for `requires`, and names all that are missing before it changes anything. With
+[system packages](#system-packages) it looks once those are installed, since they may
+provide them.
+Beyond them every `ctl` uses the POSIX utilities, `sha256sum` or `shasum`, and the machine's
+service manager or container runtime. `install` and `check` first look for those a minimal
+system may leave out, such as `cmp` or `awk`.
+
 ### System packages
 
 Declare Linux host dependencies in `packages`. Each entry has a local key
@@ -2092,6 +2111,11 @@ A service's `host` section names where its program comes from under
   `GOSUMDB`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`). The bundle carries a gzip-compressed
   executable, which `ctl install` stages before replacing the installed
   files. The target needs gzip and installs without the Go SDK.
+  `settings: {GOARM: "6"}` chooses among the processors of an architecture, by the
+  toolchain's names such as `GOARM` and `GOAMD64`, and each counts for its own
+  architecture only. One that is not written is the toolchain's default, whatever the
+  building machine has set. A program that needs cgo has to come from another source,
+  since building it takes a C compiler for the target.
 
 #### A program downloaded on the machine
 

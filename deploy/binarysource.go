@@ -35,6 +35,8 @@ type binarySource interface {
 	target(svc hostprogram.Service) string
 	// install is the body of ctl's install_binary.
 	install(svc hostprogram.Service, platform string) string
+	// machineTools are what ctl install fetches or unpacks the program with.
+	machineTools(svc hostprogram.Service) []machineTool
 	// module is the part of ctl that downloads the program on the machine,
 	// or "" when nothing is downloaded there.
 	module(svc hostprogram.Service, platform string) string
@@ -81,8 +83,9 @@ func (carried) binDir(hostprogram.Service) string                { return `"$ROO
 func (carried) target(svc hostprogram.Service) string {
 	return `"$ROOT/bin/"` + shQuote(svc.Binary.Name)
 }
-func (carried) install(hostprogram.Service, string) string { return ":" }
-func (carried) module(hostprogram.Service, string) string  { return "" }
+func (carried) install(hostprogram.Service, string) string     { return ":" }
+func (carried) module(hostprogram.Service, string) string      { return "" }
+func (carried) machineTools(hostprogram.Service) []machineTool { return nil }
 
 // localBinary is a program given with --bin, carried like a release.
 type localBinary struct {

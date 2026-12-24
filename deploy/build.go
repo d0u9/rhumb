@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/envfile"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/releaseasset"
 )
 
 // Options are the choices Build leaves to its caller.
@@ -223,14 +225,19 @@ func download(client *http.Client, url, to string) error {
 	return os.Rename(part, to)
 }
 
-func receiveDownload(client *http.Client, url string, writer io.Writer, limit int64) error {
-	resp, err := client.Get(url)
+func receiveDownload(client *http.Client, address string, writer io.Writer, limit int64) error {
+	resp, err := client.Get(address)
 	if err != nil {
-		return err
+		// The client's own error repeats the address whole.
+		var failed *url.Error
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
+		return fmt.Errorf("download %s: %w", releaseasset.ShownAddress(address), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
+		return fmt.Errorf("download %s: %s", releaseasset.ShownAddress(address), resp.Status)
 	}
 	var input io.Reader = resp.Body
 	if limit != 0 {

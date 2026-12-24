@@ -22,9 +22,9 @@ import (
 // shapes (generated compose and service-owned compose) in one codec probe.
 func TestManifestContract_AllFields(t *testing.T) {
 	// No definition writes more than one; the encoding is what is held here.
-	assets := []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}}
+	assets := []releaseasset.ReleaseAsset{{GitHub: "example-org/project", Version: "1", Tag: "v{version}", Name: "resources.tar.gz", URL: "https://example.com/resources.tar.gz", SHA256: "00", Destination: "etc/resources", Overlay: map[string]string{"settings.json": "run.sh"}, Required: []string{"settings.json"}}}
 	allSources := hostprogram.Sources{Release: &hostprogram.Release{GitHub: "example/project", Version: "1", Tag: "v{version}", Member: "example",
-		URL: "example-{target}.tar.gz", Targets: map[string]string{"linux/amd64": "linux"}}, Go: &hostprogram.GoSource{Package: "example.com/tool", Version: "v1.0.0"}, Package: "example", Path: "/usr/bin/example"}
+		URL: "example-{target}.tar.gz", Targets: map[string]string{"linux/amd64": "linux"}}, Go: &hostprogram.GoSource{Package: "example.com/tool", Version: "v1.0.0", Settings: map[string]string{"GOARM": "6"}}, Package: "example", Path: "/usr/bin/example"}
 	want := Manifest{
 		Schema: 1, Node: "node-1", Instance: "example-01", Service: "example", Runtime: "docker",
 		Platform: "linux/amd64", ServiceManager: "systemd", Download: "install", Profile: "example-profile", Routes: []string{"example-route"},

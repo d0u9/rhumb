@@ -52,6 +52,10 @@ func (goSource) artifact(svc hostprogram.Service, platform string, opt Options, 
 	return name, gzipBinary(binary, name)
 }
 
+func (goSource) machineTools(hostprogram.Service) []machineTool {
+	return []machineTool{{"gzip", `[ -f "$INPUT/bin/$NAME.gz" ]`}}
+}
+
 func goRef(s hostprogram.Sources) string { return s.Go.Package + "@" + s.Go.Version }
 
 func goBuild(s hostprogram.Sources, platform string, opt Options, work string) (string, error) {
@@ -63,8 +67,12 @@ func goBuild(s hostprogram.Sources, platform string, opt Options, work string) (
 	}
 	cmd := exec.Command(tool, "install", "-trimpath", "-ldflags=-s -w", goRef(s))
 	cmd.Dir = work
+	for _, name := range hostprogram.GoSettings {
+		// Empty is the toolchain's default.
+		settings = append(settings, name+"="+s.Go.Settings[name])
+	}
 	cmd.Env = append(append(os.Environ(), settings...), "GOENV=off", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GO111MODULE=on",
-		"GOPATH="+work, "GOBIN=", "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+		"GOPATH="+work, "GOBIN=", "GOEXPERIMENT=", "GOFIPS140=", "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building %s for %s: %w\n%s", goRef(s), platform, err, output)
 	}

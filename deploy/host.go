@@ -371,6 +371,10 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 	if len(svc.Expose) > 0 {
 		dirMode, programMode = "0711", "0755"
 	}
+	tools, hasPackages := machineTools(m, svc, source), len(packageIDs(svc, source)) > 0
+	if hasPackages {
+		tools = append(tools, machineTool{"cmp", "true"})
+	}
 	dir := `"$HERE"`
 	if m.Dir != "" {
 		dir = shQuote(m.Dir)
@@ -390,7 +394,8 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "BinModule": source.module(svc, platform),
 		"Requires":  strings.Join(quoteAll(svc.Requires), " "),
 		"HookStart": shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
-		"Notice":  shellArgs(svc.Notice),
+		"Notice":       shellArgs(svc.Notice),
+		"MachineTools": tools, "HasPackages": hasPackages, "Digest": true,
 		"DirMode": dirMode, "ProgramMode": programMode,
 		"Commands": commandsWord(m), "SharedCommands": path.IsAbs(m.Commands),
 		"Dir": dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
@@ -486,7 +491,7 @@ func selfSigned(m bundle.Manifest, svc hostprogram.Service) string {
 	}, "\n\t")
 }
 
-const hostShell = callerShell + runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
+const hostShell = callerShell + runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + machineToolShell + baseToolShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
 # manager runs it. Nothing has changed yet.
 check_manager() {
 	{{.ManagerPresent}} && return 0
@@ -514,18 +519,18 @@ check_architecture() {
 }
 case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
-{{end}}{{define "requires"}}{{template "protected" .}}
+{{template "base_tools" .}}{{end}}{{define "requires"}}{{template "protected" .}}
 {{.PackageScript}}
 # SERVICE_PATH is the PATH of the program: its own bin and the system's
 # directories. requires puts before those the directory of each program that
 # whoever runs ctl finds elsewhere, so that the program runs the one they do.
 SERVICE_PATH="$ROOT/bin:{{.SystemPath}}"
 requires() {
-	own_path=
+	own_path= missing=
 	for p in {{.Requires}}; do
 		found=$(command -v "$p" 2>/dev/null) || found=
 		case $found in
-		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		'') missing="$missing $p"; continue ;;
 		# Version managers keep such stand-ins in a directory of this name. One
 		# finds the program by the home and settings of a person, which a service
 		# does not have, and may run another version without a word.
@@ -540,6 +545,7 @@ requires() {
 		own_path="$own_path:${found%/*}"
 		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	[ -z "$missing" ] || { echo "this bundle needs programs that are not on \$PATH:$missing; install them and run ./ctl install again" >&2; exit 1; }
 	SERVICE_PATH="$ROOT/bin$own_path:{{.SystemPath}}"
 }
 # run_path gives a run in the foreground the PATH the installed service has.

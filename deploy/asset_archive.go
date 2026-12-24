@@ -33,7 +33,7 @@ func prepareArchive(a ReleaseAsset, r *releaseResolver, dest string, local *asse
 		if !info.Mode().IsRegular() {
 			return ResolvedAsset{}, fmt.Errorf("asset override must be a regular file")
 		}
-		item := ResolvedAsset{Name: a.Name, Destination: a.Destination, Source: AssetSourceLocal}
+		item := ResolvedAsset{Name: a.ArchiveName(), Destination: a.Destination, Source: AssetSourceLocal}
 		item.Digest, err = unpackVerifiedAsset(dest, local.digest, a.Overlay, func(w io.Writer) error {
 			n, err := io.Copy(w, io.LimitReader(f, maxAssetDownload+1))
 			if n > maxAssetDownload {

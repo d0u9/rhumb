@@ -60,7 +60,7 @@ func TestConfinePreflight(t *testing.T) {
 		writeGoldenInput(t, filepath.Join(b, "ctl"), []byte(strings.ReplaceAll(string(ctl), "/etc/selinux", policy)), 0o755)
 		for name, body := range map[string]string{
 			"docker":               dockerRuns + "[ \"$1\" != info ] || { echo '" + tc.security + "'; exit; }\ncase $1 in version) echo 99.0.0 ;; network) echo 172.29.0.0/24 ;; esac\nexit 0\n",
-			"stat":                 "#!/bin/sh\n[ \"$2 $3\" = '-c %C' ] || exec /usr/bin/stat \"$@\"\necho u:r:var_t:s0\n",
+			"stat":                 "#!/bin/sh\n[ \"$2 $3\" = '-c %C' ] || exec " + real("stat") + " \"$@\"\necho u:r:var_t:s0\n",
 			"selinux_check_access": "#!/bin/sh\n[ \"$1 $2 $3\" = 'u:r:box_t:s0 u:r:var_t:s0 dir' ] || exit 1\ncase ' " + tc.allowed + " ' in *\" $4 \"*) ;; *) exit 1 ;; esac\n",
 		} {
 			writeGoldenInput(t, filepath.Join(bin, name), []byte(body), 0o755)

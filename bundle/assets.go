@@ -26,7 +26,7 @@ func (m Manifest) CheckAssetOutputs(assets []releaseasset.ReleaseAsset, reserved
 		outputs = append(outputs, a.Destination)
 		for _, target := range slices.Sorted(maps.Keys(a.Overlay)) {
 			if !rendered[a.Overlay[target]] {
-				return fmt.Errorf("asset %q overlay source %q is absent from the export", a.Name, a.Overlay[target])
+				return fmt.Errorf("asset %q overlay source %q is absent from the export", a.ArchiveName(), a.Overlay[target])
 			}
 		}
 	}
@@ -64,11 +64,11 @@ func (m Manifest) CheckContainerAssets() error {
 			return err
 		}
 		if !mount.Create {
-			return fmt.Errorf("asset %q requires a managed mount", a.Name)
+			return fmt.Errorf("asset %q requires a managed mount", a.ArchiveName())
 		}
 		if mode := mount.FileMode; mode != "" {
 			if _, err := strconv.ParseUint(mode, 8, 12); len(mode) != 4 || mode[0] != '0' || err != nil {
-				return fmt.Errorf("asset %q has invalid file mode %q", a.Name, mode)
+				return fmt.Errorf("asset %q has invalid file mode %q", a.ArchiveName(), mode)
 			}
 		}
 		for _, mt := range c.Mounts {
@@ -76,12 +76,12 @@ func (m Manifest) CheckContainerAssets() error {
 				continue
 			}
 			if relpath.PathEncloses(mt.Source, dest) || relpath.PathEncloses(dest, mt.Source) || relpath.PathEncloses(path.Clean(mount.Target), path.Clean(mt.Target)) {
-				return fmt.Errorf("asset %q overlaps mount %q", a.Name, mt.Source)
+				return fmt.Errorf("asset %q overlaps mount %q", a.ArchiveName(), mt.Source)
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {
 			if relpath.PathEncloses(path.Clean(mount.Target), path.Clean(c.Volumes[name])) {
-				return fmt.Errorf("asset %q is masked by named volume %q", a.Name, name)
+				return fmt.Errorf("asset %q is masked by named volume %q", a.ArchiveName(), name)
 			}
 		}
 		for _, f := range m.Files {
@@ -90,7 +90,7 @@ func (m Manifest) CheckContainerAssets() error {
 				place = path.Join(c.Dir, place)
 			}
 			if place != "" && (relpath.PathEncloses(place, dest) || relpath.PathEncloses(dest, place)) {
-				return fmt.Errorf("asset %q overlaps placement %q", a.Name, f.Path)
+				return fmt.Errorf("asset %q overlaps placement %q", a.ArchiveName(), f.Path)
 			}
 		}
 	}

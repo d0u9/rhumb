@@ -259,7 +259,7 @@ func TestLeftovers_SystemdUnitsAreRemovedByHand(t *testing.T) {
 func TestRemoveUnit(t *testing.T) {
 	const fakes = `systemctl() { case $1 in is-enabled) echo "$ENABLED" ;; *) echo "systemctl $*" ;; esac; }
 stat() { echo 0:0:644; }
-sha256sum() { shasum -a 256; }
+` + digestShell + `
 `
 	digest := func(text string) string { return fmt.Sprintf("0:0:644 %x  -\n", sha256.Sum256([]byte(text))) }
 	for _, tc := range []struct {
@@ -333,8 +333,8 @@ func TestRemoveUnit_ReadsWhatCtlRecorded(t *testing.T) {
 		t.Fatalf("gc reads the record as %q, %v", record, err)
 	}
 	fakes := `systemctl() { case $1 in is-enabled) echo enabled ;; *) echo "systemctl $*" ;; esac; }
-stat() { /usr/bin/stat -c "$2" "$3" 2>/dev/null || /usr/bin/stat -f %u:%g:%Lp "$3"; }
-sha256sum() { shasum -a 256; }
+stat() { ` + real("stat") + ` -c "$2" "$3" 2>/dev/null || ` + real("stat") + ` -f %u:%g:%Lp "$3"; }
+` + digestShell + `
 `
 	name := label + ".service"
 	want := "systemctl disable --now " + name + "\nsystemctl daemon-reload\nsystemctl enable " + name + "\nsystemctl start " + name + "\n"

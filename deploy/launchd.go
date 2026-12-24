@@ -465,7 +465,7 @@ BIN={{.BinDir}}
 OWNER=$(id -un)
 GROUP=$(id -gn)
 {{template "self_signed" .}}
-DOMAIN="gui/$(id -u)"
+{{template "machine_tools" .}}DOMAIN="gui/$(id -u)"
 SHIM_HOME=$HOME
 SHIMS={{.Commands}}
 EXPOSE="{{.Expose}}"
@@ -548,7 +548,7 @@ launch_with_hooks() {
 check_home
 case "${1:-}" in
 install)
-	{{if .Account}}check_account; {{end}}{{if .OpenFiles}}check_open_files; {{end}}requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
+	{{if .Account}}check_account; {{end}}{{if .OpenFiles}}check_open_files; {{end}}{{if .MachineTools}}check_tools; {{end}}requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
 {{- if not .Manual}}
 	echo "{{if .Schedule}}SCHEDULE $LABEL, {{.ScheduleText}}, now and at every login{{else}}START $LABEL now and at every login{{end}}" >&2
 {{- end}}
