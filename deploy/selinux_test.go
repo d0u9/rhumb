@@ -25,11 +25,13 @@ func TestInstallStopsWhereSELinuxBlocksTheProgram(t *testing.T) {
 			program := filepath.Join(bin, "app")
 			writeGoldenInput(t, program, []byte("#!/bin/sh\n"), 0755)
 			writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, release: {github: example/app, version: '1', url: app, targets: {linux/amd64: x}}}\ncommand: ['{bin}/app']\n"), 0600)
-			if tc.dir != "" {
+			if tc.dir == "" {
+				installedIn(t, src, root)
+			} else {
 				manifest := filepath.Join(src, "manifest.yaml")
 				writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"dir: "+tc.dir+"\n"), 0600)
 			}
-			if err := Build(defined(t, src, defs), dst, Options{Platform: "linux/amd64", InstallRoot: root, Binary: program}); err != nil {
+			if err := Build(defined(t, src, defs), dst, Options{Platform: "linux/amd64", Binary: program}); err != nil {
 				t.Fatal(err)
 			}
 			prefix, _, ok := strings.Cut(readString(t, filepath.Join(dst, "ctl")), "\nOWNER=")

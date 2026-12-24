@@ -38,7 +38,7 @@ func treeRoot(t *testing.T, deployment string) Renderer {
 	write("services/app/bundle/app.env.tmpl", "ID={{ (instance).id }}\n", 0o644)
 	write("services/app/bundle/conf/more.env", "MORE='a $b'\n", 0o644)
 	write("services/app/deploy.yaml", deployment, 0o644)
-	write("nodes/srv.yaml", "id: srv\nhost: host-a\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n", 0o644)
+	write("nodes/srv.yaml", "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n", 0o644)
 	write("networks.yaml", "networks: [{name: internet}]\nuniversal: internet\n", 0o644)
 	write("hosts.yaml", "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n", 0o644)
 	l, err := Load(root)

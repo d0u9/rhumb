@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,11 +16,6 @@ import (
 	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/internal/schedule"
 )
-
-// DefaultInstallRoot is where a Linux host bundle is installed when its
-// manifest names no dir and Options.InstallRoot is empty:
-// <root>/<service>, beside /srv/docker.
-const DefaultInstallRoot = "/srv/rhumb"
 
 const unitRoot = "/etc/systemd/system"
 
@@ -169,13 +163,6 @@ var systemdRestart = map[string]string{
 	runmode.RestartAlways: "always", runmode.RestartOnFailure: "on-failure", runmode.RestartNever: "no",
 }
 
-// defaultDir is <root>/<service>, root being DefaultInstallRoot when empty.
-func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
-	if root == "" {
-		root = DefaultInstallRoot
-	}
-	return shQuote(path.Join(root, m.Service))
-}
 func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	addSystemdUnits(h)
 	h["SystemOwner"] = true
@@ -615,8 +602,10 @@ fi
 # when the service runs as an account of its own.
 SHIM_OWNER=$OWNER SHIM_GROUP=$GROUP
 {{if .Account}}if [ -n "$CALLER" ]; then SHIM_OWNER=$CALLER SHIM_GROUP=$(id -gn "$CALLER"); fi
-{{end}}SHIMS="$(getent passwd "$SHIM_OWNER" | cut -d: -f6)/.local/bin"
-EXPOSE="{{.Expose}}"
+{{end}}SHIM_HOME=$(getent passwd "$SHIM_OWNER" | cut -d: -f6)
+SHIMS={{.Commands}}
+{{if .SharedCommands}}SHIM_OWNER=root SHIM_GROUP=root
+{{end}}EXPOSE="{{.Expose}}"
 # A shim and a unit carry this line, which is how unlink and gc know they are
 # this bundle's.
 MARK="# {{.Tool}}-bundle: $DIR"
@@ -689,7 +678,7 @@ check_label() {
 	fi
 	# A program that stays in systemd's own domain is one it may not start.
 	[ "$started" = "$manager" ] || return 0
-	scope=$(printf '%s' "{{if .M.Dir}}$DIR{{else}}${DIR%/*}{{end}}" | sed 's/[].[*^$+?(){}|\\]/\\&/g'){{if not .M.Dir}}'/[^/]+'{{end}}
+	scope=$(printf '%s' "{{if .M.DirRoot}}${DIR%/*}{{else}}$DIR{{end}}" | sed 's/[].[*^$+?(){}|\\]/\\&/g'){{if .M.DirRoot}}'/[^/]+'{{end}}
 	cat >&2 <<EOF
 SELinux would keep systemd from starting programs in $ROOT/bin (label $label).
 Nothing was changed. Add this rule once on this machine, then install again:
@@ -805,7 +794,7 @@ start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
 status) say_status; systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 {{end}}logs) log_options "$@"; show_logs ;;
-link) as_root "$@"; {{if .Account}}[ -n "$CALLER" ] || { echo "Nothing says whose commands these are to be. Run this through sudo or doas as that user. Nothing was changed." >&2; exit 1; }; {{end}}link ;;
+link) as_root "$@"; {{if and .Account (not .SharedCommands)}}[ -n "$CALLER" ] || { echo "Nothing says whose commands these are to be. Run this through sudo or doas as that user. Nothing was changed." >&2; exit 1; }; {{end}}link ;;
 {{if .BinModule}}bin) shift; bin_main "$@" ;;
 {{end}}unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)

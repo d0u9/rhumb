@@ -127,8 +127,6 @@ var launchdKeepAlive = map[string]string{
 	runmode.RestartNever:     "<false/>",
 }
 
-// defaultDir keeps the bundle where it was unpacked.
-func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
 	addLaunchdJob(h, h["StopSeconds"].(int))
 	addAccount(h)
@@ -468,7 +466,8 @@ OWNER=$(id -un)
 GROUP=$(id -gn)
 {{template "self_signed" .}}
 DOMAIN="gui/$(id -u)"
-SHIMS="$HOME/.local/bin"
+SHIM_HOME=$HOME
+SHIMS={{.Commands}}
 EXPOSE="{{.Expose}}"
 # A shim carries this line, which is how unlink and {{if eq .Tool "rhumb"}}rhumb deploy gc{{else}}gc{{end}} know it
 # is this bundle's.
@@ -685,6 +684,9 @@ func (launchdManager) registrations(m bundle.Manifest, label string) []string {
 		entry = "Register launchd plist beside ctl: " + label + ".plist"
 	}
 	plan := []string{entry, startPlan(m, "login")}
+	if m.Host != nil && m.Dir == "" {
+		plan = append(plan, "Runs from where the bundle is unpacked: its node writes no dirs.host")
+	}
 	if m.Host != nil && slices.Contains(m.Capabilities, lowPorts) {
 		plan = append(plan, "Listens below 1024 only on all addresses together: macOS keeps those ports of a single address for root")
 	}

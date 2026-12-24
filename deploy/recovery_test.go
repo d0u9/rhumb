@@ -160,7 +160,7 @@ func TestLinkAboveInstanceIsAllowed(t *testing.T) {
 func runPrefix(t *testing.T, root, marker, tail string) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t)), dst, Options{Platform: "linux/amd64", InstallRoot: root}); err != nil {
+	if err := Build(installedIn(t, defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t)), root), dst, Options{Platform: "linux/amd64"}); err != nil {
 		t.Fatal(err)
 	}
 	prefix, _, ok := strings.Cut(readString(t, filepath.Join(dst, "ctl")), marker)

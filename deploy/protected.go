@@ -30,7 +30,7 @@ func hostPlan(m bundle.Manifest, svc hostprogram.Service, source binarySource, m
 		plan = append(plan, "External executable: "+executable)
 	}
 	for _, name := range svc.Expose {
-		plan = append(plan, "Optional link: ~/.local/bin/"+name)
+		plan = append(plan, "Optional link: "+commandsDir(m)+"/"+name)
 	}
 	return plan
 }
@@ -142,13 +142,29 @@ has_record() {
 	[ -f "$(record_dir "$1")/owner" ] &&
 	[ "$(cat "$(record_dir "$1")/owner")" = "$LABEL:$DIR" ]
 }
+# registered_elsewhere says how to move an instance whose record RECORD names another
+# directory: installed in this one, it would start without what it keeps.
+registered_elsewhere() {
+	[ ! -L "$1" ] && [ ! -L "$1/owner" ] && [ -f "$1/owner" ] || guard_fail "$1"
+	other=$(cat "$1/owner")
+	case $other in
+	"$LABEL:$DIR") guard_fail "$1" ;;
+	"$LABEL":/*) other=${other#"$LABEL:"} ;;
+	*) guard_fail "$1" ;;
+	esac
+	cat >&2 <<EOF
+$LABEL is installed in $other, and this bundle installs it in $DIR, where it would start without its data. Nothing was changed.
+To move it, run ./ctl uninstall in the old directory, without --purge. {{if .Job}}Move that whole directory to the new place{{else}}Move what it keeps in mnt/var/ to the new one{{end}}, and install again.
+EOF
+	exit 1
+}
 # Include the backup in every check. Never trust a missing or edited original.
 observed() (
 	check_parent "$1" || exit 1
 	rec=$(record_dir "$1")
 	now=$(file_state "$1") || exit 1
 	if [ -L "$rec" ] || [ -e "$rec" ]; then
-		has_record "$1" || guard_fail "$rec"
+		has_record "$1" || registered_elsewhere "$rec"
 		for key in owner installed baseline; do
 			[ -f "$rec/$key" ] && [ ! -L "$rec/$key" ] || guard_fail "$rec"
 		done

@@ -260,7 +260,7 @@ outside of that only what the last two rows name:
 | The scaffold and migrated inventory files. Each applied migration leaves the originals in `.rhumb-migration-backup-*`, which rhumb never deletes | the generator root: `--root`, `RHUMB_ROOT` or the argument of `init` | `cli`, `migrate` |
 | Secrets, and the README and `.gitignore` that `init` adds | the secrets root: `--secrets` or `RHUMB_SECRETS` | `secretstore`, `migrate`, `cli` |
 | Exports and bundles, with the lock and journal of a publication beside them | `--to` | `cli`, `deploy` |
-| Leftovers of deleted bundles: `gc --yes` removes an entry, or puts back the file it had replaced | `~/Library/LaunchAgents`, `~/.local/bin` | `deploy` |
+| Leftovers of deleted bundles: `gc --yes` removes an entry, or puts back the file it had replaced | `~/Library/LaunchAgents`, `~/.local/bin`, `--commands` | `deploy` |
 | Modules and objects of a source build, rebuildable | the module and build caches of the user's Go toolchain | `deploy`, through `go install` |
 
 - The operating system's temporary directory holds only work that can be redone.
@@ -293,7 +293,7 @@ row names where it names them. A missing guard is not permission.
 | `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
-| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes | none | `TestPlatformHasNoRhumbDependencies` |
+| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/privilege` | What a program may do beyond an ordinary user's rights, and what only a container can be given; how each is written and what is wrong with it | none | `TestPrivilegeHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/runmode` | How a program is kept running: when it starts on its own, whether it is started again and how long it has to stop; their values, defaults and what is wrong with one | none | `TestRunmodeHasNoRhumbDependencies` |
@@ -323,8 +323,8 @@ row names where it names them. A missing guard is not permission.
 - Read: `inventory` and `confgen` (inventory and manifests), `engine` (templates
   once, while loading; defaults, copied files and what a host program ships while
   rendering), `secretstore` (the secrets root), `bundle` (a manifest), `deploy` (an
-  export; in `gc`, `/etc/systemd/system`, `~/Library/LaunchAgents` and
-  `~/.local/bin`), `migrate` (the files it edits).
+  export; in `gc`, `/etc/systemd/system`, `~/Library/LaunchAgents`,
+  `~/.local/bin` and `--commands`), `migrate` (the files it edits).
 - Write: `secretstore`, `migrate`, `deploy` (bundles, and leftovers in `gc`) and
   `cli` (exports and `init`, through `publish`).
 - Start a program: `deploy`, for `tar`, the Go toolchain and `launchctl`.
@@ -357,7 +357,7 @@ row names where it names them. A missing guard is not permission.
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
 | Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
-| Know where a container instance is installed | `confgen.Container.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
+| Know where an instance is installed | `Node.InstallDir`; for a container `confgen.Container.WrittenDir` over it, then its expression rendered by `engine`; in `deploy`, the manifest's `dir` | reading `deploy.dir` and the defaults, or a directory in code |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
 | Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
@@ -503,6 +503,5 @@ A change that cannot keep a rule adds its line here. These break
   without end.
 - A container's `privileges` and a volume's `propagation` are Compose's own terms.
 - No launchd bundle starts at boot, and no systemd one at login: both managers can.
-- `/srv/docker` and `/srv/rhumb` are default locations in code.
 - `inventory.ContainerBind` and `derive.PublishEverywhere` are IPv4 addresses.
 - `deploy/source_go.go` passes the builder's `GOARM` and `GOAMD64` on to the target.

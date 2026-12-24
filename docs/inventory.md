@@ -104,7 +104,7 @@ data.
 | What | The names |
 | --- | --- |
 | Files | `services/`, `services/<service>/exports/`, `nodes/`, `users.yaml`, `routes.yaml`, `links.yaml`, `networks.yaml`, `hosts.yaml`, `names.yaml`, `confgen.yaml`, `defaults.yaml`, `deploy.yaml`, `services/<service>/bin/` |
-| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `service_manager`, `download`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
+| Node keys | `id`, `host`, `owner`, `export`, `profiles`, `credential`, `runtime`, `logging`, `platform`, `service_manager`, `download`, `dirs`, `containers`, `uplinks`, `accounts`, `processes`, `instances` |
 | Container network keys | `name`, `subnet`, `gateway`, `router`, per entry of a node's `containers` |
 | Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports`, `limits`, `deploy` |
@@ -1231,6 +1231,37 @@ file, the mapping is a convention the inventory cannot check.
 The connectivity graph badges a process
 box for it.
 
+### Where programs are installed
+
+```yaml
+id: host-a
+dirs:
+  host: /srv/apps
+  container: /srv/containers
+  commands: /usr/local/bin
+```
+
+- `host` holds a directory for every service that runs as a process of the machine, and
+  `container` for every one in a container, by the service's name: `app` is installed in
+  `/srv/apps/app`. An instance's own `deploy.dir` goes before them.
+- What a program keeps between runs is below that directory, on the disk you choose for
+  it here. So there is no default: `rhumb check` reports a container that nothing gives a
+  directory, and a process under systemd. A launchd bundle without one runs from where it
+  is unpacked, and its plan says so.
+- Writing or changing a directory moves nothing: run `./ctl uninstall` in the old one,
+  without `--purge`, move the data, and install again. For a process move `mnt/var/` to
+  the new directory. For a container move the old directory itself to the new place: its
+  data may be anywhere in `mnt/`, beside files that `ctl` placed, and the hidden record in
+  the directory tells the two apart. Without that record `ctl install` refuses to write
+  over those files. For a process, and a container on a schedule, `ctl install` stops when
+  the instance is installed elsewhere, and says where. For any other container it asks
+  before it starts empty, as long as the old container is there. Once that is removed
+  nothing tells the instance from a new one, so move the directory first.
+- `commands` is where [`ctl link`](export.md#bundle-ownership-and-host-dependencies) puts a
+  service's commands: an absolute path for everyone on the machine, or one below `~/` for
+  whoever runs it. Unwritten, it is `~/.local/bin`. A command linked before it was
+  changed stays where it is until `ctl unlink` or `ctl uninstall`, which take off every one.
+
 ### What a program may use
 
 `limits` is the most a program may use, counting every process it starts, but for
@@ -1440,7 +1471,7 @@ For a service with a [`container` section](export.md#in-a-container) in its `dep
 them: `start`, `restart` and `stop_timeout`, which say
 [how the program is kept running](export.md#how-a-program-is-kept-running), `schedule`, the
 [times](export.md#schedules) of one that does not keep running, `image`, `dir` (the instance's directory on the machine, and
-its compose project's name; `/srv/docker/<service>` by default),
+its compose project's name; below [its node's](#where-programs-are-installed) by default),
 `container_name`, `hostname`, `account` (a name in the node's `accounts`, the
 container runs as its uid), `dns`, `logging`, and `volumes`. A volume is
 `{source, target, ro, propagation, external}`. `propagation`, one of `private`,
@@ -2419,7 +2450,7 @@ carries, and a server does not know the formats of the programs dialling it.
 Unwritten, the profile is files for a person to put wherever they go, one per
 route in its export's format, with its listener in `values`; it takes no
 `bind`, `ports`, `limits` or `deploy`. The service must be defined. With `runs`,
-`deploy` may hold `account`, [whom the program runs as](export.md#whom-a-program-runs-as), and `start`, `restart` and `stop_timeout`:
+`deploy` may hold `dir`, where the bundle is installed on it, `account`, [whom the program runs as](export.md#whom-a-program-runs-as), and `start`, `restart` and `stop_timeout`:
 [how the program is kept running](export.md#how-a-program-is-kept-running) on this
 device, and `schedule`, [when it runs](export.md#schedules), over what its service writes.
 
@@ -3359,7 +3390,7 @@ deploy build` reads an export, not the root, and checks only that.
     or `podman`. The error lists the three.
 24. A `host` instance's `deploy` holds only `dir`, an absolute path: where its
     bundle installs it; `account`, one of the node's `accounts`: whom it runs as; `start`, `restart` and `stop_timeout`, how it is kept
-    running; and `schedule`, when it runs. That of a device profile holds all but `dir`, beside `runs` only. A host
+    running; and `schedule`, when it runs. That of a device profile holds the same, beside `runs` only. A host
     process starts no container, so any other key starts nothing. Any other instance writing `deploy` names a
     service with a `container` section.
 25. No `deploy` mapping writes a port mapping or a secret. Both are derived or
@@ -3441,7 +3472,8 @@ deploy build` reads an export, not the root, and checks only that.
     and goes on the process.
 44. A node's `platform` is a GOOS/GOARCH pair of names the Go toolchain knows,
     its `service_manager` is `launchd` or `systemd` and runs on that platform,
-    and its `download` is `build` or `install` when specified.
+    its `download` is `build` or `install` when specified, and an entry of its
+    `dirs` is an absolute path, or for `commands` one below `~/`.
 
 45. A service with a `container` section accepts these instance `deploy` keys:
     `start`, `restart`, `stop_timeout`, `schedule`, `image`, `dir`, `container_name`, `hostname`, `account`,
@@ -3472,7 +3504,8 @@ deploy build` reads an export, not the root, and checks only that.
     own compose file.
 50. Two programs on one node are not installed in one directory, as far as the
     files say: a `deploy.dir` or a default holding an expression is not
-    compared, nor is a host program without a `deploy.dir`. A container on no
+    compared, nor is a program that nothing gives a directory, which a container
+    and a process under systemd have to have. A container on no
     container network, whose compose file rhumb generates, dials nothing on its
     own node: the model gives it loopback there, and the generated container has
     a network of its own. Each port has the `protocol` its service's

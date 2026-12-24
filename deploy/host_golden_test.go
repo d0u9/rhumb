@@ -135,6 +135,8 @@ func goldenManifest(c goldenCase) string {
 	m := "schema: 1\nnode: node-1\ninstance: " + c.service + "-01\nservice: " + c.service + "\nruntime: host\n"
 	if c.dir != "" {
 		m += "dir: " + c.dir + "\n"
+	} else if strings.HasPrefix(c.platform, "linux/") {
+		m += "dir: /srv/rhumb/" + c.service + "\ndir_root: /srv/rhumb\n"
 	}
 	return m + `ports:
   - {name: web, port: 8443, bind: [0.0.0.0], published: web.example.com}

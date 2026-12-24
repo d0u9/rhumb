@@ -61,13 +61,13 @@ func TestProvidedValueFollowsInstanceRename(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "nodes/srv.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	write("nodes/node-a.yaml", "id: node-a\nhost: host-a\nruntime: docker\ninstances: [{id: exit, service: app}]\n")
+	write("nodes/node-a.yaml", "id: node-a\nhost: host-a\ndirs: {container: /srv/docker}\nruntime: docker\ninstances: [{id: exit, service: app}]\n")
 	l, err = Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(l, "node-a/exit", "node-a-exit")
-	write("nodes/node-a.yaml", "id: node-a\nhost: host-a\n")
+	write("nodes/node-a.yaml", "id: node-a\nhost: host-a\ndirs: {container: /srv/docker}\n")
 	l, err = Load(root)
 	if err != nil {
 		t.Fatal(err)

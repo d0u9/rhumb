@@ -34,10 +34,6 @@ type Options struct {
 	// machine online, or DownloadBuild into the bundle. Empty is what the
 	// manifest's node says, and DownloadInstall when it says nothing.
 	Download string
-	// InstallRoot is the installation root for managers that copy bundles
-	// by default: <InstallRoot>/<service>, DefaultInstallRoot when empty.
-	// Other managers keep a bundle where unpacked unless its manifest says dir.
-	InstallRoot string
 	// LabelPrefix begins the name the service manager knows an instance
 	// by, <LabelPrefix>.<node>.<instance>; DefaultLabelPrefix when empty.
 	LabelPrefix string

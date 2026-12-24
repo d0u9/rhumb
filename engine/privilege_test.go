@@ -22,7 +22,7 @@ func TestPrivilegesOfAnInstance(t *testing.T) {
 		root := treeRoot(t, treeContainer).RootPath
 		for name, body := range map[string]string{
 			"services/app/deploy.yaml": written + tc.container,
-			"nodes/srv.yaml":           "id: srv\nhost: host-a\nruntime: " + tc.runtime + "\ninstances: [{id: app-01, service: app}]\n",
+			"nodes/srv.yaml":           "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\nruntime: " + tc.runtime + "\ninstances: [{id: app-01, service: app}]\n",
 		} {
 			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
 				t.Fatal(err)

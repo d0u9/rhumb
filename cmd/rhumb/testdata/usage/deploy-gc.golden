@@ -1,4 +1,6 @@
 Usage of rhumb deploy gc:
+  -commands value
+    	also look for command links in this directory, a node's dirs.commands
   -label-prefix string
     	label prefix the bundles were built with; rhumb by default
   -tool string

@@ -848,6 +848,11 @@ review_instance() {
 {{- with .C.Name}}
 		if container_names 2>/dev/null | grep -Fxq -- {{q .}}; then
 			printf 'Container %s exists, but %s holds no installed instance and starts empty. Is its disk mounted?\n' {{q .}} "$DIR" >&2
+			former=$(container_home {{q .}}) || former=
+			case $former in
+			'' | "$DIR") ;;
+			*) printf 'It was started from %s, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to %s, and install again.\n' "$former" "$DIR" >&2 ;;
+			esac
 			accept_loss --accept-empty-data "$EMPTY"
 		fi
 {{- end}}

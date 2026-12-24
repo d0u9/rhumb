@@ -81,6 +81,8 @@ image_pull() { docker pull "$1"; }
 image_volumes() {
 	docker image inspect --format '{{"{{range $path, $_ := .Config.Volumes}}{{println $path}}{{end}}"}}' "$1"
 }
+# container_home NAME prints the directory of the instance a container was started from.
+container_home() { docker container inspect --format '{{"{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"}}' "$1" 2>/dev/null; }
 container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 # container_mounts CONTAINER prints the kind, source and target of each mount.
 container_mounts() {

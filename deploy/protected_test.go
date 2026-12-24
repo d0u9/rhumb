@@ -22,7 +22,7 @@ func TestProtectedRegistrationSurvivesGC(t *testing.T) {
 
 func TestBuildReportsProposedHostChanges(t *testing.T) {
 	opt := Options{Platform: "linux/amd64"}
-	src := defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t))
+	src := defined(t, goldenSrc(t, goldenCase{service: "example-apt", platform: "linux/amd64"}), goldenDefs(t))
 	results, err := BuildAll([]BuildTarget{{src, t.TempDir()}}, opt)
 	if err != nil {
 		t.Fatal(err)

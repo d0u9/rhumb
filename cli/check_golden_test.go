@@ -15,7 +15,7 @@ import (
 
 var updateCheck = flag.Bool("update-check", false, "rewrite check golden files")
 
-const checkNode = "id: host-a\ninstances:\n  - id: app\n    service: example-app\n"
+const checkNode = "id: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - id: app\n    service: example-app\n"
 const checkService = "auth: none\ntemplate: app.tmpl\ndefaults: document\noutput: app.txt\n"
 
 func TestCheckGolden(t *testing.T) {

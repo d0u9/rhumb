@@ -1,5 +1,5 @@
 node "host-a": profile "example-bound": bind and ports are where a program listens; a profile that runs none has its listener in values
-node "host-a": profile "example-keeper": deploy "dir": the program is a process of its machine, and starts no container: its deploy takes account, start, restart, stop_timeout, schedule
+node "host-a": profile "example-keeper": deploy "image": the program is a process of its machine, and starts no container: its deploy takes dir, account, start, restart, stop_timeout, schedule
 node "host-a": profile "example-keeper": deploy start: "never" is not boot, login or manual
 node "host-a": profile "example-kept": deploy is for a program that runs, and this profile runs none
 node "host-a": profile "example-runs": runs example-missing, whose own service writes its configuration; export is for a profile a person carries, so remove it

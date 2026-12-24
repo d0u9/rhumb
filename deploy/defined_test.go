@@ -49,6 +49,22 @@ func defined(t *testing.T, src, defs string) string {
 	return src
 }
 
+// installedIn is src with its bundle installed in root, as a node's dirs.host says.
+func installedIn(t *testing.T, src, root string) string {
+	t.Helper()
+	m, err := bundle.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Dir, m.DirRoot = filepath.Join(root, m.Service), root
+	data, err := bundle.Encode(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+	return src
+}
+
 func definition(t *testing.T, service, defs string) *hostprogram.Service {
 	t.Helper()
 	return &definitionOf(t, service, defs).Service
@@ -98,7 +114,7 @@ func TestBuild_GivenBinaryDoesNotReplaceAShippedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, filepath.Join(defs, "example-client", "app"), []byte("shipped"), 0o600)
-	src := defined(t, writeExport(t), defs)
+	src := installedIn(t, defined(t, writeExport(t), defs), "/srv/rhumb")
 	err := Build(src, filepath.Join(t.TempDir(), "bundle"), Options{Platform: "linux/amd64", Binary: bin})
 	if err == nil || !strings.Contains(err.Error(), `shipped file "app" conflicts with the built executable`) {
 		t.Errorf("got %v", err)

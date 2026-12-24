@@ -171,13 +171,29 @@ has_record() {
 	[ -f "$(record_dir "$1")/owner" ] &&
 	[ "$(cat "$(record_dir "$1")/owner")" = "$LABEL:$DIR" ]
 }
+# registered_elsewhere says how to move an instance whose record RECORD names another
+# directory: installed in this one, it would start without what it keeps.
+registered_elsewhere() {
+	[ ! -L "$1" ] && [ ! -L "$1/owner" ] && [ -f "$1/owner" ] || guard_fail "$1"
+	other=$(cat "$1/owner")
+	case $other in
+	"$LABEL:$DIR") guard_fail "$1" ;;
+	"$LABEL":/*) other=${other#"$LABEL:"} ;;
+	*) guard_fail "$1" ;;
+	esac
+	cat >&2 <<EOF
+$LABEL is installed in $other, and this bundle installs it in $DIR, where it would start without its data. Nothing was changed.
+To move it, run ./ctl uninstall in the old directory, without --purge. Move what it keeps in mnt/var/ to the new one, and install again.
+EOF
+	exit 1
+}
 # Include the backup in every check. Never trust a missing or edited original.
 observed() (
 	check_parent "$1" || exit 1
 	rec=$(record_dir "$1")
 	now=$(file_state "$1") || exit 1
 	if [ -L "$rec" ] || [ -e "$rec" ]; then
-		has_record "$1" || guard_fail "$rec"
+		has_record "$1" || registered_elsewhere "$rec"
 		for key in owner installed baseline; do
 			[ -f "$rec/$key" ] && [ ! -L "$rec/$key" ] || guard_fail "$rec"
 		done
@@ -388,9 +404,11 @@ stage_binary() {
 	check_owned
 	install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
 	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
-	install -m 750 -o root -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
+	install -m 0750 -o root -g "$GROUP" "$PAYLOAD" "$PUBLISH_TMP"
 }
 publish_binary() {
+	# One that stays as it is may have been installed when nobody else was to run it.
+	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then chmod 0750 "$TARGET"; fi
 	[ -n "$PUBLISH_TMP" ] || return 0
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
@@ -440,7 +458,8 @@ fi
 # The commands link puts on a PATH are for a person: whoever has ctl run as root,
 # when the service runs as an account of its own.
 SHIM_OWNER=$OWNER SHIM_GROUP=$GROUP
-SHIMS="$(getent passwd "$SHIM_OWNER" | cut -d: -f6)/.local/bin"
+SHIM_HOME=$(getent passwd "$SHIM_OWNER" | cut -d: -f6)
+SHIMS="$SHIM_HOME/"'.local/bin'
 EXPOSE=""
 # A shim and a unit carry this line, which is how unlink and gc know they are
 # this bundle's.
@@ -741,7 +760,7 @@ copy_one() {
 	chmod go-rwx "$tmp"
 	case "$2" in
 		# The service may run its programs but not rewrite them.
-		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod 0750 "$tmp" ;;
 		"$ROOT"/*) chown "$OWNER:$GROUP" "$tmp" ;;
 		# The service user runs ctl for status and foreground runs.
 		"$DIR/ctl") chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
@@ -962,6 +981,7 @@ EOF
 }
 
 link() {
+ [ -d "$DIR" ] || { echo "Nothing is installed in $DIR yet. Run ./ctl install first." >&2; exit 1; }
  shim_owner="$SHIM_OWNER:$SHIM_GROUP"
  for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
  approve_changes
@@ -969,16 +989,32 @@ link() {
  if [ ! -d "$SHIMS" ]; then
 	install -d -o "$SHIM_OWNER" -g "$SHIM_GROUP" -m 755 "$SHIMS"
  fi
+ # Listed first, so that one an interruption leaves is still taken off.
+ (umask 077; linked | sort -u >"$LINKS.new")
+ mv -f "$LINKS.new" "$LINKS"
  for name in $EXPOSE; do
   printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
  done
+ echo "The commands are in $SHIMS, which has to be on the \$PATH of whoever uses them."
 }
 
+# LINKS lists every command link has put somewhere, whoever ran it and wherever the
+# node's file said then.
+LINKS="$DIR/.rhumb-links"
+linked() {
+ [ ! -f "$LINKS" ] || cat "$LINKS"
+ for name in $EXPOSE; do printf '%s\n' "$SHIMS/$name"; done
+}
 plan_unlink_shims() {
- for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+ while IFS= read -r file; do [ -z "$file" ] || plan_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
 }
 unlink_shims() {
- for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
+ while IFS= read -r file; do [ -z "$file" ] || guard_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
+ rm -f "$LINKS"
 }
 
 check_home

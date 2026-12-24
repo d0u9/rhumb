@@ -37,7 +37,7 @@ func TestRunModeOfAnInstance(t *testing.T) {
 		root := treeRoot(t, treeContainer).RootPath
 		deploy, inContainer := strings.CutPrefix(tc.instance, "runtime: docker")
 		deploy = strings.TrimPrefix(deploy, ", ")
-		node := "id: srv\nhost: host-a\n"
+		node := "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\n"
 		if inContainer {
 			node += "runtime: docker\n"
 		}
@@ -115,7 +115,7 @@ func TestScheduleOfAnInstance(t *testing.T) {
 		{"schedule: {at: [\"03:00\"], weekdays: [mon], catch_up: true}\n", "{schedule: {every: 2h}}", "every 2h"},
 	} {
 		root := treeRoot(t, treeContainer).RootPath
-		node := "id: srv\nhost: host-a\ninstances:\n  - id: app-01\n    service: app\n    deploy: " + tc.deploy + "\n"
+		node := "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - id: app-01\n    service: app\n    deploy: " + tc.deploy + "\n"
 		for name, body := range map[string]string{"services/app/deploy.yaml": tc.service + host, "nodes/srv.yaml": node} {
 			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
 				t.Fatal(err)

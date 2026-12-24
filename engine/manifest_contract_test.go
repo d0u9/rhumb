@@ -32,7 +32,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/bundle/setup.sh"), []byte("echo setup\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			node := "id: srv\nhost: host-a\nplatform: linux/amd64\nservice_manager: systemd\ndownload: install\nruntime: " + runtime + "\n"
+			node := "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\nplatform: linux/amd64\nservice_manager: systemd\ndownload: install\nruntime: " + runtime + "\n"
 			if runtime == "docker" {
 				node += "containers: [{name: example-net, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]\naccounts: {alice: {uid: 1001, gid: 1002, group: example}}\n"
 			}
@@ -136,7 +136,7 @@ func TestManifestMembership(t *testing.T) {
 		m := treeRoot(t, docker)
 		for name, body := range map[string]string{
 			"networks.yaml":  "networks: [{name: internet}, {name: home, subnet: 10.1.0.5/24, gateway: 10.1.0.1}]\nuniversal: internet\n",
-			"nodes/srv.yaml": "id: srv\nhost: host-a\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    ports: {web: 8443}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA, ipv6: true}}\n",
+			"nodes/srv.yaml": "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\nruntime: docker\ncontainers: [{name: apps, subnet: 172.29.0.0/24}]\nuplinks: {home: lan0}\ninstances:\n  - id: app-01\n    service: app\n    ports: {web: 8443}\n    networks: {home: {ip: 10.1.0.21, mac: 02-00-00-00-00-AA, ipv6: true}}\n",
 		} {
 			if err := os.WriteFile(filepath.Join(m.RootPath, name), []byte(body), 0o600); err != nil {
 				t.Fatal(err)

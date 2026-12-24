@@ -86,6 +86,15 @@ func (f Flags) List(name string) []string {
 	return f.values[name]
 }
 
+// Paths is List of a flag whose values are paths, with a leading ~ expanded.
+func (f Flags) Paths(name string) []string {
+	var out []string
+	for _, value := range f.List(name) {
+		out = append(out, expandHome(value))
+	}
+	return out
+}
+
 // Given reports whether name was given at all, even with an empty value.
 func (f Flags) Given(name string) bool {
 	f.declaredAs(name, func(Option) bool { return true })

@@ -170,13 +170,29 @@ has_record() {
 	[ -f "$(record_dir "$1")/owner" ] &&
 	[ "$(cat "$(record_dir "$1")/owner")" = "$LABEL:$DIR" ]
 }
+# registered_elsewhere says how to move an instance whose record RECORD names another
+# directory: installed in this one, it would start without what it keeps.
+registered_elsewhere() {
+	[ ! -L "$1" ] && [ ! -L "$1/owner" ] && [ -f "$1/owner" ] || guard_fail "$1"
+	other=$(cat "$1/owner")
+	case $other in
+	"$LABEL:$DIR") guard_fail "$1" ;;
+	"$LABEL":/*) other=${other#"$LABEL:"} ;;
+	*) guard_fail "$1" ;;
+	esac
+	cat >&2 <<EOF
+$LABEL is installed in $other, and this bundle installs it in $DIR, where it would start without its data. Nothing was changed.
+To move it, run ./ctl uninstall in the old directory, without --purge. Move what it keeps in mnt/var/ to the new one, and install again.
+EOF
+	exit 1
+}
 # Include the backup in every check. Never trust a missing or edited original.
 observed() (
 	check_parent "$1" || exit 1
 	rec=$(record_dir "$1")
 	now=$(file_state "$1") || exit 1
 	if [ -L "$rec" ] || [ -e "$rec" ]; then
-		has_record "$1" || guard_fail "$rec"
+		has_record "$1" || registered_elsewhere "$rec"
 		for key in owner installed baseline; do
 			[ -f "$rec/$key" ] && [ ! -L "$rec/$key" ] || guard_fail "$rec"
 		done
@@ -389,7 +405,8 @@ self_signed() {
 	:
 }
 DOMAIN="gui/$(id -u)"
-SHIMS="$HOME/.local/bin"
+SHIM_HOME=$HOME
+SHIMS="$SHIM_HOME/"'.local/bin'
 EXPOSE=""
 # A shim carries this line, which is how unlink and gc know it
 # is this bundle's.
@@ -740,6 +757,8 @@ launch_with_hooks() {
 }
 
 link() {
+ [ -d "$DIR" ] || { echo "Nothing is installed in $DIR yet. Run ./ctl install first." >&2; exit 1; }
+ if [ -e "$SHIMS" ] && [ ! -w "$SHIMS" ]; then echo "You may not write $SHIMS, where the node's file puts commands. Nothing was changed." >&2; exit 1; fi
  shim_owner=current
  for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
  approve_changes
@@ -747,16 +766,32 @@ link() {
  if [ ! -d "$SHIMS" ]; then
 	mkdir -p "$SHIMS"
  fi
+ # Listed first, so that one an interruption leaves is still taken off.
+ (umask 077; linked | sort -u >"$LINKS.new")
+ mv -f "$LINKS.new" "$LINKS"
  for name in $EXPOSE; do
   printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
  done
+ case ":$PATH:" in *":$SHIMS:"*) ;; *) echo "$SHIMS is not on your \$PATH; put it there to use the commands." >&2 ;; esac
 }
 
+# LINKS lists every command link has put somewhere, whoever ran it and wherever the
+# node's file said then.
+LINKS="$DIR/.acme-links"
+linked() {
+ [ ! -f "$LINKS" ] || cat "$LINKS"
+ for name in $EXPOSE; do printf '%s\n' "$SHIMS/$name"; done
+}
 plan_unlink_shims() {
- for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+ while IFS= read -r file; do [ -z "$file" ] || plan_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
 }
 unlink_shims() {
- for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
+ while IFS= read -r file; do [ -z "$file" ] || guard_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
+ rm -f "$LINKS"
 }
 
 check_home

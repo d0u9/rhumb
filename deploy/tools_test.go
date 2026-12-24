@@ -84,7 +84,7 @@ tools:
   - name: example-index
     go: {package: example.test/tool, version: v1.0.0}
 `), 0600)
-	if err := Build(defined(t, src, defs), dst, Options{Platform: "linux/amd64", GoToolchain: tool}); err != nil {
+	if err := Build(installedIn(t, defined(t, src, defs), "/srv/rhumb"), dst, Options{Platform: "linux/amd64", GoToolchain: tool}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := elf.Open(filepath.Join(dst, "mnt/bin/example-index"))

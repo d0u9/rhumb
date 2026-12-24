@@ -47,6 +47,7 @@ var plainData = map[string]bool{
 	"Program.Self": true, "Program.Values": true,
 	"Root.Problems": true, "Root.Hosts": true, "Root.Devices": true, "Root.Naming": true, "Root.Links": true, "Root.NetworkInfo": true,
 	"Root.Networks": true, "Root.Nodes": true, "Root.Routes": true, "Root.Users": true,
+	"Dirs.Host": true, "Dirs.Container": true, "Dirs.Commands": true, "Node.Dirs": true,
 	"SelfRef.Key": true, "SelfRef.Name": true,
 	"User.Credentials": true, "User.Devices": true, "User.Username": true,
 }

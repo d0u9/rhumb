@@ -19,6 +19,7 @@ func TestComposeFieldsGolden(t *testing.T) {
 	const id = "host-b/gate-01"
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	node.Accounts = map[string]inventory.Account{
 		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: new(1003)},
 	}
@@ -70,6 +71,7 @@ func TestComposeVolumes_External(t *testing.T) {
 	const id = "host-b/gate-01"
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	for _, tc := range []struct {
 		name    string
 		volume  map[string]any
@@ -105,6 +107,7 @@ func TestHostFiles_External(t *testing.T) {
 	inst := *r.programByID(id)
 	inst.Deploy = nil
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	for _, tc := range []struct {
 		name, host, place string
 		external, want    bool
@@ -153,6 +156,7 @@ func TestComposeStorage(t *testing.T) {
 	inst := *r.programByID(id)
 	inst.Deploy = nil
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	for _, tc := range []struct {
 		name     string
 		declared *confgen.ComposeStorage

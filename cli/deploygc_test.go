@@ -102,3 +102,21 @@ func TestDeployGC_FailsOnWhatItCannotRead(t *testing.T) {
 		t.Errorf("got %v\n%s", err, out.String())
 	}
 }
+
+// A directory of commands is taken as a shell would have it, and none is searched that
+// depends on where gc runs.
+func TestDeployGC_Commands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	run := func(dir string) (string, error) {
+		var out strings.Builder
+		err := Execute([]string{"deploy", "gc", "--label-prefix", "example-none", "--commands=" + dir}, strings.NewReader(""), &out, &out, Settings{})
+		return out.String(), err
+	}
+	if out, err := run("~/bin"); err != nil || !strings.Contains(out, ", "+filepath.Join(home, "bin")+"\n") {
+		t.Errorf("below the home: %v, %s", err, out)
+	}
+	if out, err := run("bin"); err == nil || !strings.Contains(err.Error(), `--commands "bin" is not an absolute path`) {
+		t.Errorf("a relative one: %v, %s", err, out)
+	}
+}

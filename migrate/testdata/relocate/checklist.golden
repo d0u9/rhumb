@@ -33,12 +33,12 @@ docker ps --format '{{.Names}}\t{{.Status}}' > "$M/data/docker-ps.txt"
 docker ps -aq | xargs -r docker inspect -f '{{$n := .Name}}{{range .Mounts}}{{$n}}|{{.Type}}|{{.Source}}|{{.Destination}}{{"\n"}}{{end}}' > "$M/data/mounts.txt"
 ```
 
-Stop each instance that `ctl` manages. Jobs stop before the services they read. Replace `INSTALL_ROOT` with the root the bundle was built with.
+Stop each instance that `ctl` manages. Jobs stop before the services they read. Replace `BUNDLE_DIR` with where the bundles were unpacked: their node writes no directory.
 
 `example-server/example-server`
 
 ```sh
-(cd 'INSTALL_ROOT/example-server' && sudo ./ctl stop)
+(cd 'BUNDLE_DIR/example-server' && sudo ./ctl stop)
 ```
 
 - [ ] `docker ps` lists none of the stopped containers.
@@ -59,7 +59,7 @@ Archive the whole directory of each instance that `ctl` manages. `ctl`, its reco
 `example-server/example-server`
 
 ```sh
-sudo tar -C 'INSTALL_ROOT/example-server' -czpf "$M/data/node-1-example-server.tgz" .
+sudo tar -C 'BUNDLE_DIR/example-server' -czpf "$M/data/node-1-example-server.tgz" .
 ```
 
 Pack it, then copy the archive off this machine:

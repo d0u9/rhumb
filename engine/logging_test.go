@@ -15,6 +15,7 @@ func TestContainerLoggingPrecedence(t *testing.T) {
 	const id = "host-b/gate-01"
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	nodeLogging := &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}}
 	serviceLogging := map[string]any{"driver": "example-service", "options": map[string]any{"example": 2}}
 	instanceLogging := map[string]any{"driver": "example-instance", "options": map[string]any{"label": "$EXAMPLE {{ literal }}"}}
@@ -62,6 +63,7 @@ func TestOwnComposeDoesNotInheritLogging(t *testing.T) {
 	const id = "host-b/gate-01"
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
+	node.Dirs.Container = "/srv/docker"
 	node.Logging = &logging.Logging{Driver: "json-file"}
 	docker := confgen.Container{Compose: "custom.yaml"}
 	manifest := bundle.Manifest{Files: []bundle.File{{Path: "custom.yaml"}}}

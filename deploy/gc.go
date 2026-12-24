@@ -35,6 +35,9 @@ type Scan struct {
 	// Tool is the one that built the bundles (DefaultTool when empty):
 	// every entry carries its mark. A shim is found by it whatever the prefix.
 	Tool string
+	// Commands are more directories to look for command links in, for a machine whose
+	// node writes dirs.commands.
+	Commands []string
 }
 
 func (s Scan) root() string { return cmp.Or(s.Root, "/") }
@@ -42,7 +45,10 @@ func (s Scan) root() string { return cmp.Or(s.Root, "/") }
 // mark begins the line that names the bundle in a shim and in a unit.
 func (s Scan) mark() string { return "# " + s.Tool + "-bundle: " }
 
-func (s Scan) shims() string { return filepath.Join(s.Home, ".local", "bin") }
+// shims is every directory of command links, the one below the home first.
+func (s Scan) shims() []string {
+	return append([]string{filepath.Join(s.Home, strings.TrimPrefix(homeCommands, "~/"))}, s.Commands...)
+}
 
 // Searched is every directory Leftovers looks in.
 func (s Scan) Searched() []string {
@@ -50,7 +56,7 @@ func (s Scan) Searched() []string {
 	for _, name := range slices.Sorted(maps.Keys(hostManagers)) {
 		out = append(out, hostManagers[name].searched(s))
 	}
-	return append(out, s.shims())
+	return append(out, s.shims()...)
 }
 
 // Leftovers lists what gc would remove. A bundle counts as gone only when its
@@ -71,12 +77,22 @@ func (s Scan) Leftovers() ([]Leftover, error) {
 		found, err := hostManagers[name].leftovers(s)
 		out, problems = append(out, found...), append(problems, err)
 	}
-	shims, err := os.ReadDir(s.shims())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		problems = append(problems, err)
+	for _, dir := range s.shims() {
+		found, err := s.shimsIn(dir)
+		out, problems = append(out, found...), append(problems, err)
 	}
-	for _, e := range shims {
-		p := filepath.Join(s.shims(), e.Name())
+	return out, errors.Join(problems...)
+}
+
+func (s Scan) shimsIn(dir string) ([]Leftover, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var out []Leftover
+	var problems []error
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
 		bundle, err := markedBundle(p, s.mark())
 		problems = append(problems, err)
 		if bundle != "" && gone(bundle) {

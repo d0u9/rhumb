@@ -763,8 +763,8 @@ instances:
   another user until now, install stops and prints how to give it that user's files.
 - Under launchd an agent runs as the user who installs it, so install stops for any
   other.
-- The commands `ctl link` installs are for whoever runs it, and never go to the account.
-  Whoever ran `ctl link` runs `ctl unlink`.
+- The commands `ctl link` installs are for whoever runs it, or for everyone on the machine
+  when its node writes `dirs.commands`, and never go to the account.
 - Without `account`, the program runs as the user who had `ctl install` run as root, and
   goes on as that one whoever runs `ctl` later; under launchd, as whoever installs it.
 - `ctl` learns who that user is from `sudo`, from `doas`, and from `run0`, which says it
@@ -1421,6 +1421,9 @@ memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts for a container, or the one a process runs as
 account: svc              # which of them a process of the machine runs as, when it says
+dir: /srv/apps/caddy      # where a process of the machine is installed; a container says it below
+dir_root: /srv/apps       # the node's dirs.host, when that is what dir is in
+commands: /usr/local/bin  # where ctl link puts commands, when its node says
 limits: {memory: 1g}      # what it may use at most; see how limits are enforced
 host: {}                  # a host instance's program, from deploy.yaml
 container: {}             # a containerised instance's container, resolved
@@ -1704,19 +1707,20 @@ even beside generated configuration. An untracked file blocking an incoming
 path stops the update. Keep the ownership record with the installation.
 Configuration below `mnt/` that install replaces with other content, or removes,
 is kept in `.<tool>-backup/`, in one directory per install.
-The unpacked bundle can be deleted after a successful separate install. On Linux the dir defaults to
-`<root>/<service>`, where `<root>` is `rhumb deploy build --install-root` and
-`/srv/rhumb` when that is not given, beside `/srv/docker/<service>`; install registers
+The unpacked bundle can be deleted after a successful separate install. Without a
+`deploy.dir` the instance is installed in its service's directory below
+[the node's `dirs.host`](inventory.md#where-programs-are-installed). Under systemd one of
+the two has to say where, since the program's files belong to root there; install registers
 the unit and starts it, now and at boot unless `start` is `manual`. The unit runs
 as [its account](#whom-a-program-runs-as), with the install dir's `mnt/var/` as its working directory. Without an
 account, later commands keep the owner of `mnt/var/` as the service user, whoever runs them.
 
 With SELinux enforcing, systemd may not start a program below `/srv`: the
-system policy labels that tree as data. Add one rule per install root, once on
-each such machine:
+system policy labels that tree as data. Add one rule for the node's `dirs.host`, here
+`/srv/apps`, once on each such machine:
 
 ```sh
-sudo semanage fcontext -a -t bin_t '/srv/rhumb/[^/]+/mnt/bin(/.*)?'
+sudo semanage fcontext -a -t bin_t '/srv/apps/[^/]+/mnt/bin(/.*)?'
 ```
 
 `ctl install` asks the loaded policy first. When systemd could not start the
@@ -1728,7 +1732,7 @@ need no rule: systemd starts nothing from their directory.
 A bundle directory without `.rhumb-managed` is not rebuilt in place. Build into
 a new directory, stop the service and move its data to `mnt/` before installing.
 
-On macOS the bundle stays where it was unpacked unless `deploy.dir` says
+On macOS the bundle stays where it was unpacked unless `deploy.dir` or `dirs.host` says
 otherwise. Install makes the program a LaunchAgent, which starts now and at every
 login; it says so and asks first. With `start: manual` the plist is beside `ctl`
 instead, where nothing loads it at login. `ctl stop` tells launchd to leave the agent
@@ -1736,7 +1740,12 @@ unloaded, which launchd remembers, and `ctl start` takes that back.
 
 On either system install puts nothing on `$PATH`: a bundle's commands run
 from its `mnt/bin/`, and `ctl link` puts them in
-`~/.local/bin` for whoever wants them there. `ctl unlink` takes them off.
+`~/.local/bin` for whoever wants them there, or in the node's
+[`dirs.commands`](inventory.md#where-programs-are-installed). `ctl unlink` takes them off,
+wherever they were linked and whoever did it. Under systemd a service's files belong to root
+and its group. When it has `expose`, everyone on the machine may run the programs in its
+`mnt/bin/`, and still reads none of its other files.
+`rhumb deploy gc` looks below the home, and with `--commands DIR` there too.
 
 A device profile that `runs` a program is one instance and one bundle,
 whatever routes it takes; its manifest names the `profile` and the `routes`
@@ -1826,7 +1835,7 @@ comments, the marker of command shims and systemd units (`# <tool>-bundle:
 uppercased, as in `ExampleBundle`). It accepts letters, digits, hyphens and
 underscores. The default is `rhumb`, which writes `written by rhumb deploy`. A
 custom tool writes `written by <tool>`. Tool identity is independent of
-`InstallRoot` and `LabelPrefix`. Both `deploy build` and `deploy gc` take
+`LabelPrefix`. Both `deploy build` and `deploy gc` take
 `--tool`.
 
 `deploy.Scan` finds the leftovers of one tool, by the mark in a shim or a systemd

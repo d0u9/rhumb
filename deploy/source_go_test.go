@@ -42,7 +42,7 @@ func TestGoSourceBundle(t *testing.T) {
 	const definition = "binary:\n  name: example-client\n  go: {package: example.test/tool, version: v1.0.0}\ncommand: ['{bin}/example-client']\n"
 	writeGoldenInput(t, def, []byte(definition), 0o600)
 	opt := Options{GoToolchain: tool}
-	m, err := bundle.Read(defined(t, src, defs))
+	m, err := bundle.Read(installedIn(t, defined(t, src, defs), "/srv/rhumb"))
 	if err != nil {
 		t.Fatal(err)
 	}

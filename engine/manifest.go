@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -36,6 +35,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 		Platform:       node.Platform,
 		ServiceManager: node.ServiceManager,
 		Download:       node.Download,
+		Commands:       node.Dirs.Commands,
 		Files:          manifestFiles(files),
 		Ports:          m.manifestPorts(instance, inst.Ports),
 		Limits:         m.Data.Manifests[t.Service].LimitsFor(inst.Limits),
@@ -54,7 +54,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	}
 
 	if man.Runtime == platform.Host {
-		if err := cmp.Or(setHostDir(&man, inst.Deploy), setHostAccount(&man, node, inst.Deploy)); err != nil {
+		if err := cmp.Or(setHostDir(&man, node, inst.Deploy), setHostAccount(&man, node, inst.Deploy)); err != nil {
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 	}
@@ -112,15 +112,11 @@ func numericAccount(name string, a inventory.Account) bundle.Account {
 	return bundle.Account{UID: a.UID, GID: gid, Group: group}
 }
 
-// setHostDir puts the directory that deploy has a process of the machine installed
-// in in man. Unwritten, the deployment picks its platform's default.
-func setHostDir(man *bundle.Manifest, deploy map[string]any) error {
-	dir, _ := deploy["dir"].(string)
-	if dir != "" && !path.IsAbs(dir) {
-		return fmt.Errorf("dir %q is not absolute", dir)
-	}
-	man.Dir = dir
-	return nil
+// setHostDir puts in man the directory a process of node is installed in. Without one,
+// a build says whether its service manager can do without.
+func setHostDir(man *bundle.Manifest, node inventory.Node, deploy map[string]any) (err error) {
+	man.Dir, man.DirRoot, err = node.HostDir(man.Service, deploy)
+	return err
 }
 
 // setHostAccount puts the account that deploy has a process of node run as in man.
@@ -201,6 +197,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		Platform:       node.Platform,
 		ServiceManager: node.ServiceManager,
 		Download:       node.Download,
+		Commands:       node.Dirs.Commands,
 		Profile:        ci.Profile,
 		Routes:         m.routesOf(instance),
 		Files:          manifestFiles(files),
@@ -212,7 +209,8 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 		man.Privileges = deployment.Privileges
-		if err := setHostAccount(&man, node, node.Profiles[ci.Profile].Deploy); err != nil {
+		deploy := node.Profiles[ci.Profile].Deploy
+		if err := cmp.Or(setHostDir(&man, node, deploy), setHostAccount(&man, node, deploy)); err != nil {
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 		view := func() (render.Input, error) {

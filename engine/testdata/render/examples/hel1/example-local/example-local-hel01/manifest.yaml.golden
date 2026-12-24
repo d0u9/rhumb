@@ -4,6 +4,7 @@ instance: example-local-hel01
 service: example-local
 runtime: host
 platform: linux/amd64
+dir: /srv/rhumb/example-local
 files:
   - path: config.json
 ports:
@@ -11,6 +12,7 @@ ports:
     port: 1080
     bind:
       - 0.0.0.0
+dir_root: /srv/rhumb
 host:
   binary:
     name: example-local

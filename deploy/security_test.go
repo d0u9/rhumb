@@ -130,7 +130,7 @@ func TestHostRunRefusesRootBeforePayload(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "app")
 	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 0\n"), 0755)
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /bin/true}\ncommand: [/bin/true]\n"), 0600)
-	if e := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64", InstallRoot: t.TempDir()}); e != nil {
+	if e := Build(installedIn(t, defined(t, writeExport(t), defs), t.TempDir()), dst, Options{Platform: "linux/amd64"}); e != nil {
 		t.Fatal(e)
 	}
 	log, e := ctlRun(t, dst, []string{"SUDO_USER=alice", "SUDO_UID=501", "SUDO_GID=20", "PATH=" + bin + ":" + os.Getenv("PATH")}, "run")

@@ -36,6 +36,15 @@ var serviceManagers = map[string][]string{
 	"linux":  {Systemd},
 }
 
+// inPlace is the managers that may run a bundle from where it is unpacked: the user who
+// installs one is the one its program runs as. Any other runs it as root, so nobody else
+// may write the directory, which nothing says of where a bundle is unpacked.
+var inPlace = []string{Launchd}
+
+// InPlace reports whether a program that manager runs needs no directory to be
+// installed in.
+func InPlace(manager string) bool { return slices.Contains(inPlace, manager) }
+
 // systems and architectures are the GOOS and GOARCH values of the Go
 // toolchain, as `go tool dist list` prints them. They are the words the user
 // writes, so they are here and not in a file a user could change.

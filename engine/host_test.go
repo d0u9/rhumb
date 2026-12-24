@@ -23,7 +23,7 @@ func hostRoot(t *testing.T, deployment string, ships map[string]string) Renderer
 	root := treeRoot(t, treeContainer).RootPath
 	files := map[string]string{
 		"services/app/deploy.yaml": deployment,
-		"nodes/srv.yaml":           "id: srv\nhost: host-a\ninstances:\n  - id: app-01\n    service: app\n    values: {version: v2}\n",
+		"nodes/srv.yaml":           "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - id: app-01\n    service: app\n    values: {version: v2}\n",
 	}
 	for name, body := range ships {
 		files["services/app/bin/"+name] = body
@@ -159,7 +159,7 @@ func TestHostEnvFilesAreThoseRenderedHere(t *testing.T) {
 		"services/app/confgen.yaml": "auth: none\ndefaults: document\nfiles: [{tree: bundle}, {template: x.tmpl, each: sites, output: 'sites/{key}.env'}]\n",
 		"services/app/x.tmpl":       "A=1\n",
 		"services/app/deploy.yaml":  "env_files: [sites/a.env, sites/b.env]\nhost: {binary: {name: app, path: /app}, command: [/app]}\n",
-		"nodes/srv.yaml": "id: srv\nhost: host-a\ninstances:\n  - {id: app-01, service: app, values: {sites: {a: {}}}}\n" +
+		"nodes/srv.yaml": "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - {id: app-01, service: app, values: {sites: {a: {}}}}\n" +
 			"  - {id: app-02, service: app, values: {sites: {b: {}}}}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {

@@ -15,7 +15,7 @@ func invalidDNSRenderer(t *testing.T, template string) Renderer {
 	files := map[string]string{
 		"networks.yaml":                   "networks: [{name: home}]\nuniversal: home\n",
 		"hosts.yaml":                      "hosts:\n  host-a:\n    endpoints:\n      home: {address: origin.example.net}\n",
-		"nodes/node-a.yaml":               "id: node-a\nhost: host-a\ninstances:\n  - id: resolver\n    service: dns\n    runtime: docker\n    ports:\n      main: {port: 53, published: service.example.test}\n",
+		"nodes/node-a.yaml":               "id: node-a\nhost: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - id: resolver\n    service: dns\n    runtime: docker\n    ports:\n      main: {port: 53, published: service.example.test}\n",
 		"services/dns/confgen.yaml":       "auth: none\ndefaults: document\ntemplate: templates/dns.tmpl\noutput: dns.txt\n",
 		"services/dns/templates/dns.tmpl": template,
 		"services/dns/deploy.yaml":        "ports: {main: udp}\ncontainer:\n  defaults: {image: example:1}\n  environment: {EXAMPLE: " + strconv.Quote(template) + "}\n",

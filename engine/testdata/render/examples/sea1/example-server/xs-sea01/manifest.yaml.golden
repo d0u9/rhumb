@@ -4,6 +4,7 @@ instance: xs-sea01
 service: example-server
 runtime: host
 platform: linux/amd64
+dir: /srv/rhumb/example-server
 files:
   - path: config.json
 ports:
@@ -16,6 +17,7 @@ ports:
     bind:
       - 0.0.0.0
     published: xs.example.net
+dir_root: /srv/rhumb
 host:
   binary:
     name: example-server

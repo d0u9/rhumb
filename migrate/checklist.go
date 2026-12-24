@@ -188,7 +188,7 @@ func migrationBundleHome(r engine.Renderer, item target.Target, secrets string) 
 		if m.Container != nil {
 			return m.Container.Dir, "uninstall"
 		}
-		return cmp.Or(m.Dir, "INSTALL_ROOT/"+m.Service), "stop"
+		return cmp.Or(m.Dir, "BUNDLE_DIR/"+m.Service), "stop"
 	}
 	return "", ""
 }
@@ -251,7 +251,7 @@ func (r *migrationReport) writeStopPhase(b *bytes.Buffer, replace bool) {
 	fmt.Fprintf(b, "rhumb check\nrhumb export node:%s --to %s --yes\nssh OLD_HOST 'mkdir -p ~/rhumb-migration/old'\nrsync -a %s/ OLD_HOST:rhumb-migration/old/\n```\n\nDo this before applying the plan: once applied, the inventory no longer has the old node to export. A rollback builds from it. Keep the trailing `/` on the rsync source, or the export lands one directory too deep.\n", shellQuote(r.OldID), shellQuote(p.OldBundle), shellQuote(p.OldBundle))
 	b.WriteString("\nOn the old host, record what runs and where each container's data lives, before anything removes a container:\n\n```sh\nmkdir -p \"$M/data\"\ndocker ps --format '{{.Names}}\\t{{.Status}}' > \"$M/data/docker-ps.txt\"\n")
 	fmt.Fprintf(b, "docker ps -aq | xargs -r docker inspect -f %s > \"$M/data/mounts.txt\"\n```\n", migrationMountsFormat)
-	writeBundleMoves(b, p.Old, "Stop each instance that `ctl` manages. Jobs stop before the services they read. Replace `INSTALL_ROOT` with the root the bundle was built with.", func(run migrationRuntime) string {
+	writeBundleMoves(b, p.Old, "Stop each instance that `ctl` manages. Jobs stop before the services they read. Replace `BUNDLE_DIR` with where the bundles were unpacked: their node writes no directory.", func(run migrationRuntime) string {
 		return fmt.Sprintf("(cd %s && sudo ./ctl %s)\n", shellQuote(run.Dir), run.Stop)
 	})
 	if len(p.Old) == 0 {
@@ -348,7 +348,7 @@ func (r *migrationReport) writeStartPhase(b *bytes.Buffer) {
 	p := r.Procedure
 	b.WriteString("\n### Phase 5 — Start services (new host)\n\nListening services start before the jobs that read them.\n")
 	writeBundleMoves(b, p.New, "Build the new bundle of each instance that `ctl` manages with the deploy options it uses, then install it over the directory. Its records let the new `ctl` take over.", func(run migrationRuntime) string {
-		return fmt.Sprintf("rhumb deploy build \"$M/new/%s\" --to \"$M/bundle/%s\"  # add --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", run.Export, run.Instance, run.Instance)
+		return fmt.Sprintf("rhumb deploy build \"$M/new/%s\" --to \"$M/bundle/%s\"\nsudo \"$M/bundle/%s/ctl\" install\n", run.Export, run.Instance, run.Instance)
 	})
 	b.WriteString("\n")
 	writeUnknownHomes(b, p.New, "Install")

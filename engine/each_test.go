@@ -24,7 +24,7 @@ func eachRenderer(t *testing.T, values, tail, fixedTemplate string) engine.Rende
 		"services/app/main.tmpl":     fixedTemplate,
 		"services/app/site.tmpl":     `{{ (item).key }}={{ (item).value.listen }}|{{ $.setting }}|{{ $.sites.alpha.listen }}`,
 		"services/app/defaults.yaml": "setting: default\nsites: {fallback: {listen: unused}}\n",
-		"nodes/srv.yaml":             "id: srv\nhost: host-a\ninstances:\n  - id: app-01\n    service: app\n" + values,
+		"nodes/srv.yaml":             "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\ninstances:\n  - id: app-01\n    service: app\n" + values,
 		"networks.yaml":              "networks: [{name: internet}]\nuniversal: internet\n",
 		"hosts.yaml":                 "hosts: {host-a: {endpoints: {internet: {address: 203.0.113.10}}}}\n",
 	} {

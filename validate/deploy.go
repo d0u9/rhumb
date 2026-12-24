@@ -35,6 +35,7 @@ func ruleNodeBuildOptions(c *checkContext) {
 				c.add("node %q: %v", n.ID, err)
 			}
 		}
+		c.checkDirs(n)
 		if d := n.Download; d != "" && d != "build" && d != "install" {
 			c.add("node %q: download %q is not build or install", n.ID, d)
 		}
@@ -55,11 +56,7 @@ func ruleDeployShape(c *checkContext) {
 			c.checkRunMode(fmt.Sprintf("instance %q", id), inst.Deploy, []string{"dir", "account"})
 			_, node, _ := c.g.Program(id, resolve.SkipBroken)
 			c.checkHostAccount(fmt.Sprintf("instance %q", id), node, inst.Deploy)
-			if dir, ok := inst.Deploy["dir"]; ok {
-				if s, _ := dir.(string); !path.IsAbs(s) {
-					c.add("instance %q: deploy dir %v is not an absolute path", id, dir)
-				}
-			}
+			c.checkHostDir(fmt.Sprintf("instance %q", id), inst.Deploy)
 			continue
 		}
 		if !c.manifests[inst.Service].Deploys {
@@ -84,6 +81,26 @@ func ruleDeployShape(c *checkContext) {
 func (c *checkContext) checkHostAccount(subject string, node inventory.Node, deploy map[string]any) {
 	if _, _, err := node.HostAccount(deploy); err != nil {
 		c.add("%s: deploy %v", subject, err)
+	}
+}
+
+// checkHostDir reports a deploy whose written dir is no absolute path.
+func (c *checkContext) checkHostDir(subject string, deploy map[string]any) {
+	if _, _, err := (inventory.Node{}).HostDir("", deploy); err != nil {
+		c.add("%s: deploy %v", subject, err)
+	}
+}
+
+// checkDirs reports a directory of node that is no absolute path. Commands may be
+// below the home of whoever links them.
+func (c *checkContext) checkDirs(n inventory.Node) {
+	for _, d := range []struct{ key, dir string }{{"host", n.Dirs.Host}, {"container", n.Dirs.Container}} {
+		if d.dir != "" && !path.IsAbs(d.dir) {
+			c.add("node %q: dirs.%s %q is not an absolute path", n.ID, d.key, d.dir)
+		}
+	}
+	if d := n.Dirs.Commands; d != "" && !path.IsAbs(d) && !strings.HasPrefix(d, "~/") {
+		c.add("node %q: dirs.commands %q is neither an absolute path nor one below ~/", n.ID, d)
 	}
 }
 

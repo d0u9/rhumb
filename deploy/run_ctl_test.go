@@ -54,7 +54,7 @@ func TestRunModeOfEachManager(t *testing.T) {
 		if tc.runs == "docker" {
 			src, opt, written = writeDockerExport(t), Options{}, "compose.yaml"
 		} else {
-			src = defined(t, writeExport(t), testDefs)
+			src = installedIn(t, defined(t, writeExport(t), testDefs), "/srv/rhumb")
 		}
 		manifest := filepath.Join(src, bundle.ManifestFile)
 		writeGoldenInput(t, manifest, []byte(readString(t, manifest)+mode), 0o600)
@@ -80,7 +80,7 @@ func TestRunModeOfEachManager(t *testing.T) {
 
 // launchd cuts a longer time to stop short without a word.
 func TestLaunchd_RefusesALongTimeToStop(t *testing.T) {
-	src := defined(t, writeExport(t), testDefs)
+	src := installedIn(t, defined(t, writeExport(t), testDefs), "/srv/rhumb")
 	manifest := filepath.Join(src, bundle.ManifestFile)
 	writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"stop_timeout: 61s\n"), 0o600)
 	for platform, want := range map[string]string{"darwin/arm64": "write 60s or less", "linux/amd64": ""} {

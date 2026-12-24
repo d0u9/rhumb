@@ -12,6 +12,9 @@
 id: sea1
 # What the machine is, for the bundles built for it.
 platform: linux/amd64
+# Where bundles are installed: a directory in it for each service.
+dirs:
+  host: /srv/rhumb
 instances:
   # Shadowsocks. One process, two ports, two account tables that know nothing
   # of each other. A port name says who comes in through it, because the port

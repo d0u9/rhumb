@@ -60,8 +60,8 @@ Rendering, export and deployment bundles built from the manifest are in use.
 ## To do
 
 - Migration reports assume that a node runs Linux and Docker. The commands for a
-  macOS node, or for one without Docker, are wrong: they use `sudo ./ctl`, an
-  install root and `docker`. Review the steps by hand for such a node.
+  macOS node, or for one without Docker, are wrong: they use `sudo ./ctl` and
+  `docker`. Review the steps by hand for such a node.
 
 ## License
 

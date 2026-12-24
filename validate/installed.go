@@ -1,12 +1,15 @@
 package validate
 
 import (
+	"fmt"
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -25,26 +28,63 @@ func ruleInstalledPrograms(c *checkContext) {
 			own := program.Containerised() && deployment.Container != nil && deployment.Container.Compose != ""
 			c.checkTransports(*program, deployment.Ports, !own)
 		}
-		dir, _ := program.Deploy["dir"].(string)
-		if section, ok := c.container(program.Service); ok && program.Containerised() {
+		var dir string
+		if !program.Containerised() {
+			dir = c.hostDir("instance "+strconv.Quote(id), node, program.Service, program.Deploy)
+		} else {
+			section, ok := c.container(program.Service)
+			if !ok {
+				continue // no bundle of it is built.
+			}
 			var err error
-			if dir, err = section.WrittenDir(program.Service, program.Deploy); err != nil {
+			if dir, err = section.WrittenDir(node.InstallDir(true, program.Service), program.Deploy); err != nil {
 				c.add("instance %q: %v", id, err)
 				continue
 			}
+			if dir == "" {
+				c.add("instance %q: nothing says where it is installed: write dirs.container on node %q, or dir in its deploy", id, node.ID)
+			}
 			c.checkGeneratedContainer(*program, section)
 		}
-		// What an expression renders to is not known here.
-		if dir == "" || strings.Contains(dir, "{{") {
-			continue
-		}
-		key := [2]string{node.ID, path.Clean(dir)}
-		if other, taken := held[key]; taken {
-			c.add("node %q: instances %q and %q are both installed in %s: give one a deploy.dir of its own", node.ID, other, id, key[1])
-			continue
-		}
-		held[key] = id
+		c.holdDir(held, node.ID, dir, "instance "+strconv.Quote(id))
 	}
+	for _, n := range c.inv.Nodes {
+		for _, name := range n.ProfileNames() {
+			p := n.Profiles[name]
+			if c.deployments[p.Runs].Host == nil {
+				continue
+			}
+			dir := c.hostDir(fmt.Sprintf("node %q: profile %q", n.ID, name), n, p.Runs, p.Deploy)
+			c.holdDir(held, n.ID, dir, "profile "+strconv.Quote(name))
+		}
+	}
+}
+
+// hostDir is where node installs service with deploy as a process, and reports what of
+// the node a bundle of it could not do without. A dir that is no path is another rule's.
+func (c *checkContext) hostDir(subject string, node inventory.Node, service string, deploy map[string]any) string {
+	dir, _, err := node.HostDir(service, deploy)
+	if err != nil || dir != "" || c.deployments[service].Host == nil || node.Platform == "" {
+		return dir // without a platform, whoever builds the bundle says which it is.
+	}
+	if manager, err := platform.ServiceManager(node.Platform, node.ServiceManager); err == nil && !platform.InPlace(manager) {
+		c.add("%s: nothing says where it is installed, and %s runs no bundle from where it is unpacked: write dirs.host on node %q, or dir in its deploy", subject, manager, node.ID)
+	}
+	return ""
+}
+
+// holdDir reports a second program of one node in dir. What an expression renders to
+// is not known here.
+func (c *checkContext) holdDir(held map[[2]string]string, node, dir, program string) {
+	if dir == "" || strings.Contains(dir, "{{") {
+		return
+	}
+	key := [2]string{node, path.Clean(dir)}
+	if other, taken := held[key]; taken {
+		c.add("node %q: %s and %s are both installed in %s: give one a deploy.dir of its own", node, other, program, key[1])
+		return
+	}
+	held[key] = program
 }
 
 func (c *checkContext) checkGeneratedContainer(program inventory.Program, section confgen.Container) {

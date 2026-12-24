@@ -4,6 +4,7 @@ instance: example-proxy-sea01
 service: example-proxy
 runtime: host
 platform: linux/amd64
+dir: /srv/rhumb/example-proxy
 files:
   - path: Proxyfile
 ports:
@@ -15,6 +16,7 @@ ports:
     port: 443
     bind:
       - 0.0.0.0
+dir_root: /srv/rhumb
 capabilities:
   - CAP_NET_BIND_SERVICE
 host:

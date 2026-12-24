@@ -16,6 +16,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -578,6 +579,9 @@ type Node struct {
 	// that cannot reach the release, or "install", on the machine. Empty
 	// leaves it to the builder's default. Carried into the manifest.
 	Download string `yaml:"download"`
+	// Dirs is where bundles for this node are installed. Carried into the
+	// manifest. See docs/inventory.md#where-programs-are-installed.
+	Dirs Dirs `yaml:"dirs"`
 	// Accounts is this machine's POSIX accounts by name, for templates that
 	// must write numeric owners: a file on a volume keeps the number, so the
 	// number is written once, here. See
@@ -1551,6 +1555,49 @@ func (a Account) PrimaryGroup(name string) (int, string) {
 		gid = *a.GID
 	}
 	return gid, cmp.Or(a.Group, name)
+}
+
+// Dirs are the directories of one machine that bundles are installed in. No default
+// stands for one that is not written: what a program keeps is below it, and only its
+// user knows which disk that may be on.
+type Dirs struct {
+	// Host and Container each hold a directory for every service that runs as a
+	// process of the machine, or in a container.
+	Host      string `yaml:"host"`
+	Container string `yaml:"container"`
+	// Commands is where ctl link puts commands. Empty is .local/bin in the home of
+	// whoever runs it.
+	Commands string `yaml:"commands"`
+}
+
+// For is the directory that holds one for each service, in a container or not.
+func (d Dirs) For(containerised bool) string {
+	if containerised {
+		return d.Container
+	}
+	return d.Host
+}
+
+// InstallDir is where n installs service when nothing else says, or empty.
+func (n Node) InstallDir(containerised bool, service string) string {
+	root := n.Dirs.For(containerised)
+	if root == "" {
+		return ""
+	}
+	return path.Join(root, service)
+}
+
+// HostDir is the directory a process of n that runs service with deploy is installed in,
+// and the one of the node it is in when deploy writes none of its own. Both are empty
+// when nothing says.
+func (n Node) HostDir(service string, deploy map[string]any) (dir, root string, err error) {
+	if written, set := deploy["dir"]; set {
+		if dir, _ = written.(string); !path.IsAbs(dir) {
+			return "", "", fmt.Errorf("dir %v is not an absolute path", written)
+		}
+		return dir, "", nil
+	}
+	return n.InstallDir(false, service), n.Dirs.Host, nil
 }
 
 // HostAccount is the account of n that deploy has a process of the machine run as,

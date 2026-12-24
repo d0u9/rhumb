@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,7 +84,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	h := newHostCtl(m, svc, label, source, target, opt.InstallRoot, tool, mgr)
+	h := newHostCtl(m, svc, label, source, target, tool, mgr)
 	h["AssetIndex"], h["AssetDigest"], h["AssetCount"] = assetChecksums, indexDigest, count
 	if artifact != "" {
 		h["CarriedBinary"] = shQuote(filepath.Base(artifact))
@@ -100,16 +101,34 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	return recordHostFiles(staged)
 }
 
-// checkHost returns why svc cannot run on platform as m says, or nil: what no
+// checkHost returns why svc cannot run on target as m says, or nil: what no
 // manager could do, and what mgr cannot.
-func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, platform string) error {
+func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, target string) error {
 	if err := m.Check(); err != nil {
 		return err
 	}
 	if m.Accounts[m.Account].UID == 0 && m.Account != "" {
 		return fmt.Errorf("account %s is the superuser, whom no host program runs as", m.Account)
 	}
-	return mgr.check(m, svc, platform)
+	if m.Dir == "" && !platform.InPlace(mgr.name()) {
+		return fmt.Errorf("nothing says where %s is installed: write dirs.host on node %s, or dir in its deploy, and export it again", m.Instance, m.Node)
+	}
+	return mgr.check(m, svc, target)
+}
+
+// homeCommands is where ctl link puts commands below the home of whoever runs it,
+// when their node says nothing: what the XDG Base Directory Specification names for a
+// user's own.
+const homeCommands = "~/.local/bin"
+
+func commandsDir(m bundle.Manifest) string { return cmp.Or(m.Commands, homeCommands) }
+
+// commandsWord is that directory as a word of ctl, with SHIM_HOME for the home.
+func commandsWord(m bundle.Manifest) string {
+	if rest, below := strings.CutPrefix(commandsDir(m), "~/"); below {
+		return `"$SHIM_HOME/"` + shQuote(rest)
+	}
+	return shQuote(m.Commands)
 }
 
 func recordHostFiles(staged *stagedBundle) error {
@@ -275,9 +294,6 @@ type manager interface {
 	// checkRun is the part of check on when m starts, on a schedule or
 	// not, which holds for the schedule of a container too.
 	checkRun(m bundle.Manifest) error
-	// defaultDir is the shell word ctl sets DIR to when the manifest names
-	// no dir; root is Options.InstallRoot.
-	defaultDir(m bundle.Manifest, root string) string
 	// systemPath is the PATH a machine of this manager gives its own programs.
 	// Whoever runs ctl may have another, which no service is to depend on.
 	systemPath() string
@@ -336,7 +352,7 @@ func executeHost(t *template.Template, h hostCtl) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source binarySource, platform, root, tool string, mgr manager) hostCtl {
+func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source binarySource, platform, tool string, mgr manager) hostCtl {
 	args := make([]string, len(svc.Command))
 	for i, a := range svc.Command {
 		args[i] = shellArg(a)
@@ -345,7 +361,14 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 	for i, f := range svc.EnvFiles {
 		envFiles[i] = `"$ROOT/"` + shQuote(f)
 	}
-	dir := mgr.defaultDir(m, root)
+	// A command that ctl link offers is run by people who are not in the service's group.
+	// They may enter the directories to it and run it. No file but the programs is theirs
+	// to read: copy_one takes that from everyone else.
+	dirMode, programMode := "0710", "0750"
+	if len(svc.Expose) > 0 {
+		dirMode, programMode = "0711", "0755"
+	}
+	dir := `"$HERE"`
 	if m.Dir != "" {
 		dir = shQuote(m.Dir)
 	}
@@ -364,8 +387,10 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "BinModule": source.module(svc, platform),
 		"Requires":  strings.Join(quoteAll(svc.Requires), " "),
 		"HookStart": shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
-		"Notice": shellArgs(svc.Notice),
-		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
+		"Notice":  shellArgs(svc.Notice),
+		"DirMode": dirMode, "ProgramMode": programMode,
+		"Commands": commandsWord(m), "SharedCommands": path.IsAbs(m.Commands),
+		"Dir": dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
 	})
 	return h
@@ -608,7 +633,7 @@ copy_one() {
 	chmod go-rwx "$tmp"
 {{if .SystemOwner}}	case "$2" in
 		# The service may run its programs but not rewrite them.
-		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
+		"$ROOT"/bin/*) chown "root:$GROUP" "$tmp"; chmod {{.ProgramMode}} "$tmp" ;;
 		"$ROOT"/*) chown "$OWNER:$GROUP" "$tmp" ;;
 		# The service user runs ctl for status and foreground runs.
 		"$DIR/ctl") chown "root:$GROUP" "$tmp"; chmod 750 "$tmp" ;;
@@ -620,7 +645,7 @@ copy_in() {
 	[ "$HERE" != "$DIR" ] || return 0
 	KEPT=
 	instance_dir
-{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$ROOT" "$ROOT/bin"
+{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m {{.DirMode}} "$ROOT" "$ROOT/bin"
 {{else}}	mkdir -p "$ROOT"
 {{end}}	# Claim the incoming paths first, so an interrupted copy can be retried.
 	claim=$(mktemp "$DIR/.install.XXXXXXXX")
@@ -651,7 +676,7 @@ copy_in() {
 NAME={{.BinaryName}}
 BIN_STORE="$DIR/.rhumb-bin"
 instance_dir() {
-{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m 0710 "$DIR"
+{{if .SystemOwner}}	install -d -o root -g "$GROUP" -m {{.DirMode}} "$DIR"
 {{else}}	mkdir -p "$DIR"
 {{end}}}
 program_access() { {{if .SystemOwner}}as_root{{else}}:{{end}}; }
@@ -709,13 +734,15 @@ check_owned() {
 stage_binary() {
 	[ -n "$PAYLOAD" ] || return 0
 	check_owned
-	{{if .SystemOwner}}install -d -o root -g "$GROUP" -m 0710 "$ROOT/bin"
+	{{if .SystemOwner}}install -d -o root -g "$GROUP" -m {{.DirMode}} "$ROOT/bin"
 {{else}}mkdir -p "$ROOT/bin"
 {{end}}	PUBLISH_TMP=$(mktemp "$ROOT/bin/.binary.XXXXXXXX")
-	install -m {{if .SystemOwner}}750 -o root -g "$GROUP"{{else}}755{{end}} "$PAYLOAD" "$PUBLISH_TMP"
+	install -m {{if .SystemOwner}}{{.ProgramMode}} -o root -g "$GROUP"{{else}}755{{end}} "$PAYLOAD" "$PUBLISH_TMP"
 }
 publish_binary() {
-	[ -n "$PUBLISH_TMP" ] || return 0
+{{if .SystemOwner}}	# One that stays as it is may have been installed when nobody else was to run it.
+	if [ "$TARGET" = "$ROOT/bin/$NAME" ] && [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then chmod {{.ProgramMode}} "$TARGET"; fi
+{{end}}	[ -n "$PUBLISH_TMP" ] || return 0
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
 {{if .BinModule}}	bin_finish
@@ -768,13 +795,29 @@ run_hook() {
 }
 {{- end}}{{end}}
 {{define "command_line"}}command_line() { set -- {{.Args}}; for a; do printf '%s\n' "$a"; done; }{{end}}
-{{define "unlink_shims"}}plan_unlink_shims() {
- for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done
+{{define "unlink_shims"}}# LINKS lists every command link has put somewhere, whoever ran it and wherever the
+# node's file said then.
+LINKS="$DIR/.{{.Tool}}-links"
+linked() {
+ [ ! -f "$LINKS" ] || cat "$LINKS"
+ for name in $EXPOSE; do printf '%s\n' "$SHIMS/$name"; done
+}
+plan_unlink_shims() {
+ while IFS= read -r file; do [ -z "$file" ] || plan_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
 }
 unlink_shims() {
- for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
+ while IFS= read -r file; do [ -z "$file" ] || guard_restore "$file"; done <<EOF
+$(linked | sort -u)
+EOF
+ rm -f "$LINKS"
 }{{end}}
 {{define "link"}}link() {
+ [ -d "$DIR" ] || { echo "Nothing is installed in $DIR yet. Run ./ctl install first." >&2; exit 1; }
+{{- if not .SystemOwner}}
+ if [ -e "$SHIMS" ] && [ ! -w "$SHIMS" ]; then echo "You may not write $SHIMS, where the node's file puts commands. Nothing was changed." >&2; exit 1; fi
+{{- end}}
  shim_owner={{if .SystemOwner}}"$SHIM_OWNER:$SHIM_GROUP"{{else}}current{{end}}
  for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
  approve_changes
@@ -783,7 +826,15 @@ unlink_shims() {
 {{if .SystemOwner}}	install -d -o "$SHIM_OWNER" -g "$SHIM_GROUP" -m 755 "$SHIMS"
 {{else}}	mkdir -p "$SHIMS"
 {{end}} fi
+ # Listed first, so that one an interruption leaves is still taken off.
+ (umask 077; linked | sort -u >"$LINKS.new")
+ mv -f "$LINKS.new" "$LINKS"
  for name in $EXPOSE; do
   printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"
  done
+{{- if .SystemOwner}}
+ echo "The commands are in $SHIMS, which has to be on the \$PATH of whoever uses them."
+{{- else}}
+ case ":$PATH:" in *":$SHIMS:"*) ;; *) echo "$SHIMS is not on your \$PATH; put it there to use the commands." >&2 ;; esac
+{{- end}}
 }{{end}}`

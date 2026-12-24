@@ -95,7 +95,7 @@ files:
   - path: server.env
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
+	if err := Build(installedIn(t, defined(t, src, testDefs), "/srv/rhumb"), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -172,7 +172,7 @@ func TestBuild_BinarySources(t *testing.T) {
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-client.yaml"), []byte("binary:\n  name: example-client\n  "+source+"\ncommand: [\"{bin}/example-client\"]\n"), 0o644)
 		dst := filepath.Join(t.TempDir(), "b")
-		err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64"})
+		err := Build(installedIn(t, defined(t, writeExport(t), defs), "/srv/rhumb"), dst, Options{Platform: "linux/amd64"})
 		if want == "" {
 			if err == nil {
 				t.Errorf("%q: built from two sources", source)
@@ -220,7 +220,7 @@ func TestBuild_ReleaseDownloadedOnTheMachine(t *testing.T) {
 command: ["{bin}/example-client"]
 `), 0o644)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64", Download: DownloadInstall}); err != nil {
+	if err := Build(installedIn(t, defined(t, writeExport(t), defs), "/srv/rhumb"), dst, Options{Platform: "linux/amd64", Download: DownloadInstall}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "mnt", "bin", "example-client")); err == nil {
@@ -238,7 +238,7 @@ command: ["{bin}/example-client"]
 }
 
 func TestDescribe(t *testing.T) {
-	m, err := bundle.Parse([]byte("schema: 1\nnode: n\ninstance: i\nservice: example-web\nruntime: host\nplatform: linux/amd64\n"))
+	m, err := bundle.Parse([]byte("schema: 1\nnode: n\ninstance: i\nservice: example-web\nruntime: host\nplatform: linux/amd64\ndir: /srv/rhumb/example-web\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestBuild_Capabilities(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "proxy.env"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: sea\ninstance: example-proxy-01\nservice: example-proxy\nruntime: host\nfiles:\n  - path: proxy.conf\n  - path: proxy.env\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, src, testDefs), dst, Options{Platform: "linux/amd64", Binary: "/bin/sh"}); err != nil {
+	if err := Build(installedIn(t, defined(t, src, testDefs), "/srv/rhumb"), dst, Options{Platform: "linux/amd64", Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -345,7 +345,7 @@ ports:
   - {name: users, port: 443, published: a.example}
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
+	if err := Build(installedIn(t, defined(t, src, testDefs), "/srv/rhumb"), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -361,7 +361,7 @@ func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: h\nservice: example-tunnel\nruntime: host\nplatform: linux/amd64\nfiles:\n  - path: config.yaml\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
+	if err := Build(installedIn(t, defined(t, src, testDefs), "/srv/rhumb"), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))

@@ -4,6 +4,7 @@ instance: fwd-hel01
 service: example-relay
 runtime: host
 platform: linux/amd64
+dir: /srv/rhumb/example-relay
 files:
   - path: config.toml
 ports:
@@ -17,6 +18,7 @@ ports:
     bind:
       - 0.0.0.0
     published: relay.example.net
+dir_root: /srv/rhumb
 host:
   binary:
     name: example-relay

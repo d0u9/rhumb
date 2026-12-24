@@ -86,7 +86,7 @@ lines
 // user as the node describes it, and never takes over the files of another.
 func TestSystemdAccount(t *testing.T) {
 	root := t.TempDir()
-	src := goldenSrc(t, goldenCase{service: "example-apt"})
+	src := goldenSrc(t, goldenCase{service: "example-apt", platform: "linux/amd64"})
 	defined(t, src, goldenDefs(t))
 	m, err := bundle.Read(src)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestSystemdAccount(t *testing.T) {
 	}
 	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Platform: "linux/amd64", InstallRoot: root}); err != nil {
+	if err := Build(installedIn(t, src, root), dst, Options{Platform: "linux/amd64"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl := readString(t, filepath.Join(dst, "ctl"))
@@ -159,7 +159,7 @@ func TestSystemdAccount(t *testing.T) {
 
 // The commands link installs are for the person who has it run, not for the account.
 func TestSystemdLinkOfAnAccount(t *testing.T) {
-	src := defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t))
+	src := defined(t, goldenSrc(t, goldenCase{service: "example-apt", platform: "linux/amd64"}), goldenDefs(t))
 	m, err := bundle.Read(src)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestSystemdLinkOfAnAccount(t *testing.T) {
 	}
 	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Platform: "linux/amd64", InstallRoot: t.TempDir()}); err != nil {
+	if err := Build(src, dst, Options{Platform: "linux/amd64"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl := readString(t, filepath.Join(dst, "ctl"))

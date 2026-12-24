@@ -7,6 +7,9 @@
 id: nas
 # What the machine is, for the bundles built for it.
 platform: linux/amd64
+# Where bundles are installed: a directory in it for each service.
+dirs:
+  container: /srv/docker
 
 host: nas
 

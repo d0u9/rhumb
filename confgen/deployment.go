@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -94,16 +93,10 @@ func CheckRun(deploy map[string]any) error {
 	return err
 }
 
-// DefaultDir is where an instance of service is installed when neither its
-// `deploy` nor the service's defaults write a dir: one place per service, so
-// two instances on one machine need a dir each.
-func DefaultDir(service string) string { return path.Join("/srv/docker", service) }
-
-// WrittenDir is the directory an instance of service is installed in, as the
-// files write it: its `deploy`'s dir, else the defaults', else DefaultDir. It
-// is the one place that decides which; an expression in it is not rendered. A
-// dir written empty is DefaultDir.
-func (d Container) WrittenDir(service string, deploy map[string]any) (string, error) {
+// WrittenDir is the directory an instance is installed in, as the files write it:
+// its `deploy`'s dir, else the defaults', else fallback, the one its node gives. It is the one
+// place that decides which; an expression in it is not rendered.
+func (d Container) WrittenDir(fallback string, deploy map[string]any) (string, error) {
 	value, written := deploy["dir"]
 	if !written {
 		value = d.Defaults["dir"]
@@ -112,7 +105,7 @@ func (d Container) WrittenDir(service string, deploy map[string]any) (string, er
 	if !ok && value != nil {
 		return "", fmt.Errorf("deploy dir: %v is not a string", value)
 	}
-	return cmp.Or(dir, DefaultDir(service)), nil
+	return cmp.Or(dir, fallback), nil
 }
 
 // Transports is every transport a port listens on: both when its service says

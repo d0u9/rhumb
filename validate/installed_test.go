@@ -44,8 +44,8 @@ func TestRuleInstalledPrograms(t *testing.T) {
 		want  []string
 	}{
 		{"one default directory", []inventory.Instance{container("a", "both"), container("b", "both")}, nil,
-			[]string{`node "host-a": instances "host-a/a" and "host-a/b" are both installed in /srv/docker/both: give one a deploy.dir of its own`}},
-		{"an empty dir is the default, whatever the service's", []inventory.Instance{with(container("a", "placed"), dir("")), container("b", "placed")}, nil, nil},
+			[]string{`node "host-a": instance "host-a/a" and instance "host-a/b" are both installed in /srv/docker/both: give one a deploy.dir of its own`}},
+		{"an empty dir is the node's, whatever the service's", []inventory.Instance{with(container("a", "placed"), dir("")), container("b", "placed")}, nil, nil},
 		{"a dir that is no string", []inventory.Instance{with(container("a", "both"), func(i *inventory.Instance) { i.Deploy = map[string]any{"dir": 1} })}, nil,
 			[]string{`instance "host-a/a": deploy dir: 1 is not a string`}},
 		{"a directory each", []inventory.Instance{container("a", "both"), with(container("b", "both"), dir("/srv/b"))}, nil, nil},
@@ -73,12 +73,61 @@ func TestRuleInstalledPrograms(t *testing.T) {
 			with(container("b", "both"), port(""))}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := installedContext(t, inventory.Node{ID: "host-a", Containers: tc.nets, Instances: tc.insts}, deployments)
+			c := installedContext(t, inventory.Node{ID: "host-a", Dirs: inventory.Dirs{Host: "/srv/apps", Container: "/srv/docker"}, Containers: tc.nets, Instances: tc.insts}, deployments)
 			ruleInstalledPrograms(c)
 			if got := messages(c.issues); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Nothing stands for a directory no file writes, and two programs never share one,
+// profiles of a device included.
+func TestRuleInstalledPrograms_Dirs(t *testing.T) {
+	deployments := containers(map[string]confgen.Container{"both": publishing("main", "both")})
+	deployments["app"] = confgen.Deployment{Host: &hostprogram.Program{}}
+	for _, tc := range []struct {
+		name string
+		node inventory.Node
+		want []string
+	}{
+		{"no directory for containers", inventory.Node{Dirs: inventory.Dirs{Host: "/srv/apps"}, Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "both", Runtime: "docker"}}},
+			[]string{`instance "host-a/a": nothing says where it is installed: write dirs.container on node "host-a", or dir in its deploy`}},
+		{"no directory under systemd", inventory.Node{Platform: "linux/amd64", Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}}, Profiles: map[string]inventory.Profile{"x": {Runs: "app", Deploy: map[string]any{"dir": "/srv/x"}}}},
+			[]string{`instance "host-a/a": nothing says where it is installed, and systemd runs no bundle from where it is unpacked: write dirs.host on node "host-a", or dir in its deploy`}},
+		{"no directory under launchd", inventory.Node{Platform: "darwin/arm64", Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}}}, nil},
+		{"a node that does not say its platform", inventory.Node{Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}}}, nil},
+		{"two processes of one service", inventory.Node{Dirs: inventory.Dirs{Host: "/srv/apps"}, Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}, {ID: "host-a/b", Name: "b", Service: "app"}}},
+			[]string{`node "host-a": instance "host-a/a" and instance "host-a/b" are both installed in /srv/apps/app: give one a deploy.dir of its own`}},
+		{"two profiles of one service", inventory.Node{Dirs: inventory.Dirs{Host: "/srv/apps"}, Profiles: map[string]inventory.Profile{"x": {Runs: "app"}, "y": {Runs: "app"}, "z": {Runs: "app", Deploy: map[string]any{"dir": "/srv/z"}}}},
+			[]string{`node "host-a": profile "x" and profile "y" are both installed in /srv/apps/app: give one a deploy.dir of its own`}},
+	} {
+		tc.node.ID = "host-a"
+		c := installedContext(t, tc.node, deployments)
+		ruleInstalledPrograms(c)
+		if got := messages(c.issues); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCheckDirs(t *testing.T) {
+	for _, tc := range []struct {
+		dirs inventory.Dirs
+		want string
+	}{
+		{inventory.Dirs{Host: "/a", Container: "/b", Commands: "~/bin"}, ""},
+		{inventory.Dirs{Commands: "/usr/local/bin"}, ""},
+		{inventory.Dirs{Host: "a"}, `dirs.host "a" is not an absolute path`},
+		{inventory.Dirs{Container: "~/b"}, `dirs.container "~/b" is not an absolute path`},
+		{inventory.Dirs{Commands: "bin"}, `dirs.commands "bin" is neither an absolute path nor one below ~/`},
+	} {
+		c := &checkContext{}
+		c.checkDirs(inventory.Node{ID: "host-a", Dirs: tc.dirs})
+		if got := strings.Join(messages(c.issues), "\n"); tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+			t.Errorf("%+v: %q, want %q", tc.dirs, got, tc.want)
+		}
 	}
 }
 
@@ -136,7 +185,7 @@ func installedContext(t *testing.T, node inventory.Node, deployments map[string]
 // One process is one program: the transports of its members' ports are its
 // service's, and what a member dials it dials.
 func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
-	c := installedContext(t, inventory.Node{ID: "host-a", ProcessDecls: map[string]inventory.ProcessDecl{"p": {Service: "both"}}, Instances: []inventory.Instance{
+	c := installedContext(t, inventory.Node{ID: "host-a", Dirs: inventory.Dirs{Container: "/srv/docker"}, ProcessDecls: map[string]inventory.ProcessDecl{"p": {Service: "both"}}, Instances: []inventory.Instance{
 		{ID: "host-a/x", Name: "x", Process: "p", Runtime: "docker", Ports: inventory.Ports{"a": {Number: 53}}, Dials: map[string]string{"web": "host-a/z:web"}},
 		{ID: "host-a/y", Name: "y", Process: "p", Runtime: "docker", Ports: inventory.Ports{"b": {Number: 53, Protocol: "udp"}}},
 		{ID: "host-a/z", Name: "z", Service: "other", Ports: inventory.Ports{"web": {Number: 80}}},

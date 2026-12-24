@@ -71,7 +71,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	47: `^(naming\.yaml: |hosts\.yaml: .*(naming\.|\.primary: |: alias |: has the key of |: zone and primary ))`,
 	48: `^node .*: uplink of network .* is not a network device name`,
 	49: `^instance .*: limits (are of a whole program|[a-z, ]+: service )`,
-	50: `^node .*: instances .* and .* are both installed in `,
+	50: `^node .*: (instance|profile) .* and (instance|profile) .* are both installed in `,
 	51: `^instance .*, with deploy.yaml of service .*: `,
 }
 

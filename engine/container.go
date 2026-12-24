@@ -78,7 +78,8 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if err != nil {
 		return err
 	}
-	dir, err := declared.WrittenDir(inst.Service, inst.Deploy)
+	fallback := node.InstallDir(true, inst.Service)
+	dir, err := declared.WrittenDir(fallback, inst.Deploy)
 	if err != nil {
 		return settings.fail("%v", err)
 	}
@@ -86,7 +87,10 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 		return err
 	}
 	// An expression may choose no directory of its own.
-	dir = cmp.Or(dir, confgen.DefaultDir(inst.Service))
+	dir = cmp.Or(dir, fallback)
+	if dir == "" {
+		return settings.fail("nothing says where it is installed: write dirs.container on node %s, or dir in its deploy", node.ID)
+	}
 	if !path.IsAbs(dir) {
 		return settings.fail("dir %q is not absolute", dir)
 	}

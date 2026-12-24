@@ -58,6 +58,11 @@ type Manifest struct {
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`
 	Accounts    map[string]Account `yaml:"accounts,omitempty"`
+	// DirRoot is the directory of the node that Dir is in, one for each service,
+	// when the instance writes none of its own.
+	DirRoot string `yaml:"dir_root,omitempty"`
+	// Commands is where ctl link puts commands; see inventory.Dirs.
+	Commands string `yaml:"commands,omitempty"`
 	// Account is the one of Accounts a host program runs as. Without it, that is
 	// whoever installs it.
 	Account string `yaml:"account,omitempty"`

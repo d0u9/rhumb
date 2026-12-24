@@ -1,8 +1,10 @@
 package deploy
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,30 +40,152 @@ func buildCtl(t *testing.T, src string, opt Options) string {
 	return string(ctl)
 }
 
-func TestBuild_InstallRoot(t *testing.T) {
-	for _, tc := range []struct {
-		name, dir, root, want string
-	}{
-		{"default", "", "", "DIR='/srv/rhumb/example-web'\n"},
-		{"root", "", "/srv/example", "DIR='/srv/example/example-web'\n"},
-		{"manifest dir wins", "/opt/example/app", "/srv/example", "DIR='/opt/example/app'\n"},
-	} {
-		ctl := buildCtl(t, defined(t, writeHostExport(t, tc.dir), testDefs), Options{InstallRoot: tc.root})
-		if !strings.Contains(ctl, tc.want) {
-			t.Errorf("%s: ctl lacks %q", tc.name, tc.want)
+// A bundle runs from the directory its manifest names, and in no other when its
+// service manager is not one that runs it where it is unpacked.
+func TestBuild_Dir(t *testing.T) {
+	if ctl := buildCtl(t, defined(t, writeHostExport(t, "/opt/example/app"), testDefs), Options{}); !strings.Contains(ctl, "\nDIR='/opt/example/app'\n") {
+		t.Error("ctl does not take the manifest's directory")
+	}
+	m, err := bundle.Read(defined(t, writeHostExport(t, "/opt/example/app"), testDefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Dir = ""
+	if err := Describe(m, Options{}).Err; err == nil || !strings.Contains(err.Error(), "write dirs.host on node host-a, or dir in its deploy") {
+		t.Errorf("systemd: %v", err)
+	}
+	if d := Describe(m, Options{Platform: "darwin/arm64"}); d.Err != nil || !strings.Contains(strings.Join(d.Plan, "\n"), "Runs from where the bundle is unpacked") {
+		t.Errorf("launchd: %v, %v", d.Err, d.Plan)
+	}
+}
+
+// Whoever ctl link serves may run the programs and nothing more, and only where a
+// service offers some.
+func TestBuild_ModesOfExposedPrograms(t *testing.T) {
+	c := goldenCase{service: "example-apt", platform: "linux/amd64"}
+	for expose, modes := range map[string][]string{"": {"0710", "0750"}, "example": {"0711", "0755"}} {
+		src := defined(t, goldenSrc(t, c), goldenDefs(t))
+		m, err := bundle.Read(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Host.Expose = slices.DeleteFunc([]string{expose}, func(s string) bool { return s == "" })
+		data, err := bundle.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+		dst := filepath.Join(t.TempDir(), "b")
+		if err := Build(src, dst, goldenOptions(c)); err != nil {
+			t.Fatal(err)
+		}
+		ctl := readString(t, filepath.Join(dst, "ctl"))
+		if strings.Count(ctl, "-m "+modes[0]) != 3 || !strings.Contains(ctl, "-m "+modes[1]+" -o root") || !strings.Contains(ctl, `chmod `+modes[1]+` "$tmp"`) || !strings.Contains(ctl, `chmod `+modes[1]+` "$TARGET"`) || !strings.Contains(ctl, `chmod go-rwx "$tmp"`) {
+			t.Errorf("%q: want %v", expose, modes)
 		}
 	}
 }
 
-func TestBuild_InstallRootMustBeAbsolute(t *testing.T) {
-	err := Build(defined(t, writeHostExport(t, ""), testDefs), filepath.Join(t.TempDir(), "b"), Options{Binary: "/bin/sh", InstallRoot: "srv/example"})
-	if err == nil || !strings.Contains(err.Error(), "not absolute") {
-		t.Fatalf("got %v", err)
+// linkedBundle builds a login agent that offers a command, for home.
+func linkedBundle(t *testing.T, dst, dir, commands string) {
+	t.Helper()
+	c := goldenCase{service: "example-path", platform: "darwin/arm64"}
+	src := defined(t, goldenSrc(t, c), goldenDefs(t))
+	m, err := bundle.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Dir, m.Commands, m.Host.Expose = dir, commands, []string{"example"}
+	m.Host.Binary.Path, m.Host.Command = "/bin/sh", []string{"/bin/sh"}
+	data, err := bundle.Encode(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+	if err := Build(src, dst, goldenOptions(c)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A command linked before the node's file said another directory is taken off with the
+// others.
+func TestUnlink_FormerDirectory(t *testing.T) {
+	home := testHome(t)
+	dir := filepath.Join(home, "apps", "example")
+	first, second := filepath.Join(home, ".local/bin/example"), filepath.Join(home, "bin/example")
+	for i, commands := range []string{"", "~/bin"} {
+		dst := filepath.Join(t.TempDir(), "b")
+		linkedBundle(t, dst, dir, commands)
+		run := ctlIn(t, dst, home)
+		run("install", true)
+		run("link", true)
+		if !exists(first) || exists(second) != (i == 1) {
+			t.Fatalf("%q: not linked", commands)
+		}
+		// Others may enter the directory, and it names homes.
+		if info, err := os.Stat(filepath.Join(dir, ".rhumb-links")); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("the list of links: %v, %v", info, err)
+		}
+	}
+	ctlIn(t, dir, home)("unlink", true)
+	if exists(first) || exists(second) || exists(filepath.Join(dir, ".rhumb-links")) {
+		t.Error("a command is left")
+	}
+}
+
+// An instance installed elsewhere is not started anew without its data.
+func TestInstall_InAnotherDirectory(t *testing.T) {
+	home := testHome(t)
+	old, dst := filepath.Join(t.TempDir(), "b"), filepath.Join(t.TempDir(), "b")
+	linkedBundle(t, old, "", "")
+	ctlIn(t, old, home)("install", true)
+	dir := filepath.Join(home, "apps", "example")
+	linkedBundle(t, dst, dir, "")
+	out, err := ctlRun(t, dst, []string{"HOME=" + home}, "install", "--yes")
+	real, evalErr := filepath.EvalSymlinks(old)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+	if err == nil || !strings.Contains(out, "is installed in "+real+", and this bundle installs it in "+dir) || !strings.Contains(out, "uninstall in the old directory, without --purge") || exists(dir) {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// ctl link puts commands where the node says.
+func TestLink_Commands(t *testing.T) {
+	for _, tc := range []struct{ commands, platform, want string }{
+		{"", "linux/amd64", `SHIMS="$SHIM_HOME/"'.local/bin'`},
+		{"~/bin", "darwin/arm64", `SHIMS="$SHIM_HOME/"'bin'`},
+		{"/opt/example/bin", "darwin/arm64", "SHIMS='/opt/example/bin'"},
+		{"/opt/example/bin", "linux/amd64", "SHIMS='/opt/example/bin'\nSHIM_OWNER=root SHIM_GROUP=root\n"},
+	} {
+		c := goldenCase{service: "example-path", platform: tc.platform}
+		m, err := bundle.Read(defined(t, goldenSrc(t, c), goldenDefs(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Commands, m.Host.Expose = tc.commands, []string{"example"}
+		if d := Describe(m, goldenOptions(c)); !slices.Contains(d.Plan, "Optional link: "+cmp.Or(tc.commands, "~/.local/bin")+"/example") {
+			t.Errorf("%q: %v", tc.commands, d.Plan)
+		}
+		src := goldenSrc(t, c)
+		data, err := bundle.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+		dst := filepath.Join(t.TempDir(), "b")
+		if err := Build(src, dst, goldenOptions(c)); err != nil {
+			t.Fatal(err)
+		}
+		if ctl := readString(t, filepath.Join(dst, "ctl")); !strings.Contains(ctl, tc.want) {
+			t.Errorf("%q on %s: ctl lacks %s", tc.commands, tc.platform, tc.want)
+		}
 	}
 }
 
 func TestBuild_LabelPrefix(t *testing.T) {
-	ctl := buildCtl(t, defined(t, writeHostExport(t, ""), testDefs), Options{LabelPrefix: "example"})
+	ctl := buildCtl(t, defined(t, writeHostExport(t, "/srv/example/app"), testDefs), Options{LabelPrefix: "example"})
 	for _, want := range []string{"LABEL=example.host-a.app-01\n", `UNIT="/etc/systemd/system/$LABEL.service"`} {
 		if !strings.Contains(ctl, want) {
 			t.Errorf("ctl lacks %q", want)
@@ -105,7 +229,11 @@ func TestBuild_Relabel(t *testing.T) {
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\n"), 0o644)
 		opt.Binary = "/bin/sh"
-		return Build(defined(t, src, defs), dst, opt)
+		src = defined(t, src, defs)
+		if platform == "linux/amd64" {
+			installedIn(t, src, "/srv/example")
+		}
+		return Build(src, dst, opt)
 	}
 	for _, tc := range []struct {
 		name, platform, old string
@@ -132,7 +260,7 @@ func TestBuild_Relabel(t *testing.T) {
 func TestBuild_Tool(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "darwin/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			src := writeHostExport(t, "")
+			src := writeHostExport(t, "/srv/example/app")
 			defs := t.TempDir()
 			if err := os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -145,7 +273,7 @@ func TestBuild_Tool(t *testing.T) {
 			if !strings.Contains(defaults, "written by rhumb deploy.") || !strings.Contains(defaults, `MARK="# rhumb-bundle: $DIR"`) {
 				t.Fatal("historical default changed")
 			}
-			ctl := buildCtl(t, defined(t, src, defs), Options{Platform: platform, Tool: "example", InstallRoot: "/srv/example"})
+			ctl := buildCtl(t, defined(t, src, defs), Options{Platform: platform, Tool: "example"})
 			for _, want := range []string{"written by example.", `MARK="# example-bundle: $DIR"`} {
 				if !strings.Contains(ctl, want) {
 					t.Fatalf("ctl lacks %q", want)

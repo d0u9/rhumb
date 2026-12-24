@@ -7,7 +7,6 @@ import (
 	"github.com/d0u9/rhumb/internal/relpath"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -66,9 +65,6 @@ func buildAll(targets []BuildTarget, opt Options, releases *releaseResolver) ([]
 	tool, err := toolName(opt.Tool)
 	if err != nil {
 		return nil, err
-	}
-	if opt.InstallRoot != "" && !path.IsAbs(opt.InstallRoot) {
-		return nil, fmt.Errorf("install root %q is not absolute", opt.InstallRoot)
 	}
 	var stages []*stagedBundle
 	defer func() {

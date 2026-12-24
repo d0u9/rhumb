@@ -176,6 +176,9 @@ A server references its host network facts in hosts.yaml:
 
     id: sea1
     host: host-a
+    # Where programs are installed: a directory in it for each service.
+    dirs:
+      host: /srv/apps
     instances:
       - id: ss-sea01
         service: ssserver

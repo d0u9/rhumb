@@ -23,7 +23,7 @@ func TestHostAccount(t *testing.T) {
 		root := treeRoot(t, treeContainer).RootPath
 		for name, body := range map[string]string{
 			"services/app/deploy.yaml": "host: {binary: {name: app, path: /app}, command: [/app]}\n",
-			"nodes/srv.yaml": "id: srv\nhost: host-a\naccounts: {svc: {uid: 1001}, admin: {uid: 1002, gid: 0, group: wheel}}\n" +
+			"nodes/srv.yaml": "id: srv\nhost: host-a\ndirs: {container: /srv/docker}\naccounts: {svc: {uid: 1001}, admin: {uid: 1002, gid: 0, group: wheel}}\n" +
 				"instances:\n  - id: app-01\n    service: app\n    deploy: " + tc.deploy + "\n",
 		} {
 			if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {

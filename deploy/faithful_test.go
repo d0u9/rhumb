@@ -38,7 +38,7 @@ func TestHostBundleNeedsItsNodesPlatform(t *testing.T) {
 	if err := Describe(m, opt).Err; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Describe: %v", err)
 	}
-	m.Platform = "linux/amd64"
+	m.Platform, m.Dir = "linux/amd64", "/srv/rhumb/app"
 	if d := Describe(m, opt); d.Platform != "linux/amd64" || d.Err != nil {
 		t.Errorf("Describe with a platform: %+v", d)
 	}
@@ -101,7 +101,7 @@ func TestSystemdCommandKeepsDollars(t *testing.T) {
 command: ["{bin}/example", "--password=a$B", "${HOME}", "100%", ""]
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64"}); err != nil {
+	if err := Build(installedIn(t, defined(t, writeExport(t), defs), "/srv/rhumb"), dst, Options{Platform: "linux/amd64"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl := readString(t, filepath.Join(dst, "ctl"))

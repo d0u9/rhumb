@@ -27,7 +27,7 @@ func TestFlagsReadAreDeclared(t *testing.T) {
 	walk(Commands)
 
 	read := map[string]bool{}
-	use := regexp.MustCompile(`\.(?:String|Path|Bool|List)\("([^"]+)"\)`)
+	use := regexp.MustCompile(`\.(?:String|Path|Paths|Bool|List)\("([^"]+)"\)`)
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
