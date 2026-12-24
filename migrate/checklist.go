@@ -346,7 +346,7 @@ func (r *migrationReport) writeStartPhase(b *bytes.Buffer) {
 	p := r.Procedure
 	b.WriteString("\n### Phase 5 — Start services (new host)\n\nListening services start before the jobs that read them.\n")
 	writeBundleMoves(b, p.New, "Build the new bundle of each instance that `ctl` manages with the deploy options it uses, then install it over the directory. Its records let the new `ctl` take over.", func(run migrationRuntime) string {
-		return fmt.Sprintf("rhumb deploy build \"$M/new/%s\" --to \"$M/bundle/%s\"  # add --services, --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", run.Export, run.Instance, run.Instance)
+		return fmt.Sprintf("rhumb deploy build \"$M/new/%s\" --to \"$M/bundle/%s\"  # add --install-root\nsudo \"$M/bundle/%s/ctl\" install\n", run.Export, run.Instance, run.Instance)
 	})
 	b.WriteString("\n")
 	writeUnknownHomes(b, p.New, "Install")

@@ -3463,7 +3463,8 @@ deploy build` reads an export, not the root, and checks only that.
     container network, whose compose file rhumb generates, dials nothing on its
     own node: the model gives it loopback there, and the generated container has
     a network of its own. Each port has the `protocol` its service's
-    `deploy.yaml` gives it, unless that is `both`.
+    `deploy.yaml` gives it, unless that is `both`, and is named there when the
+    service gives any port a transport and its compose file is not its own.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

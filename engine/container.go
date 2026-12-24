@@ -19,7 +19,7 @@ import (
 	"github.com/d0u9/rhumb/render"
 )
 
-// deployView renders the expressions of one instance's declared.yaml: each
+// deployView renders the expressions of one instance's deploy.yaml: each
 // string value is a template executed with the instance's deployment view.
 type deployView struct {
 	in render.Input
@@ -68,7 +68,7 @@ func checkExternal(c *bundle.Container, name string) error {
 	return nil
 }
 
-// containerFor resolves instance's container from its service's declared.yaml
+// containerFor resolves instance's container from its service's deploy.yaml
 // and fills files' places and ports' transports.
 func (m Renderer) containerFor(instance string, inst inventory.Program, node inventory.Node, declared confgen.Container, man *bundle.Manifest) error {
 	settings, err := m.composeSettings(instance, inst, node, declared)
@@ -290,9 +290,7 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, declared confgen
 			}
 		case slices.Contains(declared.EnvFiles, f.Path):
 			place = bundle.RuntimePath(f.Path)
-			if mode == "" {
-				mode = "0600"
-			}
+			mode = envFileMode(mode)
 		case spec.Host != "":
 			var err error
 			if place, err = s.view.hostPlace(c, f.Path, spec); err != nil {
@@ -313,13 +311,12 @@ func (s composeSettings) placeComposeFiles(c *bundle.Container, declared confgen
 			return s.fail("files.%s: the service renders no such file", name)
 		}
 	}
-	if err := checkEnvFiles(s.service, declared.EnvFiles, man.Files); err != nil {
+	envFiles, err := renderedEnvFiles(s.service, declared.EnvFiles, man.Files)
+	if err != nil {
 		return s.fail("%v", err)
 	}
-	for _, name := range declared.EnvFiles {
-		if hasFile(man.Files, name) {
-			c.EnvFiles = append(c.EnvFiles, bundle.RuntimePath(name))
-		}
+	for _, name := range envFiles {
+		c.EnvFiles = append(c.EnvFiles, bundle.RuntimePath(name))
 	}
 	return s.placeComposeMounts(c, declared, man)
 }
@@ -467,7 +464,11 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 			place = ""
 		}
 		man.Files[i].Place = place
-		man.Files[i].Mode = fileMode(spec.Mode, f.Executable)
+		mode := spec.Mode
+		if slices.Contains(declared.EnvFiles, f.Path) {
+			mode = envFileMode(mode)
+		}
+		man.Files[i].Mode = fileMode(mode, f.Executable)
 		man.Files[i].External = spec.External && place != ""
 	}
 	storage, err := composeStorage(declared.ComposeStorage, &c, view)
@@ -559,6 +560,10 @@ func volumeOf(v any, view deployView) (bundle.Mount, error) {
 	}
 	return mv, nil
 }
+
+// envFileMode is the mode of one of env_files: only whoever starts the program
+// reads it, unless files gives it another.
+func envFileMode(written string) string { return cmp.Or(written, "0600") }
 
 // fileMode is the mode a file is placed with: the one written, or 0644;
 // for an executable file, with an execute bit wherever it has a read bit,

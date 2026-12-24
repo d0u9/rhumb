@@ -22,7 +22,8 @@ func ruleInstalledPrograms(c *checkContext) {
 			continue // its process is what is installed.
 		}
 		if deployment, ok := c.deployments[program.Service]; ok {
-			c.checkTransports(*program, deployment.Ports)
+			own := program.Containerised() && deployment.Container != nil && deployment.Container.Compose != ""
+			c.checkTransports(*program, deployment.Ports, !own)
 		}
 		dir, _ := program.Deploy["dir"].(string)
 		if section, ok := c.container(program.Service); ok && program.Containerised() {
@@ -58,10 +59,15 @@ func (c *checkContext) checkGeneratedContainer(program inventory.Program, sectio
 }
 
 // checkTransports compares each port's protocol with the transport its
-// service's deploy.yaml gives it, however the program runs.
-func (c *checkContext) checkTransports(program inventory.Program, ports map[string]string) {
+// service's deploy.yaml gives it, however the program runs. all says that a
+// service that writes any has to name them all, so that a misspelt one shows.
+func (c *checkContext) checkTransports(program inventory.Program, ports map[string]string, all bool) {
 	for _, name := range slices.Sorted(maps.Keys(program.Ports)) {
 		transport, protocol := ports[name], program.Ports[name].ProtocolOr()
+		if transport == "" && len(ports) > 0 && all {
+			c.add("instance %q: port %q is not among the ports of service %q in %s, which gives each its transport",
+				program.ID, name, program.Service, confgen.DeployFilename)
+		}
 		if transport != "" && transport != confgen.TransportBoth && transport != protocol {
 			c.add("instance %q: port %q is %s, and service %q listens on it as %s in %s: write protocol: %s on the port",
 				program.ID, name, protocol, program.Service, transport, confgen.DeployFilename, transport)

@@ -41,8 +41,8 @@ func TestGoSourceBundle(t *testing.T) {
 	def := filepath.Join(defs, "example-client.yaml")
 	const definition = "binary:\n  name: example-client\n  go: {package: example.test/tool, version: v1.0.0}\ncommand: ['{bin}/example-client']\n"
 	writeGoldenInput(t, def, []byte(definition), 0o600)
-	opt := Options{Services: defs, GoToolchain: tool}
-	m, err := bundle.Read(src)
+	opt := Options{GoToolchain: tool}
+	m, err := bundle.Read(defined(t, src, defs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestGoSourceBundle(t *testing.T) {
 		t.Fatalf("default mode: %+v", got)
 	}
 	opt.Download = DownloadBuild
-	if err := Build(src, dst, opt); err != nil {
+	if err := Build(defined(t, src, defs), dst, opt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(personalBin); !os.IsNotExist(err) {
@@ -84,14 +84,14 @@ func TestGoSourceBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, helper, []byte("old program"), 0o755)
-	if err := Build(src, dst, opt); err == nil || !strings.Contains(err.Error(), "conflicts with the built executable") {
+	if err := Build(defined(t, src, defs), dst, opt); err == nil || !strings.Contains(err.Error(), "has the name of a program the bundle holds") {
 		t.Fatalf("collision: %v", err)
 	}
 	if err := os.Remove(helper); err != nil {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, def, []byte(strings.Replace(definition, "v1.0.0", "v1.1.0", 1)), 0o600)
-	if err := Build(src, dst, opt); err == nil {
+	if err := Build(defined(t, src, defs), dst, opt); err == nil {
 		t.Fatal("accepted missing version")
 	}
 	remaining, err := os.ReadFile(filepath.Join(dst, "mnt", "bin", "example-client.gz"))

@@ -72,7 +72,7 @@ func TestServiceManagerOfTheNode(t *testing.T) {
 		{"linux/amd64", "example-init", `service_manager "example-init" is not one of launchd, systemd`},
 		{"linux/x86_64", "", `"x86_64" is no architecture`},
 	} {
-		src := goldenSrc(t, goldenCase{service: "example-client", platform: tc.platform})
+		src := defined(t, goldenSrc(t, goldenCase{service: "example-client", platform: tc.platform}), defs)
 		m, err := bundle.Read(src)
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestServiceManagerOfTheNode(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
-		opt := Options{Services: defs, Download: DownloadInstall}
+		opt := Options{Download: DownloadInstall}
 		described := Describe(m, opt)
 		built := Build(src, filepath.Join(t.TempDir(), "b"), opt)
 		if tc.want == "" {

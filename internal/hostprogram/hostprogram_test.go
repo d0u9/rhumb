@@ -36,6 +36,16 @@ func TestServiceCheck(t *testing.T) {
 		{"a certificate outside", func(s *Service) { s.SelfSigned = &SelfSigned{Cert: "../a", Key: "b"} }, "self_signed needs cert and key"},
 		{"a tool without a source", func(s *Service) { s.Tools = []Binary{{Name: "helper"}} }, `tool "helper": binary writes 0`},
 		{"a shipped path", func(s *Service) { s.Ships = []string{"a/b"} }, `bin/: "a/b" is not a file name`},
+		{"an exposed path", func(s *Service) { s.Expose = []string{"a/b"} }, `invalid exposed command "a/b"`},
+		{"an exposed name twice", func(s *Service) { s.Expose = []string{"up", "Up"} }, "up"},
+		{"a shipped tool", func(s *Service) {
+			s.Tools, s.Ships = []Binary{{Name: "helper", Sources: Sources{Path: "/helper"}}}, []string{"helper"}
+		}, "bin/helper has the name of a program the bundle holds"},
+		{"a shipped name of a release", func(s *Service) {
+			s.Binary.Path, s.Binary.Release, s.Ships = "", &Release{URL: "app"}, []string{"App"}
+		}, "bin/App has the name of a program the bundle holds"},
+		// The program itself is elsewhere on the machine.
+		{"a shipped name of a program at a path", func(s *Service) { s.Ships = []string{"app"} }, ""},
 		{"a shipped name twice", func(s *Service) { s.Ships = []string{"Up", "up"} }, "bin/: "},
 	} {
 		s := valid()

@@ -188,7 +188,7 @@ func TestExamples_ProfilesListenWhereTheirValuesSay(t *testing.T) {
 }
 
 // TestExamples_ContainerisedInstanceComposesFromItsManifest is a
-// docker.yaml service end to end: the example MicroBin runs in a container,
+// container section end to end: the example MicroBin runs in a container,
 // so its manifest says how, and the compose file is generated from that
 // manifest alone. The port mapping in it is derived — the port is entered
 // only by the Caddy on its own machine, so it publishes on loopback — and
@@ -196,13 +196,13 @@ func TestExamples_ProfilesListenWhereTheirValuesSay(t *testing.T) {
 func TestExamples_ContainerisedInstanceComposesFromItsManifest(t *testing.T) {
 	files := renderExamples(t)
 	if _, ok := files["sea1/microbin/microbin-sea01/compose.yaml"]; ok {
-		t.Error("a docker.yaml service rendered a compose.yaml of its own")
+		t.Error("a service with a container section rendered a compose.yaml of its own")
 	}
 	got := composeFromManifest(t, exampleFile(t, files, "microbin-sea01/manifest.yaml"))
 
 	for _, want := range []string{
 		"- 127.0.0.1:8080:8080/tcp",
-		"image: danielszabo99/microbin:2.0.4",  // the service's docker.yaml defaults
+		"image: danielszabo99/microbin:2.0.4",  // the service's defaults
 		"- /srv/microbin-sea01/mnt/server.env", // the credential stays in the runtime file
 		"target: /var/lib/microbin/data_dir",   // its state
 	} {
@@ -402,7 +402,7 @@ func TestExamples_ProfileLimits(t *testing.T) {
 
 // Every example a program runs from becomes a bundle, as its node declares it.
 func TestExamples_EveryManifestBuildsABundle(t *testing.T) {
-	export, defs := t.TempDir(), t.TempDir()
+	export := t.TempDir()
 	var dirs []string
 	for path, content := range renderExamples(t) {
 		file := filepath.Join(export, filepath.FromSlash(path))
@@ -424,12 +424,7 @@ func TestExamples_EveryManifestBuildsABundle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The examples hold no deploy definitions; this one starts nothing.
-		definition := "binary: {name: example, path: /opt/example/bin/example}\ncommand: ['{bin}/example']\n"
-		if err := os.WriteFile(filepath.Join(defs, m.Service+".yaml"), []byte(definition), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := deploy.Build(dir, filepath.Join(t.TempDir(), "bundle"), deploy.Options{Services: defs}); err != nil {
+		if err := deploy.Build(dir, filepath.Join(t.TempDir(), "bundle"), deploy.Options{}); err != nil {
 			t.Errorf("%s/%s: %v", m.Node, m.Instance, err)
 		}
 	}

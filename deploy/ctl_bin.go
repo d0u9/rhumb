@@ -3,6 +3,8 @@ package deploy
 import (
 	_ "embed"
 	"strings"
+
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 // ctlBin is the part of ctl that downloads and replaces the program. It is
@@ -12,7 +14,7 @@ import (
 var ctlBin string
 
 // binModule is ctlBin with the variables that say what svc declares.
-func binModule(svc Service, platform string) string {
+func binModule(svc hostprogram.Service, platform string) string {
 	rel := *svc.Binary.Release
 	version := rel.Version
 	rel.Version = "{version}"      // ctl fills it in once it knows it.

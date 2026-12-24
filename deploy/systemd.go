@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
 )
 
@@ -24,7 +25,7 @@ const selinuxFS = "/sys/fs/selinux"
 
 type systemdManager struct{}
 
-func (systemdManager) name(svc Service) string {
+func (systemdManager) name(svc hostprogram.Service) string {
 	if svc.Schedule != "" {
 		return platform.Systemd + " timer (" + svc.Schedule + ")"
 	}
@@ -115,7 +116,7 @@ func removeUnit(l Leftover) string {
 
 func (systemdManager) unregister(Leftover) error { return nil }
 
-func (systemdManager) check(m bundle.Manifest, svc Service, platform string) error {
+func (systemdManager) check(m bundle.Manifest, svc hostprogram.Service, platform string) error {
 	if err := checkSystemdLimits(m.Limits); err != nil {
 		return err
 	}
@@ -575,7 +576,7 @@ run)
 esac
 `
 
-func (systemdManager) registrations(s Service, label string) []string {
+func (systemdManager) registrations(s hostprogram.Service, label string) []string {
 	base := unitRoot + "/" + label
 	changes := []string{"Register systemd unit: " + base + ".service"}
 	if s.Schedule != "" {

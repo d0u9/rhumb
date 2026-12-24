@@ -151,7 +151,7 @@ func TestHostDirectoryMovesAndKeepsEditedConfiguration(t *testing.T) {
 	src := writeExport(t)
 	manifest := filepath.Join(src, bundle.ManifestFile)
 	writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"dir: "+dir+"\n"), 0600)
-	if err := Build(src, b, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+	if err := Build(defined(t, src, defs), b, Options{Platform: "darwin/arm64"}); err != nil {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home}

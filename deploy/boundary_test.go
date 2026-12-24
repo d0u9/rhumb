@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
 )
 
@@ -21,8 +22,7 @@ var adapterFiles = regexp.MustCompile(`^(systemd|launchd|docker|docker_shell|lim
 
 var adapterWords = regexp.MustCompile(`(?i)docker|podman|macvlan|systemd|systemctl|launchd|launchctl|linux|darwin|selinux|/private/var|stat -[cf]`)
 
-// A string or a control script of a generic file names none of them. The name
-// of a service's docker.yaml is rhumb's own.
+// A string or a control script of a generic file names none of them.
 func TestAdapterBoundary(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
@@ -67,7 +67,7 @@ func TestAdapterBoundary(t *testing.T) {
 func checkAdapterWords(t *testing.T, where, text string) {
 	t.Helper()
 	for line := range strings.Lines(text) {
-		if word := adapterWords.FindString(strings.ReplaceAll(line, "docker.yaml", "")); word != "" {
+		if word := adapterWords.FindString(line); word != "" {
 			t.Errorf("%s: a generic file names %q: %s", where, word, strings.TrimSpace(line))
 		}
 	}
@@ -77,6 +77,16 @@ func checkAdapterWords(t *testing.T, where, text string) {
 func TestEveryServiceManagerHasAnAdapter(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(hostManagers)); !slices.Equal(got, platform.ServiceManagers()) {
 		t.Errorf("adapters %v, names %v", got, platform.ServiceManagers())
+	}
+}
+
+func TestEveryPackageManagerHasAnAdapter(t *testing.T) {
+	var got []string
+	for _, m := range packageManagers {
+		got = append(got, m.name)
+	}
+	if !slices.Equal(got, hostprogram.PackageManagers()) {
+		t.Errorf("adapters %v, names %v", got, hostprogram.PackageManagers())
 	}
 }
 

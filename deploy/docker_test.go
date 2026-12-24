@@ -161,7 +161,7 @@ func TestBuild_RefusesAContainerWithoutOne(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: i\nservice: s\nruntime: docker\n"), 0o600)
 	err := Build(src, t.TempDir(), Options{})
-	if err == nil || !strings.Contains(err.Error(), "no docker.yaml") {
+	if err == nil || !strings.Contains(err.Error(), "no container section in deploy.yaml") {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -389,12 +389,6 @@ func newTemplate(name string, defaults map[string]any, in Input) *template.Templ
 	return t.Funcs(template.FuncMap{"include": includeFunc(t)})
 }
 
-// ParseExpression returns why text will not parse as a template, or nil.
-func ParseExpression(text string) error {
-	_, err := newTemplate("expression", nil, Input{}).Parse(text)
-	return err
-}
-
 // CheckExpression returns why text will not parse as a template, or nil.
 func CheckExpression(text string) error {
 	_, err := newTemplate("expression", nil, Input{}).Parse(text)

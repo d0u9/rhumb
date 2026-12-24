@@ -86,7 +86,7 @@ command: ['{bin}/example-client']
 `), 0o600)
 	writeGoldenInput(h.t, filepath.Join(h.src, "config.json"), []byte(config), 0o600)
 	dst := filepath.Join(h.t.TempDir(), "bundle")
-	if err := Build(h.src, dst, Options{Services: h.defs, Platform: "darwin/arm64", Binary: h.carried}); err != nil {
+	if err := Build(defined(h.t, h.src, h.defs), dst, Options{Platform: "darwin/arm64", Binary: h.carried}); err != nil {
 		h.t.Fatal(err)
 	}
 	return dst

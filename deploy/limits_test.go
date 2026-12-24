@@ -18,7 +18,7 @@ import (
 // limitedExport is a host export whose manifest carries limits.
 func limitedExport(t *testing.T, c goldenCase, limits string) string {
 	t.Helper()
-	src := goldenSrc(t, c)
+	src := defined(t, goldenSrc(t, c), goldenDefs(t))
 	addLimits(t, src, limits)
 	return src
 }
@@ -51,7 +51,7 @@ func assertLimitsRefused(t *testing.T, src string, opt Options, want string) {
 
 func TestLaunchdLimits(t *testing.T) {
 	c := goldenCase{service: "example-path", platform: "darwin/arm64"}
-	opt := goldenOptions(goldenDefs(t), c)
+	opt := goldenOptions(c)
 	assertLimitsRefused(t, limitedExport(t, c, "{memory: 1g, swap: 0, cpus: unlimited}"), opt, "limits memory, swap: launchd cannot limit a program")
 	if err := Build(limitedExport(t, c, "{memory: unlimited, pids: unlimited}"), filepath.Join(t.TempDir(), "bundle"), opt); err != nil {
 		t.Fatalf("unlimited needs nothing enforced: %v", err)
@@ -168,7 +168,7 @@ func limitedCtl(t *testing.T, service, limits, cgroups string) string {
 	t.Helper()
 	c := goldenCase{service: service, platform: "linux/amd64"}
 	dst := filepath.Join(t.TempDir(), "bundle")
-	if err := Build(limitedExport(t, c, limits), dst, goldenOptions(goldenDefs(t), c)); err != nil {
+	if err := Build(limitedExport(t, c, limits), dst, goldenOptions(c)); err != nil {
 		t.Fatal(err)
 	}
 	return strings.ReplaceAll(readString(t, filepath.Join(dst, "ctl")), cgroupFS, cgroups)
@@ -176,8 +176,8 @@ func limitedCtl(t *testing.T, service, limits, cgroups string) string {
 
 func TestSystemdLimitSettings(t *testing.T) {
 	c := goldenCase{service: "example-path", platform: "linux/amd64"}
-	assertLimitsRefused(t, limitedExport(t, c, "{cpus: 0.125}"), goldenOptions(goldenDefs(t), c), "limits.cpus: systemd takes whole percents")
-	assertLimitsRefused(t, limitedExport(t, c, "{pids: 4194305}"), goldenOptions(goldenDefs(t), c), "limits.pids: Linux has at most 4194304 processes")
+	assertLimitsRefused(t, limitedExport(t, c, "{cpus: 0.125}"), goldenOptions(c), "limits.cpus: systemd takes whole percents")
+	assertLimitsRefused(t, limitedExport(t, c, "{pids: 4194305}"), goldenOptions(c), "limits.pids: Linux has at most 4194304 processes")
 
 	settings := []string{"MemoryMax=", "MemorySwapMax=", "CPUQuota=", "TasksMax="}
 	for limits, want := range map[string][]string{

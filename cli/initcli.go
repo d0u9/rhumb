@@ -207,6 +207,7 @@ common.
     services/ssserver/
     ├── confgen.yaml
     ├── defaults.yaml
+    ├── deploy.yaml
     ├── templates/config.json.tmpl
     └── exports/
         ├── link/
@@ -226,6 +227,10 @@ confgen.yaml declares what the renderer cannot infer:
 
 defaults.yaml holds what every instance of the service shares. What one
 instance needs to say differently goes in that instance's own values.
+
+deploy.yaml says how the program is fetched and started, in a host section, a
+container section or both. Without one the configuration is rendered alone. See
+docs/export.md#how-a-program-is-deployed-deployyaml.
 
 See docs/export.md#the-service-manifest.
 

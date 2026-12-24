@@ -12,13 +12,16 @@ import (
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/relpath"
 )
 
 type hostRuntime struct{}
 
-func (hostRuntime) supports(m bundle.Manifest) bool { return m.Runtime == platform.Host }
+func (hostRuntime) supports(m bundle.Manifest) bool {
+	return m.Runtime == platform.Host && m.Host != nil
+}
 
 func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
 	dst := staged.payload
@@ -26,7 +29,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	svc, err := LoadService(m.Service, opt.Services)
+	svc, err := hostService(m)
 	if err != nil {
 		return err
 	}
@@ -57,14 +60,10 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	ships, err := shipped(m.Service, opt.Services)
-	if err != nil {
+	if err := checkHostBinaryFiles(staged.destination, svc, source, artifact); err != nil {
 		return err
 	}
-	if err := checkHostBinaryFiles(staged.destination, svc, source, artifact, ships); err != nil {
-		return err
-	}
-	if err := stageHostFiles(m, src, dst, ships); err != nil {
+	if err := stageHostFiles(m, src, dst, svc.Ships); err != nil {
 		return err
 	}
 	if artifact != "" {
@@ -147,12 +146,12 @@ func downloadFor(m bundle.Manifest, opt Options) string {
 	return cmp.Or(opt.Download, m.Download, DownloadInstall)
 }
 
-// checkHostBinaryFiles refuses a shipped file that a compressed artifact
-// would overwrite, and what the source cannot rebuild into dst.
-func checkHostBinaryFiles(dst string, svc Service, source binarySource, artifact string, ships map[string][]byte) error {
-	if strings.HasSuffix(artifact, ".gz") {
+// checkHostBinaryFiles refuses a shipped file that the program the bundle
+// carries would overwrite, --bin's too, and what the source cannot rebuild into dst.
+func checkHostBinaryFiles(dst string, svc hostprogram.Service, source binarySource, artifact string) error {
+	if artifact != "" {
 		for _, name := range []string{svc.Binary.Name, filepath.Base(artifact)} {
-			if _, exists := ships[name]; exists {
+			if slices.ContainsFunc(svc.Ships, func(ship string) bool { return strings.EqualFold(ship, name) }) {
 				return fmt.Errorf("shipped file %q conflicts with the built executable", name)
 			}
 		}
@@ -160,15 +159,7 @@ func checkHostBinaryFiles(dst string, svc Service, source binarySource, artifact
 	return source.checkBundle(dst, svc)
 }
 
-func checkHostOutputs(svc Service, m bundle.Manifest) error {
-	for _, name := range svc.Expose {
-		if !commandName.MatchString(name) {
-			return fmt.Errorf("invalid exposed command %q", name)
-		}
-	}
-	if err := relpath.CheckFilePaths(slices.Values(svc.Expose), relpath.CheckPath); err != nil {
-		return err
-	}
+func checkHostOutputs(svc hostprogram.Service, m bundle.Manifest) error {
 	for _, name := range svc.EnvFiles {
 		if relpath.CheckPath(name) != nil || slices.Contains([]string{"ctl", bundle.ManifestFile, HostManagedFile, bundle.RuntimeDir, assetMetadataDir}, strings.ToLower(name)) {
 			return fmt.Errorf("invalid or reserved environment filename %q", name)
@@ -183,7 +174,7 @@ func checkHostOutputs(svc Service, m bundle.Manifest) error {
 	return m.CheckAssetOutputs(svc.Assets, "etc/"+assetMetadataDir)
 }
 
-func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte) error {
+func stageHostFiles(m bundle.Manifest, src, dst string, ships []string) error {
 	if err := os.MkdirAll(filepath.Join(dst, bundle.RuntimeDir), 0o700); err != nil {
 		return err
 	}
@@ -202,8 +193,8 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships map[string][]byte)
 	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
-	for name, data := range ships {
-		if err := os.WriteFile(filepath.Join(dst, bundle.RuntimeDir, "bin", name), data, 0o755); err != nil {
+	for _, name := range ships {
+		if err := copyFile(filepath.Join(src, hostprogram.ShipsDir, name), filepath.Join(dst, bundle.RuntimeDir, "bin", name), 0o755); err != nil {
 			return err
 		}
 	}
@@ -218,8 +209,8 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 		d.Err = err
 		return d
 	}
-	d.Manager = mgr.name(Service{})
-	svc, err := LoadService(m.Service, opt.Services)
+	d.Manager = mgr.name(hostprogram.Service{})
+	svc, err := hostService(m)
 	if err != nil {
 		d.Err = err
 		return d
@@ -255,12 +246,12 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 // systems a host bundle registers with. Each lives in its own file; generic
 // code reaches it only through managerFor.
 type manager interface {
-	registrations(Service, string) []string
+	registrations(hostprogram.Service, string) []string
 	// name is Description.Manager.
-	name(svc Service) string
+	name(svc hostprogram.Service) string
 	// check returns why the manager cannot run m's svc on platform, or nil.
 	// It is the one list of refusals; Build and Describe both use it.
-	check(m bundle.Manifest, svc Service, platform string) error
+	check(m bundle.Manifest, svc hostprogram.Service, platform string) error
 	// defaultDir is the shell word ctl sets DIR to when the manifest names
 	// no dir; root is Options.InstallRoot.
 	defaultDir(m bundle.Manifest, root string) string
@@ -314,7 +305,7 @@ func executeHost(t *template.Template, h hostCtl) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySource, platform, root, tool string, mgr manager) hostCtl {
+func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source binarySource, platform, root, tool string, mgr manager) hostCtl {
 	args := make([]string, len(svc.Command))
 	for i, a := range svc.Command {
 		args[i] = shellArg(a)
@@ -349,13 +340,13 @@ func newHostCtl(m bundle.Manifest, svc Service, label string, source binarySourc
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
 		"Schedule": schedule,
-		"Manager":  mgr.name(Service{}), "ManagerPresent": mgr.present(),
+		"Manager":  mgr.name(hostprogram.Service{}), "ManagerPresent": mgr.present(),
 	}
 }
 
 // selfSigned is the body of ctl's self_signed: what makes the service's
 // self-signed pair when the configuration names it and it is missing.
-func selfSigned(m bundle.Manifest, svc Service) string {
+func selfSigned(m bundle.Manifest, svc hostprogram.Service) string {
 	c := svc.SelfSigned
 	if c == nil {
 		return ":"

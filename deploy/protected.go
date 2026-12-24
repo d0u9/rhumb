@@ -9,13 +9,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 const recordSuffix = ".rhumb-managed"
 
 var commandName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 
-func hostPlan(svc Service, source binarySource, mgr manager, label string) []string {
+func hostPlan(svc hostprogram.Service, source binarySource, mgr manager, label string) []string {
 	plan := mgr.registrations(svc, label)
 	if summary := packageSummary(svc, source); summary != "" {
 		plan = append(plan, "System packages: "+summary)

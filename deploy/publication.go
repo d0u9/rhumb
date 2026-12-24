@@ -206,7 +206,7 @@ func (s *stagedBundle) prepare(src string, opt Options, prefix, tool string, sou
 	}
 	rt, err := runtimeFor(m)
 	if err != nil {
-		return fmt.Errorf("%s/%s runs in %s and its manifest has no container: %w", m.Node, m.Instance, m.Runtime, err)
+		return fmt.Errorf("%s/%s, runtime %s: %w", m.Node, m.Instance, m.Runtime, err)
 	}
 	s.warnings = append(StorageWarnings(m), runtimeLinkWarnings(s.destination)...)
 	if err := rt.build(m, src, s, opt, prefix, tool, sources); err != nil {

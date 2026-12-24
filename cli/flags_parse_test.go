@@ -25,6 +25,13 @@ func parseLine(args []string) ([]string, Flags, error) {
 	return args, flags, err
 }
 
+func TestRemovedFlagSaysWhatToDo(t *testing.T) {
+	_, _, err := parseLine([]string{"deploy", "build", "exp", "--to", "b", "--services", "defs"})
+	if err == nil || !strings.Contains(err.Error(), NoServicesDir) {
+		t.Errorf("got %v", err)
+	}
+}
+
 // TestParseLine checks how a command line becomes positional arguments and
 // flag values.
 func TestParseLine(t *testing.T) {
@@ -43,8 +50,8 @@ func TestParseLine(t *testing.T) {
 		{"repeated list", []string{"migrate", "node", "--network", "from=a,to=b", "--network", "from=c,to=d"},
 			nil, Values{"network": {"from=a,to=b", "from=c,to=d"}}},
 		{"no flags", []string{"check", "x"}, []string{"x"}, Values{}},
-		{"deploy build", []string{"deploy", "build", "exp", "--to", "b", "--relabel", "--services", "s"},
-			[]string{"exp"}, Values{"to": {"b"}, "relabel": {"true"}, "services": {"s"}}},
+		{"deploy build", []string{"deploy", "build", "exp", "--to", "b", "--relabel"},
+			[]string{"exp"}, Values{"to": {"b"}, "relabel": {"true"}}},
 		{"deploy gc", []string{"deploy", "gc", "-y", "--tool", "t"}, nil, Values{"yes": {"true"}, "tool": {"t"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

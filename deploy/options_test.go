@@ -46,7 +46,7 @@ func TestBuild_InstallRoot(t *testing.T) {
 		{"root", "", "/srv/example", "DIR='/srv/example/example-web'\n"},
 		{"manifest dir wins", "/opt/example/app", "/srv/example", "DIR='/opt/example/app'\n"},
 	} {
-		ctl := buildCtl(t, writeHostExport(t, tc.dir), Options{Services: testDefs, InstallRoot: tc.root})
+		ctl := buildCtl(t, defined(t, writeHostExport(t, tc.dir), testDefs), Options{InstallRoot: tc.root})
 		if !strings.Contains(ctl, tc.want) {
 			t.Errorf("%s: ctl lacks %q", tc.name, tc.want)
 		}
@@ -54,14 +54,14 @@ func TestBuild_InstallRoot(t *testing.T) {
 }
 
 func TestBuild_InstallRootMustBeAbsolute(t *testing.T) {
-	err := Build(writeHostExport(t, ""), filepath.Join(t.TempDir(), "b"), Options{Services: testDefs, Binary: "/bin/sh", InstallRoot: "srv/example"})
+	err := Build(defined(t, writeHostExport(t, ""), testDefs), filepath.Join(t.TempDir(), "b"), Options{Binary: "/bin/sh", InstallRoot: "srv/example"})
 	if err == nil || !strings.Contains(err.Error(), "not absolute") {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestBuild_LabelPrefix(t *testing.T) {
-	ctl := buildCtl(t, writeHostExport(t, ""), Options{Services: testDefs, LabelPrefix: "example"})
+	ctl := buildCtl(t, defined(t, writeHostExport(t, ""), testDefs), Options{LabelPrefix: "example"})
 	for _, want := range []string{"LABEL=example.host-a.app-01\n", `UNIT="/etc/systemd/system/$LABEL.service"`} {
 		if !strings.Contains(ctl, want) {
 			t.Errorf("ctl lacks %q", want)
@@ -70,7 +70,7 @@ func TestBuild_LabelPrefix(t *testing.T) {
 	if strings.Contains(ctl, "LABEL=rhumb.") {
 		t.Error("ctl still carries the default prefix")
 	}
-	err := Build(writeHostExport(t, ""), filepath.Join(t.TempDir(), "b"), Options{Services: testDefs, Binary: "/bin/sh", LabelPrefix: "a b"})
+	err := Build(defined(t, writeHostExport(t, ""), testDefs), filepath.Join(t.TempDir(), "b"), Options{Binary: "/bin/sh", LabelPrefix: "a b"})
 	if err == nil || !strings.Contains(err.Error(), "label prefix") {
 		t.Fatalf("a prefix with a space: got %v", err)
 	}
@@ -104,8 +104,8 @@ func TestBuild_Relabel(t *testing.T) {
 		os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(strings.Replace(string(man), "linux/amd64", platform, 1)), 0o600)
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\n"), 0o644)
-		opt.Binary, opt.Services = "/bin/sh", defs
-		return Build(src, dst, opt)
+		opt.Binary = "/bin/sh"
+		return Build(defined(t, src, defs), dst, opt)
 	}
 	for _, tc := range []struct {
 		name, platform, old string
@@ -119,7 +119,7 @@ func TestBuild_Relabel(t *testing.T) {
 	} {
 		dst := t.TempDir()
 		os.WriteFile(filepath.Join(dst, "ctl"), []byte("#!/bin/sh\nLABEL="+tc.old+"\n"), 0o755)
-		err := build(dst, tc.platform, Options{Services: testDefs, LabelPrefix: "example", Relabel: tc.relabel})
+		err := build(dst, tc.platform, Options{LabelPrefix: "example", Relabel: tc.relabel})
 		if tc.ok != (err == nil) {
 			t.Errorf("%s: err = %v", tc.name, err)
 		}
@@ -137,15 +137,15 @@ func TestBuild_Tool(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			defaults := buildCtl(t, src, Options{Platform: platform, Services: defs})
-			explicit := buildCtl(t, src, Options{Platform: platform, Services: defs, Tool: "rhumb"})
+			defaults := buildCtl(t, defined(t, src, defs), Options{Platform: platform})
+			explicit := buildCtl(t, defined(t, src, defs), Options{Platform: platform, Tool: "rhumb"})
 			if defaults != explicit {
 				t.Fatal("empty tool changed default output")
 			}
 			if !strings.Contains(defaults, "written by rhumb deploy.") || !strings.Contains(defaults, `MARK="# rhumb-bundle: $DIR"`) {
 				t.Fatal("historical default changed")
 			}
-			ctl := buildCtl(t, src, Options{Platform: platform, Services: defs, Tool: "example", InstallRoot: "/srv/example"})
+			ctl := buildCtl(t, defined(t, src, defs), Options{Platform: platform, Tool: "example", InstallRoot: "/srv/example"})
 			for _, want := range []string{"written by example.", `MARK="# example-bundle: $DIR"`} {
 				if !strings.Contains(ctl, want) {
 					t.Fatalf("ctl lacks %q", want)
@@ -167,7 +167,7 @@ func TestBuild_Tool(t *testing.T) {
 		t.Fatalf("docker tool: %v", err)
 	}
 	for _, tool := range []string{"a b", "a\nb", "$(id)", "a.b"} {
-		err := Build(src, filepath.Join(t.TempDir(), "b"), Options{Services: testDefs, Platform: "linux/amd64", Tool: tool})
+		err := Build(defined(t, src, testDefs), filepath.Join(t.TempDir(), "b"), Options{Platform: "linux/amd64", Tool: tool})
 		if err == nil || !strings.Contains(err.Error(), "tool") {
 			t.Fatalf("tool %q: err = %v, want a tool error", tool, err)
 		}
@@ -218,7 +218,7 @@ func TestCtl_ToolLinkAndUnlink(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(defs, "example-web.yaml"), []byte("binary:\n  name: example-web\n  path: /opt/example/bin/example-web\ncommand: [example-web]\nexpose: [demo]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Build(src, dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh", Services: defs, Tool: "example", LabelPrefix: "example"}); err != nil {
+	if err := Build(defined(t, src, defs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh", Tool: "example", LabelPrefix: "example"}); err != nil {
 		t.Fatal(err)
 	}
 	run := mockLaunchd(t, dst, home)

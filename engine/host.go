@@ -33,12 +33,13 @@ func (m Renderer) hostFor(instance string, d confgen.Deployment, view func() (re
 	if err != nil {
 		return err
 	}
+	d.EnvFiles, err = renderedEnvFiles(m.Data.Manifests[man.Service], d.EnvFiles, man.Files)
+	if err != nil {
+		return fail(err)
+	}
 	service := d.HostService(program, ships)
 	if err := service.Check(); err != nil {
 		return fail(fmt.Errorf("host: %w", err))
-	}
-	if err := checkEnvFiles(m.Data.Manifests[man.Service], d.EnvFiles, man.Files); err != nil {
-		return fail(err)
 	}
 	for _, f := range man.Files {
 		if first, _, _ := strings.Cut(f.Path, "/"); strings.EqualFold(first, hostprogram.ShipsDir) {
@@ -98,9 +99,11 @@ func mapExpressions(p hostprogram.Program, replace func(string) (string, error))
 	return out, doc.Decode(&out)
 }
 
-// checkHostExpressions reports a host section with an expression that will not
-// parse, which nothing else would before an instance is exported.
-func (l *Loaded) checkHostExpressions() {
+// checkHostSections reports a host section with an expression that will not
+// parse, and what it cannot ship, which nothing else would before an instance is
+// exported.
+func (l *Loaded) checkHostSections(rootPath string) {
+	m := Renderer{Data: *l, RootPath: rootPath}
 	for _, service := range slices.Sorted(maps.Keys(l.Deployments)) {
 		host := l.Deployments[service].Host
 		dir, valid := l.ServiceDirs[service]
@@ -110,17 +113,32 @@ func (l *Loaded) checkHostExpressions() {
 		if _, err := mapExpressions(*host, func(text string) (string, error) { return text, render.CheckExpression(text) }); err != nil {
 			l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, confgen.DeployFilename), fmt.Sprintf("host: %v", err)))
 		}
+		ships, err := m.ships(service)
+		if err == nil {
+			err = l.Deployments[service].HostService(*host, ships).CheckWritten()
+		}
+		if err != nil {
+			l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, hostprogram.ShipsDir), err.Error()))
+		}
 	}
 }
 
 // ships lists the files a service holds for its host program, by name.
-// Subdirectories are left out, and a link is refused.
+// Subdirectories are left out, and a link is refused, the directory's own
+// included: it would ship files from outside the service.
 func (m Renderer) ships(service string) ([]string, error) {
 	dir := filepath.Join(m.Data.ServiceDirs[service], hostprogram.ShipsDir)
-	entries, err := os.ReadDir(filepath.Join(m.RootPath, dir))
+	info, err := os.Lstat(filepath.Join(m.RootPath, dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s: holds what a host program ships, and is a link or a file, not a directory", dir)
+	}
+	entries, err := os.ReadDir(filepath.Join(m.RootPath, dir))
 	if err != nil {
 		return nil, err
 	}
@@ -154,13 +172,17 @@ func (m Renderer) shippedFiles(man *bundle.Manifest) ([]artefact, error) {
 	return out, nil
 }
 
-// checkEnvFiles refuses an entry of env_files that the service renders for no
-// instance. One of an each pattern may have nothing to render here.
-func checkEnvFiles(service confgen.Manifest, names []string, files []bundle.File) error {
+// renderedEnvFiles is the entries of env_files that files holds. One of an each
+// pattern may have nothing to render here and is left out; any other is an
+// error.
+func renderedEnvFiles(service confgen.Manifest, names []string, files []bundle.File) ([]string, error) {
+	var out []string
 	for _, name := range names {
-		if !hasFile(files, name) && !service.HasEachOutput(name) {
-			return fmt.Errorf("env_files: the service renders no file %s", name)
+		if hasFile(files, name) {
+			out = append(out, name)
+		} else if !service.HasEachOutput(name) {
+			return nil, fmt.Errorf("env_files: the service renders no file %s", name)
 		}
 	}
-	return nil
+	return out, nil
 }

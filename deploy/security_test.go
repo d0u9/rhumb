@@ -60,41 +60,19 @@ func TestComposePrivateAndBackupPreserved(t *testing.T) {
 	}
 }
 
-func TestShippedRefusesLinks(t *testing.T) {
-	for _, root := range []bool{true, false} {
-		dir := t.TempDir()
-		p := filepath.Join(dir, "app")
-		target := t.TempDir()
-		if !root {
-			if e := os.Mkdir(p, 0700); e != nil {
-				t.Fatal(e)
-			}
-			p = filepath.Join(p, "file")
-			target = filepath.Join(target, "file")
-			writeGoldenInput(t, target, []byte("private"), 0600)
-		}
-		if e := os.Symlink(target, p); e != nil {
-			t.Fatal(e)
-		}
-		if files, e := shipped("app", dir); e == nil || len(files) != 0 {
-			t.Fatal("link exported")
-		}
-	}
-}
-
 func TestCertificateBoundaries(t *testing.T) {
 	defs := t.TempDir()
 	def := filepath.Join(defs, "example-client.yaml")
 	for _, key := range []string{"../outside", "/outside", "tls/full.pem", "tls/key.pem"} {
 		writeGoldenInput(t, def, []byte("binary: {name: app, path: /bin/sh}\ncommand: [/bin/sh]\nself_signed: {cert: tls/full.pem, key: "+key+"}\n"), 0600)
-		_, e := LoadService("example-client", defs)
+		e := definition(t, "example-client", defs).Check()
 		if (e == nil) != (key == "tls/key.pem") {
 			t.Fatalf("%s: %v", key, e)
 		}
 	}
 	for _, link := range []bool{true, false} {
 		dst := filepath.Join(t.TempDir(), "bundle")
-		if e := Build(writeExport(t), dst, Options{Services: defs, Platform: "darwin/arm64"}); e != nil {
+		if e := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "darwin/arm64"}); e != nil {
 			t.Fatal(e)
 		}
 		tls := filepath.Join(dst, "mnt/var/tls")
@@ -152,7 +130,7 @@ func TestHostRunRefusesRootBeforePayload(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "app")
 	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 0\n"), 0755)
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /bin/true}\ncommand: [/bin/true]\n"), 0600)
-	if e := Build(writeExport(t), dst, Options{Services: defs, Platform: "linux/amd64", InstallRoot: t.TempDir()}); e != nil {
+	if e := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64", InstallRoot: t.TempDir()}); e != nil {
 		t.Fatal(e)
 	}
 	log, e := ctlRun(t, dst, []string{"SUDO_USER=alice", "PATH=" + bin + ":" + os.Getenv("PATH")}, "run")

@@ -22,11 +22,11 @@ type Description struct {
 }
 
 // Describe says what Build would make of the instance m with opt, without
-// reading or writing anything but the service definitions.
+// reading or writing anything.
 func Describe(m bundle.Manifest, opt Options) Description {
 	rt, err := runtimeFor(m)
 	if err != nil {
-		return Description{Err: fmt.Errorf("runs in %s, and %w", m.Runtime, err)}
+		return Description{Err: fmt.Errorf("runtime %s: %w", m.Runtime, err)}
 	}
 	return rt.describe(m, opt)
 }

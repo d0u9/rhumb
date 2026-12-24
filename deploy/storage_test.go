@@ -31,8 +31,8 @@ func TestStorageWarningsSeparateDependenciesFromData(t *testing.T) {
 }
 
 func TestRebuildPreservesUntrackedFilesAndRejectsUnsafeOwnership(t *testing.T) {
-	src, dst := writeExport(t), t.TempDir()
-	opt := Options{Services: testDefs, Platform: "darwin/arm64"}
+	src, dst := defined(t, writeExport(t), testDefs), t.TempDir()
+	opt := Options{Platform: "darwin/arm64"}
 	build := func() ([]BuildResult, error) { return BuildAll([]BuildTarget{{Source: src, Destination: dst}}, opt) }
 	if _, err := build(); err != nil {
 		t.Fatal(err)

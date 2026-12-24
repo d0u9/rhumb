@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 func TestPrivateToolRuntime(t *testing.T) {
@@ -16,7 +18,7 @@ func TestPrivateToolRuntime(t *testing.T) {
 	sys := t.TempDir()
 	writeGoldenInput(t, filepath.Join(sys, "helper"), []byte("#!/bin/sh\necho system\n"), 0755)
 	before := os.Getenv("PATH")
-	opt := Options{Services: defs, Platform: "darwin/arm64", Binary: primary}
+	opt := Options{Platform: "darwin/arm64", Binary: primary}
 	for _, version := range []string{"1.0", "2.0"} {
 		definition := `binary: {name: main, path: /opt/example/main}
 command: ['{bin}/main']
@@ -30,7 +32,7 @@ tools:
 `
 		writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte(definition), 0600)
 		fixture := releaseFixture{archive: []byte("#!/bin/sh\necho " + version + "\n")}
-		if _, err := buildAll([]BuildTarget{{src, dst}}, opt, fixture.resolver()); err != nil {
+		if _, err := buildAll([]BuildTarget{{defined(t, src, defs), dst}}, opt, fixture.resolver()); err != nil {
 			t.Fatal(err)
 		}
 		out, err := ctlRun(t, dst, []string{"PATH=" + sys + ":" + before}, "run")
@@ -44,22 +46,22 @@ tools:
 }
 
 func TestPrivateToolRefusals(t *testing.T) {
-	svc := Service{Binary: Binary{Name: "main"}}
-	r := &Release{Version: "1", URL: "https://example.test/{version}/tool", Targets: map[string]string{"linux/amd64": "linux"}}
-	for _, b := range []Binary{
-		{Name: "main", Sources: Sources{Release: r}},
-		{Name: "../tool", Sources: Sources{Release: r}},
-		{Name: "tool", Sources: Sources{Package: "example"}},
-		{Name: "tool", Sources: Sources{Path: "/usr/bin/example"}},
-		{Name: "tool", Sources: Sources{Go: &GoSource{Package: "example.test/helper", Version: "latest"}}},
-		{Name: "tool", Sources: Sources{Release: &Release{Version: "latest"}}},
+	svc := hostprogram.Service{Program: hostprogram.Program{Binary: hostprogram.Binary{Name: "main"}}}
+	r := &hostprogram.Release{Version: "1", URL: "https://example.test/{version}/tool", Targets: map[string]string{"linux/amd64": "linux"}}
+	for _, b := range []hostprogram.Binary{
+		{Name: "main", Sources: hostprogram.Sources{Release: r}},
+		{Name: "../tool", Sources: hostprogram.Sources{Release: r}},
+		{Name: "tool", Sources: hostprogram.Sources{Package: "example"}},
+		{Name: "tool", Sources: hostprogram.Sources{Path: "/usr/bin/example"}},
+		{Name: "tool", Sources: hostprogram.Sources{Go: &hostprogram.GoSource{Package: "example.test/helper", Version: "latest"}}},
+		{Name: "tool", Sources: hostprogram.Sources{Release: &hostprogram.Release{Version: "latest"}}},
 	} {
-		svc.Tools = []Binary{b}
+		svc.Tools = []hostprogram.Binary{b}
 		if _, err := planTools(svc, "linux/amd64", Options{}); err == nil {
 			t.Errorf("accepted %+v", b)
 		}
 	}
-	svc.Tools = []Binary{{Name: "helper", Sources: Sources{Release: r}}, {Name: "Helper", Sources: Sources{Release: r}}}
+	svc.Tools = []hostprogram.Binary{{Name: "helper", Sources: hostprogram.Sources{Release: r}}, {Name: "Helper", Sources: hostprogram.Sources{Release: r}}}
 	if _, err := planTools(svc, "linux/amd64", Options{}); err == nil {
 		t.Fatal("accepted colliding tool names")
 	}
@@ -82,7 +84,7 @@ tools:
   - name: example-index
     go: {package: example.test/tool, version: v1.0.0}
 `), 0600)
-	if err := Build(src, dst, Options{Services: defs, Platform: "linux/amd64", GoToolchain: tool}); err != nil {
+	if err := Build(defined(t, src, defs), dst, Options{Platform: "linux/amd64", GoToolchain: tool}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := elf.Open(filepath.Join(dst, "mnt/bin/example-index"))

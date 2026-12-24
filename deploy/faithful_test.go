@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,17 +20,16 @@ func loadDefinition(t *testing.T, text string) error {
 	t.Helper()
 	dir := t.TempDir()
 	writeGoldenInput(t, filepath.Join(dir, "example.yaml"), []byte(text), 0o600)
-	_, err := LoadService("example", dir)
-	return err
+	return definition(t, "example", dir).Check()
 }
 
 func TestHostBundleNeedsItsNodesPlatform(t *testing.T) {
-	src := writeExport(t)
+	src := defined(t, writeExport(t), testDefs)
 	m, err := bundle.Read(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opt := Options{Services: testDefs, Binary: "/bin/sh"}
+	opt := Options{Binary: "/bin/sh"}
 	want := `node "laptop" does not say its platform`
 	if err := Build(src, filepath.Join(t.TempDir(), "b"), opt); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Build: %v", err)
@@ -67,7 +67,7 @@ func TestReleaseIsUnpackedOrRefused(t *testing.T) {
 		"example.TBZ2": {true, false}, "example-{target}": {false, false}, "example-1.0": {false, false},
 		"example.zip": {false, true}, "example.gz": {false, true}, "example.deb": {false, true},
 	} {
-		if got := (Release{URL: "https://example.test/" + name}).Archive(); got != want.archive {
+		if got := (hostprogram.Release{URL: "https://example.test/" + name}).Archive(); got != want.archive {
 			t.Errorf("%s: archive = %v", name, got)
 		}
 		err := loadDefinition(t, "binary:\n  name: example\n  release: {version: '1.0', url: 'https://example.test/"+name+"', targets: {linux/amd64: x}}\ncommand: ['{bin}/example']\n")
@@ -100,7 +100,7 @@ func TestSystemdCommandKeepsDollars(t *testing.T) {
 command: ["{bin}/example", "--password=a$B", "${HOME}", "100%", ""]
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(writeExport(t), dst, Options{Services: defs, Platform: "linux/amd64"}); err != nil {
+	if err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl := readString(t, filepath.Join(dst, "ctl"))
@@ -216,7 +216,7 @@ func TestHostInstallAsksBeforeTakingOverAnotherInstance(t *testing.T) {
 		}
 		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0600)
 		b := filepath.Join(home, name)
-		if err := Build(src, b, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+		if err := Build(defined(t, src, defs), b, Options{Platform: "darwin/arm64"}); err != nil {
 			t.Fatal(err)
 		}
 		return b

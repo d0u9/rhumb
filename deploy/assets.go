@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"gopkg.in/yaml.v3"
 )
@@ -38,7 +39,7 @@ type ResolvedAsset struct {
 }
 
 func resolveAsset(a ReleaseAsset, r *releaseResolver) (ResolvedAsset, string, error) {
-	policy := Release{GitHub: a.GitHub, Tag: a.Tag}
+	policy := hostprogram.Release{GitHub: a.GitHub, Tag: a.Tag}
 	version := a.Version
 	if version != "latest" {
 		version = "tag:" + strings.ReplaceAll(policy.TagPattern(), "{version}", version)
@@ -48,7 +49,7 @@ func resolveAsset(a ReleaseAsset, r *releaseResolver) (ResolvedAsset, string, er
 		return ResolvedAsset{}, "", err
 	}
 	if a.Version == "latest" {
-		if _, err := policy.versionAtTag(rel.Tag); err != nil {
+		if _, err := policy.VersionAtTag(rel.Tag); err != nil {
 			return ResolvedAsset{}, "", err
 		}
 	}

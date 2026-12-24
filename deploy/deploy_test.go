@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 // The bundle manifest is the whole contract: deploy may import bundle,
@@ -45,11 +46,11 @@ files:
 }
 
 func TestBuild_WritesABundleThatKeepsVar(t *testing.T) {
-	src := writeExport(t)
+	src := defined(t, writeExport(t), testDefs)
 	dst := filepath.Join(t.TempDir(), "b")
 	fake := filepath.Join(t.TempDir(), "example-client")
 	os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755)
-	opt := Options{Services: testDefs, Platform: "darwin/arm64", Binary: fake}
+	opt := Options{Platform: "darwin/arm64", Binary: fake}
 	if err := Build(src, dst, opt); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ files:
   - path: server.env
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Services: testDefs, Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -128,7 +129,7 @@ files:
 func TestBuild_RefusesAnotherBundlesDirectory(t *testing.T) {
 	dst := t.TempDir()
 	os.WriteFile(filepath.Join(dst, "ctl"), []byte("LABEL=rhumb.other.x\n"), 0o755)
-	err := Build(writeExport(t), dst, Options{Services: testDefs, Platform: "darwin/arm64", Binary: "/bin/sh"})
+	err := Build(defined(t, writeExport(t), testDefs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh"})
 	if err == nil || !strings.Contains(err.Error(), "another bundle") {
 		t.Fatalf("got %v", err)
 	}
@@ -179,7 +180,7 @@ func TestBuild_BinarySources(t *testing.T) {
 		defs := t.TempDir()
 		os.WriteFile(filepath.Join(defs, "example-client.yaml"), []byte("binary:\n  name: example-client\n  "+source+"\ncommand: [\"{bin}/example-client\"]\n"), 0o644)
 		dst := filepath.Join(t.TempDir(), "b")
-		err := Build(writeExport(t), dst, Options{Platform: "linux/amd64", Services: defs})
+		err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64"})
 		if want == "" {
 			if err == nil {
 				t.Errorf("%q: built from two sources", source)
@@ -203,7 +204,7 @@ func TestBuild_BinarySources(t *testing.T) {
 }
 
 func TestRelease_GitHubAssetName(t *testing.T) {
-	r := Release{GitHub: "o/r", Version: "2.1.0", URL: "p-v{version}-{target}.tar.gz", Targets: map[string]string{"linux/amd64": "x86_64"}}
+	r := hostprogram.Release{GitHub: "o/r", Version: "2.1.0", URL: "p-v{version}-{target}.tar.gz", Targets: map[string]string{"linux/amd64": "x86_64"}}
 	got, err := r.URLFor("linux/amd64")
 	if err != nil || got != "https://github.com/o/r/releases/download/v2.1.0/p-v2.1.0-x86_64.tar.gz" {
 		t.Fatalf("URLFor = %q, %v", got, err)
@@ -227,7 +228,7 @@ func TestBuild_ReleaseDownloadedOnTheMachine(t *testing.T) {
 command: ["{bin}/example-client"]
 `), 0o644)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(writeExport(t), dst, Options{Platform: "linux/amd64", Services: defs, Download: DownloadInstall}); err != nil {
+	if err := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64", Download: DownloadInstall}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "mnt", "bin", "example-client")); err == nil {
@@ -249,12 +250,13 @@ func TestDescribe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Describe(m, Options{Services: testDefs, Download: DownloadInstall})
+	m.Host = definition(t, m.Service, testDefs)
+	d := Describe(m, Options{Download: DownloadInstall})
 	if d.Err != nil || d.Manager != "systemd" || d.Platform != "linux/amd64" || d.Binary != "example-web latest release, downloaded on the machine" {
 		t.Fatalf("Describe = %+v", d)
 	}
 	m.Platform = "plan9/386"
-	if Describe(m, Options{Services: testDefs}).Err == nil {
+	if Describe(m, Options{}).Err == nil {
 		t.Fatal("a platform with no service manager described as buildable")
 	}
 }
@@ -267,7 +269,7 @@ func TestBuild_Capabilities(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "proxy.env"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: sea\ninstance: example-proxy-01\nservice: example-proxy\nruntime: host\nfiles:\n  - path: proxy.conf\n  - path: proxy.env\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Services: testDefs, Platform: "linux/amd64", Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, src, testDefs), dst, Options{Platform: "linux/amd64", Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -276,13 +278,13 @@ func TestBuild_Capabilities(t *testing.T) {
 			t.Errorf("ctl lacks %q", want)
 		}
 	}
-	if err := Build(src, filepath.Join(t.TempDir(), "m"), Options{Services: testDefs, Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
+	if err := Build(defined(t, src, testDefs), filepath.Join(t.TempDir(), "m"), Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
 		t.Error("a launchd bundle took capabilities")
 	}
 }
 
 func TestRelease_TagAndBareBinary(t *testing.T) {
-	r := Release{GitHub: "o/r", Version: "2.12.3", Tag: "app/v{version}", URL: "p-{target}", Targets: map[string]string{"linux/amd64": "linux-amd64"}}
+	r := hostprogram.Release{GitHub: "o/r", Version: "2.12.3", Tag: "app/v{version}", URL: "p-{target}", Targets: map[string]string{"linux/amd64": "linux-amd64"}}
 	got, err := r.URLFor("linux/amd64")
 	if err != nil || got != "https://github.com/o/r/releases/download/app/v2.12.3/p-linux-amd64" {
 		t.Fatalf("got %q, %v", got, err)
@@ -290,7 +292,7 @@ func TestRelease_TagAndBareBinary(t *testing.T) {
 	if r.Archive() {
 		t.Error("a bare binary is taken for an archive")
 	}
-	if !(Release{URL: "c_{version}.tar.gz"}).Archive() {
+	if !(hostprogram.Release{URL: "c_{version}.tar.gz"}).Archive() {
 		t.Error("a tar.gz is not taken for an archive")
 	}
 }
@@ -330,7 +332,7 @@ ports:
   - {name: users, port: 443, published: a.example}
 `), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Services: testDefs, Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -346,7 +348,7 @@ func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: n\ninstance: h\nservice: example-tunnel\nruntime: host\nplatform: linux/amd64\nfiles:\n  - path: config.yaml\n"), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(src, dst, Options{Services: testDefs, Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, src, testDefs), dst, Options{Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
@@ -359,20 +361,42 @@ func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 			t.Errorf("ctl lacks %q", want)
 		}
 	}
-	if err := Build(src, filepath.Join(t.TempDir(), "m"), Options{Services: testDefs, Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
+	if err := Build(defined(t, src, testDefs), filepath.Join(t.TempDir(), "m"), Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
 		t.Error("a launchd bundle took hooks")
 	}
 }
 
 func TestHostReservedOutputs(t *testing.T) {
 	for _, path := range []string{"mnt/conf/app", "bin/tool", "var/data"} {
-		if err := checkHostOutputs(Service{}, bundle.Manifest{Files: []bundle.File{{Path: path}}}); err == nil {
+		if err := checkHostOutputs(hostprogram.Service{}, bundle.Manifest{Files: []bundle.File{{Path: path}}}); err == nil {
 			t.Errorf("accepted reserved output %q", path)
 		}
 	}
 	for _, name := range []string{".", "..", "mnt", "ctl", "manifest.yaml", HostManagedFile, assetMetadataDir, "../app.env"} {
-		if err := checkHostOutputs(Service{EnvFiles: []string{name}}, bundle.Manifest{}); err == nil {
+		if err := checkHostOutputs(hostprogram.Service{EnvFiles: []string{name}}, bundle.Manifest{}); err == nil {
 			t.Errorf("accepted invalid environment file %q", name)
+		}
+	}
+}
+
+// A manifest without what its runtime needs says which section is missing.
+func TestBuildNamesTheMissingSection(t *testing.T) {
+	src := writeExport(t)
+	for runtime, want := range map[string]string{"host": "no host section in deploy.yaml", "docker": "no container section in deploy.yaml"} {
+		m, err := bundle.Read(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Runtime, m.Platform = runtime, "linux/amd64"
+		data, err := bundle.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), data, 0o600)
+		for _, err := range []error{Build(src, filepath.Join(t.TempDir(), "b"), Options{}), Describe(m, Options{}).Err} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: got %v, want %q", runtime, err, want)
+			}
 		}
 	}
 }

@@ -7,23 +7,26 @@ import (
 	"path/filepath"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 // pathSource is a program already on the machine; the bundle carries none.
 type pathSource struct{ carried }
 
-func (pathSource) name() string                               { return SourcePath }
+func (pathSource) name() string                               { return hostprogram.SourcePath }
 func (p pathSource) forDownload(string) (binarySource, error) { return p, nil }
-func (pathSource) describe(svc Service) string                { return svc.Binary.Path + " on the machine" }
-func (pathSource) binDir(svc Service) string                  { return shQuote(path.Dir(svc.Binary.Path)) }
-func (pathSource) target(svc Service) string                  { return shQuote(svc.Binary.Path) }
-func (pathSource) artifact(Service, string, Options, string, *releaseResolver) (string, error) {
+func (pathSource) describe(svc hostprogram.Service) string {
+	return svc.Binary.Path + " on the machine"
+}
+func (pathSource) binDir(svc hostprogram.Service) string { return shQuote(path.Dir(svc.Binary.Path)) }
+func (pathSource) target(svc hostprogram.Service) string { return shQuote(svc.Binary.Path) }
+func (pathSource) artifact(hostprogram.Service, string, Options, string, *releaseResolver) (string, error) {
 	return "", nil
 }
 
 // checkBundle refuses to rebuild a bundle whose bin/ holds the installed
 // program itself: replacing bin/ would remove it.
-func (pathSource) checkBundle(dst string, svc Service) error {
+func (pathSource) checkBundle(dst string, svc hostprogram.Service) error {
 	bin, err := filepath.Abs(filepath.Join(dst, bundle.RuntimeDir, "bin"))
 	if err != nil {
 		return err
@@ -54,4 +57,4 @@ func resolvedBinaryPath(name string) string {
 	return resolved
 }
 
-func (pathSource) externalExecutable(s Service) string { return s.Binary.Path }
+func (pathSource) externalExecutable(s hostprogram.Service) string { return s.Binary.Path }

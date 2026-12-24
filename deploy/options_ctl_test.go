@@ -16,7 +16,7 @@ func TestCtl_YesApprovesHostChanges(t *testing.T) {
 	}
 	dir, defs := t.TempDir(), t.TempDir()
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /opt/example/app}\ncommand: [app]\nexpose: [app]\n"), 0600)
-	if err := Build(writeExport(t), dir, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+	if err := Build(defined(t, writeExport(t), defs), dir, Options{Platform: "darwin/arm64"}); err != nil {
 		t.Fatal(err)
 	}
 	mockLaunchd(t, dir, home)

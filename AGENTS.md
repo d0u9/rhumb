@@ -241,7 +241,7 @@ part of the project depend on that platform is.
 - Tests exercise rhumb's own behaviour, never the deployment of a specific
   service. One that needs a service uses an invented definition, such as
   `deploy/testdata/services/`.
-- Definitions a user deploys are read through `--services <dir>`.
+- How a service is deployed is its own `deploy.yaml`, in the user's root.
 - Invented MAC addresses start `02:00:00`.
 - Read [inventory](docs/inventory.md), [links](docs/links.md) and
   [export](docs/export.md) before changing their contracts, and
@@ -289,6 +289,7 @@ row names where it names them. A missing guard is not permission.
 | --- | --- | --- | --- |
 | `diag` | `Problem`, the one record of a problem; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways it names its file; `ReadFailure` | none | review |
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
+| `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
 | `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes | none | `TestPlatformHasNoRhumbDependencies` |
@@ -297,7 +298,7 @@ row names where it names them. A missing guard is not permission.
 | `publish` | Writing a file atomically and verified | none | review |
 | `ntlm` | The NT hash | none | review |
 | `inventory` | Reading and normalising the inventory files | `diag`, `internal/limits`, `internal/logging`, `internal/platform` | review |
-| `confgen` | Service manifests, a hop's `identity` policy, a dial's `credential`, and a service's `partials/` | `diag` and the `internal/` primitives | review |
+| `confgen` | Service manifests, a hop's `identity` policy, a dial's `credential`, and a service's `partials/` and `deploy.yaml` | `diag` and the `internal/` primitives | review |
 | `bundle` | The export-to-deploy manifest schema, defined once | the `internal/` primitives | review |
 | `resolve` | Indexing nodes and instances, building each process from its members, and checking references once, before derivation | `inventory`, `diag` | `resolve/resolve_test.go` |
 | `derive` | Graph facts: edges, addresses, access, principals, names, dials. Writes nothing into the inventory | `confgen`, `inventory`, `resolve` | review |
@@ -307,7 +308,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -316,9 +317,9 @@ row names where it names them. A missing guard is not permission.
 **Files, programs and network.** Only these touch them.
 
 - Read: `inventory` and `confgen` (inventory and manifests), `engine` (templates
-  once, while loading; defaults and copied files while rendering), `secretstore`
-  (the secrets root), `bundle` (a manifest), `deploy` (an export and service
-  definitions; in `gc`, `/etc/systemd/system`, `~/Library/LaunchAgents` and
+  once, while loading; defaults, copied files and what a host program ships while
+  rendering), `secretstore` (the secrets root), `bundle` (a manifest), `deploy` (an
+  export; in `gc`, `/etc/systemd/system`, `~/Library/LaunchAgents` and
   `~/.local/bin`), `migrate` (the files it edits).
 - Write: `secretstore`, `migrate`, `deploy` (bundles, and leftovers in `gc`) and
   `cli` (exports and `init`, through `publish`).
@@ -339,8 +340,10 @@ row names where it names them. A missing guard is not permission.
 | Know which platforms, service managers and runtimes may be written, or a node's service manager | `internal/platform` | a list of your own, or a comparison of GOOS |
 | Ask the container runtime something from ctl | a function of `dockerShell` | calling the runtime in `ctl.go` |
 | Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
-| Know where a container instance is installed | `confgen.Docker.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
-| Know the transports a port listens on | `confgen.Docker.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
+| Know how a service is deployed | `Loaded.Deployments`; in `validate`, `checkContext.container`; in `deploy`, the manifest's `host` or `container` | reading `deploy.yaml` again |
+| Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
+| Know where a container instance is installed | `confgen.Container.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
+| Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
 | Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
 | Know published names and where they receive connections | `derive.Entrances` | reading routes |
@@ -477,10 +480,10 @@ A change that cannot keep a rule adds its line here. These break
 [platform independence](#platform-independence--mandatory):
 
 - `migrate/checklist.go` writes the steps of a Linux node with Docker for every node.
-- `deploy/service.go` takes systemd's and Linux's own terms: `schedule` is an
+- `internal/hostprogram` takes systemd's and Linux's own terms: `schedule` is an
   `OnCalendar` expression, `hooks` are what systemd runs, `capabilities` are `CAP_`
   names.
-- `confgen/docker.go` and `internal/logging` pass Compose's own terms through:
+- `confgen/deployment.go` and `internal/logging` pass Compose's own terms through:
   `restart`, `logging`, `privileges` and a volume's `propagation`.
 - `ctl install` starts a service on Linux, at every boot, and does not on macOS; no
   field says which is meant. `reload` and `stop` differ too.

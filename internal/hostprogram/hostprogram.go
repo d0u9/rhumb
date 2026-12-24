@@ -164,22 +164,53 @@ type GoSource struct {
 func PackageManagers() []string { return []string{"apt", "dnf"} }
 
 var (
+	exposedName    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 	packageID      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	packageName    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
 	packageVersion = regexp.MustCompile(`^[0-9][a-zA-Z0-9+:_.~-]*$`)
 )
 
 // Check returns why no machine could run the service, or nil.
-func (s Service) Check() error { return cmp.Or(s.Program.Check(), s.checkRest()) }
+func (s Service) Check() error { return cmp.Or(s.Program.Check(), s.checkRest(isKnown)) }
 
 // CheckWritten is Check with the program's expressions not rendered yet.
-func (s Service) CheckWritten() error { return cmp.Or(s.Program.CheckWritten(), s.checkRest()) }
+func (s Service) CheckWritten() error {
+	return cmp.Or(s.Program.CheckWritten(), s.checkRest(holdsExpression))
+}
 
-func (s Service) checkRest() error {
+// isKnown is the open of what is rendered already: nothing is open.
+func isKnown(string) bool { return false }
+
+// holdsExpression is the open of what is not rendered yet.
+func holdsExpression(value string) bool { return strings.Contains(value, "{{") }
+
+func (s Service) checkRest(open func(string) bool) error {
 	if err := relpath.CheckFilePaths(slices.Values(s.Ships), CheckShip); err != nil {
 		return fmt.Errorf("%s/: %w", ShipsDir, err)
 	}
+	if err := s.checkShipNames(open); err != nil {
+		return err
+	}
 	return checkAssets(s.Assets)
+}
+
+// checkShipNames refuses a shipped file under the name of a program a bundle
+// puts beside it, which one of the two would replace.
+func (s Service) checkShipNames(open func(string) bool) error {
+	var taken []string
+	if s.Binary.Release != nil || s.Binary.Go != nil {
+		taken = append(taken, s.Binary.Name, s.Binary.Name+".gz")
+	}
+	for _, b := range s.Tools {
+		taken = append(taken, b.Name)
+	}
+	taken = slices.DeleteFunc(taken, open)
+	for _, name := range s.Ships {
+		if slices.ContainsFunc(taken, func(t string) bool { return strings.EqualFold(t, name) }) {
+			return fmt.Errorf("%s/%s has the name of a program the bundle holds; rename the file", ShipsDir, name)
+		}
+	}
+	return nil
 }
 
 // CheckShip refuses a shipped file that is not one file of ShipsDir.
@@ -205,13 +236,11 @@ func checkAssets(assets []releaseasset.ReleaseAsset) error {
 }
 
 // Check returns why the section is wrong, or nil.
-func (s Program) Check() error { return s.check(func(string) bool { return false }) }
+func (s Program) Check() error { return s.check(isKnown) }
 
 // CheckWritten is Check of a section whose expressions are not rendered yet:
 // what a string holding one becomes is not known, and everything else is.
-func (s Program) CheckWritten() error {
-	return s.check(func(value string) bool { return strings.Contains(value, "{{") })
-}
+func (s Program) CheckWritten() error { return s.check(holdsExpression) }
 
 // check leaves out the form of a string that is open: not known yet.
 func (s Program) check(open func(string) bool) error {
@@ -229,7 +258,7 @@ func (s Program) check(open func(string) bool) error {
 			return errors.New("self_signed needs cert and key, both relative to var/")
 		}
 	}
-	if err := s.checkCommands(open); err != nil {
+	if err := cmp.Or(s.checkCommands(open), s.checkExpose(open)); err != nil {
 		return err
 	}
 	if err := s.Binary.check(open); err != nil {
@@ -241,6 +270,17 @@ func (s Program) check(open func(string) bool) error {
 		}
 	}
 	return s.checkPackages(open)
+}
+
+// checkExpose refuses a name that is no command, or one written twice.
+func (s Program) checkExpose(open func(string) bool) error {
+	names := slices.DeleteFunc(slices.Clone(s.Expose), open)
+	for _, name := range names {
+		if !exposedName.MatchString(name) {
+			return fmt.Errorf("invalid exposed command %q", name)
+		}
+	}
+	return relpath.CheckFilePaths(slices.Values(names), relpath.CheckPath)
 }
 
 // checkCommands refuses what ctl could not run as written: an argument of
@@ -271,7 +311,7 @@ func (s Program) checkCommands(open func(string) bool) error {
 }
 
 // Check returns why the binary cannot be fetched as written, or nil.
-func (b Binary) Check() error { return b.check(func(string) bool { return false }) }
+func (b Binary) Check() error { return b.check(isKnown) }
 
 func (b Binary) check(open func(string) bool) error {
 	if !open(b.Name) && (b.Name == "" || filepath.Base(b.Name) != b.Name || b.Name == "." || b.Name == ".." || strings.ContainsAny(b.Name, "/\\\x00")) {

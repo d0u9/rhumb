@@ -19,6 +19,9 @@ type Command struct {
 	Usage string
 	// Options are the flags the command takes.
 	Options []Option
+	// Removed is each flag the command no longer takes, and what to do
+	// instead.
+	Removed map[string]string
 
 	run func(in io.Reader, out, errOut io.Writer, args []string, flags Flags, s Settings) error
 	// subcommands, when set, are chosen by the next argument; each declares
@@ -147,7 +150,7 @@ var Commands = []Command{
                                report, or apply, moving a node's workload to another node`, subcommands: []Command{
 		{Name: "node", run: migrateNode, Options: migrationOptions},
 	}},
-	{Name: "deploy", Usage: `  deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file] [--services dir]
+	{Name: "deploy", Usage: `  deploy build <export-dir> --to <bundle> [--platform os/arch] [--download build|install] [--bin file]
                                bundle one exported instance with its program and ctl
   deploy gc [--yes]            list, or remove, what deleted bundles left registered;
                                a systemd unit comes with a script for root instead`, subcommands: deploySubcommands},
@@ -309,6 +312,9 @@ func (c Command) parse(args []string, errOut io.Writer) (Values, []string, error
 				fs.String(name, "", help)
 			}
 		}
+	}
+	for name, instead := range c.Removed {
+		fs.Func(name, "no longer taken", func(string) error { return errors.New(instead) })
 	}
 	ordered, err := interleaved(fs, args, repeatable)
 	if err != nil {

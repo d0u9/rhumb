@@ -119,6 +119,89 @@ func TestRenderAll_HostRefusals(t *testing.T) {
 	}
 }
 
+// A link in place of the directory would ship files from outside the service.
+func TestHostShipsNothingThroughALink(t *testing.T) {
+	r := hostRoot(t, "host: {binary: {name: app, path: /app}, command: [/app]}\n", nil)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "example"), []byte("example"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(r.RootPath, "services/app/bin")); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := r.RenderAll([]string{"srv/app-01"}); err == nil || !strings.Contains(err.Error(), "services/app/bin: ") {
+		t.Errorf("exported %d files, %v", len(files), err)
+	}
+}
+
+// rhumb check reports what a host program cannot ship.
+func TestLoad_ReportsWhatCannotBeShipped(t *testing.T) {
+	r := hostRoot(t, "host: {binary: {name: app, release: {version: '1', url: app}}, command: ['{bin}/app']}\n", nil)
+	bin := filepath.Join(r.RootPath, "services/app/bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "app"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(r.RootPath)
+	if err != nil || len(l.Problems) != 1 || l.Problems[0].File != "services/app/bin" || !strings.Contains(l.Problems[0].Message, "bin/app has the name of a program") {
+		t.Errorf("got %v, %v", l.Problems, err)
+	}
+}
+
+// An env file that an each pattern renders for another instance is not named
+// to this one's service manager, which would refuse to start without it.
+func TestHostEnvFilesAreThoseRenderedHere(t *testing.T) {
+	root := hostRoot(t, treeHost, nil).RootPath
+	for name, body := range map[string]string{
+		"services/app/confgen.yaml": "auth: none\ndefaults: document\nfiles: [{tree: bundle}, {template: x.tmpl, each: sites, output: 'sites/{key}.env'}]\n",
+		"services/app/x.tmpl":       "A=1\n",
+		"services/app/deploy.yaml":  "env_files: [sites/a.env, sites/b.env]\nhost: {binary: {name: app, path: /app}, command: [/app]}\n",
+		"nodes/srv.yaml": "id: srv\nhost: host-a\ninstances:\n  - {id: app-01, service: app, values: {sites: {a: {}}}}\n" +
+			"  - {id: app-02, service: app, values: {sites: {b: {}}}}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := Load(root)
+	if err != nil || len(l.Problems) > 0 {
+		t.Fatal(err, l.Problems)
+	}
+	man := onlyManifest(t, Renderer{Data: l, RootPath: root}, "srv/app-02")
+	if !slices.Equal(man.Host.EnvFiles, []string{"sites/b.env"}) {
+		t.Errorf("env files %v", man.Host.EnvFiles)
+	}
+}
+
+// The mode of an env file does not depend on who writes the compose file.
+func TestOwnComposeKeepsEnvFilesPrivate(t *testing.T) {
+	const deployment = "env_files: [input.json]\nhost: {binary: {name: app, path: /app}, command: [/app]}\ncontainer: {compose: tools/run.sh}\n"
+	man := onlyManifest(t, treeRoot(t, deployment), "srv/app-01")
+	i := slices.IndexFunc(man.Files, func(f bundle.File) bool { return f.Path == "input.json" })
+	if i < 0 || man.Files[i].Mode != "0600" {
+		t.Errorf("files %+v", man.Files)
+	}
+}
+
+func onlyManifest(t *testing.T, r Renderer, instance string) bundle.Manifest {
+	t.Helper()
+	files, err := r.RenderAll([]string{instance})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f File) bool { return filepath.Base(f.Path) == bundle.ManifestFile })
+	if i < 0 {
+		t.Fatal("no manifest")
+	}
+	man, err := bundle.Parse(files[i].Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return man
+}
+
 // An expression that will not parse is a problem of the root, before anything
 // is exported.
 func TestLoad_ReportsAHostExpressionThatWillNotParse(t *testing.T) {

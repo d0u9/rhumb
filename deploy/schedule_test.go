@@ -27,12 +27,12 @@ func TestScheduleRefusals(t *testing.T) {
 			body := "binary: {name: sh, path: /bin/sh}\ncommand: [/bin/sh]\nschedule: " + fmt.Sprintf("%q", tc.schedule) + "\n" + tc.hooks
 			writeGoldenInput(t, filepath.Join(defs, "example-schedule.yaml"), []byte(body), 0o600)
 			c := goldenCase{service: "example-schedule", platform: tc.platform}
-			src := goldenSrc(t, c)
+			src := defined(t, goldenSrc(t, c), defs)
 			m, err := bundle.Read(src)
 			if err != nil {
 				t.Fatal(err)
 			}
-			opt := goldenOptions(defs, c)
+			opt := goldenOptions(c)
 			buildErr := Build(src, filepath.Join(t.TempDir(), "bundle"), opt)
 			describeErr := Describe(m, opt).Err
 			if buildErr == nil || !strings.Contains(buildErr.Error(), tc.want) || fmt.Sprint(buildErr) != fmt.Sprint(describeErr) {

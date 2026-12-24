@@ -78,8 +78,9 @@ assumes them.
 service is one program, so a manifest describes one inbound contract and the
 files that program reads — one template and one output name for most of them,
 a [`files` list](#a-service-that-reads-more-than-one-file) for a program that
-reads several. A service that runs in a container holds a
-[`docker.yaml`](#how-a-container-is-started-dockeryaml) beside it:
+reads several. A service whose program a bundle starts, in a container or on the
+machine itself, holds a [`deploy.yaml`](#how-a-program-is-deployed-deployyaml)
+beside it:
 
 ```yaml
 # services/ssserver/confgen.yaml
@@ -233,7 +234,7 @@ a character other than `.`. Expanded paths follow the same checks as other
 outputs, including collisions. Loading the root reports invalid mappings,
 keys and output paths per instance, against the file the instance is
 declared in, since that is where its values are; `check` lists them. A file
-that `docker.yaml` places, or restarts on, through an `each` pattern alone is
+that `deploy.yaml` places, or restarts on, through an `each` pattern alone is
 reported when no instance renders it, since its key is then likely misspelt.
 
 When a key is removed, the new bundle omits its file. If the files are in a
@@ -466,7 +467,7 @@ provides:
 ```
 
 This expression requires the provider node's host to declare an `alias`.
-The provider's `docker.yaml` reads `{{ (instance).provides.hostname }}`.
+The provider's `deploy.yaml` reads `{{ (instance).provides.hostname }}`.
 The consumer adds this to its instance or to its service declaration under `processes`:
 
 ```yaml
@@ -477,48 +478,94 @@ Its template reads `{{ (upstream).Values.hostname }}`. The reference
 needs no port. Check reports a missing instance, missing or empty
 selected value, or a conflicting route upstream.
 
-### How a container is started: docker.yaml
+### How a program is deployed: deploy.yaml
 
-A service's configuration says how the program behaves; something else says how
-it is started. For a containerised instance that is a compose file, and most of
+A service's configuration says how the program behaves; `deploy.yaml` beside it
+says how the program is fetched and started. It is one file per service, with
+what holds however the program runs at its top level, and a section for each way
+of running it:
+
+```yaml
+# services/example/deploy.yaml
+ports: {web: tcp}               # shared by both sections
+env_files: [server.env]
+host:                           # as a process of the machine
+  binary: {name: example, path: /usr/bin/example}
+  command: [/usr/bin/example, --conf, "{conf}/app.conf"]
+container:                      # in a container
+  files: {app.conf: {target: /etc/app.conf}}
+  defaults: {image: "example:1"}
+```
+
+An instance whose `runtime` is `host` uses the `host` section, and one that runs
+in a container the `container` section. A service writes the sections it needs, at
+least one. An instance whose section is
+missing is rendered, and no bundle is built for it.
+
+| Key | Meaning |
+| --- | --- |
+| `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
+| `env_files` | Rendered files, by output path, that hold the program's environment as `KEY=VALUE` lines, in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
+| `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
+| `host` | How it runs as a process of the machine; see [host programs](#host-programs). |
+| `container` | How it runs in a container, below. |
+
+In `host`, any string value may hold a template expression; in `container`, those
+of `files.<path>.host`, `volumes`, `environment`, `defaults` and
+`compose_storage` may, and the rest is literal. An expression is rendered with
+the instance's view, which holds names and topology and never a credential: what
+it gives ends up in a command line or a unit. Credentials go in a rendered file.
+`rhumb check` reports what is wrong with the file, an expression in `host` that
+will not parse included. What an expression becomes is checked when the instance
+is rendered.
+
+A `docker.yaml`, which held a container's part before, is refused: its `ports` and
+`assets` move to the top level, each file with `env_file: true` to `env_files`, and
+everything else, unchanged, under `container`. A directory of host definitions,
+once named by `--services`, is refused too: `<dir>/<service>.yaml` becomes the
+`host` section, less its `assets` and `env_files`, and the files of
+`<dir>/<service>/` move to `services/<service>/bin/`.
+
+#### In a container
+
+For a containerised instance something writes a compose file, and most of
 one is the same for every program: one project per instance, a container name,
 the container networks it joins with its alias and fixed address, each port
 published at the addresses the model derives, and a script that creates the
 networks and directories and copies the files into place. Only a little of it is
-the program's own: its image, which transport each port speaks, where in the
-container it reads each rendered file, what state it keeps.
+the program's own: its image, where in the container it reads each rendered file,
+what state it keeps.
 
-So a service says only that, as data, in `services/<service>/docker.yaml`, and
-the compose file is generated from it by `rhumb deploy build`. No service writes
-a compose template:
+So `container` says only that, as data, and the compose file is generated from it
+by `rhumb deploy build`. No service writes a compose template:
 
 ```yaml
-# services/caddy/docker.yaml
-ports: {http: tcp, https: tcp}          # every port the instance declares
-mounts:                                 # a directory of the instance's, mounted
-  conf: {target: /etc/caddy}            # holds the output conf/Caddyfile
-files:
-  caddy.env: {env_file: true}           # the container's environment, 0600
-  index.html: {host: "{{ (instance).values.static_root }}"}
-state: {data: /data, config: /config}   # kept across reinstalls
-volumes:                                # machine paths every instance mounts
-  - {source: "{{ (instance).values.static_root }}", target: "{{ (instance).values.static_root }}", ro: true}
-reload: [caddy, reload, --config, /etc/caddy/Caddyfile]
-defaults:                               # what an instance's deploy overrides
-  image: d0u9/caddy-cloudflare:latest
-  restart: unless-stopped
-  container_name: srv.caddy
+# services/caddy/deploy.yaml
+ports: {http: tcp, https: tcp}            # every port the instance declares
+env_files: [caddy.env]                    # the container's environment, 0600
+container:
+  mounts:                                 # a directory of the instance's, mounted
+    conf: {target: /etc/caddy}            # holds the output conf/Caddyfile
+  files:
+    index.html: {host: "{{ (instance).values.static_root }}"}
+  state: {data: /data, config: /config}   # kept across reinstalls
+  volumes:                                # machine paths every instance mounts
+    - {source: "{{ (instance).values.static_root }}", target: "{{ (instance).values.static_root }}", ro: true}
+  reload: [caddy, reload, --config, /etc/caddy/Caddyfile]
+  defaults:                               # what an instance's deploy overrides
+    image: d0u9/caddy-cloudflare:latest
+    restart: unless-stopped
+    container_name: srv.caddy
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `ports` | Each port's transport: `tcp`, `udp` or `both`. A port the instance declares and this does not name is an error. |
-| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `env_file` hands it to the container as its environment; `host` copies it to that machine directory, under its output path, and mounts nothing; `external: true` beside `host` says the file is outside the instance by design, so storage checks do not report it, and is refused without `host` or for a place inside `mnt/`. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes none of `target`, `env_file` and `host`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
+| `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `host` copies it to that machine directory, under its output path, and mounts nothing; `external: true` beside `host` says the file is outside the instance by design, so storage checks do not report it, and is refused without `host` or for a place inside `mnt/`. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes neither `target` nor `host`, and is not one of `env_files`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
 | `runtime` | Logical output directories placed beneath `mnt/`, including files used by setup scripts and custom Compose. File modes still come from `files`. Management scripts stay at the instance root. A directory no output is in is refused. |
 | `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
-| `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. The lines of an `env_file` are not such values: Compose reads them itself, and expands a `$` outside single quotes. |
+| `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. The lines of one of `env_files` are not such values: Compose reads them itself, and expands a `$` outside single quotes. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
@@ -548,12 +595,13 @@ one rendered data file beside it, outside every mount, with mode `0600`, that
 the setup script hands the program on stdin:
 
 ```yaml
-# docker.yaml
-mounts:
-  tools/app_setup: {target: /opt/app_setup}
-files:
-  input.json: {mode: "0600"}
-setup: tools/setup.sh
+# deploy.yaml
+container:
+  mounts:
+    tools/app_setup: {target: /opt/app_setup}
+  files:
+    input.json: {mode: "0600"}
+  setup: tools/setup.sh
 ```
 
 ```sh
@@ -679,31 +727,35 @@ network, started by a timer. Such a service renders its compose file like any
 other file and names it:
 
 ```yaml
-# services/ai-digest/docker.yaml
-compose: compose.yaml    # a file the service renders; installed as compose.yaml
-oneshot: true            # install brings nothing up; something else runs it
-setup: setup.sh
-teardown: teardown.sh    # run before `ctl uninstall` stops the project, with RUNTIME as setup has it
-files:
-  run: {mode: "0700"}
+# services/ai-digest/deploy.yaml
+container:
+  compose: compose.yaml    # a file the service renders; installed as compose.yaml
+  oneshot: true            # install brings nothing up; something else runs it
+  setup: setup.sh
+  # Run before `ctl uninstall` stops the project, with RUNTIME as setup has it.
+  teardown: teardown.sh
+  files:
+    run: {mode: "0700"}
 ```
 
 rhumb still owns the rest: it creates the networks the instance joins, the
 instance's directory (`deploy.dir`, the only key its `deploy` then takes),
 places the files and runs `setup`. Everything the compose file says is the
-service's, so `ports`, `mounts`, `state`, `volumes`, `environment`,
-`privileges`, `reload`, `restart_on`, a file's `target` or
-`env_file`, and any default but `dir` are refused beside `compose`: they
-would be ignored. Node `logging` is not inherited, and `deploy.logging` is refused.
+service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `reload`,
+`restart_on`, a file's `target`, and any default but `dir` are refused beside
+`compose`: they would be ignored. So are `ports`, `env_files` and `assets`, unless
+a `host` section uses them. Node `logging` is not inherited, and `deploy.logging`
+is refused.
 
 rhumb does not read that compose file, so migration previews and `ctl`
 report that its storage is unknown. A service whose author reviewed it says so, and lists the
 machine paths outside `mnt/` that it mounts by design:
 
 ```yaml
-compose: compose.yaml
-compose_storage:
-  external: [/srv/www/example-news]   # [] when all storage is in mnt/
+container:
+  compose: compose.yaml
+  compose_storage:
+    external: [/srv/www/example-news]   # [] when all storage is in mnt/
 ```
 
 The fixed warning is then gone, and the check of live mounts still reports every
@@ -721,7 +773,7 @@ anonymous volumes are not reported before a container holds them.
 ### Where a container's ports are published
 
 The addresses the container runtime binds a port at are derived, never
-written, and the manifest carries them. An expression in `docker.yaml` reads
+written, and the manifest carries them. An expression in `deploy.yaml` reads
 them as `mapping "<port>"`:
 
 - An edge between two instances sharing a
@@ -769,8 +821,8 @@ exist. The [one-to-one rule](inventory.md#what-runs-the-process) stops being a
 convention here, because both spellings now come from one field.
 
 **The manifest and the compose file carry no secret.** The credential the
-instance holds is in a rendered file, which `docker.yaml` names by its output:
-`env_file`, or a mount. A password inlined in a compose file would be in a file
+instance holds is in a rendered file, which `deploy.yaml` names by its output:
+one of `env_files`, or in a mount. A password inlined in a compose file would be in a file
 people paste into chat, and would make two files that must be rotated together
 out of one.
 
@@ -780,7 +832,7 @@ and reads nothing back. Rendering is local and offline, and a rendered file
 carrying plaintext credentials is a reason to keep it that way: what leaves this
 machine, and how, stays the operator's decision and their transport. What is
 in that file beyond ports and mounts — the image and its tag, volumes, restart
-policy — is the service's `docker.yaml` and the instance's `deploy` over its
+policy — is the service's `deploy.yaml` and the instance's `deploy` over its
 defaults. [Deployment is not
 here](inventory.md#boundaries) is unchanged. Generating the file that a
 deployment tool consumes is not deploying, in the same way that rendering
@@ -918,7 +970,7 @@ they are flat:
 | `nthash` | The NT hash of a password, as 32 uppercase hexadecimal characters: the MD4 digest of its UTF-16 little-endian encoding, which is the value SMB proves knowledge of. It is not a password hash and nothing treats it as one — it is unsalted, and knowing it is knowing the password — so a file holding one is as sensitive as the password it stands for. |
 | `secret` | The instance's own secret of a given name, narrowed by further arguments: a key for a `set` name, a field for a name with `fields`, both for a name with both. Given fewer arguments than the name has levels, it returns the map of what is under it. |
 
-| `mapping` | Where a container runtime publishes one of this instance's ports on the machine it runs on: `.Addresses`, one per network it is reached over, and `.Number`. Both are derived, and it is read only in a [`docker.yaml` expression](#where-a-containers-ports-are-published) — every other render is handed none. |
+| `mapping` | Where a container runtime publishes one of this instance's ports on the machine it runs on: `.Addresses`, one per network it is reached over, and `.Number`. Both are derived, and it is read only in a [`deploy.yaml` expression](#where-a-containers-ports-are-published) — every other render is handed none. |
 | `upstreams` | Every upstream of a program that is one process over several routes — a device profile that `runs` it — each resolved as `upstream` is, with `route` and `service` (what it authenticates against) beside. With one route, `upstream` is that one too; with more, `upstream` fails naming them, so a program that takes one says so where it is rendered. |
 | `replace` | Every occurrence of a string replaced, for a value two programs write differently — a port range `first-last` in the inventory is `first:last` to sing-box. |
 | `names` | Network DNS records: `.Name`, `.Type`, `.Value`, `.Source`; includes CNAMEs. See [names on a network](inventory.md#names-on-a-network). |
@@ -1056,7 +1108,8 @@ memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts, containerised instances only
 limits: {memory: 1g}      # what it may use at most; see how limits are enforced
-container: {}             # a docker.yaml service's container, resolved
+host: {}                  # a host instance's program, from deploy.yaml
+container: {}             # a containerised instance's container, resolved
 ```
 
 `memberships` is what an instance's
@@ -1085,7 +1138,7 @@ here: its keys are each service's own mechanism, which belongs to the tool
 that deploys it. An instance's `values` are not in the manifest; they
 configure the program, and reach it through its rendered files.
 
-For a service holding a [`docker.yaml`](#how-a-container-is-started-dockeryaml),
+For a service with a [`container` section](#in-a-container),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
 container `name` and `hostname`, `image`, `logging`, `restart`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
@@ -1380,13 +1433,19 @@ same node and instance. A macOS bundle is refused even then: it is installed
 where it is, and its launchd entry under the old label would be left behind, so
 `ctl uninstall` it first.
 
-rhumb holds no service definitions: `--services <dir>` names the directory of
-them, `<name>.yaml` each, and a service without one there is refused. A
-definition may ship files in `<dir>/<name>/`; they are put in the bundle's
-`mnt/bin/`. `requires` names programs the machine must have,
-which install checks for; a launchd plist keeps the `$PATH` it was written
-with, so a program found through a version manager is found again. A release
-whose binary is not at the top of its archive names it with `member`.
+<a id="host-programs"></a>
+
+rhumb holds no service definitions: the `host` section of a service's
+[`deploy.yaml`](#how-a-program-is-deployed-deployyaml) says how its program is
+fetched and started. The export carries it in the manifest, so a build reads
+nothing but the export. A service may ship files in `services/<service>/bin/`,
+copied as they are; they are exported beside the manifest in `bin/` and put in
+the bundle's `mnt/bin/`. Its subdirectories are left out. A link in it or in
+its place is an error, and so is a file with the name of a program the bundle
+holds. `requires` names programs the machine must have, which install checks
+for; a launchd plist keeps the `$PATH` it was written with, so a program found
+through a version manager is found again. A release whose binary is not at the
+top of its archive names it with `member`.
 
 <a id="host-bundle-refusals"></a>
 
@@ -1426,13 +1485,12 @@ A bundle that installs to a directory of its own, the default on Linux or with
 
 ### Caller identity in bundles
 
-`deploy.Options.Tool` identifies the caller in host and Compose control
-script comments, the marker of command shims and systemd units
-(`# <tool>-bundle: <bundle-dir>`)
-and macOS plist metadata (`<Tool>Bundle`, with the first letter
+`deploy.Options.Tool` identifies the caller in host and Compose control script
+comments, the marker of command shims and systemd units (`# <tool>-bundle:
+<bundle-dir>`) and macOS plist metadata (`<Tool>Bundle`, with the first letter
 uppercased, as in `ExampleBundle`). It accepts letters, digits, hyphens and
-underscores. The default is `rhumb`, which writes `written by rhumb deploy`.
-A custom tool writes `written by <tool>`. Tool identity is independent of
+underscores. The default is `rhumb`, which writes `written by rhumb deploy`. A
+custom tool writes `written by <tool>`. Tool identity is independent of
 `InstallRoot` and `LabelPrefix`. Both `deploy build` and `deploy gc` take
 `--tool`.
 
@@ -1452,8 +1510,7 @@ current tool, rebuild with the previous name and relink.
 
 ### Release assets
 
-A host deployment definition in `--services`, or a container service's
-`docker.yaml`, can bring configuration files from a public GitHub release.
+A service's `deploy.yaml` can bring configuration files from a public GitHub release.
 List one archive per managed subtree:
 
 ```yaml
@@ -1473,15 +1530,16 @@ Asset names are unique within a service. The archive must be a `.tar.gz` or `.tg
 and directories. Its internal layout is preserved. The builder limits each
 archive to 256 MiB downloaded, 512 MiB expanded and 20,000 entries.
 
-For a container, the destination must name a read-only mount in
-`docker.yaml`. Any valid relative mount name is allowed. The archive is
+For a container, the destination must name a read-only mount of
+`container`. Any valid relative mount name is allowed. The archive is
 installed below the instance's `mnt/` root. For example, with
 `destination: resources`:
 
 ```yaml
-mounts:
-  resources:
-    target: /app/resources
+container:
+  mounts:
+    resources:
+      target: /app/resources
 ```
 
 Assets require generated Compose. A change in the resolved asset version, archive digest or applied overlay
@@ -1537,16 +1595,17 @@ request; other assets retain their usual release selection.
 
 ### Scheduled host programs
 
-A service's deploy definition can set `schedule` to a systemd `OnCalendar`
+A service's `host` section can set `schedule` to a systemd `OnCalendar`
 expression; an empty string keeps the resident service. This setting belongs
 only to the definition, with no per-instance override. For example:
 
 ```yaml
-binary:
-  name: sh
-  path: /bin/sh
-command: ["/bin/sh", "{conf}/run.sh"]
-schedule: "*:0/15"
+host:
+  binary:
+    name: sh
+    path: /bin/sh
+  command: ["/bin/sh", "{conf}/run.sh"]
+  schedule: "*:0/15"
 ```
 
 [`systemd.time(7)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html)
@@ -1598,7 +1657,7 @@ no start timeout (see
 so a hung run blocks subsequent runs until `ctl stop`.
 
 For scripts, render the script as `run.sh` and use `/bin/sh {conf}/run.sh`
-as above. A script shipped in a definition's `bin/` cannot be reached with
+as above. A script shipped in the service's `bin/` cannot be reached with
 `{bin}` when `binary.path` is `/bin/sh`: `{bin}` is the directory of that
 binary, `/bin`. This limitation is unchanged; use the rendered-conf form.
 
@@ -1611,9 +1670,10 @@ valid ten years, and prints its SHA-256 fingerprint for clients to pin. An
 existing pair is never replaced.
 
 `--platform` overrides the node's `platform`. With neither, a host bundle is
-refused: the machine that builds it says nothing about the one it is for. A service's deploy definition may name `env_files`,
-rendered files handed to the service manager as the program's environment, so
-no secret is written into the unit. Launchd bundles refuse `env_files`.
+refused: the machine that builds it says nothing about the one it is for. The
+files of `env_files` are handed to the service manager as the program's
+environment, so no secret is written into the unit. Launchd bundles refuse
+`env_files`.
 
 A Linux unit gives the program no capability unless the definition names it
 under `capabilities`, such as `CAP_NET_BIND_SERVICE` for a server on 80 and
@@ -1691,7 +1751,7 @@ place. Package scripts may affect the whole machine.
 
 ### Main executable
 
-A service's deploy definition names where its program comes from under
+A service's `host` section names where its program comes from under
 `binary`, with exactly one of:
 
 - `release` is a published archive. By default `ctl install` downloads it
@@ -1829,7 +1889,7 @@ read before it is run.
 
 A test renders every containerised instance and checks that the ports,
 networks, addresses, container name and deploy volumes of the compose.yaml
-beside the manifest, or composed from it for a `docker.yaml` service, agree
+beside the manifest, or composed from it for a service with a `container` section, agree
 with it; the test lives in rhumb's `cli` package. Set `RHUMB_ROOT` and `RHUMB_SECRETS`
 to run the same check against a real generator root.
 

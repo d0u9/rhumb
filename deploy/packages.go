@@ -3,56 +3,20 @@ package deploy
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
-
-// SystemPackage maps each supported package manager to an exact package.
-type SystemPackage map[string]PackagePin
-
-type PackagePin struct {
-	Name    string `yaml:"name"`
-	Version string `yaml:"version"`
-}
 
 type packageManager struct {
 	name, install, query, separator, args, functions string
 }
 
+// packageManagers is one adapter for each of hostprogram.PackageManagers().
 var packageManagers = []packageManager{aptManager, dnfManager}
-var packageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-var packageVersion = regexp.MustCompile(`^[0-9][a-zA-Z0-9+:_.~-]*$`)
 
-func (s Service) checkPackages() error {
-	if ref := s.Binary.Package; ref != "" && s.Packages[ref] == nil {
-		return fmt.Errorf("binary.package %q is not declared in packages", ref)
-	}
-	seen := map[string]string{}
-	for _, id := range slices.Sorted(maps.Keys(s.Packages)) {
-		variants := s.Packages[id]
-		if !labelWord.MatchString(id) || len(variants) == 0 {
-			return fmt.Errorf("invalid or empty package %q", id)
-		}
-		for _, key := range slices.Sorted(maps.Keys(variants)) {
-			if !slices.ContainsFunc(packageManagers, func(m packageManager) bool { return m.name == key }) {
-				return fmt.Errorf("packages.%s: unknown package manager %q", id, key)
-			}
-			p := variants[key]
-			if !packageName.MatchString(p.Name) || !packageVersion.MatchString(p.Version) {
-				return fmt.Errorf("packages.%s.%s needs a valid package name and exact version", id, key)
-			}
-			k := key + "/" + p.Name
-			if first, ok := seen[k]; ok {
-				return fmt.Errorf("packages.%s and packages.%s both specify %s", id, first, k)
-			}
-			seen[k] = id
-		}
-	}
-	return nil
-}
-
-func packageIDs(s Service, source binarySource) []string {
+func packageIDs(s hostprogram.Service, source binarySource) []string {
 	ids := slices.Sorted(maps.Keys(s.Packages))
 	if !source.usesPackage() {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return id == s.Binary.Package })
@@ -60,7 +24,7 @@ func packageIDs(s Service, source binarySource) []string {
 	return ids
 }
 
-func packageSummary(s Service, source binarySource) string {
+func packageSummary(s hostprogram.Service, source binarySource) string {
 	var parts []string
 	for _, id := range packageIDs(s, source) {
 		for _, m := range packageManagers {
@@ -72,7 +36,7 @@ func packageSummary(s Service, source binarySource) string {
 	return strings.Join(parts, ", ")
 }
 
-func packageScript(s Service, source binarySource) string {
+func packageScript(s hostprogram.Service, source binarySource) string {
 	ids := packageIDs(s, source)
 	if len(ids) == 0 {
 		return "install_packages() { :; }"

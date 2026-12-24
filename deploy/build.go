@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 // Options are the choices Build leaves to its caller.
@@ -22,8 +23,6 @@ type Options struct {
 	// Platform is the target's GOOS/GOARCH, the node's when empty. A host
 	// bundle needs one of the two.
 	Platform string
-	// Services is the directory of service definitions; rhumb has none.
-	Services string
 	// Binary is a local program to bundle instead of what the source
 	// would give, for a machine with no network or a build of one's own.
 	Binary string
@@ -161,8 +160,8 @@ func copyFile(from, to string, mode os.FileMode) error {
 
 // fetch downloads the selected version into private build storage and
 // unpacks its binary to bin.
-func fetch(svc Service, platform, bin string, releases *releaseResolver) error {
-	rel, err := svc.Binary.Release.resolve(releases)
+func fetch(svc hostprogram.Service, platform, bin string, releases *releaseResolver) error {
+	rel, err := resolveRelease(*svc.Binary.Release, releases)
 	if err != nil {
 		return err
 	}

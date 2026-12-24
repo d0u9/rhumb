@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,7 +32,7 @@ func TestBinarySourceForEachSource(t *testing.T) {
 			want: "local /tmp/example", ctlSource: "release", carries: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			var svc Service
+			var svc hostprogram.Service
 			if err := yaml.Unmarshal([]byte("binary: "+c.binary), &svc); err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +55,7 @@ func TestBinarySourceForEachSource(t *testing.T) {
 }
 
 func TestGoSourceNeedsDownloadBuild(t *testing.T) {
-	var svc Service
+	var svc hostprogram.Service
 	if err := yaml.Unmarshal([]byte("binary: {name: example, go: {package: example.test/tool, version: v1.0.0}}"), &svc); err != nil {
 		t.Fatal(err)
 	}

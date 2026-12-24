@@ -21,8 +21,8 @@ func TestProtectedRegistrationSurvivesGC(t *testing.T) {
 }
 
 func TestBuildReportsProposedHostChanges(t *testing.T) {
-	opt := Options{Platform: "linux/amd64", Services: goldenDefs(t)}
-	src := goldenSrc(t, goldenCase{service: "example-apt"})
+	opt := Options{Platform: "linux/amd64"}
+	src := defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t))
 	results, err := BuildAll([]BuildTarget{{src, t.TempDir()}}, opt)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestGuardChecksBackupBeforeRestoringShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /opt/example/app}\ncommand: [app]\nexpose: [app]\n"), 0600)
-	if err := Build(writeExport(t), dir, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+	if err := Build(defined(t, writeExport(t), defs), dir, Options{Platform: "darwin/arm64"}); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(home, ".local/bin/app")

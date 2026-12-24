@@ -100,7 +100,7 @@ func assetBuildInput(t *testing.T) (string, string, Options) {
 	m := filepath.Join(src, "manifest.yaml")
 	writeGoldenInput(t, m, []byte(readString(t, m)+"dir: "+installed+"\n"), 0600)
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte(assetDefinition), 0600)
-	return src, installed, Options{Services: defs, Platform: "darwin/arm64"}
+	return defined(t, src, defs), installed, Options{Platform: "darwin/arm64"}
 }
 
 func TestReleaseAssetsBuildAndInstall(t *testing.T) {
@@ -162,7 +162,7 @@ func TestReleaseAssetBuildWithDeferredBinary(t *testing.T) {
     version: latest
     url: "binary-{target}"
     targets: {darwin/arm64: mac-arm64}`, 1)
-	writeGoldenInput(t, filepath.Join(opt.Services, "example-client.yaml"), []byte(def), 0600)
+	redefine(t, src, def)
 	dst := filepath.Join(t.TempDir(), "bundle")
 	opt.Download = DownloadInstall
 	results, err := buildAll([]BuildTarget{{src, dst}}, opt, f.resolver())
@@ -298,9 +298,7 @@ func TestAssetInstallRefusesMissingCarriedBinary(t *testing.T) {
 
 func TestHostAssetDestinationRemainsUnderEtc(t *testing.T) {
 	src, _, opt := assetBuildInput(t)
-	def := filepath.Join(opt.Services, "example-client.yaml")
-	content := strings.Replace(readString(t, def), "destination: etc/dashboard", "destination: dashboard", 1)
-	writeGoldenInput(t, def, []byte(content), 0600)
+	redefine(t, src, strings.Replace(assetDefinition, "destination: etc/dashboard", "destination: dashboard", 1))
 	if _, err := buildAll([]BuildTarget{{src, filepath.Join(t.TempDir(), "bundle")}}, opt, (&releaseFixture{}).resolver()); err == nil || !strings.Contains(err.Error(), "below etc/") {
 		t.Fatalf("host asset destination: %v", err)
 	}

@@ -1,9 +1,10 @@
 package deploy
 
 import (
-	"errors"
+	"fmt"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 // buildSources is the acquisition state owned by one build batch.
@@ -20,6 +21,11 @@ type bundleRuntime interface {
 	build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error
 }
 
+// errNoSection is a manifest without what its runtime needs.
+func errNoSection(section string) error {
+	return fmt.Errorf("its service has no %s section in deploy.yaml; if it has one now, export it again", section)
+}
+
 // Container bundles take precedence when a manifest has container data.
 var bundleRuntimes = []bundleRuntime{containerRuntime{}, hostRuntime{}}
 
@@ -29,5 +35,9 @@ func runtimeFor(m bundle.Manifest) (bundleRuntime, error) {
 			return runtime, nil
 		}
 	}
-	return nil, errors.New("its service holds no docker.yaml")
+	section := "container"
+	if m.Runtime == platform.Host {
+		section = "host"
+	}
+	return nil, errNoSection(section)
 }

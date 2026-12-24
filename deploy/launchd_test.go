@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 // Only the disposable copy has an approval stub. Never run launchctl.
@@ -61,7 +62,7 @@ shasum() { sha256sum; }
 
 func TestLaunchdRestoresForeignFilesAndRejectsEdits(t *testing.T) {
 	dst, home := t.TempDir(), t.TempDir()
-	if err := Build(writeExport(t), dst, Options{Platform: "darwin/arm64", Services: testDefs, Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, writeExport(t), testDefs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	run := mockLaunchd(t, dst, home)
@@ -113,7 +114,7 @@ func TestLaunchdRestoresForeignFilesAndRejectsEdits(t *testing.T) {
 
 func TestLaunchdRejectsSymlinkBeforeStopping(t *testing.T) {
 	dst, home := t.TempDir(), t.TempDir()
-	if err := Build(writeExport(t), dst, Options{Platform: "darwin/arm64", Services: testDefs, Binary: "/bin/sh"}); err != nil {
+	if err := Build(defined(t, writeExport(t), testDefs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err != nil {
 		t.Fatal(err)
 	}
 	run := mockLaunchd(t, dst, home)
@@ -132,7 +133,7 @@ func TestLaunchdRejectsSymlinkBeforeStopping(t *testing.T) {
 }
 
 func TestLaunchdRejectsPackages(t *testing.T) {
-	svc := Service{Packages: map[string]SystemPackage{"demo": {}}}
+	svc := hostprogram.Service{Program: hostprogram.Program{Packages: map[string]hostprogram.SystemPackage{"demo": {}}}}
 	if err := (launchdManager{}).check(bundle.Manifest{}, svc, "darwin"); err == nil || !strings.Contains(err.Error(), "packages") {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestLaunchdPlistKeyFollowsTheToolWhenWritten(t *testing.T) {
 			dst, home, src := t.TempDir(), t.TempDir(), writeExport(t)
 			build := func(tool string) func(string, bool) {
 				t.Helper()
-				if err := Build(src, dst, Options{Platform: "darwin/arm64", Services: testDefs, Binary: "/bin/sh", Tool: tool, LabelPrefix: "example"}); err != nil {
+				if err := Build(defined(t, src, testDefs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh", Tool: tool, LabelPrefix: "example"}); err != nil {
 					t.Fatal(err)
 				}
 				return mockLaunchd(t, dst, home)

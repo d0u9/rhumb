@@ -1,11 +1,16 @@
 package deploy
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 func TestSystemPackageDeclarations(t *testing.T) {
@@ -16,9 +21,10 @@ func TestSystemPackageDeclarations(t *testing.T) {
 		"binary: {name: app, path: /app}\npackages: {one: {dnf: {name: --bad, version: '1'}}}",
 		"binary: {name: app, path: /app}\npackages: {one: {rpm: {name: bad, version: '1'}}}",
 	} {
-		dir := t.TempDir()
-		writeGoldenInput(t, filepath.Join(dir, "app.yaml"), []byte(decl+"\ncommand: [app]\n"), 0600)
-		if _, err := LoadService("app", dir); err == nil {
+		var s hostprogram.Service
+		dec := yaml.NewDecoder(strings.NewReader(decl + "\ncommand: [app]\n"))
+		dec.KnownFields(true)
+		if err := cmp.Or(dec.Decode(&s), s.Check()); err == nil {
 			t.Errorf("accepted %s", decl)
 		}
 	}
@@ -31,7 +37,7 @@ func TestSystemPackagesApprovedByOption(t *testing.T) {
 		for state, want := range map[string]string{"accepted": "installed: 1.2", "changed": "Package plan changed", "unsafe": "install-only"} {
 			t.Run(m.name+"/"+state, func(t *testing.T) {
 				bin := fakePackageTools(t, m.name)
-				svc := Service{Packages: map[string]SystemPackage{"dep": {m.name: {Name: "example", Version: "1.2"}}}}
+				svc := hostprogram.Service{Program: hostprogram.Program{Packages: map[string]hostprogram.SystemPackage{"dep": {m.name: {Name: "example", Version: "1.2"}}}}}
 				cmd := exec.Command("sh", "-ec", "YES=--yes\n"+askShell+packageScript(svc, pathSource{})+"\ninstall_packages")
 				cmd.Env = []string{"PATH=" + bin, "STATE=" + state, "LOG=" + filepath.Join(bin, "changes")}
 				out, err := cmd.CombinedOutput()
@@ -90,7 +96,7 @@ func TestSystemPackageSafety(t *testing.T) {
 	} {
 		t.Run(tc.manager+"/"+tc.state, func(t *testing.T) {
 			bin := fakePackageTools(t, tc.manager)
-			svc := Service{Packages: map[string]SystemPackage{"dep": {tc.manager: {Name: "example", Version: "1.2"}}}}
+			svc := hostprogram.Service{Program: hostprogram.Program{Packages: map[string]hostprogram.SystemPackage{"dep": {tc.manager: {Name: "example", Version: "1.2"}}}}}
 			script := "YES=\n" + askShell + packageScript(svc, pathSource{}) + "\ninstall_packages"
 			installed := tc.state == "accepted" || tc.state == "wrong" || tc.state == "absent"
 			if installed || tc.state == "changed" {

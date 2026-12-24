@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
 func TestHostInstallKeepsExistingExecutable(t *testing.T) {
@@ -17,7 +18,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"dir: "+installed+"\n"), 0o600)
 	binary := filepath.Join(installed, "mnt", "bin", "example-client")
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary:\n  name: example-client\n  path: "+binary+"\ncommand: ['{bin}/example-client']\n"), 0o600)
-	if err := Build(src, dst, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+	if err := Build(defined(t, src, defs), dst, Options{Platform: "darwin/arm64"}); err != nil {
 		t.Fatal(err)
 	}
 	oldConf := filepath.Join(installed, "mnt", "config.json")
@@ -46,7 +47,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	if err := os.Symlink(filepath.Base(referent), binary); err != nil {
 		t.Fatal(err)
 	}
-	if err := Build(src, installed, Options{Services: defs, Platform: "darwin/arm64"}); err == nil {
+	if err := Build(defined(t, src, defs), installed, Options{Platform: "darwin/arm64"}); err == nil {
 		t.Fatal("allowed rebuild over the installed executable")
 	}
 	before, err := os.Stat(binary)
@@ -91,7 +92,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 }
 
 func TestHostInstallChecksPackageExecutable(t *testing.T) {
-	svc := Service{Binary: Binary{Name: "missing-example-agent"}}
+	svc := hostprogram.Service{Program: hostprogram.Program{Binary: hostprogram.Binary{Name: "missing-example-agent"}}}
 	script := (packageSource{}).install(svc, "")
 	cmd := exec.Command("sh", "-ec", script)
 	cmd.Env = []string{"PATH=" + t.TempDir()}
@@ -116,7 +117,7 @@ test "$XDG_CACHE_HOME" = "$HOME/cache"
 mkdir -p "$XDG_DATA_HOME"
 printf 'saved' > "$XDG_DATA_HOME/result"
 `), 0755)
-	if err := Build(src, dst, Options{Services: testDefs, Platform: "darwin/arm64", Binary: program}); err != nil {
+	if err := Build(defined(t, src, testDefs), dst, Options{Platform: "darwin/arm64", Binary: program}); err != nil {
 		t.Fatal(err)
 	}
 	moved := filepath.Join(parent, "new location")

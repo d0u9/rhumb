@@ -13,6 +13,7 @@ import (
 	"text/template"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/platform"
 )
@@ -21,13 +22,13 @@ const agentDir = "Library/LaunchAgents"
 
 type launchdManager struct{}
 
-func (launchdManager) name(Service) string { return platform.Launchd }
+func (launchdManager) name(hostprogram.Service) string { return platform.Launchd }
 
 func (launchdManager) present() string { return "command -v launchctl >/dev/null 2>&1" }
 
 // check refuses what a launchd agent cannot carry, in the order Build has
 // always checked it.
-func (launchdManager) check(m bundle.Manifest, svc Service, platform string) error {
+func (launchdManager) check(m bundle.Manifest, svc hostprogram.Service, platform string) error {
 	if len(svc.EnvFiles) > 0 {
 		return errors.New("env_files is not supported by launchd bundles yet")
 	}
@@ -337,6 +338,6 @@ func unescapeXML(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }
 
-func (launchdManager) registrations(_ Service, label string) []string {
+func (launchdManager) registrations(_ hostprogram.Service, label string) []string {
 	return []string{"Optional login agent: ~/" + agentDir + "/" + label + ".plist"}
 }

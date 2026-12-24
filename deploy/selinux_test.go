@@ -29,7 +29,7 @@ func TestInstallStopsWhereSELinuxBlocksTheProgram(t *testing.T) {
 				manifest := filepath.Join(src, "manifest.yaml")
 				writeGoldenInput(t, manifest, []byte(readString(t, manifest)+"dir: "+tc.dir+"\n"), 0600)
 			}
-			if err := Build(src, dst, Options{Services: defs, Platform: "linux/amd64", InstallRoot: root, Binary: program}); err != nil {
+			if err := Build(defined(t, src, defs), dst, Options{Platform: "linux/amd64", InstallRoot: root, Binary: program}); err != nil {
 				t.Fatal(err)
 			}
 			prefix, _, ok := strings.Cut(readString(t, filepath.Join(dst, "ctl")), "\nOWNER=")

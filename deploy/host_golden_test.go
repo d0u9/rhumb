@@ -155,8 +155,8 @@ func goldenSrc(t *testing.T, c goldenCase) string {
 	return src
 }
 
-func goldenOptions(defs string, c goldenCase) Options {
-	opt := Options{Services: defs, Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
+func goldenOptions(c goldenCase) Options {
+	opt := Options{Platform: c.platform, Tool: c.tool, Download: DownloadInstall}
 	if c.carried {
 		opt.Binary = "/bin/sh"
 	}
@@ -166,7 +166,7 @@ func goldenOptions(defs string, c goldenCase) Options {
 func goldenBuild(t *testing.T, defs string, c goldenCase) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(goldenSrc(t, c), dst, goldenOptions(defs, c)); err != nil {
+	if err := Build(defined(t, goldenSrc(t, c), defs), dst, goldenOptions(c)); err != nil {
 		return "build refused: " + err.Error() + "\n"
 	}
 	ctl := filepath.Join(dst, "ctl")
@@ -223,13 +223,14 @@ func TestDescribe_Golden(t *testing.T) {
 	defs := goldenDefs(t)
 	var lines []string
 	for _, c := range goldenCases() {
-		m, err := bundle.Parse([]byte(goldenManifest(c)))
+		src := defined(t, goldenSrc(t, c), defs)
+		m, err := bundle.Read(src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		opt := goldenOptions(defs, c)
+		opt := goldenOptions(c)
 		d := Describe(m, opt)
-		if err := Build(goldenSrc(t, c), filepath.Join(t.TempDir(), "b"), opt); fmt.Sprint(err) != fmt.Sprint(d.Err) {
+		if err := Build(src, filepath.Join(t.TempDir(), "b"), opt); fmt.Sprint(err) != fmt.Sprint(d.Err) {
 			t.Errorf("%s: Build: %v; Describe: %v", c.name(), err, d.Err)
 		}
 		lines = append(lines, fmt.Sprintf("%s: manager=%q platform=%q binary=%q err=%v", c.name(), d.Manager, d.Platform, d.Binary, d.Err))
@@ -241,8 +242,8 @@ func TestDescribe_Golden(t *testing.T) {
 func TestBuildDescribeRefuseUnsupportedRelease(t *testing.T) {
 	defs := goldenDefs(t)
 	c := goldenCase{service: "example-limited", platform: "darwin/arm64"}
-	src := goldenSrc(t, c)
-	opt := goldenOptions(defs, c)
+	src := defined(t, goldenSrc(t, c), defs)
+	opt := goldenOptions(c)
 	m, err := bundle.Read(src)
 	if err != nil {
 		t.Fatal(err)

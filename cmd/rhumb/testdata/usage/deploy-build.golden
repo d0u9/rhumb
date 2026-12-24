@@ -15,8 +15,8 @@ Usage of rhumb deploy build:
     	target os/arch; the node's platform by default
   -relabel
     	replace a bundle of the same instance built under another label prefix; not for a macOS bundle
-  -services string
-    	directory of service definitions
+  -services value
+    	no longer taken
   -to string
     	bundle directory to write
   -tool string

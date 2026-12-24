@@ -63,7 +63,7 @@ func Load(rootPath string) (Loaded, error) {
 	l.Problems = append(l.Problems, confRoot.Problems...)
 	l.addServices(confRoot.Services)
 	l.loadTemplates(rootPath, confRoot.Services, confRoot.Exports)
-	l.checkHostExpressions()
+	l.checkHostSections(rootPath)
 
 	// An export is keyed by the service it writes out as well as its own
 	// name: two services may both offer a "link", and they are two exports

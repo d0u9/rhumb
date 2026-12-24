@@ -8,28 +8,29 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/relpath"
 )
 
 // A private tool must be ready to execute before the bundle leaves the builder.
 type toolSource interface {
 	binarySource
-	pinned(Binary) bool
-	tool(Binary, string, Options, string, *releaseResolver) (string, error)
+	pinned(hostprogram.Binary) bool
+	tool(hostprogram.Binary, string, Options, string, *releaseResolver) (string, error)
 }
 
 type plannedTool struct {
-	binary Binary
+	binary hostprogram.Binary
 	source toolSource
 }
 
 type toolPlan []plannedTool
 
-func planTools(svc Service, platform string, opt Options) (toolPlan, error) {
+func planTools(svc hostprogram.Service, platform string, opt Options) (toolPlan, error) {
 	var plan toolPlan
 	names := []string{svc.Binary.Name, svc.Binary.Name + ".gz"}
 	for _, b := range svc.Tools {
-		if err := b.check(); err != nil {
+		if err := b.Check(); err != nil {
 			return nil, fmt.Errorf("tool %q: %w", b.Name, err)
 		}
 		source, ok := binarySources[b.Names()[0]].(toolSource)
@@ -42,7 +43,7 @@ func planTools(svc Service, platform string, opt Options) (toolPlan, error) {
 		if strings.ContainsAny(b.Name, ":") {
 			return nil, fmt.Errorf("invalid tool name %q", b.Name)
 		}
-		if err := source.check(Service{Binary: b}, platform, opt); err != nil {
+		if err := source.check(hostprogram.Service{Program: hostprogram.Program{Binary: b}}, platform, opt); err != nil {
 			return nil, fmt.Errorf("tool %q: %w", b.Name, err)
 		}
 		names = append(names, b.Name)

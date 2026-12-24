@@ -160,7 +160,7 @@ func TestLinkAboveInstanceIsAllowed(t *testing.T) {
 func runPrefix(t *testing.T, root, marker, tail string) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(goldenSrc(t, goldenCase{service: "example-apt"}), dst, Options{Platform: "linux/amd64", Services: goldenDefs(t), InstallRoot: root}); err != nil {
+	if err := Build(defined(t, goldenSrc(t, goldenCase{service: "example-apt"}), goldenDefs(t)), dst, Options{Platform: "linux/amd64", InstallRoot: root}); err != nil {
 		t.Fatal(err)
 	}
 	prefix, _, ok := strings.Cut(readString(t, filepath.Join(dst, "ctl")), marker)
@@ -213,7 +213,7 @@ func TestGCRestoresWhatALostBundleReplaced(t *testing.T) {
 		}
 		defs, dir := t.TempDir(), filepath.Join(home, "app")
 		writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /opt/example/app}\ncommand: [app]\nexpose: [app]\n"), 0600)
-		if err := Build(writeExport(t), dir, Options{Services: defs, Platform: "darwin/arm64"}); err != nil {
+		if err := Build(defined(t, writeExport(t), defs), dir, Options{Platform: "darwin/arm64"}); err != nil {
 			t.Fatal(err)
 		}
 		file := filepath.Join(home, ".local/bin/app")
