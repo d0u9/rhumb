@@ -936,6 +936,9 @@ install)
 	networks
 	install_files
 	confine_files
+{{- if .Reload}}
+	started=$(container_state {{q .C.Name}} 2>/dev/null) || started=
+{{- end}}
 {{- if .RestartOn}}
 	# Only an absent container is guaranteed to read the files on first start.
 	container=
@@ -968,7 +971,10 @@ install)
 	rm -f "$DIR/.{{.Tool}}-restart-pending"
 {{- end}}
 {{- if .Reload}}
-	{{if .Manual}}[ -z "$runs" ] || {{end}}compose exec {{q .C.Name}} {{.Reload}}
+	# One that was started just now has read the files, and may not take commands yet.
+	case $started in running*)
+		if [ "$(container_state {{q .C.Name}})" = "$started" ]; then compose exec {{q .C.Name}} {{.Reload}}; fi ;;
+	esac
 {{- end}}
 {{- if .C.Setup}}
 {{- if and .Manual (not .C.Compose) (not .Schedule)}}

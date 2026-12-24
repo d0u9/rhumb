@@ -189,3 +189,35 @@ func TestBuild_NoEscalationWithoutOwner(t *testing.T) {
 		t.Error("ctl without an owned mount escalates or chowns")
 	}
 }
+
+// A container that goes on running is told to read its files again. One that install
+// started has read them, and may not take commands yet.
+func TestCtl_ReloadsOnlyWhatWentOnRunning(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		want                bool
+	}{
+		{"goes on", "running 0 a", "running 0 a", true},
+		{"replaced", "running 0 a", "running 0 b", false},
+		{"was stopped", "exited 1 a", "running 0 b", false},
+		{"absent", "", "running 0 b", false},
+	} {
+		dir, bin := filepath.Join(t.TempDir(), "app"), t.TempDir()
+		b := buildChangesBundle(t, dir, "", "  reload: [app, reload]\n")
+		up := filepath.Join(filepath.Dir(dir), "container")
+		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$*" in
+*State*)
+	if [ -f '`+up+`' ]; then echo '`+tc.after+`'; elif [ -n '`+tc.before+`' ]; then echo '`+tc.before+`'; else exit 1; fi ;;
+*SecurityOptions*) echo name=seccomp ;;
+esac
+`), 0o755)
+		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "install", "--yes")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, out)
+		}
+		if got := strings.Contains(readString(t, filepath.Join(filepath.Dir(dir), "calls")), "exec srv.app app reload"); got != tc.want {
+			t.Errorf("%s: reloaded %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
