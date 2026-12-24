@@ -107,6 +107,9 @@ func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, target s
 	if err := m.Check(); err != nil {
 		return err
 	}
+	if svc.Platform != "" && svc.Platform != target {
+		return fmt.Errorf("its service is written differently for some platforms, and this is the one for %s: write platform: %s in the file of node %s, and export it again", svc.Platform, target, m.Node)
+	}
 	if m.Accounts[m.Account].UID == 0 && m.Account != "" {
 		return fmt.Errorf("account %s is the superuser, whom no host program runs as", m.Account)
 	}

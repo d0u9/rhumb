@@ -47,7 +47,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 				Requires: []string{"curl"}, Expose: []string{"example"},
 				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"},
 			},
-			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"},
+			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"}, Platform: "linux/amd64",
 		},
 		Mode:       runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
 		Privileges: privilege.Privileges{Capabilities: []string{"CAP_NET_BIND_SERVICE"}, Drop: privilege.Drop{privilege.All}, New: new(false)},

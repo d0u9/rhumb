@@ -151,6 +151,21 @@ func TestInstall_InAnotherDirectory(t *testing.T) {
 	}
 }
 
+// A program chosen for one platform is not built for another.
+func TestBuild_ProgramOfAnotherPlatform(t *testing.T) {
+	m, err := bundle.Read(defined(t, writeHostExport(t, "/opt/example/app"), testDefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Host.Platform = "linux/amd64"
+	if err := Describe(m, Options{}).Err; err != nil {
+		t.Error(err)
+	}
+	if err := Describe(m, Options{Platform: "darwin/arm64"}).Err; err == nil || !strings.Contains(err.Error(), "write platform: darwin/arm64 in the file of node host-a") {
+		t.Errorf("another platform: %v", err)
+	}
+}
+
 // ctl link puts commands where the node says.
 func TestLink_Commands(t *testing.T) {
 	for _, tc := range []struct{ commands, platform, want string }{

@@ -3505,7 +3505,9 @@ deploy build` reads an export, not the root, and checks only that.
 50. Two programs on one node are not installed in one directory, as far as the
     files say: a `deploy.dir` or a default holding an expression is not
     compared, nor is a program that nothing gives a directory, which a container
-    and a process under systemd have to have. A container on no
+    and a process under systemd have to have. A service that is written
+    differently for some platforms runs, as a process, only on a node that
+    writes its `platform`. A container on no
     container network, whose compose file rhumb generates, dials nothing on its
     own node: the model gives it loopback there, and the generated container has
     a network of its own. Each port has the `protocol` its service's

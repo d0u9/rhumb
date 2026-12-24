@@ -57,7 +57,7 @@ func (l launchdManager) check(m bundle.Manifest, svc hostprogram.Service, platfo
 		return errors.New("new_privileges: false is not supported by launchd bundles: nothing keeps their programs from starting one that has more rights; leave it out")
 	}
 	if len(svc.Packages) != 0 {
-		return errors.New("packages are not supported by launchd bundles")
+		return errors.New("packages are not supported by launchd bundles: rhumb installs none there; write host.platforms.darwin with packages: {} and a source it has")
 	}
 	// Its own limits are per process or per user, and one on memory only
 	// says whose to take first: none holds for a whole program.

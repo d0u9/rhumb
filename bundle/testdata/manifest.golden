@@ -131,6 +131,7 @@ host:
     - example.env
   ships:
     - notice
+  platform: linux/amd64
 container:
   assets:
     - github: example-org/project

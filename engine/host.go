@@ -25,8 +25,11 @@ func (m Renderer) hostFor(instance string, d confgen.Deployment, view func() (re
 	fail := func(err error) error {
 		return fmt.Errorf("%s: %s: %w", instance, confgen.DeployFilename, err)
 	}
-	program, err := renderProgram(*d.Host, view)
+	program, err := d.Host.For(man.Platform)
 	if err != nil {
+		return fail(fmt.Errorf("host: node %s: %w", man.Node, err))
+	}
+	if program, err = renderProgram(program, view); err != nil {
 		return fail(fmt.Errorf("host: %w", err))
 	}
 	ships, err := m.ships(man.Service)
@@ -38,6 +41,9 @@ func (m Renderer) hostFor(instance string, d confgen.Deployment, view func() (re
 		return fail(err)
 	}
 	service := d.HostService(program, ships)
+	if len(d.Host.Platforms) > 0 {
+		service.Platform = man.Platform
+	}
 	if err := service.Check(); err != nil {
 		return fail(fmt.Errorf("host: %w", err))
 	}
@@ -110,15 +116,23 @@ func (l *Loaded) checkHostSections(rootPath string) {
 		if host == nil || !valid {
 			continue
 		}
-		if _, err := mapExpressions(*host, func(text string) (string, error) { return text, render.CheckExpression(text) }); err != nil {
-			l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, confgen.DeployFilename), fmt.Sprintf("host: %v", err)))
+		ships, shipsErr := m.ships(service)
+		if shipsErr != nil {
+			l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, hostprogram.ShipsDir), shipsErr.Error()))
 		}
-		ships, err := m.ships(service)
-		if err == nil {
-			err = l.Deployments[service].HostService(*host, ships).CheckWritten()
-		}
-		if err != nil {
-			l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, hostprogram.ShipsDir), err.Error()))
+		for _, v := range host.Programs() {
+			p := v.Program
+			if _, err := mapExpressions(p, func(text string) (string, error) { return text, render.CheckExpression(text) }); err != nil {
+				l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, confgen.DeployFilename), fmt.Sprintf("host: %v", err)))
+				break // the others hold what is wrong with it too.
+			}
+			if shipsErr != nil {
+				continue
+			}
+			if err := l.Deployments[service].HostService(p, ships).CheckWritten(); err != nil {
+				l.Problems = append(l.Problems, diag.FileProblem(filepath.Join(dir, hostprogram.ShipsDir), err.Error()))
+				break
+			}
 		}
 	}
 }

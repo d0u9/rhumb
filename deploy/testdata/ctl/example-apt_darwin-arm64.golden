@@ -1,1 +1,1 @@
-build refused: service "example-apt": packages are not supported by launchd bundles
+build refused: service "example-apt": packages are not supported by launchd bundles: rhumb installs none there; write host.platforms.darwin with packages: {} and a source it has

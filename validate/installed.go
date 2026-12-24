@@ -63,6 +63,7 @@ func ruleInstalledPrograms(c *checkContext) {
 // hostDir is where node installs service with deploy as a process, and reports what of
 // the node a bundle of it could not do without. A dir that is no path is another rule's.
 func (c *checkContext) hostDir(subject string, node inventory.Node, service string, deploy map[string]any) string {
+	c.checkPlatformWritten(subject, service, node)
 	dir, _, err := node.HostDir(service, deploy)
 	if err != nil || dir != "" || c.deployments[service].Host == nil || node.Platform == "" {
 		return dir // without a platform, whoever builds the bundle says which it is.
@@ -71,6 +72,14 @@ func (c *checkContext) hostDir(subject string, node inventory.Node, service stri
 		c.add("%s: nothing says where it is installed, and %s runs no bundle from where it is unpacked: write dirs.host on node %q, or dir in its deploy", subject, manager, node.ID)
 	}
 	return ""
+}
+
+// checkPlatformWritten reports a program written differently for some platforms on a
+// node that does not say which it is.
+func (c *checkContext) checkPlatformWritten(subject, service string, node inventory.Node) {
+	if host := c.deployments[service].Host; host != nil && len(host.Platforms) > 0 && node.Platform == "" {
+		c.add("%s: service %q is written differently for some platforms: write platform on node %q", subject, service, node.ID)
+	}
 }
 
 // holdDir reports a second program of one node in dir. What an expression renders to

@@ -12,7 +12,7 @@ func TestHostProgramDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %v: %s", err, out)
 	}
-	allowed := []string{"hostprogram", "relpath", "releaseasset"}
+	allowed := []string{"hostprogram", "platform", "relpath", "releaseasset"}
 	for dep := range strings.FieldsSeq(string(out)) {
 		if name, ours := strings.CutPrefix(dep, "github.com/d0u9/rhumb/"); ours && !slices.Contains(allowed, strings.TrimPrefix(name, "internal/")) {
 			t.Errorf("hostprogram imports %s", dep)

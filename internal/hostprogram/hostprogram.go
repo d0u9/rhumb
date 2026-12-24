@@ -32,13 +32,16 @@ type Service struct {
 	// Ships are the files beside the manifest, in ShipsDir, that go into the
 	// bundle's bin/ beside the program.
 	Ships []string `yaml:"ships,omitempty"`
+	// Platform is the one this was chosen for, when the service writes it differently
+	// for some. A build for another would install the wrong program.
+	Platform string `yaml:"platform,omitempty"`
 }
 
 // ShipsDir is the directory of a service, and of an export, that holds the
 // files a host program ships.
 const ShipsDir = "bin"
 
-// Program is the host section of deploy.yaml.
+// Program is what the host section of deploy.yaml says of a program on one platform.
 type Program struct {
 	Packages map[string]SystemPackage `yaml:"packages,omitempty"`
 	Binary   Binary                   `yaml:"binary"`

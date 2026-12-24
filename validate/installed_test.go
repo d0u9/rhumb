@@ -86,7 +86,8 @@ func TestRuleInstalledPrograms(t *testing.T) {
 // profiles of a device included.
 func TestRuleInstalledPrograms_Dirs(t *testing.T) {
 	deployments := containers(map[string]confgen.Container{"both": publishing("main", "both")})
-	deployments["app"] = confgen.Deployment{Host: &hostprogram.Program{}}
+	deployments["app"] = confgen.Deployment{Host: &hostprogram.Section{}}
+	deployments["differs"] = confgen.Deployment{Host: &hostprogram.Section{Platforms: map[string]hostprogram.Program{"darwin": {}}}}
 	for _, tc := range []struct {
 		name string
 		node inventory.Node
@@ -98,6 +99,9 @@ func TestRuleInstalledPrograms_Dirs(t *testing.T) {
 			[]string{`instance "host-a/a": nothing says where it is installed, and systemd runs no bundle from where it is unpacked: write dirs.host on node "host-a", or dir in its deploy`}},
 		{"no directory under launchd", inventory.Node{Platform: "darwin/arm64", Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}}}, nil},
 		{"a node that does not say its platform", inventory.Node{Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}}}, nil},
+		{"a service that differs by platform", inventory.Node{Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "differs"}}, Profiles: map[string]inventory.Profile{"x": {Runs: "differs"}}},
+			[]string{`instance "host-a/a": service "differs" is written differently for some platforms: write platform on node "host-a"`,
+				`node "host-a": profile "x": service "differs" is written differently for some platforms: write platform on node "host-a"`}},
 		{"two processes of one service", inventory.Node{Dirs: inventory.Dirs{Host: "/srv/apps"}, Instances: []inventory.Instance{{ID: "host-a/a", Name: "a", Service: "app"}, {ID: "host-a/b", Name: "b", Service: "app"}}},
 			[]string{`node "host-a": instance "host-a/a" and instance "host-a/b" are both installed in /srv/apps/app: give one a deploy.dir of its own`}},
 		{"two profiles of one service", inventory.Node{Dirs: inventory.Dirs{Host: "/srv/apps"}, Profiles: map[string]inventory.Profile{"x": {Runs: "app"}, "y": {Runs: "app"}, "z": {Runs: "app", Deploy: map[string]any{"dir": "/srv/z"}}}},
@@ -209,10 +213,10 @@ func TestRunTogether(t *testing.T) {
 	hooked := hostprogram.Program{}
 	hooked.Hooks.Start = []string{"/up"}
 	deployments := map[string]confgen.Deployment{
-		"kept":      {Shared: confgen.Shared{Mode: runmode.Mode{Restart: runmode.RestartAlways}}, Host: &hostprogram.Program{}, Container: &confgen.Container{}},
-		"hooked":    {Host: &hooked, Container: &confgen.Container{Setup: "setup.sh"}},
+		"kept":      {Shared: confgen.Shared{Mode: runmode.Mode{Restart: runmode.RestartAlways}}, Host: &hostprogram.Section{}, Container: &confgen.Container{}},
+		"hooked":    {Host: &hostprogram.Section{Program: hooked}, Container: &confgen.Container{Setup: "setup.sh"}},
 		"scheduled": {Shared: confgen.Shared{Schedule: &schedule.Schedule{Every: "1h"}}, Container: &confgen.Container{Compose: "c.yaml"}},
-		"plain":     {Host: &hostprogram.Program{}, Container: &confgen.Container{}},
+		"plain":     {Host: &hostprogram.Section{}, Container: &confgen.Container{}},
 	}
 	node := inventory.Node{ID: "host-a", Profiles: map[string]inventory.Profile{"p": {Runs: "hooked", Deploy: every}}}
 	for _, i := range []inventory.Instance{

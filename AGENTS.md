@@ -290,10 +290,10 @@ row names where it names them. A missing guard is not permission.
 | `diag` | `Problem`, the one record of a problem; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways it names its file; `ReadFailure` | none | review |
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
 | `internal/envfile` | The format of a program's environment file: its parser, and the form every reader takes alike | none | `TestEnvfileHasNoRhumbDependencies` |
-| `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
+| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
+| `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/platform`, `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
-| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/privilege` | What a program may do beyond an ordinary user's rights, and what only a container can be given; how each is written and what is wrong with it | none | `TestPrivilegeHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/runmode` | How a program is kept running: when it starts on its own, whether it is started again and how long it has to stop; their values, defaults and what is wrong with one | none | `TestRunmodeHasNoRhumbDependencies` |
@@ -356,6 +356,7 @@ row names where it names them. A missing guard is not permission.
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
+| Know what a host program is on a platform | `hostprogram.Section.For`; every one it can be, `Section.Programs`; in `deploy`, the manifest's `host` | reading `platforms` |
 | Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
 | Know where an instance is installed | `Node.InstallDir`; for a container `confgen.Container.WrittenDir` over it, then its expression rendered by `engine`; in `deploy`, the manifest's `dir` | reading `deploy.dir` and the defaults, or a directory in code |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |

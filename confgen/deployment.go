@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -43,7 +44,7 @@ type Deployment struct {
 	Shared
 	// Host is how it runs as a process of the machine, and Container how it
 	// runs in one. A nil one is not written, and at least one is.
-	Host      *hostprogram.Program
+	Host      *hostprogram.Section
 	Container *Container
 }
 
@@ -286,7 +287,7 @@ var errComposeStorage = errors.New("compose_storage: external is required; write
 // deployFile is DeployFilename as it is written.
 type deployFile struct {
 	Shared    `yaml:",inline"`
-	Host      *hostprogram.Program `yaml:"host"`
+	Host      *hostprogram.Section `yaml:"host"`
 	Container *Container           `yaml:"container"`
 }
 
@@ -322,12 +323,38 @@ func rejectOldHost(data []byte) error {
 	return nil
 }
 
+// rejectEmptyPlatforms refuses what a platform would replace with nothing to
+// replace it: decoded, it reads as one that is not written.
+func rejectEmptyPlatforms(data []byte) error {
+	var file struct {
+		Host struct {
+			Platforms map[string]map[string]yaml.Node `yaml:"platforms"`
+		} `yaml:"host"`
+	}
+	if yaml.Unmarshal(data, &file) != nil {
+		return nil // decoding the file says what is wrong.
+	}
+	for _, name := range slices.Sorted(maps.Keys(file.Host.Platforms)) {
+		fields := file.Host.Platforms[name]
+		if len(fields) == 0 {
+			return fmt.Errorf("host.platforms.%s: replaces nothing; write fields of host in it, or leave it out", name)
+		}
+		for _, field := range slices.Sorted(maps.Keys(fields)) {
+			n := fields[field]
+			if n.Tag == "!!null" || (field == "hooks" || field == "binary") && len(n.Content) == 0 {
+				return fmt.Errorf("host.platforms.%s.%s: is empty; to have none there write [] for a list, {} for packages or self_signed, and {start: []} for hooks", name, field)
+			}
+		}
+	}
+	return nil
+}
+
 func loadDeployment(path string) (*Deployment, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if err := cmp.Or(rejectEmptySections(data), rejectOldHost(data)); err != nil {
+	if err := cmp.Or(rejectEmptySections(data), rejectOldHost(data), rejectEmptyPlatforms(data)); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	var file deployFile
@@ -420,7 +447,7 @@ func (d Deployment) checkHost() error {
 	if d.Host == nil {
 		return nil
 	}
-	if err := d.HostService(*d.Host, nil).CheckWritten(); err != nil {
+	if err := cmp.Or(d.Host.CheckWritten(), d.HostService(d.Host.Program, nil).CheckWritten()); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 	return nil

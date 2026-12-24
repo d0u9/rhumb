@@ -522,7 +522,8 @@ the instance's view, which holds names and topology and never a credential: what
 it gives ends up in a command line or a unit. Credentials go in a rendered file.
 `rhumb check` reports what is wrong with the file, an expression in `host` that
 will not parse included. What an expression becomes is checked when the instance
-is rendered.
+is rendered. What of `host` is not the same everywhere goes
+[by platform](#a-program-that-differs-by-platform).
 
 A `schedule` in the `host` section, which held the expression of one platform, is
 refused: it is written at the top level, with its [times](#schedules). So are its
@@ -1934,6 +1935,30 @@ limits, overlays, validation and installation apply. The built receipt
 records the local source and digest, without the source path. The declaration
 and exported manifest remain unchanged. Overridden assets need no GitHub
 request; other assets retain their usual release selection.
+
+### A program that differs by platform
+
+```yaml
+host:
+  binary: {name: app, package: app}
+  packages: {app: {apt: {name: app}, dnf: {name: app}}}
+  command: ["{bin}/app"]
+  platforms:
+    darwin:
+      binary: {name: app, path: /opt/app/bin/app}
+      packages: {}
+```
+
+- `platforms` names a system, such as `darwin`, or a system with an architecture, such
+  as `linux/arm64`, as a node's `platform` does. The narrower one goes over the wider.
+- Each field written there replaces the one of `host` as a whole: nothing is merged.
+  To have none there, write `[]` for a list, `{}` for `packages` or `self_signed`, and
+  `{start: []}` for `hooks`.
+- What `host` itself says is for every platform that is not named, so it has to be
+  complete.
+- The node of an instance has to write its `platform`; `rhumb check` reports one that
+  does not. The program is chosen as the instance is exported, so a build with another
+  `--platform` is refused.
 
 ### Other host definition fields
 
