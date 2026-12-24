@@ -238,7 +238,7 @@ hook() {
 }
 # run_stop_hook runs the stop hook now, as uninstall does after stopping.
 run_stop_hook() { set -- {{.HookStop}}; if [ $# -gt 0 ] && [ -s "$1" ]; then sudo -u "$OWNER" -- "$@" || true; fi; }
-env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
+{{template "environment" .}}
 
 # systemd takes a path setting as the rest of the line, unquoted, and expands
 # % in it.
@@ -563,13 +563,11 @@ run)
 {{if .FiniteLimits}}	echo "The limits do not apply to a run in the foreground." >&2
 {{end}}{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
 {{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"
-	set -a
+	export PATH="{{.RuntimePath}}"
 	IFS='
 '
-	for f in $(env_files); do . "$f"; done
+	for f in $(env_files); do load_env "$f"; done
 	unset IFS
-	set +a
-	export PATH="{{.RuntimePath}}"
 	set -- {{.Args}}; exec "$@"
 	;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;

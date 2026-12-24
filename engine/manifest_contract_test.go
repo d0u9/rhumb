@@ -72,7 +72,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 				Schema: 1, Node: "srv", Instance: "app-01", Service: "app", Runtime: runtime, Platform: "linux/amd64", ServiceManager: "systemd", Download: "install",
 				Ports: []bundle.Port{{Name: "web", Port: 8443, Bind: []string{"203.0.113.10"}, Published: "web.example.com"}},
 				Files: []bundle.File{
-					{Path: "conf/app.json"}, {Path: "conf/logo.png"}, {Path: "conf/raw.json"}, {Path: "input.json"}, {Path: "setup.sh", Executable: true}, {Path: "tools/helper", Executable: true}, {Path: "tools/run.sh", Executable: true},
+					{Path: "app.env"}, {Path: "conf/app.json"}, {Path: "conf/logo.png"}, {Path: "conf/more.env"}, {Path: "conf/raw.json"}, {Path: "input.json"}, {Path: "setup.sh", Executable: true}, {Path: "tools/helper", Executable: true}, {Path: "tools/run.sh", Executable: true},
 				},
 			}
 			if runtime == "host" {
@@ -84,7 +84,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 				for i := range want.Files {
 					f := &want.Files[i]
 					f.Place, f.Mode = f.Path, "0644"
-					if f.Path != "input.json" && f.Path != "setup.sh" {
+					if f.Path != "input.json" && f.Path != "setup.sh" && f.Path != "app.env" {
 						f.Place = path.Join(bundle.RuntimeDir, f.Path)
 					}
 					if f.Executable {

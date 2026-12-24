@@ -21,7 +21,7 @@ func TestDeploy_ImportsNothingElseOfRhumb(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/hostprogram" && dep != "github.com/d0u9/rhumb/internal/limits" && dep != "github.com/d0u9/rhumb/internal/platform" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/envfile" && dep != "github.com/d0u9/rhumb/internal/hostprogram" && dep != "github.com/d0u9/rhumb/internal/limits" && dep != "github.com/d0u9/rhumb/internal/platform" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
 			t.Errorf("deploy depends on %s", dep)
 		}
 	}
@@ -92,7 +92,7 @@ func TestBuild_WritesABundleThatKeepsVar(t *testing.T) {
 // service's env files to systemd rather than writing them into the unit.
 func TestBuild_LinuxFromTheManifest(t *testing.T) {
 	src := t.TempDir()
-	os.WriteFile(filepath.Join(src, "server.env"), []byte("EXAMPLE_PORT=8080\n"), 0o600)
+	os.WriteFile(filepath.Join(src, "server.env"), []byte("EXAMPLE_PORT=8080\nEXAMPLE_KEY='a $b'\n"), 0o600)
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
 node: sea
 instance: example-web-01
@@ -107,7 +107,7 @@ files:
 		t.Fatal(err)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	if got := readString(t, filepath.Join(dst, "mnt", "server.env")); got != "EXAMPLE_PORT=8080\n" || exists(filepath.Join(dst, "server.env")) {
+	if got := readString(t, filepath.Join(dst, "mnt", "server.env")); got != "EXAMPLE_PORT=\"8080\"\nEXAMPLE_KEY=\"a \\$b\"\n" || exists(filepath.Join(dst, "server.env")) {
 		t.Fatal("environment file outside runtime tree")
 	}
 	for _, want := range []string{"systemctl", `set -- "$ROOT/"'server.env'`, "LABEL=rhumb.sea.example-web-01\n", "DIR='/srv/rhumb/example-web'\n", "copy_in;"} {

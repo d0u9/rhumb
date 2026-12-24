@@ -10,7 +10,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 )
 
-const treeHost = `env_files: [input.json]
+const treeHost = `env_files: [app.env]
 host:
   binary: {name: app, path: "/opt/{{ (instance).values.version }}/app"}
   command: ["{bin}/app", --id, "{{ (instance).id }}", --conf, "{conf}/conf/app.json"]
@@ -70,7 +70,7 @@ func TestRenderAll_HostProgram(t *testing.T) {
 	if man.Host.Binary.Path != "/opt/v2/app" || !slices.Equal(man.Host.Command, []string{"{bin}/app", "--id", "app-01", "--conf", "{conf}/conf/app.json"}) {
 		t.Errorf("host: %+v", man.Host)
 	}
-	if !shipped || !slices.Equal(man.Host.Ships, []string{"up"}) || !slices.Equal(man.Host.EnvFiles, []string{"input.json"}) {
+	if !shipped || !slices.Equal(man.Host.Ships, []string{"up"}) || !slices.Equal(man.Host.EnvFiles, []string{"app.env"}) {
 		t.Errorf("ships %v (%t), env files %v", man.Host.Ships, shipped, man.Host.EnvFiles)
 	}
 	if slices.ContainsFunc(man.Files, func(f bundle.File) bool { return strings.HasPrefix(f.Path, "bin/") }) {
@@ -96,10 +96,11 @@ func TestRenderAll_HostRefusals(t *testing.T) {
 	for _, tc := range []struct{ name, deployment, want string }{
 		{"an expression that becomes no path", "host: {binary: {name: app, path: /app}, command: [/app], notice: ['{{ (instance).id }}']}\n", `host: notice: program "app-01" is not a path`},
 		{"an expression that fails", "host: {binary: {name: app, path: /app}, command: ['{{ required nil `example` }}']}\n", "example"},
+		{"an env file in another format", "env_files: [conf/app.json]\n" + plain, "env_files: conf/app.json: line 1: is not NAME=VALUE"},
 		{"an env file nothing renders", "env_files: [other.env]\n" + plain, "env_files: the service renders no file other.env"},
 	} {
 		_, err := hostRoot(t, tc.deployment, nil).RenderAll([]string{"srv/app-01"})
-		if err == nil || !strings.Contains(err.Error(), "srv/app-01: deploy.yaml: ") || !strings.Contains(err.Error(), tc.want) {
+		if err == nil || !strings.Contains(err.Error(), "srv/app-01: ") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
 		}
 	}
@@ -177,9 +178,9 @@ func TestHostEnvFilesAreThoseRenderedHere(t *testing.T) {
 
 // The mode of an env file does not depend on who writes the compose file.
 func TestOwnComposeKeepsEnvFilesPrivate(t *testing.T) {
-	const deployment = "env_files: [input.json]\nhost: {binary: {name: app, path: /app}, command: [/app]}\ncontainer: {compose: tools/run.sh}\n"
+	const deployment = "env_files: [app.env]\nhost: {binary: {name: app, path: /app}, command: [/app]}\ncontainer: {compose: tools/run.sh}\n"
 	man := onlyManifest(t, treeRoot(t, deployment), "srv/app-01")
-	i := slices.IndexFunc(man.Files, func(f bundle.File) bool { return f.Path == "input.json" })
+	i := slices.IndexFunc(man.Files, func(f bundle.File) bool { return f.Path == "app.env" })
 	if i < 0 || man.Files[i].Mode != "0600" {
 		t.Errorf("files %+v", man.Files)
 	}

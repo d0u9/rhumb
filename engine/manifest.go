@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/envfile"
 	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
@@ -81,6 +82,12 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 			return m.deploymentInput(m.deploymentSpec(*inst, node), composeTemplate, nil)
 		}
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
+			return nil, err
+		}
+	}
+
+	if man.Host != nil || man.Container != nil && man.Container.Compose == "" {
+		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
 			return nil, err
 		}
 	}
@@ -176,6 +183,23 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
+		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
+			return nil, err
+		}
 	}
 	return &man, nil
+}
+
+// checkEnvFiles refuses a rendered file of env_files that is not in the format
+// of one. The error names a line and quotes nothing of it.
+func checkEnvFiles(instance string, names []string, files []artefact) error {
+	for _, f := range files {
+		if !slices.Contains(names, f.Output) {
+			continue
+		}
+		if _, err := envfile.Parse(f.Bytes); err != nil {
+			return fmt.Errorf("%s: env_files: %s: %w", instance, f.Output, err)
+		}
+	}
+	return nil
 }

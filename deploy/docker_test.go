@@ -53,7 +53,7 @@ func writeDockerExport(t *testing.T) string {
 	t.Helper()
 	src := t.TempDir()
 	for _, f := range []string{"app.conf", "app.env", "setup.sh"} {
-		os.WriteFile(filepath.Join(src, f), []byte(f+"\n"), 0o600)
+		os.WriteFile(filepath.Join(src, f), []byte("NAME="+f+"\n"), 0o600)
 	}
 	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(dockerManifest), 0o600)
 	return src
@@ -134,6 +134,9 @@ func TestBuild_DockerBundle(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dst, f)); err != nil {
 			t.Errorf("bundle lacks %s", f)
 		}
+	}
+	if got := readString(t, filepath.Join(dst, "files", "app.env")); got != "NAME=\"app.env\"\n" {
+		t.Errorf("env file: %q", got)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
 	for _, want := range []string{

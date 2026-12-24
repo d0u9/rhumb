@@ -488,6 +488,16 @@ hook() {
 # run_stop_hook runs the stop hook now, as uninstall does after stopping.
 run_stop_hook() { set -- ; if [ $# -gt 0 ] && [ -s "$1" ]; then sudo -u "$OWNER" -- "$@" || true; fi; }
 env_files() { set -- ; for a; do printf '%s\n' "$a"; done; }
+# load_env FILE exports the variables of a file of env_files as a service
+# manager reads them: each value between double quotes, and a \ before a
+# character that would mean something there. Nothing in it is run.
+load_env() {
+	while IFS= read -r line; do
+		value=${line#*=\"}
+		value=$(printf '%s.' "${value%\"}" | LC_ALL=C sed 's/\\\(.\)/\1/g')
+		export "${line%%=*}=${value%.}"
+	done <"$1"
+}
 
 # systemd takes a path setting as the rest of the line, unquoted, and expands
 # % in it.
@@ -886,13 +896,11 @@ run)
 	export XDG_DATA_HOME="$ROOT/var/share"
 	export XDG_STATE_HOME="$ROOT/var/state"
 	mkdir -p "$ROOT/var"; cd "$ROOT/var"
-	set -a
+	export PATH="$ROOT/bin:$PATH"
 	IFS='
 '
-	for f in $(env_files); do . "$f"; done
+	for f in $(env_files); do load_env "$f"; done
 	unset IFS
-	set +a
-	export PATH="$ROOT/bin:$PATH"
 	set -- "$BIN"'/example-apt' '--conf' "$ROOT"'/config.json'; exec "$@"
 	;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;

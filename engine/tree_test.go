@@ -35,6 +35,8 @@ func treeRoot(t *testing.T, deployment string) Renderer {
 	write("services/app/bundle/tools/run.sh", "echo run\n", 0o644)
 	write("services/app/bundle/tools/helper", "#!/bin/sh\n", 0o755)
 	write("services/app/bundle/input.json.tmpl", "{}", 0o644)
+	write("services/app/bundle/app.env.tmpl", "ID={{ (instance).id }}\n", 0o644)
+	write("services/app/bundle/conf/more.env", "MORE='a $b'\n", 0o644)
 	write("services/app/deploy.yaml", deployment, 0o644)
 	write("nodes/srv.yaml", "id: srv\nhost: host-a\nruntime: docker\ninstances:\n  - id: app-01\n    service: app\n", 0o644)
 	write("networks.yaml", "networks: [{name: internet}]\nuniversal: internet\n", 0o644)
@@ -191,7 +193,7 @@ func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
 
 func TestContainerEnvironmentFileMovesWithRuntime(t *testing.T) {
 	// In the order they are written, which is the order they are read.
-	r := treeRoot(t, "env_files: [input.json, conf/raw.json]\ncontainer: {defaults: {image: example:1}}\n")
+	r := treeRoot(t, "env_files: [app.env, conf/more.env]\ncontainer: {defaults: {image: example:1}}\n")
 	files, err := r.RenderAll([]string{"srv/app-01"})
 	if err != nil {
 		t.Fatal(err)
@@ -204,11 +206,11 @@ func TestContainerEnvironmentFileMovesWithRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(m.Container.EnvFiles, []string{"mnt/input.json", "mnt/conf/raw.json"}) {
+		if !slices.Equal(m.Container.EnvFiles, []string{"mnt/app.env", "mnt/conf/more.env"}) {
 			t.Fatalf("env_files: %v", m.Container.EnvFiles)
 		}
 		for _, f := range m.Files {
-			if f.Path == "input.json" && f.Place == "mnt/input.json" && f.Mode == "0600" {
+			if f.Path == "app.env" && f.Place == "mnt/app.env" && f.Mode == "0600" {
 				return
 			}
 		}

@@ -402,7 +402,12 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 		return err
 	}
 	for _, f := range m.Files {
-		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, "files", f.Path), 0o600); err != nil {
+		from, to := filepath.Join(src, f.Path), filepath.Join(dst, "files", f.Path)
+		copied := func() error { return copyFile(from, to, 0o600) }
+		if slices.Contains(m.Container.EnvFiles, f.Place) {
+			copied = func() error { return copyEnvFile(from, to) }
+		}
+		if err := copied(); err != nil {
 			return err
 		}
 	}

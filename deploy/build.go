@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/envfile"
 	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
@@ -156,6 +157,23 @@ func copyFile(from, to string, mode os.FileMode) error {
 		return err
 	}
 	return os.WriteFile(to, data, mode)
+}
+
+// copyEnvFile copies one of env_files in the form every program that reads it to
+// start another takes alike.
+func copyEnvFile(from, to string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	vars, err := envfile.Parse(data)
+	if err != nil {
+		return fmt.Errorf("env_files: %s: %w", filepath.Base(from), err)
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(to, envfile.Encode(vars), 0o600)
 }
 
 // fetch downloads the selected version into private build storage and

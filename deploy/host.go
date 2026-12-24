@@ -63,7 +63,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err := checkHostBinaryFiles(staged.destination, svc, source, artifact); err != nil {
 		return err
 	}
-	if err := stageHostFiles(m, src, dst, svc.Ships); err != nil {
+	if err := stageHostFiles(m, src, dst, svc); err != nil {
 		return err
 	}
 	if artifact != "" {
@@ -174,7 +174,7 @@ func checkHostOutputs(svc hostprogram.Service, m bundle.Manifest) error {
 	return m.CheckAssetOutputs(svc.Assets, "etc/"+assetMetadataDir)
 }
 
-func stageHostFiles(m bundle.Manifest, src, dst string, ships []string) error {
+func stageHostFiles(m bundle.Manifest, src, dst string, svc hostprogram.Service) error {
 	if err := os.MkdirAll(filepath.Join(dst, bundle.RuntimeDir), 0o700); err != nil {
 		return err
 	}
@@ -182,18 +182,24 @@ func stageHostFiles(m bundle.Manifest, src, dst string, ships []string) error {
 		return err
 	}
 	for _, f := range m.Files {
-		mode := os.FileMode(0o600)
-		if f.Executable {
-			mode = 0o700
+		from, to := filepath.Join(src, f.Path), filepath.Join(dst, bundle.RuntimePath(f.Path))
+		var err error
+		switch {
+		case slices.Contains(svc.EnvFiles, f.Path):
+			err = copyEnvFile(from, to)
+		case f.Executable:
+			err = copyFile(from, to, 0o700)
+		default:
+			err = copyFile(from, to, 0o600)
 		}
-		if err := copyFile(filepath.Join(src, f.Path), filepath.Join(dst, bundle.RuntimePath(f.Path)), mode); err != nil {
+		if err != nil {
 			return err
 		}
 	}
 	if err := copyFile(filepath.Join(src, bundle.ManifestFile), filepath.Join(dst, bundle.ManifestFile), 0o600); err != nil {
 		return err
 	}
-	for _, name := range ships {
+	for _, name := range svc.Ships {
 		if err := copyFile(filepath.Join(src, hostprogram.ShipsDir, name), filepath.Join(dst, bundle.RuntimeDir, "bin", name), 0o755); err != nil {
 			return err
 		}
@@ -631,6 +637,17 @@ publish_binary() {
 {{end}}{{end}}}{{end}}
 {{define "self_signed"}}self_signed() {
 	{{.SelfSigned}}
+}{{end}}
+{{define "environment"}}env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
+# load_env FILE exports the variables of a file of env_files as a service
+# manager reads them: each value between double quotes, and a \ before a
+# character that would mean something there. Nothing in it is run.
+load_env() {
+	while IFS= read -r line; do
+		value=${line#*=\"}
+		value=$(printf '%s.' "${value%\"}" | LC_ALL=C sed 's/\\\(.\)/\1/g')
+		export "${line%%=*}=${value%.}"
+	done <"$1"
 }{{end}}
 {{define "command_line"}}command_line() { set -- {{.Args}}; for a; do printf '%s\n' "$a"; done; }{{end}}
 {{define "unlink_shims"}}plan_unlink_shims() {

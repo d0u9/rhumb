@@ -505,7 +505,7 @@ missing is rendered, and no bundle is built for it.
 | Key | Meaning |
 | --- | --- |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
-| `env_files` | Rendered files, by output path, that hold the program's environment as `KEY=VALUE` lines, in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
+| `env_files` | Rendered files, by output path, that hold the program's [environment](#environment-files), in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
 | `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
 | `host` | How it runs as a process of the machine; see [host programs](#host-programs). |
 | `container` | How it runs in a container, below. |
@@ -525,6 +525,31 @@ everything else, unchanged, under `container`. A directory of host definitions,
 once named by `--services`, is refused too: `<dir>/<service>.yaml` becomes the
 `host` section, less its `assets` and `env_files`, and the files of
 `<dir>/<service>/` move to `services/<service>/bin/`.
+
+#### Environment files
+
+A file of `env_files` holds a variable on each line:
+
+```sh
+# A comment, and blank lines, are left out.
+APP_URL=https://example.com/?a=1&b=2
+APP_KEY=$2a$10$example#not-a-comment
+APP_TITLE=' with spaces around it '
+```
+
+- A name has letters, digits and `_`, and does not begin with a digit.
+- The value is everything after the `=`, as it stands: `$`, `\`, `#` and quotes
+  inside it mean nothing.
+- Single quotes around the whole value are taken off, and nothing between them is
+  changed. A value that begins or ends with a space needs them.
+- A line that is not a variable, a value that begins with a double quote and one
+  holding a control character are errors. The error names the file and the line and
+  quotes nothing.
+
+The programs that read such a file, a service manager and a container runtime, each
+have their own rules for quotes and `$`. So a bundle carries the file rewritten in a
+form they all read alike, and the program gets the same values however it runs. A
+service that writes its own compose file gets its files as they were rendered.
 
 #### In a container
 
@@ -565,7 +590,7 @@ container:
 | `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
-| `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. The lines of one of `env_files` are not such values: Compose reads them itself, and expands a `$` outside single quotes. |
+| `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |

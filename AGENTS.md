@@ -289,6 +289,7 @@ row names where it names them. A missing guard is not permission.
 | --- | --- | --- | --- |
 | `diag` | `Problem`, the one record of a problem; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways it names its file; `ReadFailure` | none | review |
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
+| `internal/envfile` | The format of a program's environment file: its parser, and the form every reader takes alike | none | `TestEnvfileHasNoRhumbDependencies` |
 | `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
@@ -308,7 +309,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/envfile`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -341,6 +342,7 @@ row names where it names them. A missing guard is not permission.
 | Ask the container runtime something from ctl | a function of `dockerShell` | calling the runtime in `ctl.go` |
 | Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
 | Know how a service is deployed | `Loaded.Deployments`; in `validate`, `checkContext.container`; in `deploy`, the manifest's `host` or `container` | reading `deploy.yaml` again |
+| Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
 | Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
 | Know where a container instance is installed | `confgen.Container.WrittenDir`, then its expression rendered by `engine` | reading `deploy.dir` and the defaults |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
@@ -488,8 +490,7 @@ A change that cannot keep a rule adds its line here. These break
 - `ctl install` starts a service on Linux, at every boot, and does not on macOS; no
   field says which is meant. `reload` and `stop` differ too.
 - `/srv/docker` and `/srv/rhumb` are default locations in code.
-- `env_files` have no launchd adapter, and systemd, Compose and `ctl run` each read
-  the format their own way.
+- `env_files` have no launchd adapter.
 - `deploy/host.go` gives a service the `PATH` of whoever installed it.
 - `deploy/systemd.go` checks SELinux for the program in `mnt/bin` only, not for a hook
   elsewhere, and `deploy/ctl.go` checks nothing for a container's mounts.
