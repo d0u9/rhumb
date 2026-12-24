@@ -294,6 +294,7 @@ row names where it names them. A missing guard is not permission.
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
 | `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes | none | `TestPlatformHasNoRhumbDependencies` |
+| `internal/privilege` | What a program may do beyond an ordinary user's rights, and what only a container can be given; how each is written and what is wrong with it | none | `TestPrivilegeHasNoRhumbDependencies` |
 | `internal/relpath` | Portable payload paths and collisions. Names reserved for exports stay in `confgen` | none | `TestRelpathHasNoRhumbDependencies` |
 | `internal/runmode` | How a program is kept running: when it starts on its own, whether it is started again and how long it has to stop; their values, defaults and what is wrong with one | none | `TestRunmodeHasNoRhumbDependencies` |
 | `internal/schedule` | When a program runs that does not keep running: the times as written, what is wrong with them and the times of the day they mean | none | `TestScheduleHasNoRhumbDependencies` |
@@ -311,7 +312,7 @@ row names where it names them. A missing guard is not permission.
 | `topology` | A read-only view of a derivation: the connectivity graph a front end draws | `derive`, `resolve` | review |
 | `render` | Executing templates over a context it is given | `confgen`, `ntlm`, `diag` | `render/boundary_test.go` |
 | `engine` | Loading a root through the stages, building contexts, rendering manifests, joining access with secrets. Writes no file and decides no graph fact | | review |
-| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/envfile`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/relpath`, `internal/releaseasset`, `internal/runmode`, `internal/schedule` | `deploy/deploy_test.go` |
+| `deploy` | Building a bundle from an export; the manifest is the whole contract | `bundle`, `internal/envfile`, `internal/hostprogram`, `internal/limits`, `internal/platform`, `internal/privilege`, `internal/relpath`, `internal/releaseasset`, `internal/runmode`, `internal/schedule` | `deploy/deploy_test.go` |
 | `migrate` | Planning, previewing and applying inventory changes | not `cli` | `migrate/boundary_test.go` |
 | `cli` | Wiring only: flags, stdin, prompts, exit codes. That of migration is in `cli/migratecli.go` | | `cli/migrate_boundary_test.go`, for migration only; else review |
 | `cmd/rhumb` | The program; reads the command registry | `cli` | `cmd/rhumb/command_boundary_test.go` |
@@ -346,7 +347,9 @@ row names where it names them. A missing guard is not permission.
 | Know how a service is deployed | `Loaded.Deployments`; in `validate`, `checkContext.container`; in `deploy`, the manifest's `host` or `container` | reading `deploy.yaml` again |
 | Know how a program is kept running | `runmode.Mode`; `Shared.RunOf` lays an instance over its service; in `deploy`, the manifest's, which `composeRestart` and each manager's `check` translate or refuse | reading `deploy` again, or a manager's own words |
 | Know when a program on a schedule runs | `schedule.Schedule`; `Shared.RunOf` lets an instance replace its service's; in `deploy`, the manifest's, whose `Times` each manager writes in its own words | a manager's expression, or a timer of your own |
-| Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.CheckRun` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
+| Know why no platform could run a program as a manifest says: how it runs, its rights, its account | `Manifest.Check` | checking a section of it alone |
+| Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.Check` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
+| Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
@@ -491,9 +494,10 @@ A change that cannot keep a rule adds its line here. These break
 [platform independence](#platform-independence--mandatory):
 
 - `migrate/checklist.go` writes the steps of a Linux node with Docker for every node.
-- `internal/hostprogram` takes Linux's own terms: `capabilities` are `CAP_` names.
-- `confgen/deployment.go` and `internal/logging` pass Compose's own terms through:
-  `logging`, `privileges` and a volume's `propagation`.
+- `internal/logging` passes the container runtime's own driver names and options
+  through, and a host program has no logging settings: under launchd its log files grow
+  without end.
+- A container's `privileges` and a volume's `propagation` are Compose's own terms.
 - No launchd bundle starts at boot, and no systemd one at login: both managers can.
 - `/srv/docker` and `/srv/rhumb` are default locations in code.
 - `deploy/systemd.go` checks SELinux for the program in `mnt/bin`, and `deploy/ctl.go`

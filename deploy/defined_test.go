@@ -13,6 +13,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/schedule"
 )
 
@@ -25,10 +26,10 @@ func defined(t *testing.T, src, defs string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, times := definitionAndSchedule(t, m.Service, defs)
-	m.Host = host
-	if times != nil {
-		m.Schedule = times
+	s := definitionOf(t, m.Service, defs)
+	m.Host, m.Privileges = &s.Service, s.Privileges
+	if s.Schedule != nil {
+		m.Schedule = s.Schedule
 	}
 	files, err := os.ReadDir(filepath.Join(defs, m.Service))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -50,26 +51,29 @@ func defined(t *testing.T, src, defs string) string {
 
 func definition(t *testing.T, service, defs string) *hostprogram.Service {
 	t.Helper()
-	host, _ := definitionAndSchedule(t, service, defs)
-	return host
+	return &definitionOf(t, service, defs).Service
 }
 
-func definitionAndSchedule(t *testing.T, service, defs string) (*hostprogram.Service, *schedule.Schedule) {
+// writtenDefinition is a host program's definition as these tests write one.
+type writtenDefinition struct {
+	hostprogram.Service  `yaml:",inline"`
+	privilege.Privileges `yaml:",inline"`
+	Schedule             *schedule.Schedule `yaml:"schedule"`
+}
+
+func definitionOf(t *testing.T, service, defs string) *writtenDefinition {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(defs, service+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s struct {
-		hostprogram.Service `yaml:",inline"`
-		Schedule            *schedule.Schedule `yaml:"schedule"`
-	}
+	var s writtenDefinition
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {
 		t.Fatal(err)
 	}
-	return &s.Service, s.Schedule
+	return &s
 }
 
 // redefine gives src's service the definition text.

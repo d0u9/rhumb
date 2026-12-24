@@ -28,21 +28,21 @@ func loadContainer(t *testing.T, shared, section string) (*Container, error) {
 }
 
 func TestLoadContainer_ReadsEveryShape(t *testing.T) {
-	d, err := loadContainer(t, "ports: {web: tcp, dns: both}\nenv_files: [app.env]", `mounts:
+	d, err := loadContainer(t, "ports: {web: tcp, dns: both}\nenv_files: [app.env]\ndrop_capabilities: all", `mounts:
   conf: {target: /etc/app, mode: "0600"}
 files:
   config.json: {target: /etc/app/config.json}
 state:
   data: /data
   db: {target: /var/lib/db, named: true}
-privileges: {cap_add: [NET_ADMIN]}
+privileges: {devices: [/dev/net/tun]}
 setup: setup.sh
 defaults: {image: example:1, container_name: srv.app}
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Ports["dns"] != TransportBoth || len(d.EnvFiles) != 1 {
+	if d.Ports["dns"] != TransportBoth || len(d.EnvFiles) != 1 || !d.Drop.All() || len(d.Privileges.Devices) != 1 {
 		t.Errorf("the top level did not reach the container: %+v", d.Shared)
 	}
 	if d.State["data"].Target != "/data" || d.State["data"].Named {
@@ -68,6 +68,9 @@ func TestLoadContainer_Refuses(t *testing.T) {
 		{"runtime traversal", "", "runtime: [../outside]", "leaves the instance"},
 		{"runtime setup", "", "runtime: [etc]\nsetup: etc/setup.sh", "management file"},
 		{"runtime external", "", "runtime: [etc]\nfiles: {etc/a: {host: /etc}}", "external file"},
+		{"privileges once of the section", "", "privileges: {cap_add: [NET_ADMIN]}", "privileges.cap_add is no longer read"},
+		{"a device", "", "privileges: {devices: [tun]}", "container: privileges.devices"},
+		{"rights beside an own compose", "capabilities: [CAP_CHOWN]\nnew_privileges: false", "compose: c.yaml", "capabilities, new_privileges would be ignored"},
 		{"a transport", `ports: {web: http}`, "", "not tcp, udp or both"},
 		{"a file of a mount placed elsewhere", "", "mounts: {conf: {target: /c}}\nfiles: {conf/a: {target: /a}}", "in mount conf, and placed elsewhere"},
 		{"an env file of a mount", "env_files: [conf/a]", "mounts: {conf: {target: /c}}", "env_files: conf/a is in mount conf"},
@@ -150,7 +153,13 @@ func TestLoadDeployment_Host(t *testing.T) {
 		{"an asset outside etc", "assets: [{github: example-org/project, version: latest, name: a.tar.gz, destination: share}]\n" + host, "below etc/, and a container section beside this one mounts that same name"},
 		{"an env file outside", "env_files: [../a]\n" + host, "leaves the instance"},
 		{"no command beside an expression", "host: {binary: {name: app, path: '/{{ x }}'}}\n", "host: binary.name and command are required"},
-		{"a capability beside an expression", host + "  capabilities: [NET_ADMIN]\n  notice: ['{{ x }}']\n", "is not a CAP_ name"},
+		{"capabilities", "capabilities: [CAP_NET_ADMIN]\nnew_privileges: false\n" + host + "container: {compose: c.yaml}\n", ""},
+		{"empty rights", "new_privileges:\n" + host, "new_privileges: is empty"},
+		{"nothing to drop", "drop_capabilities:\n" + host, "drop_capabilities: is empty"},
+		{"a wrong capability", "capabilities: [NET_ADMIN]\n" + host, "is not the name of a capability"},
+		{"capabilities of the section", host + "  capabilities: [CAP_NET_ADMIN]\n", "host.capabilities is no longer read; write capabilities at the top level of the file, each by its plain name"},
+		{"a misspelt propagation", host + "container: {volumes: [{source: /a, target: /b, propagation: rshraed}]}\n", `volumes[0]: propagation "rshraed" is not one of private`},
+		{"a propagation an expression chooses", host + "container: {volumes: [{source: /a, target: /b, propagation: '{{ x }}'}]}\n", ""},
 		{"an empty host", "host:\ncontainer: {}\n", "host: is empty"},
 		{"an empty container", host + "container:\n", "container: is empty"},
 		{"shared fields beside an own compose", "ports: {web: tcp}\nenv_files: [app.env]\n" + host + "container: {compose: c.yaml}\n", ""},
@@ -173,6 +182,18 @@ func TestLoadDeployment_Host(t *testing.T) {
 			}
 		} else if err != nil || d.Host == nil || d.Host.Binary.Path != "/opt/example/app" {
 			t.Errorf("%s: %+v, %v", tc.name, d, err)
+		}
+	}
+}
+
+// An instance's own volumes are checked as its service's are.
+func TestCheckDeploy_Propagation(t *testing.T) {
+	for value, want := range map[string]string{
+		"rslave": "", "{{ x }}": "", "slaev": `instance "app-01": volumes[0]: propagation "slaev" is not one of private`,
+	} {
+		err := CheckDeploy(`instance "app-01"`, map[string]any{"volumes": []any{map[string]any{"source": "/a", "target": "/b", "propagation": value}}})
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", value, err, want)
 		}
 	}
 }

@@ -474,6 +474,20 @@ as_root() {
 		[ -z "$unsafe" ] || fail_file "$target"
 	done
 }
+# check_capabilities stops an install that gives a right this machine does not have:
+# systemd leaves it out of the unit's without an error.
+check_capabilities() {
+	known=$(systemd-analyze capability 2>/dev/null) || {
+		echo "This machine's systemd does not say which capabilities it has. The program goes without any of these it does not know: CAP_NET_BIND_SERVICE" >&2
+		return 0
+	}
+	for name in CAP_NET_BIND_SERVICE; do
+		printf '%s\n' "$known" | grep -qiw -- "$name" || {
+			echo "capabilities: this machine has no $name (systemd-analyze capability). Nothing was changed." >&2
+			exit 1
+		}
+	done
+}
 # check_label stops before any change when SELinux would keep systemd from
 # starting the program in mnt/bin. It asks the loaded policy which label that
 # place gets, and what systemd does with a file of that label. The rule is the
@@ -937,7 +951,7 @@ unlink_shims() {
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+install) as_root "$@"; check_capabilities; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

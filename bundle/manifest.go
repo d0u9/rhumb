@@ -5,6 +5,7 @@ package bundle
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -17,6 +18,7 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/internal/schedule"
@@ -63,6 +65,9 @@ type Manifest struct {
 	// instance's own laid over its service's. A build refuses one it cannot
 	// keep.
 	runmode.Mode `yaml:",inline"`
+	// Privileges are what the program may do beyond an ordinary user's rights.
+	// A build refuses what it cannot give.
+	privilege.Privileges `yaml:",inline"`
 	// Schedule is when a program runs that does not keep running.
 	Schedule *schedule.Schedule `yaml:"schedule,omitempty"`
 	// Host is how the program of a host instance is fetched and started,
@@ -159,10 +164,10 @@ type Container struct {
 	Environment map[string]string `yaml:"environment,omitempty"`
 	Mounts      []Mount           `yaml:"mounts,omitempty"`
 	// Volumes are named volumes, by name, to the container path.
-	Volumes    map[string]string `yaml:"volumes,omitempty"`
-	Privileges map[string]any    `yaml:"privileges,omitempty"`
-	Reload     []string          `yaml:"reload,omitempty"`
-	RestartOn  []string          `yaml:"restart_on,omitempty"`
+	Volumes    map[string]string    `yaml:"volumes,omitempty"`
+	Privileges *privilege.Container `yaml:"privileges,omitempty"`
+	Reload     []string             `yaml:"reload,omitempty"`
+	RestartOn  []string             `yaml:"restart_on,omitempty"`
 	// Check runs in a throwaway container before install replaces files.
 	Check []string `yaml:"check,omitempty"`
 	Setup string   `yaml:"setup,omitempty"`
@@ -245,16 +250,31 @@ func Read(dir string) (Manifest, error) {
 // Parse reads a manifest from its bytes.
 func Parse(data []byte) (Manifest, error) {
 	var m Manifest
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	err := yaml.Unmarshal(data, &m)
+	if err == nil && m.Container != nil {
+		if check := m.Container.Privileges.Check(); errors.Is(check, privilege.ErrMoved) {
+			err = check
+		}
+	}
+	if errors.Is(err, privilege.ErrMoved) {
+		return m, fmt.Errorf("%s: %w; then export it again", ManifestFile, err)
+	}
+	if err != nil {
 		return m, fmt.Errorf("%s: %w", ManifestFile, err)
 	}
 	var old struct {
 		Host struct {
-			Schedule string `yaml:"schedule"`
+			Schedule     string   `yaml:"schedule"`
+			Capabilities []string `yaml:"capabilities"`
 		} `yaml:"host"`
 	}
-	if yaml.Unmarshal(data, &old) == nil && old.Host.Schedule != "" {
-		return m, fmt.Errorf("%s: %w; then export it again", ManifestFile, hostprogram.ErrOldSchedule)
+	if yaml.Unmarshal(data, &old) == nil {
+		if old.Host.Schedule != "" {
+			return m, fmt.Errorf("%s: %w; then export it again", ManifestFile, hostprogram.ErrOldSchedule)
+		}
+		if len(old.Host.Capabilities) > 0 {
+			return m, fmt.Errorf("%s: %w; then export it again", ManifestFile, hostprogram.ErrOldCapabilities)
+		}
 	}
 	if m.Schema != Schema {
 		return m, fmt.Errorf("%s: schema %d, this build reads %d", ManifestFile, m.Schema, Schema)
@@ -265,13 +285,16 @@ func Parse(data []byte) (Manifest, error) {
 	return m, nil
 }
 
-// CheckRun returns why the program cannot be kept running, or run on its
-// schedule, as the manifest says, whatever platform it is for.
-func (m Manifest) CheckRun() error {
-	if err := m.Mode.Check(); err != nil {
+// Check returns why no platform could run the program as the manifest says: kept
+// running or on its schedule, with its rights, as its account.
+func (m Manifest) Check() error {
+	if err := cmp.Or(m.Mode.Check(), m.Privileges.Check()); err != nil {
 		return err
 	}
 	if c := m.Container; c != nil {
+		if err := c.Privileges.Check(); err != nil {
+			return err
+		}
 		if err := m.Schedule.CheckContainer(c.Compose, c.Run, c.Setup); err != nil {
 			return err
 		}

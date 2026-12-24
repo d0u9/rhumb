@@ -10,6 +10,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"gopkg.in/yaml.v3"
 )
 
@@ -148,7 +149,7 @@ func TestComposeKeepsDollarsAndBracketsIPv6(t *testing.T) {
 	m.Container.Environment = map[string]string{"A$KEY": "a$B"}
 	m.Container.Check = []string{"example", "$X"}
 	m.Container.Mounts = append(m.Container.Mounts, bundle.Mount{Source: "/srv/a$b", Target: "/x$y"})
-	m.Container.Privileges = map[string]any{"tmpfs": []any{"/t$z"}}
+	m.Container.Privileges = &privilege.Container{Tmpfs: []string{"/t$z"}}
 	m.Ports = []bundle.Port{{Name: "web", Port: 80, Transport: "tcp", Bind: []string{"2001:db8::1", "192.0.2.1"}}}
 	out, err := Compose(m)
 	svc := readComposed(t, out, err)

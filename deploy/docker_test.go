@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/privilege"
 )
 
 const dockerManifest = `schema: 1
@@ -43,7 +44,7 @@ container:
     - {source: /srv/docker/app/conf, target: /etc/app, ro: true, create: true, mode: "0700"}
     - {source: /media, target: /media, propagation: rslave}
   volumes: {data: /var/lib/app}
-  privileges: {cap_add: [NET_ADMIN]}
+  privileges: {sysctls: {net.ipv4.ip_forward: 1}}
   reload: [app, reload]
   setup: setup.sh
 `
@@ -91,7 +92,7 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 	if got := toStrings(svc["env_file"]); len(got) != 1 || got[0] != "/srv/docker/app/mnt/app.env" {
 		t.Errorf("env_file = %v", got)
 	}
-	if svc["user"] != "1000:1000" || svc["cap_add"] == nil {
+	if svc["user"] != "1000:1000" || svc["sysctls"] == nil {
 		t.Errorf("user or privileges missing:\n%s", out)
 	}
 	nets := svc["networks"].(map[string]any)
@@ -116,11 +117,80 @@ func TestCompose_WritesEveryPartOfTheContainer(t *testing.T) {
 	}
 }
 
-func TestCompose_RefusesAPrivilegeOverwritingAKey(t *testing.T) {
+// What the program may do is said once for every platform, and the compose file
+// says it in Compose's words, beside what only a container can be given.
+func TestCompose_Privileges(t *testing.T) {
 	m, _ := bundle.Read(writeDockerExport(t))
-	m.Container.Privileges = map[string]any{"image": "other"}
-	if _, err := Compose(m); err == nil || !strings.Contains(err.Error(), "rhumb writes") {
-		t.Fatalf("got %v", err)
+	m.Privileges = privilege.Privileges{Capabilities: []string{"CAP_NET_RAW"}, Drop: privilege.Drop{privilege.All}, New: new(false)}
+	m.Container.Privileges = &privilege.Container{SecurityOpt: []string{"seccomp=unconfined"}, ReadOnly: true,
+		Devices: []string{"/dev/example"}, Sysctls: map[string]string{"net.example": "1"}, Tmpfs: []string{"/run"}}
+	keys := func() string {
+		out, err := yaml.Marshal(composePrivileges(m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	want := `cap_add:
+    - NET_RAW
+cap_drop:
+    - ALL
+devices:
+    - /dev/example
+read_only: true
+security_opt:
+    - seccomp=unconfined
+    - no-new-privileges:true
+sysctls:
+    net.example: "1"
+tmpfs:
+    - /run
+`
+	if got := keys(); got != want {
+		t.Errorf("got:\n%s", got)
+	}
+	if len(m.Container.Privileges.SecurityOpt) != 1 {
+		t.Error("the manifest was changed")
+	}
+	m.Privileges, m.Container.Privileges = privilege.Privileges{Drop: privilege.Drop{"CAP_CHOWN"}}, nil
+	if got := keys(); got != "cap_drop:\n    - CHOWN\n" {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A capability does not reach a program of another user by itself, and the plan says so.
+func TestDescribe_CapabilityOfAUser(t *testing.T) {
+	for user, want := range map[string]bool{"1000:1000": true, "0:0": false, "": false} {
+		m, _ := bundle.Read(writeDockerExport(t))
+		m.Capabilities, m.Container.User = []string{"CAP_NET_ADMIN"}, user
+		d := Describe(m, Options{})
+		if got := strings.Contains(strings.Join(d.Plan, "\n"), "has CAP_NET_ADMIN only when the image passes that on"); d.Err != nil || got != want {
+			t.Errorf("%q: %+v", user, d)
+		}
+	}
+}
+
+func TestDescribe_ContainerMounts(t *testing.T) {
+	for _, tc := range []struct {
+		platform string
+		mount    bundle.Mount
+		want     string
+	}{
+		{"linux/amd64", bundle.Mount{Propagation: "rslave", Owner: "1000"}, ""},
+		{"", bundle.Mount{Propagation: "rslave", Owner: "1000"}, ""},
+		{"linux/amd64", bundle.Mount{Propagation: "slaves"}, `propagation "slaves" is not one of`},
+		{"darwin/arm64", bundle.Mount{Propagation: "rslave"}, "propagation works on a Linux machine only"},
+		{"darwin/arm64", bundle.Mount{Owner: "1000"}, "sees no owner"},
+		{"darwin/arm64", bundle.Mount{}, ""},
+	} {
+		m, _ := bundle.Read(writeDockerExport(t))
+		m.Platform, m.Memberships = tc.platform, nil
+		tc.mount.Source, tc.mount.Target = "/media", "/media"
+		m.Container.Mounts = []bundle.Mount{tc.mount}
+		err := Describe(m, Options{}).Err
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s %+v: got %v, want %q", tc.platform, tc.mount, err, tc.want)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -24,6 +25,10 @@ import (
 // seconds. It takes a longer one without a word and prints this as the job's
 // timeout. The manual does not say so; seen on macOS 26.
 const maxExitTimeOut = 60
+
+// lowPorts is the one capability a program of any user has on macOS already: to
+// listen below 1024, though only on all addresses of the machine together.
+const lowPorts = "CAP_NET_BIND_SERVICE"
 
 const agentDir = "Library/LaunchAgents"
 
@@ -43,8 +48,13 @@ func (l launchdManager) check(m bundle.Manifest, svc hostprogram.Service, platfo
 		return fmt.Errorf("stop_timeout %s: launchd kills a program %d seconds after it asked it to stop, whatever its plist says; write 60s or less, or leave it out",
 			m.StopTimeout, maxExitTimeOut)
 	}
-	if len(svc.Capabilities) > 0 {
-		return fmt.Errorf("capabilities are Linux's; %s has none to give", platform)
+	for _, name := range m.Capabilities {
+		if name != lowPorts {
+			return fmt.Errorf("capabilities: %s has nothing like %s to give a program", platform, name)
+		}
+	}
+	if m.Fixed() {
+		return errors.New("new_privileges: false is not supported by launchd bundles: nothing keeps their programs from starting one that has more rights; leave it out")
 	}
 	if len(svc.Packages) != 0 {
 		return errors.New("packages are not supported by launchd bundles")
@@ -649,8 +659,16 @@ func unescapeXML(s string) string {
 }
 
 func (launchdManager) registrations(m bundle.Manifest, label string) []string {
+	entry := "Register login agent: ~/" + agentDir + "/" + label + ".plist"
 	if m.Manual() {
-		return []string{"Register launchd plist beside ctl: " + label + ".plist", startPlan(m, "login")}
+		entry = "Register launchd plist beside ctl: " + label + ".plist"
 	}
-	return []string{"Register login agent: ~/" + agentDir + "/" + label + ".plist", startPlan(m, "login")}
+	plan := []string{entry, startPlan(m, "login")}
+	if m.Host != nil && slices.Contains(m.Capabilities, lowPorts) {
+		plan = append(plan, "Listens below 1024 only on all addresses together: macOS keeps those ports of a single address for root")
+	}
+	if m.Host != nil && !slices.Contains(m.Capabilities, lowPorts) && (m.Drop.All() || slices.Contains(m.Drop, lowPorts)) {
+		plan = append(plan, "Can still listen below 1024 on all addresses together: macOS takes that from no program, whatever drop_capabilities says")
+	}
+	return plan
 }

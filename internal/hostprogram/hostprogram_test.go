@@ -32,7 +32,6 @@ func TestServiceCheck(t *testing.T) {
 		{"valid", func(*Service) {}, ""},
 		{"no source", func(s *Service) { s.Binary.Path = "" }, "binary writes 0 of release, go, package and path; it takes one"},
 		{"two sources", func(s *Service) { s.Binary.Package = "app" }, "binary writes 2 of"},
-		{"a capability", func(s *Service) { s.Capabilities = []string{"NET_ADMIN"} }, `capability "NET_ADMIN" is not a CAP_ name`},
 		{"a certificate outside", func(s *Service) { s.SelfSigned = &SelfSigned{Cert: "../a", Key: "b"} }, "self_signed needs cert and key"},
 		{"a tool without a source", func(s *Service) { s.Tools = []Binary{{Name: "helper"}} }, `tool "helper": binary writes 0`},
 		{"a shipped path", func(s *Service) { s.Ships = []string{"a/b"} }, `bin/: "a/b" is not a file name`},

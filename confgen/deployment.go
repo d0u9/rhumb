@@ -16,6 +16,7 @@ import (
 	"github.com/d0u9/rhumb/internal/argv"
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/internal/schedule"
@@ -52,6 +53,8 @@ type Shared struct {
 	// Mode is when the program starts on its own and whether it is started
 	// again. An instance's deploy is laid over it.
 	runmode.Mode `yaml:",inline"`
+	// Privileges are what the program may do beyond an ordinary user's rights.
+	privilege.Privileges `yaml:",inline"`
 	// Schedule is when the program runs, for one that does its work and ends.
 	// Nil, it keeps running. An instance's own replaces it whole.
 	Schedule *schedule.Schedule `yaml:"schedule"`
@@ -121,10 +124,6 @@ func (d Shared) Transports(port, protocol string) []string {
 	return []string{protocol}
 }
 
-// Privileges are the compose service keys a service may grant its
-// container beyond what every container gets.
-var Privileges = []string{"devices", "cap_add", "cap_drop", "sysctls", "read_only", "security_opt", "tmpfs"}
-
 // Container is the container section of DeployFilename: the image, where the
 // container reads each rendered file, what state it keeps.
 type Container struct {
@@ -151,9 +150,8 @@ type Container struct {
 	Volumes []map[string]any `yaml:"volumes"`
 	// Environment is set in the container as written.
 	Environment map[string]string `yaml:"environment"`
-	// Privileges are merged into the compose service as written; only the
-	// keys in Privileges are allowed.
-	Privileges map[string]any `yaml:"privileges"`
+	// Privileges are what only a container can be given.
+	Privileges *privilege.Container `yaml:"privileges"`
 	// Reload is run in the container after it is started, for a program
 	// that does not reread its configuration on its own.
 	Reload []string `yaml:"reload"`
@@ -299,23 +297,23 @@ type deployFile struct {
 	Container *Container           `yaml:"container"`
 }
 
-// rejectEmptySections refuses a section with nothing after its key, which
-// would read as one that is not written.
+// rejectEmptySections refuses a section, or a right, with nothing after its key,
+// which would read as one that is not written.
 func rejectEmptySections(data []byte) error {
 	var keys map[string]yaml.Node
 	if yaml.Unmarshal(data, &keys) != nil {
 		return nil // decoding the file says what is wrong.
 	}
-	for _, name := range []string{"host", "container", schedule.Key} {
+	for _, name := range append([]string{"host", "container", schedule.Key}, privilege.Keys()...) {
 		if n, written := keys[name]; written && n.Tag == "!!null" {
-			return fmt.Errorf("%s: is empty; write its fields, or leave it out", name)
+			return fmt.Errorf("%s: is empty; write what it holds, or leave it out", name)
 		}
 	}
 	return nil
 }
 
-// rejectOldSchedule refuses the schedule a host section had of its own.
-func rejectOldSchedule(data []byte) error {
+// rejectOldHost refuses the fields a host section had of its own.
+func rejectOldHost(data []byte) error {
 	var file struct {
 		Host map[string]yaml.Node `yaml:"host"`
 	}
@@ -325,6 +323,9 @@ func rejectOldSchedule(data []byte) error {
 	if _, written := file.Host["schedule"]; written {
 		return hostprogram.ErrOldSchedule
 	}
+	if _, written := file.Host["capabilities"]; written {
+		return hostprogram.ErrOldCapabilities
+	}
 	return nil
 }
 
@@ -333,7 +334,7 @@ func loadDeployment(path string) (*Deployment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if err := cmp.Or(rejectEmptySections(data), rejectOldSchedule(data)); err != nil {
+	if err := cmp.Or(rejectEmptySections(data), rejectOldHost(data)); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	var file deployFile
@@ -356,7 +357,7 @@ func (d Deployment) check() error {
 	if d.Host == nil && d.Container == nil {
 		return errors.New("write a host section, a container section or both; an empty one is {}")
 	}
-	if err := d.Mode.Check(); err != nil {
+	if err := cmp.Or(d.Mode.Check(), d.Shared.Privileges.Check()); err != nil {
 		return err
 	}
 	if err := d.CheckRunOf(nil, false); err != nil {
@@ -520,9 +521,12 @@ func (d Container) check(shared bool) error {
 	if err := d.checkState(); err != nil {
 		return err
 	}
-	for key := range d.Privileges {
-		if !slices.Contains(Privileges, key) {
-			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
+	if err := d.Privileges.Check(); err != nil {
+		return err
+	}
+	for i, volume := range d.Volumes {
+		if err := checkVolume(volume); err != nil {
+			return fmt.Errorf("volumes[%d]: %w", i, err)
 		}
 	}
 	for _, key := range RunKeys {
@@ -627,12 +631,15 @@ func (d Container) checkCompose(shared bool) error {
 		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared,
 		"start": d.Start != "" && !d.Manual() && !shared && d.Schedule == nil, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared && d.Schedule == nil, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
-		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
+		"privileges": d.Privileges != nil, "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
 	} {
 		if on {
 			set = append(set, key)
 		}
+	}
+	if !shared {
+		set = append(set, d.Shared.Privileges.Written()...)
 	}
 	for name, f := range d.Files {
 		if f.Target != "" {
@@ -664,6 +671,13 @@ func CheckDeploy(where string, m map[string]any) error {
 	if err := CheckRun(m); err != nil {
 		return fmt.Errorf("%s: %w", where, err)
 	}
+	volumes, _ := m["volumes"].([]any)
+	for i, v := range volumes {
+		volume, _ := v.(map[string]any)
+		if err := checkVolume(volume); err != nil {
+			return fmt.Errorf("%s: volumes[%d]: %w", where, i, err)
+		}
+	}
 	var bad []string
 	for key := range m {
 		if !slices.Contains(DeployKeys, key) {
@@ -675,6 +689,16 @@ func CheckDeploy(where string, m map[string]any) error {
 	}
 	slices.Sort(bad)
 	return fmt.Errorf("%s: unknown %s; a container's deploy takes %s", where, strings.Join(bad, ", "), strings.Join(DeployKeys, ", "))
+}
+
+// checkVolume returns what is wrong with a volume as written. What an expression
+// becomes is checked when the instance is rendered.
+func checkVolume(volume map[string]any) error {
+	written, _ := volume["propagation"].(string)
+	if strings.Contains(written, "{{") {
+		return nil
+	}
+	return privilege.CheckPropagation(written)
 }
 
 func (d Container) checkAssets() error {

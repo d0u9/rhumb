@@ -1,3 +1,6 @@
+# It listens below 1024.
+capabilities: [CAP_NET_BIND_SERVICE]
+
 # How Caddy runs as a process of the machine. A deployment reads this from the
 # exported manifest and writes the unit or the plist; nothing here is one.
 host:
@@ -6,5 +9,3 @@ host:
   binary: {name: caddy, path: /usr/bin/caddy}
   # {conf} is the directory of the rendered files.
   command: [/usr/bin/caddy, run, --config, "{conf}/Caddyfile"]
-  # It listens below 1024.
-  capabilities: [CAP_NET_BIND_SERVICE]

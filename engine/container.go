@@ -15,6 +15,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/internal/schedule"
 	"github.com/d0u9/rhumb/inventory"
@@ -459,6 +460,7 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 			man.Start = runmode.StartManual
 		}
 	}
+	man.Privileges = privilege.Privileges{}
 	for _, name := range []string{declared.Compose, declared.Setup, declared.Run, declared.Teardown} {
 		if name != "" && !hasFile(man.Files, name) {
 			return fail("the service renders no file %s", name)
@@ -575,7 +577,7 @@ func volumeOf(v any, view deployView) (bundle.Mount, error) {
 	if mv.Source != "" && mv.Target == "" {
 		return mv, errors.New("target is required")
 	}
-	return mv, nil
+	return mv, privilege.CheckPropagation(mv.Propagation)
 }
 
 // envFileMode is the mode of one of env_files: only whoever starts the program

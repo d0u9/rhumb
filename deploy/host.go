@@ -103,7 +103,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 // checkHost returns why svc cannot run on platform as m says, or nil: what no
 // manager could do, and what mgr cannot.
 func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, platform string) error {
-	if err := m.CheckRun(); err != nil {
+	if err := m.Check(); err != nil {
 		return err
 	}
 	return mgr.check(m, svc, platform)
@@ -359,9 +359,8 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 		"Storage": storageScript(m), "RuntimeDir": bundle.RuntimeDir, "Metadata": assetMetadataDir, "Managed": HostManagedFile, "Writer": toolWriter(tool),
 		"Args": strings.Join(args, " "), "Expose": strings.Join(svc.Expose, " "),
 		"EnvFiles": strings.Join(envFiles, " "), "Source": source.name(), "BinModule": source.module(svc, platform),
-		"Capabilities": strings.Join(svc.Capabilities, " "),
-		"Requires":     strings.Join(quoteAll(svc.Requires), " "),
-		"HookStart":    shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
+		"Requires":  strings.Join(quoteAll(svc.Requires), " "),
+		"HookStart": shellArgs(svc.Hooks.Start), "HookStop": shellArgs(svc.Hooks.Stop),
 		"Notice": shellArgs(svc.Notice),
 		"Dir":    dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),

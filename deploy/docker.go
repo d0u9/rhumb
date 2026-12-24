@@ -22,6 +22,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/runmode"
 )
 
@@ -52,7 +53,28 @@ func checkContainer(m bundle.Manifest, opt Options) error {
 		}
 	}
 	_, err := composeRestart(m)
-	return cmp.Or(err, checkContainerSchedule(m, opt), checkContainerLimits(m), m.CheckContainerAssets())
+	return cmp.Or(err, checkContainerMounts(m), checkContainerSchedule(m, opt), checkContainerLimits(m), m.CheckContainerAssets())
+}
+
+// checkContainerMounts returns why the machine of m cannot mount what its
+// container asks for, or nil. A container on a machine that is not Linux runs in a
+// virtual machine, which passes the files through and neither their owner nor what
+// is mounted among them later.
+func checkContainerMounts(m bundle.Manifest) error {
+	goos := platform.OS(m.Platform)
+	virtual := goos != "" && goos != "linux"
+	for _, mount := range m.Container.Mounts {
+		if err := privilege.CheckPropagation(mount.Propagation); err != nil {
+			return fmt.Errorf("mount %s: %w", mount.Target, err)
+		}
+		if virtual && mount.Propagation != "" {
+			return fmt.Errorf("mount %s: propagation works on a Linux machine only, and this node is %s; leave it out", mount.Target, m.Platform)
+		}
+		if virtual && mount.Owner != "" {
+			return fmt.Errorf("mount %s: a container on %s sees no owner of the machine's files; leave owner out", mount.Target, m.Platform)
+		}
+	}
+	return nil
 }
 
 // checkContainerSchedule returns why the service manager of m's machine cannot
@@ -72,7 +94,7 @@ func checkContainerSchedule(m bundle.Manifest, opt Options) error {
 // none. One policy says both what happens when a container ends and whether the
 // daemon starts it as it starts itself, so not every pair has one.
 func composeRestart(m bundle.Manifest) (string, error) {
-	if err := m.CheckRun(); err != nil {
+	if err := m.Check(); err != nil {
 		return "", err
 	}
 	restart := m.RestartOr()
@@ -130,6 +152,9 @@ func (containerRuntime) describe(m bundle.Manifest, opt Options) Description {
 		d.Plan = []string{"Starts now, and as its own compose file says"}
 	default:
 		d.Plan = []string{"Starts now and with the container runtime"}
+	}
+	if user := m.Container.User; len(m.Capabilities) > 0 && user != "" && !strings.HasPrefix(user, "0:") {
+		d.Plan = append(d.Plan, "Runs as "+user+", which has "+strings.Join(m.Capabilities, ", ")+" only when the image passes that on")
 	}
 	return d
 }
@@ -233,6 +258,7 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	cc.Privileges = nil
 	cm := m
 	cm.Container = &cc
+	cm.Privileges = privilege.Privileges{}
 	cm.Ports = nil
 	cm.Networks, cm.Memberships = nil, nil
 	doc, err := composeDoc(cm)
@@ -310,12 +336,7 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		svc["networks"] = joins
 	}
 
-	for k, v := range c.Privileges {
-		if _, taken := svc[k]; taken {
-			return nil, fmt.Errorf("%s/%s: privilege %s is a key rhumb writes", m.Node, m.Instance, k)
-		}
-		svc[k] = v
-	}
+	maps.Copy(svc, composePrivileges(m))
 
 	doc := map[string]any{"services": map[string]any{c.Name: svc}}
 	if len(networks) > 0 {
@@ -363,6 +384,48 @@ func composeService(c *bundle.Container) map[string]any {
 	}
 
 	return svc
+}
+
+// composePrivileges is what m's program may do, as keys of a compose service.
+// Compose leaves out the CAP_ of a capability.
+func composePrivileges(m bundle.Manifest) map[string]any {
+	keys := map[string]any{}
+	short := func(names []string) []string {
+		out := make([]string, len(names))
+		for i, name := range names {
+			out[i] = strings.TrimPrefix(name, "CAP_")
+		}
+		return out
+	}
+	if len(m.Capabilities) > 0 {
+		keys["cap_add"] = short(m.Capabilities)
+	}
+	if m.Drop.All() {
+		keys["cap_drop"] = []string{"ALL"}
+	} else if len(m.Drop) > 0 {
+		keys["cap_drop"] = short(m.Drop)
+	}
+	own := cmp.Or(m.Container.Privileges, &privilege.Container{})
+	security := slices.Clone(own.SecurityOpt)
+	if m.Fixed() {
+		security = append(security, "no-new-privileges:true")
+	}
+	if len(security) > 0 {
+		keys["security_opt"] = security
+	}
+	if len(own.Devices) > 0 {
+		keys["devices"] = own.Devices
+	}
+	if len(own.Sysctls) > 0 {
+		keys["sysctls"] = own.Sysctls
+	}
+	if len(own.Tmpfs) > 0 {
+		keys["tmpfs"] = own.Tmpfs
+	}
+	if own.ReadOnly {
+		keys["read_only"] = true
+	}
+	return keys
 }
 
 func composeVolumes(c *bundle.Container) []any {

@@ -68,6 +68,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	if man.Mode, man.Schedule, err = deployment.RunOf(inst.Deploy); err != nil {
 		return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 	}
+	man.Privileges = deployment.Privileges
 	if deployment.Container != nil && inst.Containerised() {
 		if err := m.containerFor(instance, *inst, node, *deployment.Container, &man); err != nil {
 			return nil, err
@@ -82,7 +83,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 		}
 	}
 
-	if err := checkRun(instance, man); err != nil {
+	if err := checkManifest(instance, man); err != nil {
 		return nil, err
 	}
 	if man.Host != nil || man.Container != nil && man.Container.Compose == "" {
@@ -188,6 +189,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		if man.Mode, man.Schedule, err = deployment.RunOf(node.Profiles[ci.Profile].Deploy); err != nil {
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
+		man.Privileges = deployment.Privileges
 		view := func() (render.Input, error) {
 			plan, err := m.planTarget(instance, t)
 			if err != nil {
@@ -198,7 +200,7 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
-		if err := checkRun(instance, man); err != nil {
+		if err := checkManifest(instance, man); err != nil {
 			return nil, err
 		}
 		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
@@ -208,9 +210,9 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 	return &man, nil
 }
 
-// checkRun refuses a run mode and a schedule no platform could keep together.
-func checkRun(instance string, man bundle.Manifest) error {
-	if err := man.CheckRun(); err != nil {
+// checkManifest refuses what no platform could run.
+func checkManifest(instance string, man bundle.Manifest) error {
+	if err := man.Check(); err != nil {
 		return fmt.Errorf("%s: %s: %w", instance, confgen.DeployFilename, err)
 	}
 	return nil

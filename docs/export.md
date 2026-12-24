@@ -508,6 +508,7 @@ least one. An instance whose section is missing is rendered, and no bundle is bu
 | --- | --- |
 | `schedule` | The times at which a program runs that does its work and ends; see [schedules](#schedules). |
 | `start`, `restart`, `stop_timeout` | When the program starts on its own, whether it is started again after it ends, and how long it has to stop; see [how a program is kept running](#how-a-program-is-kept-running). |
+| `capabilities`, `drop_capabilities`, `new_privileges` | What the program may do beyond an ordinary user's rights; see [what a program may do](#what-a-program-may-do). |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
 | `env_files` | Rendered files, by output path, that hold the program's [environment](#environment-files), in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
 | `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
@@ -524,7 +525,10 @@ will not parse included. What an expression becomes is checked when the instance
 is rendered.
 
 A `schedule` in the `host` section, which held the expression of one platform, is
-refused: it is written at the top level, with its [times](#schedules).
+refused: it is written at the top level, with its [times](#schedules). So are its
+`capabilities`, which move to the top level, each by its plain name, and `cap_add`, `cap_drop` and
+`no-new-privileges` under `container.privileges`, for which the top level has
+[its own words](#what-a-program-may-do).
 
 A `docker.yaml`, which held a container's part before, is refused: its `ports` and
 `assets` move to the top level, each file with `env_file: true` to `env_files`,
@@ -703,6 +707,39 @@ program running stops that one. The other way around, run the installed
 `ctl uninstall` first, which keeps the data; an install says so and changes nothing.
 Under launchd a host program needs no such step.
 
+#### What a program may do
+
+```yaml
+capabilities: [CAP_NET_ADMIN]    # beyond what every program gets
+drop_capabilities: all           # none of what every program gets, or a list of them
+new_privileges: false            # it may not gain rights as it runs
+```
+
+A capability is one right of the superuser, by the name the kernel gives it, such as
+`CAP_NET_BIND_SERVICE` to listen below 1024. What every program gets without asking
+differs, so each of the three is about that:
+
+| | systemd | launchd | Container |
+| --- | --- | --- | --- |
+| Every program gets | none | no such thing | what the container runtime gives |
+| `capabilities` | given, and no others can be | refused, but for `CAP_NET_BIND_SERVICE` | given |
+| `drop_capabilities` | nothing to take away | nothing to take away, but for low ports, which stay | taken away, and then `capabilities` given |
+| `new_privileges` left out | none can be gained | not restricted | not restricted: many images change their user as they start |
+| `new_privileges: false` | the same | refused: nothing there enforces it | none can be gained |
+
+- macOS lets the programs of every user listen below 1024 on all addresses together, and
+  on no single one, `127.0.0.1` included. So a launchd bundle takes
+  `CAP_NET_BIND_SERVICE`, and its plan says which of the two works. For the same reason
+  `drop_capabilities` does not take those ports away there, and the plan says so.
+- A systemd or a kernel older than a capability has no such thing, and systemd starts the
+  program without it. `ctl install` asks first and stops, or says that this systemd
+  cannot tell.
+- In a container, a capability given beyond the usual ones reaches a program that runs as
+  its root. With an `account`, or an image that runs as another user, the program has it
+  only when the image itself passes it on; the plan of a build says so for an `account`.
+- The names are those of `capabilities(7)`; any other is an error.
+- They belong to the service. A service that writes its own compose file says them there.
+
 #### Environment files
 
 A file of `env_files` holds a variable on each line:
@@ -767,7 +804,7 @@ container:
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
-| `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
+| `privileges` | What only a container can be given, in the terms of the Compose Specification: `devices`, a list of `SOURCE[:TARGET[:rwm]]`; `sysctls`, a mapping; `read_only`, `true` for a filesystem of its own it cannot write; `tmpfs`, a list of `PATH[:OPTIONS]`; `security_opt`, a list of `NAME=VALUE`. What holds for a program anywhere is [at the top level](#what-a-program-may-do). |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `command` | An optional list of literal arguments. They reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
@@ -950,6 +987,7 @@ schedule's `start` and `stop_timeout` is all its `deploy` then takes), places th
 service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `reload`,
 `restart_on`, a file's `target`, and any default but `dir` are refused beside
 `compose`: they would be ignored. So are `ports`, `env_files`, `assets`, `restart`,
+`capabilities`, `drop_capabilities`, `new_privileges`,
 `stop_timeout` and any `start` but `manual`, unless a `host` section uses them; on a
 schedule, `start` and `stop_timeout` are about its runs. Node `logging` is not inherited, and `deploy.logging`
 is refused.
@@ -1358,7 +1396,8 @@ gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`, with
 `external` when it is outside by design. A service writing its own compose file
 has `compose` in place of the fields of a generated one, and `compose_storage`
-when it declares that. `start`, `restart` and `stop_timeout` stand beside the section
+when it declares that. `start`, `restart`, `stop_timeout`, `capabilities`,
+`drop_capabilities` and `new_privileges` stand beside the section
 the instance uses, as they were written; one that nobody writes is left out. It is
 everything `rhumb deploy` needs, and all it reads.
 
@@ -1582,7 +1621,7 @@ install` also stops on a machine whose processor cannot run programs of the
 bundle's `platform`; where it cannot tell, such as for `arm` on `aarch64`, it
 says so and goes on. The manager decides what the bundle may contain; see the
 refusals for [run modes](#how-a-program-is-kept-running) and for
-[capabilities](#other-host-definition-fields).
+[capabilities](#what-a-program-may-do).
 
 `ctl install` copies the bundle into the instance's `deploy.dir` when there is
 one. The top-level `.rhumb-managed` records individual files. Updates replace
@@ -1826,11 +1865,10 @@ refused: the machine that builds it says nothing about the one it is for. The
 files of `env_files` are read by `ctl` right before the program, as its
 environment, so no secret is written into the unit or the plist.
 
-A Linux unit gives the program no capability unless the definition names it
-under `capabilities`, such as `CAP_NET_BIND_SERVICE` for a server on 80 and
-443: it is both the ambient set and the bounding set, so the program runs as
-the bundle's owner with that one power and no other. A launchd bundle refuses
-a definition that names any. Both managers and `ctl run` set `HOME` to `mnt/var/` and point the XDG data, config, state
+A systemd unit gives the program no capability but those of
+[`capabilities`](#what-a-program-may-do), such as `CAP_NET_BIND_SERVICE` for a server
+on 80 and 443: they are both the ambient set and the bounding set, so the program runs
+as its user with that one power and no other. Both managers and `ctl run` set `HOME` to `mnt/var/` and point the XDG data, config, state
 and cache directories there, so what a program keeps there, such as
 Caddy's certificates, stays in the install dir across reinstalls.
 

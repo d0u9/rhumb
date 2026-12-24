@@ -9,6 +9,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
+	"github.com/d0u9/rhumb/internal/privilege"
 )
 
 // The bundle manifest is the whole contract: deploy may import bundle,
@@ -21,7 +22,7 @@ func TestDeploy_ImportsNothingElseOfRhumb(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/envfile" && dep != "github.com/d0u9/rhumb/internal/runmode" && dep != "github.com/d0u9/rhumb/internal/schedule" && dep != "github.com/d0u9/rhumb/internal/hostprogram" && dep != "github.com/d0u9/rhumb/internal/limits" && dep != "github.com/d0u9/rhumb/internal/platform" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
+		if strings.HasPrefix(dep, "github.com/d0u9/rhumb/") && dep != "github.com/d0u9/rhumb/internal/logging" && dep != "github.com/d0u9/rhumb/internal/envfile" && dep != "github.com/d0u9/rhumb/internal/runmode" && dep != "github.com/d0u9/rhumb/internal/schedule" && dep != "github.com/d0u9/rhumb/internal/hostprogram" && dep != "github.com/d0u9/rhumb/internal/limits" && dep != "github.com/d0u9/rhumb/internal/platform" && dep != "github.com/d0u9/rhumb/internal/privilege" && dep != "github.com/d0u9/rhumb/internal/argv" && dep != "github.com/d0u9/rhumb/internal/relpath" && dep != "github.com/d0u9/rhumb/internal/releaseasset" && dep != "github.com/d0u9/rhumb/deploy" && dep != "github.com/d0u9/rhumb/bundle" {
 			t.Errorf("deploy depends on %s", dep)
 		}
 	}
@@ -253,7 +254,7 @@ func TestDescribe(t *testing.T) {
 }
 
 // A proxy listens below 1024: its unit gives it that capability and no other,
-// and a launchd bundle, with nothing to give it, refuses.
+// and a launchd bundle needs none for it, and says where the two differ.
 func TestBuild_Capabilities(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "proxy.conf"), nil, 0o600)
@@ -269,8 +270,29 @@ func TestBuild_Capabilities(t *testing.T) {
 			t.Errorf("ctl lacks %q", want)
 		}
 	}
-	if err := Build(defined(t, src, testDefs), filepath.Join(t.TempDir(), "m"), Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
-		t.Error("a launchd bundle took capabilities")
+	m, err := bundle.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := Options{Platform: "darwin/arm64", Binary: "/bin/sh"}
+	if d := Describe(m, mac); d.Err != nil || !strings.Contains(strings.Join(d.Plan, "\n"), "only on all addresses together") {
+		t.Errorf("launchd: %+v", d)
+	}
+	for want, edit := range map[string]func(*bundle.Manifest){
+		"darwin/arm64 has nothing like CAP_NET_ADMIN": func(m *bundle.Manifest) { m.Capabilities = []string{"CAP_NET_ADMIN"} },
+		"new_privileges: false is not supported":      func(m *bundle.Manifest) { m.New = new(false) },
+	} {
+		refused := m
+		edit(&refused)
+		if err := Describe(refused, mac).Err; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("launchd: got %v, want %q", err, want)
+		}
+	}
+	m.Drop, m.New = privilege.Drop{privilege.All}, new(false)
+	for _, opt := range []Options{{Platform: "linux/amd64", Binary: "/bin/sh"}} {
+		if err := Describe(m, opt).Err; err != nil {
+			t.Errorf("%s: %v", opt.Platform, err)
+		}
 	}
 }
 
@@ -353,9 +375,6 @@ func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)
 		}
-	}
-	if err := Build(defined(t, src, testDefs), filepath.Join(t.TempDir(), "m"), Options{Platform: "darwin/arm64", Binary: "/bin/sh"}); err == nil {
-		t.Error("a launchd bundle took hooks")
 	}
 }
 

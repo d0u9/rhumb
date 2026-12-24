@@ -48,10 +48,6 @@ type Program struct {
 	// which install checks for.
 	Requires []string `yaml:"requires,omitempty"`
 	Expose   []string `yaml:"expose,omitempty"`
-	// Capabilities are the Linux capabilities the program is given beyond
-	// an ordinary user's, such as CAP_NET_BIND_SERVICE to listen below
-	// 1024. It gets no other: a unit without any keeps none.
-	Capabilities []string `yaml:"capabilities,omitempty"`
 	// SelfSigned is a certificate ctl install makes on the machine, in var/,
 	// when it is missing and the rendered configuration names it: for a
 	// server whose clients pin or skip verification rather than trust a CA.
@@ -236,6 +232,10 @@ func checkAssets(assets []releaseasset.ReleaseAsset) error {
 // ErrOldSchedule is a schedule in the host section, in the words of one platform.
 var ErrOldSchedule = errors.New(`host.schedule is no longer read; write schedule at the top level of the file, with its times as every: 15m or at: "03:00"`)
 
+// ErrOldCapabilities is capabilities in the host section, where a container could
+// not have them.
+var ErrOldCapabilities = errors.New("host.capabilities is no longer read; write capabilities at the top level of the file, each by its plain name, since no expression is read there")
+
 // CheckScheduled returns why the program cannot run on a schedule, or nil.
 func (s Program) CheckScheduled() error {
 	if len(s.Hooks.Start) > 0 || len(s.Hooks.Stop) > 0 {
@@ -255,11 +255,6 @@ func (s Program) CheckWritten() error { return s.check(holdsExpression) }
 func (s Program) check(open func(string) bool) error {
 	if s.Binary.Name == "" || len(s.Command) == 0 {
 		return errors.New("binary.name and command are required")
-	}
-	for _, c := range s.Capabilities {
-		if !open(c) && (!strings.HasPrefix(c, "CAP_") || strings.ContainsAny(c, " \t\n")) {
-			return fmt.Errorf("capability %q is not a CAP_ name", c)
-		}
 	}
 	if c := s.SelfSigned; c != nil {
 		pair := slices.DeleteFunc([]string{c.Cert, c.Key}, open)

@@ -179,6 +179,9 @@ func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
 func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	addSystemdUnits(h)
 	h["SystemOwner"] = true
+	// A unit without any is given none, so there is nothing to drop, and none
+	// may gain any: new_privileges says no more than every unit does.
+	h["Capabilities"] = strings.Join(h["M"].(bundle.Manifest).Capabilities, " ")
 	h["SELinuxFS"] = selinuxFS
 	h["RestartSetting"] = systemdRestart[h["Restart"].(string)]
 	addSystemdLimits(h, h["M"].(bundle.Manifest).Limits)
@@ -625,7 +628,21 @@ as_root() {
 		[ -z "$unsafe" ] || fail_file "$target"
 	done
 }
-# check_label stops before any change when SELinux would keep systemd from
+{{if .Capabilities}}# check_capabilities stops an install that gives a right this machine does not have:
+# systemd leaves it out of the unit's without an error.
+check_capabilities() {
+	known=$(systemd-analyze capability 2>/dev/null) || {
+		echo "This machine's systemd does not say which capabilities it has. The program goes without any of these it does not know: {{.Capabilities}}" >&2
+		return 0
+	}
+	for name in {{.Capabilities}}; do
+		printf '%s\n' "$known" | grep -qiw -- "$name" || {
+			echo "capabilities: this machine has no $name (systemd-analyze capability). Nothing was changed." >&2
+			exit 1
+		}
+	done
+}
+{{end}}# check_label stops before any change when SELinux would keep systemd from
 # starting the program in mnt/bin. It asks the loaded policy which label that
 # place gets, and what systemd does with a file of that label. The rule is the
 # administrator's to add: it is this machine's policy, not the instance's.
@@ -734,7 +751,7 @@ show_logs() { journalctl --no-pager -u "$LABEL" -n "$LINES" ${FOLLOW:+-f}; }
 check_home
 case "${1:-}" in
 {{if .Schedule}}install)
-	as_root "$@"
+	as_root "$@"{{if .Capabilities}}; check_capabilities{{end}}
 	limits_preflight
 	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
@@ -755,7 +772,7 @@ start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
 status) say_status; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; trigger ;;
-{{else}}install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+{{else}}install) as_root "$@"; {{if .Capabilities}}check_capabilities; {{end}}limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

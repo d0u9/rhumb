@@ -12,6 +12,7 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/internal/schedule"
@@ -40,22 +41,24 @@ func TestManifestContract_AllFields(t *testing.T) {
 				Packages: map[string]hostprogram.SystemPackage{"example": {"apt": {Name: "example", Version: "1.0"}}},
 				Binary:   hostprogram.Binary{Name: "example", Sources: allSources},
 				Tools:    []hostprogram.Binary{{Name: "helper", Sources: allSources}}, Command: []string{"{bin}/example"},
-				Requires: []string{"curl"}, Expose: []string{"example"}, Capabilities: []string{"CAP_NET_BIND_SERVICE"},
+				Requires: []string{"curl"}, Expose: []string{"example"},
 				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"},
 			},
 			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"},
 		},
-		Mode:     runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
-		Schedule: &schedule.Schedule{Every: "15m", At: schedule.Times{"03:00"}, Weekdays: []string{"mon"}, Monthdays: []int{1}, CatchUp: true},
+		Mode:       runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
+		Privileges: privilege.Privileges{Capabilities: []string{"CAP_NET_BIND_SERVICE"}, Drop: privilege.Drop{privilege.All}, New: new(false)},
+		Schedule:   &schedule.Schedule{Every: "15m", At: schedule.Times{"03:00"}, Weekdays: []string{"mon"}, Monthdays: []int{1}, CatchUp: true},
 		Container: &Container{
 			Assets: assets,
 			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", User: "1001:1002",
 			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
 			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
-			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, State: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
-			Volumes: map[string]string{"example-data": "/data"}, Privileges: map[string]any{"read_only": true},
-			Command: new(argv.List{"example", "run"}),
-			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
+			Mounts:     []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, State: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
+			Volumes:    map[string]string{"example-data": "/data"},
+			Privileges: &privilege.Container{Devices: []string{"/dev/example"}, Sysctls: map[string]string{"net.example": "1"}, ReadOnly: true, Tmpfs: []string{"/run"}, SecurityOpt: []string{"seccomp=unconfined"}},
+			Command:    new(argv.List{"example", "run"}),
+			Reload:     []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
 			Compose:        "custom.yaml", Run: "run.sh", Teardown: "teardown.sh",
 		},
@@ -178,5 +181,18 @@ func TestParse_RefusesAnOldSchedule(t *testing.T) {
 	const old = "schema: 1\nnode: node-1\ninstance: a\nservice: a\nruntime: host\nhost: {binary: {name: a, path: /a}, command: [/a], schedule: daily}\n"
 	if _, err := Parse([]byte(old)); err == nil || !strings.Contains(err.Error(), "host.schedule is no longer read") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestParse_MovedRights(t *testing.T) {
+	const head = "schema: 1\nnode: node-1\ninstance: app-01\nservice: app\n"
+	for _, old := range []string{
+		"host: {capabilities: [CAP_NET_ADMIN]}\n",
+		"container: {privileges: {cap_drop: [ALL]}}\n",
+		"container: {privileges: {security_opt: [\"no-new-privileges:true\"]}}\n",
+	} {
+		if _, err := Parse([]byte(head + old)); err == nil || !strings.Contains(err.Error(), "is no longer read") || !strings.HasSuffix(err.Error(), "; then export it again") {
+			t.Errorf("%s: %v", old, err)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/runmode"
 )
 
@@ -102,7 +103,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 				want.Container = &bundle.Container{
 					Dir: "/srv/docker/app", Name: "app-01", Hostname: "app-01", Image: "example:1",
 					User: "1001:1002", DNS: []string{"192.0.2.53"},
-					Environment: map[string]string{"EXAMPLE": "value"}, Privileges: map[string]any{"read_only": true},
+					Environment: map[string]string{"EXAMPLE": "value"}, Privileges: &privilege.Container{ReadOnly: true},
 					RestartOn: []string{"conf/app.json"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 					Volumes: map[string]string{"cache": "/cache"},
 					Mounts: []bundle.Mount{

@@ -24,6 +24,7 @@ files:
   - {path: app.env, place: mnt/app.env, mode: "0600"}
 ports:
   - {name: web, port: 80, bind: [127.0.0.1], transport: tcp}
+capabilities: [CAP_NET_ADMIN]
 networks:
   - {name: apps, subnet: 172.29.0.0/24}
 container:
@@ -38,7 +39,7 @@ container:
     - {source: DIR/data, target: /data, create: true, state: true}
     - {source: /media, target: /media, propagation: rslave}
   volumes: {db: /var/lib/db}
-  privileges: {cap_add: [NET_ADMIN]}
+  privileges: {read_only: true}
   check: [app, --check, /etc/app/app.conf]
 `
 
