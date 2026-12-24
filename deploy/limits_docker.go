@@ -67,6 +67,9 @@ func composeLimits(l *limits.Limits) map[string]any {
 			keys["pids_limit"] = l.PIDs.Max
 		}
 	}
+	if l.OpenFiles != nil {
+		keys["ulimits"] = map[string]int64{"nofile": l.OpenFiles.Max}
+	}
 	return keys
 }
 
@@ -90,7 +93,10 @@ require_limit() {
 		exit 1
 	}
 }
-{{end}}limits_preflight() {
+{{end}}{{template "open_files" .}}limits_preflight() {
+{{- if .M.Limits}}{{with .M.Limits.OpenFiles}}
+	check_open_files {{.Max}}
+{{- end}}{{end}}
 {{- range $key, $field := .Limits}}
 	require_limit {{$key}} {{$field}}
 {{- end}}

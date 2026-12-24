@@ -48,6 +48,7 @@ limits:
   swap: 0
   cpus: 1.5
   pids: unlimited
+  open_files: 4096
 start: manual
 restart: on-failure
 stop_timeout: 30s

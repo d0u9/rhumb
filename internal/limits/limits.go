@@ -24,7 +24,8 @@ const Unlimited = "unlimited"
 // MilliCPU is one CPU in the unit Limits.CPUs counts.
 const MilliCPU = 1000
 
-// Limits is what one program, with every process it starts, may use at most.
+// Limits is what one program, with every process it starts, may use at most, but
+// for OpenFiles.
 // A nil field declares nothing about that resource.
 type Limits struct {
 	// Memory and Swap are bytes. Swap is swap space alone, without Memory.
@@ -34,6 +35,9 @@ type Limits struct {
 	CPUs *Limit `yaml:"cpus,omitempty"`
 	// PIDs counts processes and threads.
 	PIDs *Limit `yaml:"pids,omitempty"`
+	// OpenFiles is of each process alone: no platform counts a program's
+	// together. A system always has a highest number, so it is never Unlimited.
+	OpenFiles *Limit `yaml:"open_files,omitempty"`
 }
 
 // Limit is one declared limit, as Written. Max means nothing when that is
@@ -56,13 +60,16 @@ type field struct {
 	key   string
 	at    func(*Limits) **Limit
 	parse func(string) (int64, error)
+	// capped is set when every machine limits it, whatever is written.
+	capped bool
 }
 
 var fields = []field{
-	{"memory", func(l *Limits) **Limit { return &l.Memory }, parsePositiveSize},
-	{"swap", func(l *Limits) **Limit { return &l.Swap }, parseSize},
-	{"cpus", func(l *Limits) **Limit { return &l.CPUs }, parseCPUs},
-	{"pids", func(l *Limits) **Limit { return &l.PIDs }, parseCount},
+	{key: "memory", at: func(l *Limits) **Limit { return &l.Memory }, parse: parsePositiveSize},
+	{key: "swap", at: func(l *Limits) **Limit { return &l.Swap }, parse: parseSize},
+	{key: "cpus", at: func(l *Limits) **Limit { return &l.CPUs }, parse: parseCPUs},
+	{key: "pids", at: func(l *Limits) **Limit { return &l.PIDs }, parse: parseCount},
+	{key: "open_files", at: func(l *Limits) **Limit { return &l.OpenFiles }, parse: parseCount, capped: true},
 }
 
 // Finite is the keys of the limits something has to enforce, in a fixed order.
@@ -133,10 +140,16 @@ func parseLimit(f field, value yaml.Node) (*Limit, error) {
 	if value.Kind != yaml.ScalarNode || value.ShortTag() == "!!null" {
 		return nil, errors.New("must be a value")
 	}
+	if value.Value == Unlimited && f.capped {
+		return nil, fmt.Errorf("every system has a highest number of its own, so there is no %s; write a number", Unlimited)
+	}
 	if value.Value == Unlimited {
 		return &Limit{Written: Unlimited}, nil
 	}
 	limit, err := f.parse(value.Value)
+	if err != nil && f.capped {
+		return nil, fmt.Errorf("%q is not %w", value.Value, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%q is not %w, or %s", value.Value, err, Unlimited)
 	}

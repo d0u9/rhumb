@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -53,8 +54,15 @@ func TestLaunchdLimits(t *testing.T) {
 	c := goldenCase{service: "example-path", platform: "darwin/arm64"}
 	opt := goldenOptions(c)
 	assertLimitsRefused(t, limitedExport(t, c, "{memory: 1g, swap: 0, cpus: unlimited}"), opt, "limits memory, swap: launchd cannot limit a program")
-	if err := Build(limitedExport(t, c, "{memory: unlimited, pids: unlimited}"), filepath.Join(t.TempDir(), "bundle"), opt); err != nil {
+	dst := filepath.Join(t.TempDir(), "bundle")
+	if err := Build(limitedExport(t, c, "{memory: unlimited, pids: unlimited, open_files: 4096}"), dst, opt); err != nil {
 		t.Fatalf("unlimited needs nothing enforced: %v", err)
+	}
+	ctl := readString(t, filepath.Join(dst, "ctl"))
+	for _, key := range []string{"Soft", "Hard"} {
+		if !strings.Contains(ctl, "<key>"+key+"ResourceLimits</key><dict><key>NumberOfFiles</key><integer>4096</integer></dict>") {
+			t.Errorf("the plist has no %s limit", key)
+		}
 	}
 }
 
@@ -86,6 +94,7 @@ func TestComposeLimits(t *testing.T) {
 		"{memory: 1g, swap: 0}": {"mem_limit": 1 << 30, "memswap_limit": 1 << 30},
 		"{memory: 1g, swap: 512m, cpus: 1.5, pids: 100}":                         {"mem_limit": 1 << 30, "memswap_limit": 3 << 29, "cpus": 1.5, "pids_limit": 100},
 		"{memory: unlimited, swap: unlimited, cpus: unlimited, pids: unlimited}": {"pids_limit": 4194304},
+		"{open_files: 4096}": {"ulimits": map[string]any{"nofile": 4096}},
 	} {
 		t.Run(text, func(t *testing.T) {
 			src := writeDockerExport(t)
@@ -109,7 +118,7 @@ func TestComposeLimits(t *testing.T) {
 				}
 				for _, svc := range doc.Services {
 					got := map[string]any{}
-					for _, key := range []string{"mem_limit", "memswap_limit", "cpus", "pids_limit"} {
+					for _, key := range []string{"mem_limit", "memswap_limit", "cpus", "pids_limit", "ulimits"} {
 						if value, set := svc[key]; set {
 							got[key] = value
 						}
@@ -254,6 +263,38 @@ func TestCtl_SystemdLimitsRefusedBeforeChanges(t *testing.T) {
 		for _, verb := range []string{"install"} {
 			if calls, err := run(verb); err == nil || calls != "as_root\n" {
 				t.Errorf("%s %s: %v, calls %q", service, verb, err, calls)
+			}
+		}
+	}
+}
+
+// Every ctl asks for the machine's highest number of open files, and refuses more
+// before it changes anything.
+func TestOpenFilesPreflight(t *testing.T) {
+	most := filepath.Join(t.TempDir(), "nr_open")
+	writeGoldenInput(t, most, []byte("5000\n"), 0o600)
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "sysctl"), []byte("#!/bin/sh\necho 5000\n"), 0o755)
+	for _, tc := range []struct{ platform, check string }{{"linux/amd64", "limits_preflight"}, {"darwin/arm64", "check_open_files"}} {
+		for asked, want := range map[string]string{"5000": "", "5001": "gives a process at most 5000"} {
+			c := goldenCase{service: "example-path", platform: tc.platform}
+			dst := filepath.Join(t.TempDir(), "bundle")
+			if err := Build(limitedExport(t, c, "{open_files: "+asked+"}"), dst, goldenOptions(c)); err != nil {
+				t.Fatal(err)
+			}
+			ctl := strings.ReplaceAll(readString(t, filepath.Join(dst, "ctl")), "/proc/sys/fs/nr_open", most)
+			if !regexp.MustCompile(`(?m)^(install\)|\t).*` + tc.check + `;`).MatchString(ctl) {
+				t.Errorf("%s: install does not ask", tc.platform)
+			}
+			shell := "set -eu\n"
+			for _, name := range []string{"check_open_files", "limits_preflight"} {
+				shell += regexp.MustCompile(`(?ms)^` + name + `\(\) \{.*?^\}\n`).FindString(ctl)
+			}
+			cmd := exec.Command("sh", "-c", shell+tc.check)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != (want == "") || !strings.Contains(string(out), want) {
+				t.Errorf("%s asks for %s: %v\n%s", tc.platform, asked, err, out)
 			}
 		}
 	}

@@ -36,7 +36,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
 		Account:     "alice",
 		Limits: &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}, Swap: &limits.Limit{Written: "0"},
-			CPUs: &limits.Limit{Max: 1500, Written: "1.5"}, PIDs: &limits.Limit{Written: limits.Unlimited}},
+			CPUs: &limits.Limit{Max: 1500, Written: "1.5"}, PIDs: &limits.Limit{Written: limits.Unlimited}, OpenFiles: &limits.Limit{Max: 4096, Written: "4096"}},
 		Host: &hostprogram.Service{
 			Program: hostprogram.Program{
 				Packages: map[string]hostprogram.SystemPackage{"example": {"apt": {Name: "example", Version: "1.0"}}},

@@ -207,7 +207,7 @@ func (systemdManager) job(h hostCtl) ([]byte, error) {
 
 var systemdJob = systemdCtl.Lookup("job")
 
-var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + systemdLimitShell + systemdJobShell)).Parse(ctlLinux))
+var systemdCtl = template.Must(template.Must(template.New("ctl").Parse(hostShell + openFilesShell + systemdLimitShell + systemdJobShell)).Parse(ctlLinux))
 
 // systemdJobShell is the shell of units, in parts: the ctl of a host program is
 // made of them, and job is what the ctl of a container needs to be started at

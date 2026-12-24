@@ -429,7 +429,7 @@ How the shared rules on facts and kinds apply here.
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script, which names no runtime |
 | `docker_shell.go` | `dockerShell`: every command ctl gives the container runtime, behind neutral functions, and the versions it needs. Another runtime adds a file with the same functions; an interface in Go waits for that second one |
-| `limits_cgroup.go` | What no Linux cgroup can keep, for both below |
+| `limits_cgroup.go` | What no Linux machine can keep, for both below |
 | `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
 | `system_paths.go` | The links a system itself has, which ctl follows where it refuses any other |
 | every other file | Generic: its strings and scripts name no system, manager or container runtime. Move code; never weaken the guard or reword around it |

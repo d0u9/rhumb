@@ -31,12 +31,12 @@ func decode(t *testing.T, text string) *Limits {
 }
 
 func TestDecode(t *testing.T) {
-	got := decode(t, "{memory: 2g, swap: 0, cpus: 1.5, pids: unlimited}")
-	want := &Limits{Memory: &Limit{Max: 2 << 30, Written: "2g"}, Swap: &Limit{Written: "0"}, CPUs: &Limit{Max: 1500, Written: "1.5"}, PIDs: &Limit{Written: Unlimited}}
+	got := decode(t, "{memory: 2g, swap: 0, cpus: 1.5, pids: unlimited, open_files: 4096}")
+	want := &Limits{Memory: &Limit{Max: 2 << 30, Written: "2g"}, Swap: &Limit{Written: "0"}, CPUs: &Limit{Max: 1500, Written: "1.5"}, PIDs: &Limit{Written: Unlimited}, OpenFiles: &Limit{Max: 4096, Written: "4096"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
-	if keys := got.Finite(); !reflect.DeepEqual(keys, []string{"memory", "swap", "cpus"}) {
+	if keys := got.Finite(); !reflect.DeepEqual(keys, []string{"memory", "swap", "cpus", "open_files"}) {
 		t.Fatalf("finite = %v", keys)
 	}
 }
@@ -58,6 +58,8 @@ func TestDecodeRefuses(t *testing.T) {
 		"{pids: 0}":                     "limits.pids",
 		"{pids: +5}":                    "limits.pids",
 		"{pids: 1.5}":                   "limits.pids",
+		"{open_files: unlimited}":       "limits.open_files: every system has a highest number of its own",
+		"{open_files: 0}":               `"0" is not a whole number above 0`,
 		"{limits: {memory: 1g}}":        "unknown limits",
 		"{memory: 1g, memory: 2g}":      "already defined",
 		"[memory]":                      "must be a mapping",
@@ -72,7 +74,7 @@ func TestDecodeRefuses(t *testing.T) {
 
 func TestEncodeRoundTrip(t *testing.T) {
 	for _, text := range []string{
-		"memory: 1536m\nswap: 0\ncpus: 0.25\npids: 512\n",
+		"memory: 1536m\nswap: 0\ncpus: 0.25\npids: 512\nopen_files: 4096\n",
 		"memory: 1g\ncpus: 2\n",
 		"memory: unlimited\nswap: 3k\ncpus: 0.005\n",
 	} {

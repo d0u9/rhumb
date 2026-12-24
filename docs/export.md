@@ -1449,9 +1449,9 @@ nothing enforced, so every platform accepts it.
 
 | Platform | Enforced by |
 | --- | --- |
-| Containers | Docker, through the Compose file's `mem_limit`, `memswap_limit`, `cpus` and `pids_limit` |
-| systemd | the unit's `MemoryMax=`, `MemorySwapMax=`, `CPUQuota=` and `TasksMax=` |
-| launchd | nothing: its limits hold for one process or one user, never for a program with the processes it starts, so building refuses a finite limit |
+| Containers | Docker, through the Compose file's `mem_limit`, `memswap_limit`, `cpus`, `pids_limit` and `ulimits` |
+| systemd | the unit's `MemoryMax=`, `MemorySwapMax=`, `CPUQuota=`, `TasksMax=` and `LimitNOFILE=` |
+| launchd | the plist's `NumberOfFiles`, for `open_files`. Its other limits hold for one process or one user, never for a program with the processes it starts, so building refuses a finite one |
 
 **The machine is asked first.** Before it changes anything, `ctl install` checks
 that the machine enforces every finite limit, and stops when it does not or
@@ -1470,12 +1470,17 @@ has the same limits. A service writing its own Compose file sets its own.
 **Linux.** Containers and units are both held by its cgroups, which take at most
 4194304 `pids` and count memory in whole pages, rounding a limit down to them.
 
+**Open files.** The number is both what a process starts with and the most it can raise
+that to. A machine has a highest number: `fs.nr_open` on Linux, `kern.maxfilesperproc` on
+macOS. `ctl install` refuses more than that. It cannot ask when the containers of a
+machine run in a virtual one; there the container fails to start.
+
 **systemd.** The settings hold for the whole unit, its hooks included, and for each
 run of a scheduled one. They need the unified cgroup hierarchy with the memory,
 cpu or pids controller the limit is enforced by, a systemd that knows the
 setting, and for `swap` a kernel that accounts for swap. `CPUQuota=` takes whole
 percents, so `cpus` has at most two decimals.
-`ctl run` starts the program outside its unit, so no limit applies, and says so.
+`ctl run` starts the program outside its unit or agent, so no limit applies, and says so.
 
 **launchd.** With `unlimited`, or with nothing written, launchd still favours the
 programs a person is using over a background one. That is a priority, not a limit.

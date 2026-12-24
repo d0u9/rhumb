@@ -19,3 +19,17 @@ func checkCgroupLimits(l *limits.Limits) error {
 	}
 	return nil
 }
+
+// openFilesShell is ctl's check that the machine lets a process have as many open
+// files. A container runtime fails to start a program with more, and systemd gives it
+// fewer without a word. The file is not there when the containers of this machine run
+// in another one.
+const openFilesShell = `{{define "open_files"}}{{if .M.Limits}}{{if .M.Limits.OpenFiles}}
+check_open_files() {
+	most=$(cat /proc/sys/fs/nr_open 2>/dev/null) || return 0
+	[ "$1" -le "$most" ] || {
+		echo "limits.open_files: this machine gives a process at most $most (fs.nr_open), and the instance asks for $1. Nothing was changed." >&2
+		exit 1
+	}
+}
+{{end}}{{end}}{{end}}`

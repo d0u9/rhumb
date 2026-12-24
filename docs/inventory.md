@@ -119,7 +119,7 @@ data.
 | Interface keys | `mac`, `addresses`; named address `network`, `ip`, `dhcp_reservation` |
 | Endpoint keys | exactly one of `address` or `from`; `from` has `interface`, `address` |
 | Service manifest keys | `secret`, `auth`, `template`, `defaults`, `output`, `rotation`, `self`, `upstream`, `limits` |
-| Limits keys | `memory`, `swap`, `cpus`, `pids` |
+| Limits keys | `memory`, `swap`, `cpus`, `pids`, `open_files` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
 | Export manifest keys | `template`, `defaults`, `output`, `upstream` |
 | Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: opaque`; `upstream: shared`; `unlimited`, for any limit |
@@ -1233,7 +1233,8 @@ box for it.
 
 ### What a program may use
 
-`limits` is the most a program may use, counting every process it starts:
+`limits` is the most a program may use, counting every process it starts, but for
+`open_files`:
 
 ```yaml
 # services/example/confgen.yaml
@@ -1252,21 +1253,23 @@ instances:
 | `swap` | swap space alone | the same, or `0` for none |
 | `cpus` | processor time, in CPUs | a number above 0, with at most three decimals |
 | `pids` | processes and threads together | a whole number above 0 |
+| `open_files` | files and connections each of its processes has open at once | a whole number above 0 |
 
 A service gives its defaults in `confgen.yaml`. An authored instance, a process
 in `processes` and a device profile with `runs` each lay their own over them,
 key by key. Process members share one program, so only the process writes
 `limits`.
 
-Every key also takes `unlimited`, which removes the service's default and asks
+Every key but `open_files` also takes `unlimited`, which removes the service's default and asks
 the machine to apply no limit of its own. **A key nobody writes declares
 nothing**: whatever policy the machine has stays in force, and limiting one
 resource never limits another. A limit the machine puts on a group of programs
-holds for this one too, `unlimited` or not.
+holds for this one too, `unlimited` or not. Every system has a highest number of open
+files, so that one is always a number.
 
 What happens at a limit is the platform's: running out of `memory` normally ends
-a process of the program, `cpus` slows it down, and `pids` makes starting
-another process fail.
+a process of the program, `cpus` slows it down, `pids` makes starting
+another process fail; at `open_files`, opening another file or connection fails.
 
 The declaration is the same on every platform, and a platform that cannot keep
 one refuses it rather than ignore it. See

@@ -61,7 +61,8 @@ func (l launchdManager) check(m bundle.Manifest, svc hostprogram.Service, platfo
 	}
 	// Its own limits are per process or per user, and one on memory only
 	// says whose to take first: none holds for a whole program.
-	if finite := m.Limits.Finite(); len(finite) > 0 {
+	finite := slices.DeleteFunc(m.Limits.Finite(), func(key string) bool { return key == "open_files" })
+	if len(finite) > 0 {
 		return fmt.Errorf("limits %s: launchd cannot limit a program with the processes it starts; remove them, or write %s for this one",
 			strings.Join(finite, ", "), limits.Unlimited)
 	}
@@ -131,6 +132,9 @@ func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HER
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
 	addLaunchdJob(h, h["StopSeconds"].(int))
 	addAccount(h)
+	if l := h["M"].(bundle.Manifest).Limits; l != nil && l.OpenFiles != nil {
+		h["OpenFiles"] = l.OpenFiles.Max
+	}
 	h["KeepAlive"] = launchdKeepAlive[h["Restart"].(string)]
 	// launchd has no environment file and no hook of its own: ctl launch does
 	// both around the program.
@@ -234,6 +238,8 @@ EOF
 {{end}}	</array>
 {{else}}	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key>{{.KeepAlive}}
+{{end}}{{with .OpenFiles}}	<key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>{{.}}</integer></dict>
+	<key>HardResourceLimits</key><dict><key>NumberOfFiles</key><integer>{{.}}</integer></dict>
 {{end}}	<key>ExitTimeOut</key><integer>{{.ExitTimeOut}}</integer>
 	<key>StandardOutPath</key><string>$(printf %s "{{if .Job}}$JOB_LOG{{else}}$ROOT/var/log/out.log{{end}}" | xml)</string>
 	<key>StandardErrorPath</key><string>$(printf %s "{{if .Job}}$JOB_LOG{{else}}$ROOT/var/log/err.log{{end}}" | xml)</string>
@@ -488,7 +494,15 @@ check_account() {
 registered_path() {
 	[ ! -f "$PLIST" ] || sed -n 's/^.*<key>PATH<\/key><string>\(.*\)<\/string>.*$/\1/p' "$PLIST" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
-# registered says whether launchd has the instance labelled LABEL.
+{{with .OpenFiles}}# check_open_files stops an install that asks for more than macOS gives a process.
+check_open_files() {
+	most=$(sysctl -n kern.maxfilesperproc)
+	[ {{.}} -le "$most" ] || {
+		echo "limits.open_files: this machine gives a process at most $most (kern.maxfilesperproc), and the instance asks for {{.}}. Nothing was changed." >&2
+		exit 1
+	}
+}
+{{end}}# registered says whether launchd has the instance labelled LABEL.
 registered() { [ -e "$HOME/{{.AgentDir}}/$1.plist" ] || launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
 {{template "job_state" .}}
 show_logs() {
@@ -535,7 +549,7 @@ launch_with_hooks() {
 check_home
 case "${1:-}" in
 install)
-	{{if .Account}}check_account; {{end}}requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
+	{{if .Account}}check_account; {{end}}{{if .OpenFiles}}check_open_files; {{end}}requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
 {{- if not .Manual}}
 	echo "{{if .Schedule}}SCHEDULE $LABEL, {{.ScheduleText}}, now and at every login{{else}}START $LABEL now and at every login{{end}}" >&2
 {{- end}}
@@ -603,7 +617,8 @@ link) link ;;
 unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 {{if .BinModule}}bin) shift; bin_main "$@" ;;
 {{end}}run)
-	launch ;;
+{{if .OpenFiles}}	echo "The limits do not apply to a run in the foreground." >&2
+{{end}}	launch ;;
 {{if .Launch}}launch) launch_with_hooks ;;
 {{end}}*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

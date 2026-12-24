@@ -21,7 +21,8 @@ type systemdLimit struct {
 	// Line is the unit's setting.
 	Line string
 	// Controller and Property are the cgroup controller that enforces the
-	// setting and the manager's name of it, asked for when Finite.
+	// setting and the manager's name of it, asked for when Finite. The kernel
+	// itself keeps one without a controller.
 	Controller, Property string
 	Finite               bool
 }
@@ -56,6 +57,7 @@ func systemdLimits(l *limits.Limits) []systemdLimit {
 		add("cpus", l.CPUs, "CPUQuota", "cpu", "CPUQuotaPerSecUSec", "%", milliCPUPercent)
 	}
 	add("pids", l.PIDs, "TasksMax", "pids", "TasksMax", "", 1)
+	add("open_files", l.OpenFiles, "LimitNOFILE", "", "", "", 1)
 	return out
 }
 
@@ -82,8 +84,11 @@ swap_accounting() {
 	for f in {{.CgroupFS}}/*/memory.swap.max; do [ ! -e "$f" ] || return 0; done
 	return 1
 }
-{{end}}limits_preflight() {
-{{- range .Limits}}{{if .Finite}}
+{{end}}{{template "open_files" .}}limits_preflight() {
+{{- if .M.Limits}}{{with .M.Limits.OpenFiles}}
+	check_open_files {{.Max}}
+{{- end}}{{end}}
+{{- range .Limits}}{{if and .Finite .Controller}}
 	require_limit {{.Key}} {{.Controller}} {{.Property}}
 {{- if eq .Key "swap"}}
 	swap_accounting || refuse_limit swap "its kernel does not account for swap"
