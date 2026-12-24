@@ -87,7 +87,7 @@ const dockerLimitShell = `{{define "limits_preflight"}}{{if .Limits}}
 # Docker drops a limit its kernel cannot enforce, with only a warning, so ask
 # before anything changes.
 require_limit() {
-	supported=$(docker info --format "{{"{{.$2}}"}}") || supported=
+	supported=$(runtime_info "$2") || supported=
 	[ "$supported" = true ] || {
 		echo "limits.$1: this machine's container runtime cannot enforce it, or does not say so (docker info $2: ${supported:-no answer}). Nothing was changed." >&2
 		exit 1
@@ -101,7 +101,7 @@ require_limit() {
 	require_limit {{$key}} {{$field}}
 {{- end}}
 {{- if .Limits.cpus}}
-	cpus=$(docker info --format '{{"{{.NCPU}}"}}') || cpus=
+	cpus=$(runtime_info NCPU) || cpus=
 	case "$cpus" in
 	""|*[!0-9]*)
 		echo "limits.cpus: this machine's container runtime does not say how many CPUs it has. Nothing was changed." >&2

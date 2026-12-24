@@ -835,7 +835,7 @@ container:
 | --- | --- |
 | `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `host` copies it to that machine directory, under its output path, and mounts nothing; `external: true` beside `host` says the file is outside the instance by design, so storage checks do not report it, and is refused without `host` or for a place inside `mnt/`. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes neither `target` nor `host`, and is not one of `env_files`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
 | `runtime` | Logical output directories placed beneath `mnt/`, including files used by setup scripts and custom Compose. File modes still come from `files`. Management scripts stay at the instance root. A directory no output is in is refused. |
-| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). Not [on every machine](#how-a-machine-keeps-containers-apart). |
 | `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
@@ -993,6 +993,39 @@ there. It leaves existing application data alone. Control scripts, placement
 records and parent directories must stay under trusted administrative control.
 Stop concurrent writers during installation. Path checks cannot protect a
 script that an attacker can replace or a directory swapped during a write.
+
+#### How a machine keeps containers apart
+
+A container runtime may confine its containers in ways the compose file does not show.
+`ctl install`, `start` and `check` ask it, and stop before anything changes when the
+instance cannot run so, or when it does not answer.
+
+**SELinux.** Where it confines containers, a container uses only files labelled for them.
+
+- The instance's own files below `mnt/` are labelled for every container, by the runtime
+  each time the container starts and by install for what it places. Elsewhere this does
+  nothing. When install cannot label a file, it says so and goes on: the next start does.
+- A mount from outside the instance is never labelled, since other programs use it too.
+  `ctl` asks the policy whether containers may read it, or write it unless it is `ro`,
+  and otherwise says how to label it. It asks about the mounted path itself, not about
+  what is below it.
+- For something of the system's, such as a socket, write
+  `privileges: {security_opt: [label=disable]}`: SELinux then lets that container alone,
+  and `ctl` does not ask. The container of a `check` runs with the same `label=` options.
+
+**User numbers.** A rootless runtime, and one that maps its containers' users, gives a
+container numbers of its own: 1001 in it is not 1001 on the machine. There `ctl` refuses
+an instance with an `account` or a mount with an `owner`. A mapping runtime also makes
+the container's root a user who may not write the instance's directories, which `ctl`
+does not check. A rootless runtime cannot put a container on
+[a network of the machine](inventory.md#a-container-on-a-network) either.
+
+**Machines that are not Linux** run containers in a virtual machine. It passes files
+through, but not their owner, nor what is mounted among them later, so building refuses
+an `owner` and a volume's `propagation` for such a node. When the node does not write its
+`platform`, `ctl` asks the machine and refuses them there.
+
+A service that writes its own compose file sees to all of this there.
 
 #### A container that writes its own compose file
 

@@ -51,6 +51,7 @@ LABEL={{.Label}}
 DIR={{q .C.Dir}}
 {{template "caller" .}}{{template "runtime" .}}{{template "options" .}}
 {{template "limits_preflight" .}}
+{{template "confine" .}}
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
 networks() {
@@ -904,6 +905,7 @@ install)
 {{- end}}
 	runtime_preflight
 	limits_preflight
+	confine_preflight
 {{- if .C.Compose}}
 	# Asked before anything changes, so an interrupted prompt changes nothing.
 	pull_images=
@@ -928,6 +930,7 @@ install)
 {{- end}}
 	networks
 	install_files
+	confine_files
 {{- if .RestartOn}}
 	# Only an absent container is guaranteed to read the files on first start.
 	container=
@@ -997,6 +1000,7 @@ check)
 	escalate "$@"
 {{- end}}
 	limits_preflight
+	confine_preflight
 {{- if not .C.Compose}}
 	ensure_image check
 {{- end}}
@@ -1020,6 +1024,7 @@ status) say_status; compose ps; usage ;;
 start | restart)
 	runtime_preflight
 	limits_preflight
+	confine_preflight
 {{- if not .C.Compose}}
 	ensure_image start
 {{- end}}

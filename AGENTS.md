@@ -429,6 +429,7 @@ How the shared rules on facts and kinds apply here.
 | `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script, which names no runtime |
 | `docker_shell.go` | `dockerShell`: every command ctl gives the container runtime, behind neutral functions, and the versions it needs. Another runtime adds a file with the same functions; an interface in Go waits for that second one |
+| `docker_confine.go` | How Docker keeps containers apart, by SELinux, with user numbers of their own or in a virtual machine: what ctl makes of its answers, and the label of what install places |
 | `limits_cgroup.go` | What no Linux machine can keep, for both below |
 | `limits_docker.go`, `limits_systemd.go` | What each cannot keep, how it writes the limits, and ctl's check of the machine |
 | `system_paths.go` | The links a system itself has, which ctl follows where it refuses any other |
@@ -478,7 +479,7 @@ Besides those in the package table:
 | `derive/access_test.go` | Every access source is registered; only the grant function creates an access |
 | `engine/secret_source_test.go` | The engine reads secrets only through `SecretSource` |
 | `migrate/yamlkeys_test.go` | Edited YAML keys come from the inventory's tags |
-| `deploy/boundary_test.go` | Strings and scripts outside the adapters name no manager, system or container runtime; every service manager a node may write has an adapter |
+| `deploy/boundary_test.go` | Strings and scripts outside the adapters name no manager, system or container runtime; every service manager a node may write has an adapter; only `caller_ctl.go` reads who ran `sudo` or `doas` and runs something as another user, and only `docker_shell.go` calls the container runtime |
 | `cli/flags_declared_test.go` | Flags read are declared, and declared ones read |
 | `cli/consumer_boundary_test.go` | Nothing names a tool that embeds rhumb |
 | `internal/shape/kinds_test.go`, `internal/shape/tablefiles_test.go` | No code tells an instance's kind by whether `Service` is empty; `TableFiles` lists every table file |
@@ -503,7 +504,5 @@ A change that cannot keep a rule adds its line here. These break
 - A container's `privileges` and a volume's `propagation` are Compose's own terms.
 - No launchd bundle starts at boot, and no systemd one at login: both managers can.
 - `/srv/docker` and `/srv/rhumb` are default locations in code.
-- `deploy/systemd.go` checks SELinux for the program in `mnt/bin`, and `deploy/ctl.go`
-  checks nothing for a container's mounts.
 - `inventory.ContainerBind` and `derive.PublishEverywhere` are IPv4 addresses.
 - `deploy/source_go.go` passes the builder's `GOARM` and `GOAMD64` on to the target.

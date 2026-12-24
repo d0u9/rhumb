@@ -194,7 +194,7 @@ func TestContainerCtlChecksTheMachineFirst(t *testing.T) {
 version*) echo "$DOCKER_HAS" ;;
 "compose version") echo 2.40.0 ;;
 "network inspect") exit 1 ;;
-"image inspect" | "container ls" | "compose --project-directory") ;;
+"image inspect" | "container ls" | "compose --project-directory" | "info --format") ;;
 *) echo "$*" >>'`+calls+`' ;;
 esac
 `), 0o755)

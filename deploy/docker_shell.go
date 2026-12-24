@@ -51,6 +51,11 @@ runtime_preflight() {
 	:
 }
 
+# runtime_info FIELD prints what the runtime says of itself under that name.
+runtime_info() { docker info --format "{{"{{.$1}}"}}"; }
+# runtime_security prints how the runtime keeps containers apart.
+runtime_security() { docker info --format '{{"{{range .SecurityOptions}}{{println .}}{{end}}"}}'; }
+
 network_exists() { docker network inspect "$1" >/dev/null 2>&1; }
 # network_create NAME SUBNET [GATEWAY]
 network_create() { docker network create --subnet "$2" ${3:+--gateway "$3"} "$1" >/dev/null; }

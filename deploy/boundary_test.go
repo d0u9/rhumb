@@ -18,7 +18,7 @@ import (
 
 // adapterFiles are the only files that may name a system, a service manager
 // or a container runtime; every other file of the package is generic.
-var adapterFiles = regexp.MustCompile(`^(systemd|launchd|docker|docker_shell|limits_(systemd|docker|cgroup)|system_paths|packages_[a-z]+)\.go$`)
+var adapterFiles = regexp.MustCompile(`^(systemd|launchd|docker|docker_shell|docker_confine|limits_(systemd|docker|cgroup)|system_paths|packages_[a-z]+)\.go$`)
 
 var adapterWords = regexp.MustCompile(`(?i)docker|podman|macvlan|systemd|systemctl|launchd|launchctl|linux|darwin|selinux|/private/var|stat -[cf]`)
 
@@ -69,6 +69,30 @@ func checkAdapterWords(t *testing.T, where, text string) {
 	for line := range strings.Lines(text) {
 		if word := adapterWords.FindString(line); word != "" {
 			t.Errorf("%s: a generic file names %q: %s", where, word, strings.TrimSpace(line))
+		}
+	}
+}
+
+// oneOwner is what a single file of the package does in ctl for all the others.
+var oneOwner = map[string]*regexp.Regexp{
+	"caller_ctl.go":   regexp.MustCompile(`(SUDO|DOAS)_[A-Z]|\b(sudo|su|doas) -`),
+	"docker_shell.go": regexp.MustCompile(`(?m)(^|\$\(|[|;&{!])\s*docker [a-z]`),
+}
+
+func TestCtlEffectsHaveOneOwner(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for owner, does := range oneOwner {
+		for _, name := range names {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			found := does.FindString(readString(t, name))
+			if (found != "") != (name == owner) {
+				t.Errorf("%s: found %q, which belongs in %s alone", name, found, owner)
+			}
 		}
 	}
 }

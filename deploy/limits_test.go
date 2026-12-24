@@ -147,7 +147,7 @@ func TestCtl_ContainerLimitsPreflight(t *testing.T) {
 			bin := t.TempDir()
 			writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case $1 in
 network) echo '"Subnet": "172.29.0.0/24"' ;;
-info) field=${3#*.}; case ${field%\}\}} in `+tc.answers+` *) exit 1 ;; esac ;;
+info) case $3 in *SecurityOptions*) exit ;; esac; field=${3#*.}; case ${field%\}\}} in `+tc.answers+` *) exit 1 ;; esac ;;
 esac
 `), 0o755)
 			env := []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}

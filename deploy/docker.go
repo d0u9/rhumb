@@ -255,7 +255,7 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	}
 	cc.Volumes = maps.Clone(c.Volumes)
 	maps.DeleteFunc(cc.Volumes, func(_, target string) bool { return slices.Contains(unchecked, target) })
-	cc.Privileges = nil
+	cc.Privileges = &privilege.Container{SecurityOpt: c.Privileges.Labels()}
 	cm := m
 	cm.Container = &cc
 	cm.Privileges = privilege.Privileges{}
@@ -279,8 +279,11 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	}
 	if vols, ok := svc["volumes"].([]any); ok {
 		for _, v := range vols {
-			if vm := v.(map[string]any); vm["type"] == "volume" {
+			vm := v.(map[string]any)
+			if vm["type"] == "volume" {
 				vm["read_only"] = true
+			} else if c.InRuntime(vm["source"].(string)) {
+				vm["bind"] = map[string]any{"selinux": sharedLabel}
 			}
 		}
 	}
@@ -435,8 +438,15 @@ func composeVolumes(c *bundle.Container) []any {
 		if mt.ReadOnly {
 			v["read_only"] = true
 		}
+		bind := map[string]any{}
 		if mt.Propagation != "" {
-			v["bind"] = map[string]any{"propagation": mt.Propagation}
+			bind["propagation"] = mt.Propagation
+		}
+		if c.InRuntime(mt.Source) {
+			bind["selinux"] = sharedLabel
+		}
+		if len(bind) > 0 {
+			v["bind"] = bind
 		}
 		volumes = append(volumes, v)
 	}
@@ -581,7 +591,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript, "join": func(items []string) string { return strings.Join(items, ", ") }}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + dockerConfineShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -654,7 +664,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Job": string(job), "Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
 		"Manual": m.Manual(), "Restart": restartOf(m), "Settle": settleSeconds,
-		"Reload": reload,
+		"Reload": reload, "Confine": confinementOf(m),
 		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})

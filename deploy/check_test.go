@@ -413,7 +413,7 @@ func TestCtl_ReportsExistingAnonymousVolumeBeforeInstall(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
-"image inspect") ;;
+"image inspect" | "info --format") ;;
 "container ls") echo srv.app ;;
 "container inspect") echo "volume /volumes/unknown /cache" ;;
 *) exit 1 ;;

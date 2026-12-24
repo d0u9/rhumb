@@ -55,15 +55,22 @@ for real in /usr/bin/stat /bin/stat; do [ ! -x "$real" ] || break; done
 exec "$real" -c '%u:%g:%a' "$3"
 `
 
+// fakeUname has the containers of every machine run under its own kernel.
+const fakeUname = `#!/bin/sh
+for real in /usr/bin/uname /bin/uname; do [ ! -x "$real" ] || break; done
+[ "$*" = -s ] || exec "$real" "$@"
+echo Linux
+`
+
 // The tests install launchd bundles for darwin/arm64 on any machine, so a
 // launchctl of their own stands first on PATH, and elsewhere a sysctl that tells
-// of such a Mac. sleep takes no time: ctl watches what it starts.
+// of such a Mac. uname says Linux of the machine a container runs on. sleep takes no time: ctl watches what it starts.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "rhumb-fakes-")
 	if err != nil {
 		panic(err)
 	}
-	fakes := map[string]string{"launchctl": fakeLaunchctl, "sleep": "#!/bin/sh\n"}
+	fakes := map[string]string{"launchctl": fakeLaunchctl, "sleep": "#!/bin/sh\n", "uname": fakeUname}
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		fakes["sysctl"] = "#!/bin/sh\necho 1\n"
 	}
