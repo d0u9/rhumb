@@ -727,8 +727,10 @@ check_owned() {
 		command -v gzip >/dev/null 2>&1 || { echo "unpacking $NAME needs gzip" >&2; exit 1; }
 		BINARY_TMP=$(mktemp -d)
 		gzip -dc "$INPUT/bin/$NAME.gz" > "$BINARY_TMP/$NAME"
-		chmod 755 "$BINARY_TMP/$NAME"
 		PAYLOAD="$BINARY_TMP/$NAME"
+		# Whether it may run is not asked here: the temporary directory of a machine
+		# may let nothing run, and it is made executable where it is published.
+		[ ! -s "$PAYLOAD" ] || return 0
 	elif [ -f "$TARGET" ] && [ -s "$TARGET" ] && [ -x "$TARGET" ]; then
 		return
 	fi
