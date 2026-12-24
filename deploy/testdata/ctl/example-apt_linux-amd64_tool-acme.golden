@@ -303,23 +303,46 @@ guard_restore() (
 install_packages() (
  set -eu
  export LC_ALL=C
+ distribution= release= like=
+ for file in /etc/os-release /usr/lib/os-release; do
+  [ -r "$file" ] || continue
+  os_field() { (ID= VERSION_ID= ID_LIKE=; . "$file" && eval "printf '%s' \"\$$1\""); }
+  distribution=$(os_field ID) release=$(os_field VERSION_ID) like=$(os_field ID_LIKE)
+  break
+ done
+ is_distribution() { [ "$1" = "$distribution-$release" ] || [ "$1" = "$distribution" ]; }
  managers=
  if command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then managers="$managers apt"; fi
  if command -v dnf >/dev/null && command -v rpm >/dev/null; then managers="$managers dnf"; fi
 
+ # Another distribution's manager may be here too. The one of this distribution is its own.
+ case "$managers" in
+ *' '*' '*)
+  for word in $distribution $like; do
+   own=
+   case $word in
+  debian | ubuntu) own=apt ;;
+  fedora | rhel | centos) own=dnf ;;
+
+   esac
+   case " $managers " in *" ${own:-none} "*) managers=" $own"; break ;; esac
+  done
+  ;;
+ esac
  set --
  require_package() {
   current=$(package_version "$2") || exit 1
-  printf 'System package %s: %s %s (installed: %s)\n' "$1" "$2" "$3" "${current:-absent}"
+  printf 'System package %s: %s %s (installed: %s)\n' "$1" "$2" "${3:-as offered}" "${current:-absent}"
   if [ -n "$current" ]; then
-   [ "$current" = "$3" ] || { echo 'Refusing to change an installed version.' >&2; exit 1; }
+   [ -z "$3" ] || [ "$current" = "$3" ] || { echo 'Refusing to change an installed version.' >&2; exit 1; }
   else
    [ "$checking" = before ] || { echo "Package $2 still missing." >&2; exit 1; }
    missing="$missing $4"
+   names="$names $2"
   fi
  }
  checking=before
- missing=
+ missing= names=
  case "$managers" in
  ' apt')
 
@@ -347,31 +370,43 @@ package_plan() {
  }
  check_versions
  set -- --no-upgrade --no-remove --no-install-recommends install "$@"
- manager=apt-get ;;
+ manager=apt-get planned='$1 == "Inst" && ($2 == n || index($2, n ":") == 1)' ;;
  ' dnf')
 
 package_version() {
  version=$(rpm -q --qf '%{EVR}' "$1" 2>/dev/null) || { [ "$?" = 1 ] && return 0; return 1; }
  printf '%s' "$version"
 }
+# dnf has no option that forbids changing what is installed, so its plan is read: a
+# table under headings, and a summary that counts them. Both may say that packages are
+# installed and nothing else; a heading nobody knows is refused like an upgrade.
 package_plan() {
  status=0
- plan=$(dnf --assumeno "$@" 2>&1) || status=$?
- if [ "$status" != 1 ] || ! printf '%s\n' "$plan" | grep -Eq '^Installing:' ||
-    ! printf '%s\n' "$plan" | grep -Eq 'Operation aborted|Operation cancelled' ||
-    printf '%s\n' "$plan" | grep -Eiq 'upgrad|downgrad|remov|eras|replac|obsolet|reinstall|skip|conflict'; then
-  printf '%s\n' "$plan" >&2
+ output=$(dnf --assumeno --cacheonly "$@" 2>&1) || status=$?
+ plan=$(printf '%s\n' "$output" | awk '
+  /^ *Package +Arch/ { table = 1; next }
+  !table || done || /^=+$/ { next }
+  /^Transaction Summary/ { summary = 1; print; next }
+  summary && /^$/ { if (counted) done = 1; next }
+  summary && /^ *(Install|Installing:) +[0-9]+ [Pp]ackages?$/ { counted = 1; print; next }
+  summary { bad = 1; next }
+  /^Installing( dependencies| weak dependencies)?:$/ { print; next }
+  /^[^ ]/ || /^ +replacing / { bad = 1; next }
+  { print }
+  END { exit bad || !counted }') && [ "$status" = 1 ] || {
+  printf '%s\n' "$output" >&2
+  case $output in *[Cc]ache*) echo 'If it has no package lists yet, run dnf makecache as root, and install again.' >&2 ;; esac
   return 1
- fi
- printf '%s\n' "$plan" | sed -n '/^Installing:/,$p'
+ }
+ printf '%s\n' "$plan"
 }
 
  check_versions() {
  require_package 'main' 'example-rpm' '1.0-1' 'example-rpm-1.0-1'
  }
  check_versions
- set -- --cacheonly --setopt=install_weak_deps=False install "$@"
- manager=dnf ;;
+ set -- '--setopt=*.metadata_expire=never' --setopt=install_weak_deps=False install "$@"
+ manager=dnf planned='$1 == n' ;;
 
  *) echo 'Cannot identify a unique supported system package manager.' >&2; exit 1 ;;
  esac
@@ -383,6 +418,14 @@ package_plan() {
  printf 'Command: %s %s\n' "$manager${YES:+ -y}" "$*"
  approved=$(package_plan "$@") || { echo 'Cannot verify an install-only plan.' >&2; exit 1; }
  printf '%s\n' "$approved"
+ # A name that another package only provides would be missing still, once that is
+ # installed.
+ for name in $names; do
+  printf '%s\n' "$approved" | awk -v n="$name" "$planned { found = 1 } END { exit !found }" || {
+   echo "No package is called $name here; another one provides it, whose name the plan gives. Write that name. Nothing was changed." >&2
+   exit 1
+  }
+ done
  if [ -z "$YES" ]; then
   [ -t 0 ] || { echo 'Without a terminal, approve package installation with --yes.' >&2; exit 1; }
   ask 'Install these system packages?' || exit 1

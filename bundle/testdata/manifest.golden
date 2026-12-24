@@ -71,6 +71,10 @@ host:
       apt:
         name: example
         version: "1.0"
+      dnf:
+        fedora-44:
+          name: example
+          version: "1.0"
   binary:
     name: example
     release:

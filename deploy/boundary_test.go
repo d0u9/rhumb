@@ -20,7 +20,7 @@ import (
 // or a container runtime; every other file of the package is generic.
 var adapterFiles = regexp.MustCompile(`^(systemd|launchd|docker|docker_shell|docker_confine|limits_(systemd|docker|cgroup)|system_paths|packages_[a-z]+)\.go$`)
 
-var adapterWords = regexp.MustCompile(`(?i)docker|podman|macvlan|systemd|systemctl|launchd|launchctl|linux|darwin|selinux|/private/var|stat -[cf]`)
+var adapterWords = regexp.MustCompile(`(?i)docker|podman|macvlan|systemd|systemctl|launchd|launchctl|linux|darwin|selinux|os-release|/private/var|stat -[cf]`)
 
 // A string or a control script of a generic file names none of them.
 func TestAdapterBoundary(t *testing.T) {

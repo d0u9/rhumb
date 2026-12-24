@@ -2013,7 +2013,7 @@ search paths. Keep host prerequisites in `requires`.
 ### System packages
 
 Declare Linux host dependencies in `packages`. Each entry has a local key
-and exact names and versions for the supported target systems. A package
+and the package that provides it for each package manager. A package
 can supply the main executable. Other entries are auxiliary dependencies
 and work with any main executable source.
 
@@ -2026,15 +2026,29 @@ packages:
   codec:
     apt: {name: example-codec, version: "3.0-1"}
     dnf: {name: example-codec, version: "3.0-1.el9"}
+  tls:
+    apt:
+      debian-12: {name: libexample3}
+      debian: {name: libexample3t64}
+    dnf: {name: example-libs}
 command: ["{bin}/example-agent"]
 ```
 
-The installer detects APT with dpkg-query or DNF with rpm. It refuses an
-ambiguous host or a missing declaration for the detected manager. Use
-the complete Debian package version or RPM epoch, version and release.
-An explicit local binary override skips its main package only.
+- Without a `version`, the package is the one the distribution offers, and any that is
+  installed already will do. Its name has to be the package's own, not one that another
+  package provides. With one, that exact version is wanted: the complete Debian
+  package version, or the RPM epoch, version and release. Distributions drop old versions
+  from their repositories, so an exact one stops being installable in time.
+- A manager's package may be written for each distribution instead: by the `ID` of its
+  `os-release` file, such as `debian`, or with its `VERSION_ID`, such as `debian-12`, which
+  goes first. A distribution that is not named is refused, one made from another
+  included.
+- The installer uses APT with dpkg-query or DNF with rpm. On a machine with both it takes
+  the one the distribution is made with, as `os-release` says, and stops when that is
+  neither.
+- An explicit local binary override skips its main package only.
 
-Exact installed versions need no action. A different installed version
+Exact installed versions need no action. Another version than the one written
 stops installation. For missing packages the installer prints the command,
 simulates the transaction, refuses upgrades, downgrades and removals,
 then asks for confirmation (default no), or takes `--yes` as the answer. It
@@ -2042,8 +2056,9 @@ repeats the simulation before running the command and stops if the plan differs.
 manager may prompt again; under `--yes` it is run
 with `-y`, which with DNF also imports the signing keys the configured
 repositories name, without asking. The installer verifies installed versions
-afterward. No index refresh is requested. DNF uses cache-only mode and
-needs cached metadata and packages. Uninstall leaves system packages in
+afterward. No index refresh is requested. DNF plans from the package
+lists it has; without any, install stops and says to run `dnf makecache`. It downloads the
+packages themselves only once the plan is approved. Uninstall leaves system packages in
 place. Package scripts may affect the whole machine.
 
 ### Main executable

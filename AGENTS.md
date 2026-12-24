@@ -427,7 +427,7 @@ How the shared rules on facts and kinds apply here.
 | `ctl_bin.sh`, `ctl_bin.go` | Downloading, recording and choosing a program ctl fetches on the machine; its variables. Names no service manager |
 | `systemd.go` | systemd refusals, ctl template, units and timers, in parts that the ctl of a container on a schedule uses too |
 | `launchd.go` | launchd refusals, ctl template and plist, in parts that the ctl of a container on a schedule uses too, and bootout of its leftover entries |
-| `packages.go`, `packages_<manager>.go` | The `packageManagers` registry; one file for each |
+| `packages.go`, `packages_<manager>.go`, `packages_distribution.go` | The `packageManagers` registry; one file for each; what a machine's distribution calls itself |
 | `docker.go`, `ctl.go` | `containerRuntime`: Compose bundles and their control script, which names no runtime |
 | `docker_shell.go` | `dockerShell`: every command ctl gives the container runtime, behind neutral functions, and the versions it needs. Another runtime adds a file with the same functions; an interface in Go waits for that second one |
 | `docker_confine.go` | How Docker keeps containers apart, by SELinux, with user numbers of their own or in a virtual machine: what ctl makes of its answers, and the label of what install places |

@@ -41,7 +41,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			CPUs: &limits.Limit{Max: 1500, Written: "1.5"}, PIDs: &limits.Limit{Written: limits.Unlimited}, OpenFiles: &limits.Limit{Max: 4096, Written: "4096"}},
 		Host: &hostprogram.Service{
 			Program: hostprogram.Program{
-				Packages: map[string]hostprogram.SystemPackage{"example": {"apt": {Name: "example", Version: "1.0"}}},
+				Packages: map[string]hostprogram.SystemPackage{"example": {"apt": {"": {Name: "example", Version: "1.0"}}, "dnf": {"fedora-44": {Name: "example", Version: "1.0"}}}},
 				Binary:   hostprogram.Binary{Name: "example", Sources: allSources},
 				Tools:    []hostprogram.Binary{{Name: "helper", Sources: allSources}}, Command: []string{"{bin}/example"},
 				Requires: []string{"curl"}, Expose: []string{"example"},

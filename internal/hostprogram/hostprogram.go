@@ -143,29 +143,13 @@ func (s Sources) Names() []string {
 	return out
 }
 
-// SystemPackage maps each supported package manager to an exact package.
-type SystemPackage map[string]PackagePin
-
-type PackagePin struct {
-	Name    string `yaml:"name"`
-	Version string `yaml:"version"`
-}
-
 // GoSource is a main package and the version selected for a bundle.
 type GoSource struct {
 	Package string `yaml:"package"`
 	Version string `yaml:"version"`
 }
 
-// PackageManagers is every package manager a package may be named for.
-func PackageManagers() []string { return []string{"apt", "dnf"} }
-
-var (
-	exposedName    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
-	packageID      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	packageName    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageVersion = regexp.MustCompile(`^[0-9][a-zA-Z0-9+:_.~-]*$`)
-)
+var exposedName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 
 // Check returns why no machine could run the service, or nil.
 func (s Service) Check() error { return cmp.Or(s.Program.Check(), s.checkRest(isKnown)) }
@@ -342,34 +326,6 @@ func (b Binary) check(open func(string) bool) error {
 
 // Source is the one source the definition writes.
 func (s Program) Source() string { return s.Binary.Names()[0] }
-
-func (s Program) checkPackages(open func(string) bool) error {
-	if ref := s.Binary.Package; ref != "" && !open(ref) && s.Packages[ref] == nil {
-		return fmt.Errorf("binary.package %q is not declared in packages", ref)
-	}
-	seen := map[string]string{}
-	for _, id := range slices.Sorted(maps.Keys(s.Packages)) {
-		variants := s.Packages[id]
-		if !packageID.MatchString(id) || len(variants) == 0 {
-			return fmt.Errorf("invalid or empty package %q", id)
-		}
-		for _, key := range slices.Sorted(maps.Keys(variants)) {
-			if !slices.Contains(PackageManagers(), key) {
-				return fmt.Errorf("packages.%s: unknown package manager %q", id, key)
-			}
-			p := variants[key]
-			if !open(p.Name) && !packageName.MatchString(p.Name) || !open(p.Version) && !packageVersion.MatchString(p.Version) {
-				return fmt.Errorf("packages.%s.%s needs a valid package name and exact version", id, key)
-			}
-			k := key + "/" + p.Name
-			if first, ok := seen[k]; ok {
-				return fmt.Errorf("packages.%s and packages.%s both specify %s", id, first, k)
-			}
-			seen[k] = id
-		}
-	}
-	return nil
-}
 
 // VersionAtTag is the version that tag, a release's, holds by TagPattern.
 func (r Release) VersionAtTag(tag string) (string, error) {

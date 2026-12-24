@@ -1,7 +1,8 @@
 package deploy
 
 var aptManager = packageManager{
-	name: "apt", install: "apt-get", query: "dpkg-query", separator: "=",
+	name: "apt", install: "apt-get", query: "dpkg-query", separator: "=", native: []string{"debian", "ubuntu"},
+	planned: `$1 == "Inst" && ($2 == n || index($2, n ":") == 1)`,
 	functions: `
 # A package's own questions take their defaults under --yes.
 if [ -n "$YES" ]; then export DEBIAN_FRONTEND=noninteractive; fi
