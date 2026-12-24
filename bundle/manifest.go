@@ -58,6 +58,9 @@ type Manifest struct {
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`
 	Accounts    map[string]Account `yaml:"accounts,omitempty"`
+	// Account is the one of Accounts a host program runs as. Without it, that is
+	// whoever installs it.
+	Account string `yaml:"account,omitempty"`
 	// Limits is what the whole program may use at most, the service's
 	// defaults already merged in. A build refuses one it cannot enforce.
 	Limits *limits.Limits `yaml:"limits,omitempty"`
@@ -298,6 +301,9 @@ func (m Manifest) Check() error {
 		if err := m.Schedule.CheckContainer(c.Compose, c.Run, c.Setup); err != nil {
 			return err
 		}
+	}
+	if _, ok := m.Accounts[m.Account]; m.Account != "" && !ok {
+		return fmt.Errorf("account %q is not among accounts", m.Account)
 	}
 	if m.Schedule == nil {
 		return nil

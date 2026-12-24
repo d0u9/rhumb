@@ -42,6 +42,7 @@ accounts:
     uid: 1001
     gid: 1002
     group: example
+account: alice
 limits:
   memory: 1g
   swap: 0

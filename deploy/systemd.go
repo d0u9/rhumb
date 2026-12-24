@@ -179,6 +179,7 @@ func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
 func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	addSystemdUnits(h)
 	h["SystemOwner"] = true
+	addAccount(h)
 	// A unit without any is given none, so there is nothing to drop, and none
 	// may gain any: new_privileges says no more than every unit does.
 	h["Capabilities"] = strings.Join(h["M"].(bundle.Manifest).Capabilities, " ")
@@ -456,7 +457,7 @@ remove_units() {
 {{end}}	if [ -n "$service_state" ]; then
 {{if .Schedule}}		systemctl stop "$LABEL.service"
 {{else}}		systemctl disable --now "$LABEL"
-{{if .HookStop}}		sudo -u "$OWNER" -- /bin/sh "$DIR/ctl" hook stop || true
+{{if .HookStop}}		become "$OWNER" /bin/sh "$DIR/ctl" hook stop || true
 {{end}}{{end}}		guard_restore "$UNIT"
 	fi
 {{if .Schedule}}	if [ -n "$timer_state" ]; then guard_restore "$TIMER"; fi
@@ -500,7 +501,7 @@ EOF
 	}
 }{{end}}
 {{define "job"}}{{template "protected" .}}
-OWNER=${SUDO_USER:-$(id -un)}
+OWNER=${CALLER:-$(id -un)}
 GROUP=$(id -gn "$OWNER")
 {{template "unit_names" .}}
 {{template "unit_words" .}}
@@ -533,7 +534,7 @@ render_unit() {
 # job_preflight stops a command that changes the schedule when it could not.
 job_preflight() {
 	{{.ManagerPresent}} || { echo "the schedule is kept by {{.Manager}}, which does not run this machine. Nothing was changed." >&2; exit 1; }
-	[ "$(id -u)" = 0 ] || { echo "the schedule is kept by {{.Manager}} for the whole machine: run this with sudo. Nothing was changed." >&2; exit 1; }
+	[ "$(id -u)" = 0 ] || { echo "the schedule is kept by {{.Manager}} for the whole machine: run this as root, through sudo or doas. Nothing was changed." >&2; exit 1; }
 }
 job_plan() { plan_systemd "$@"; }
 job_install() { write_unit; begin_installed "$timer_state"; }
@@ -572,7 +573,7 @@ const ctlLinux = `#!/bin/sh
 {{end}}# The bundle may be unpacked anywhere. install copies managed files
 # into DIR, preserving other files, including DIR/{{.RuntimeDir}}/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
-# as the owner of the unpacked bundle, with DIR/{{.RuntimeDir}}/var as its working directory.
+# as {{with .Account}}{{.}}{{else}}the user who runs install through sudo or doas{{end}}, with DIR/{{.RuntimeDir}}/var as its working directory.
 set -eu
 
 {{template "options" .}}
@@ -596,8 +597,11 @@ BIN={{.BinDir}}
 {{template "prepare_binary" .}}{{if .AssetDigest}}
 {{template "host_asset_preflight" .}}{{end}}
 {{template "self_signed" .}}
-OWNER=${SUDO_USER:-$(stat -c %U "$HERE")}
-if [ -n "${SUDO_USER:-}" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
+{{template "caller" .}}{{if .Account}}# The user the service runs as, whoever runs ctl.
+OWNER={{.Owner}}
+GROUP={{.OwnerGroup}}
+{{else}}OWNER=${CALLER:-$(stat -c %U "$HERE")}
+if [ -n "$CALLER" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
 # An installed service keeps its user, whoever runs ctl.
 if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 	current=$(stat -c %U "$ROOT/var")
@@ -607,7 +611,11 @@ if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 	fi
 	if [ "$current" != root ]; then OWNER=$current; GROUP=$(stat -c %G "$ROOT/var"); fi
 fi
-SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
+{{end}}# The commands link puts on a PATH are for a person: whoever has ctl run as root,
+# when the service runs as an account of its own.
+SHIM_OWNER=$OWNER SHIM_GROUP=$GROUP
+{{if .Account}}if [ -n "$CALLER" ]; then SHIM_OWNER=$CALLER SHIM_GROUP=$(id -gn "$CALLER"); fi
+{{end}}SHIMS="$(getent passwd "$SHIM_OWNER" | cut -d: -f6)/.local/bin"
 EXPOSE="{{.Expose}}"
 # A shim and a unit carry this line, which is how unlink and gc know they are
 # this bundle's.
@@ -619,8 +627,11 @@ MARK="# {{.Tool}}-bundle: $DIR"
 {{template "unit_words" .}}
 
 as_root() {
-	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly with sudo." >&2; exit 1; }
-	[ "$(id -u "$OWNER")" != 0 ] || fail_file "a non-root service owner is required"
+	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly as root, through sudo or doas." >&2; exit 1; }
+	[ "$(id -u "$OWNER")" != 0 ] || {
+		echo "Nothing says which user the service runs as, and it does not run as root. Run this through sudo or doas as that user, or write account in the instance's deploy. Nothing was changed." >&2
+		exit 1
+	}
 	check_parent "$ROOT/var/data"
 	for target in "$HERE/ctl" "$HERE" "$DIR" "$DIR/ctl" "$DIR/{{.Managed}}" "$ROOT" "$ROOT/bin"; do
 		[ -e "$target" ] || continue
@@ -641,6 +652,22 @@ check_capabilities() {
 			exit 1
 		}
 	done
+}
+{{end}}{{if .Account}}{{template "account" .}}
+check_account() {
+	check_user
+	group=$(getent group "$GROUP" | cut -d: -f3)
+	[ "$group" = {{.RunsAs.GID}} ] || refuse_account "the group $GROUP has the gid ${group:-of no group here}, and the node's file says {{.RunsAs.GID}}"
+	[ -d "$ROOT/var" ] || return 0
+	kept=$(stat -c %u:%g "$ROOT/var")
+	former=${kept%:*}
+	# Root's is what an install left that did not get to the end: no service ran.
+	[ "$former" = 0 ] || [ "$kept" = {{.RunsAs.UID}}:{{.RunsAs.GID}} ] || {
+		echo "What the service keeps belongs to the uid $former and the gid ${kept#*:}, and $OWNER has {{.RunsAs.UID}} and {{.RunsAs.GID}}. Nothing was changed." >&2
+		echo "Stop it with ./ctl stop, give them to $OWNER, then install again:" >&2
+		echo "  sudo find '$ROOT' -mindepth 1 -user $former -exec chown -h {{.RunsAs.UID}}:{{.RunsAs.GID}} {} +" >&2
+		exit 1
+	}
 }
 {{end}}# check_label stops before any change when SELinux would keep systemd from
 # starting the program in mnt/bin. It asks the loaded policy which label that
@@ -751,7 +778,7 @@ show_logs() { journalctl --no-pager -u "$LABEL" -n "$LINES" ${FOLLOW:+-f}; }
 check_home
 case "${1:-}" in
 {{if .Schedule}}install)
-	as_root "$@"{{if .Capabilities}}; check_capabilities{{end}}
+	as_root "$@"{{if .Account}}; check_account{{end}}{{if .Capabilities}}; check_capabilities{{end}}
 	limits_preflight
 	check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; label_programs; self_signed
 	# A resident service of the same label is replaced: stop it and drop its
@@ -772,13 +799,13 @@ start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
 status) say_status; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; trigger ;;
-{{else}}install) as_root "$@"; {{if .Capabilities}}check_capabilities; {{end}}limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+{{else}}install) as_root "$@"; {{if .Account}}check_account; {{end}}{{if .Capabilities}}check_capabilities; {{end}}limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
 status) say_status; systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 {{end}}logs) log_options "$@"; show_logs ;;
-link) as_root "$@"; link ;;
+link) as_root "$@"; {{if .Account}}[ -n "$CALLER" ] || { echo "Nothing says whose commands these are to be. Run this through sudo or doas as that user. Nothing was changed." >&2; exit 1; }; {{end}}link ;;
 {{if .BinModule}}bin) shift; bin_main "$@" ;;
 {{end}}unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)

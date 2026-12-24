@@ -13,7 +13,7 @@
 # The bundle may be unpacked anywhere. install copies managed files
 # into DIR, preserving other files, including DIR/mnt/var, the
 # program's state; the unpacked bundle may then be deleted. The program runs
-# as the owner of the unpacked bundle, with DIR/mnt/var as its working directory.
+# as the user who runs install through sudo or doas, with DIR/mnt/var as its working directory.
 set -eu
 
 ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
@@ -321,7 +321,7 @@ notice() {
 	set -- 
 	[ $# -gt 0 ] && [ -x "$1" ] || return 0
 	if [ "$(id -u)" = 0 ]; then
-		[ "$OWNER" != root ] && sudo -u "$OWNER" -- "$@" || true
+		[ "$OWNER" != root ] && become "$OWNER" "$@" || true
 		return
 	fi
 	"$@" || true
@@ -398,8 +398,36 @@ publish_binary() {
 self_signed() {
 	:
 }
-OWNER=${SUDO_USER:-$(stat -c %U "$HERE")}
-if [ -n "${SUDO_USER:-}" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
+# CALLER is the user who had a program such as sudo or doas run ctl as root, with
+# CALLER_UID and CALLER_GID. All are empty when nobody did, it does not say, or that
+# user is root too.
+CALLER= CALLER_UID= CALLER_GID=
+if [ "$(id -u)" = 0 ]; then
+	if [ -n "${SUDO_USER:-}" ]; then
+		CALLER=$SUDO_USER CALLER_UID=${SUDO_UID:-$(id -u "$SUDO_USER")} CALLER_GID=${SUDO_GID:-$(id -g "$SUDO_USER")}
+	elif [ -n "${DOAS_USER:-}" ]; then
+		CALLER=$DOAS_USER CALLER_UID=$(id -u "$DOAS_USER") CALLER_GID=$(id -g "$DOAS_USER")
+	fi
+	if [ "$CALLER_UID" = 0 ]; then CALLER= CALLER_UID= CALLER_GID=; fi
+fi
+# become USER COMMAND [ARGS] has root run it as USER, with that user's home.
+become() {
+	person=$1
+	shift
+	if command -v sudo >/dev/null 2>&1; then
+		sudo -H -u "$person" -- "$@"
+		return
+	fi
+	# su hands one string to a shell, so each word is quoted.
+	words=
+	for word; do
+		word=$(printf '%s.' "$word" | sed "s/'/'\\\\''/g")
+		words="$words '${word%.}'"
+	done
+	su -s /bin/sh "$person" -c "$words"
+}
+OWNER=${CALLER:-$(stat -c %U "$HERE")}
+if [ -n "$CALLER" ]; then GROUP=$(id -gn "$OWNER"); else GROUP=$(stat -c %G "$HERE"); fi
 # An installed service keeps its user, whoever runs ctl.
 if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 	current=$(stat -c %U "$ROOT/var")
@@ -409,7 +437,10 @@ if [ -d "$ROOT/var" ] && [ ! -L "$ROOT/var" ]; then
 	fi
 	if [ "$current" != root ]; then OWNER=$current; GROUP=$(stat -c %G "$ROOT/var"); fi
 fi
-SHIMS="$(getent passwd "$OWNER" | cut -d: -f6)/.local/bin"
+# The commands link puts on a PATH are for a person: whoever has ctl run as root,
+# when the service runs as an account of its own.
+SHIM_OWNER=$OWNER SHIM_GROUP=$GROUP
+SHIMS="$(getent passwd "$SHIM_OWNER" | cut -d: -f6)/.local/bin"
 EXPOSE="example-path"
 # A shim and a unit carry this line, which is how unlink and gc know they are
 # this bundle's.
@@ -465,8 +496,11 @@ exec_line() {
 }
 
 as_root() {
-	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly with sudo." >&2; exit 1; }
-	[ "$(id -u "$OWNER")" != 0 ] || fail_file "a non-root service owner is required"
+	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly as root, through sudo or doas." >&2; exit 1; }
+	[ "$(id -u "$OWNER")" != 0 ] || {
+		echo "Nothing says which user the service runs as, and it does not run as root. Run this through sudo or doas as that user, or write account in the instance's deploy. Nothing was changed." >&2
+		exit 1
+	}
 	check_parent "$ROOT/var/data"
 	for target in "$HERE/ctl" "$HERE" "$DIR" "$DIR/ctl" "$DIR/.rhumb-managed" "$ROOT" "$ROOT/bin"; do
 		[ -e "$target" ] || continue
@@ -916,12 +950,12 @@ EOF
 }
 
 link() {
- shim_owner="$OWNER:$GROUP"
+ shim_owner="$SHIM_OWNER:$SHIM_GROUP"
  for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
  approve_changes
  [ -n "$EXPOSE" ] || return 0
  if [ ! -d "$SHIMS" ]; then
-	install -d -o "$OWNER" -g "$GROUP" -m 755 "$SHIMS"
+	install -d -o "$SHIM_OWNER" -g "$SHIM_GROUP" -m 755 "$SHIMS"
  fi
  for name in $EXPOSE; do
   printf '#!/bin/sh\n%s\nexec "%s/%s" "$@"\n' "$MARK" "$BIN" "$name" | guard_write "$SHIMS/$name" 0755 "$shim_owner"

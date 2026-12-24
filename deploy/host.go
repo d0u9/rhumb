@@ -106,6 +106,9 @@ func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, platform
 	if err := m.Check(); err != nil {
 		return err
 	}
+	if m.Accounts[m.Account].UID == 0 && m.Account != "" {
+		return fmt.Errorf("account %s is the superuser, whom no host program runs as", m.Account)
+	}
 	return mgr.check(m, svc, platform)
 }
 
@@ -373,7 +376,8 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 func newRunCtl(m bundle.Manifest, label, tool string, mgr manager) hostCtl {
 	return hostCtl{
 		"M": m, "Label": label, "Tool": tool, "BundleKey": toolBundleKey(tool), "RecordSuffix": recordSuffix,
-		"Manual": m.Manual(), "Restart": restartOf(m), "StopSeconds": m.StopSeconds(),
+		"Account": m.Account,
+		"Manual":  m.Manual(), "Restart": restartOf(m), "StopSeconds": m.StopSeconds(),
 		"Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
 		"Manager": mgr.name(), "ManagerPresent": mgr.present(),
 	}
@@ -454,7 +458,7 @@ func selfSigned(m bundle.Manifest, svc hostprogram.Service) string {
 	}, "\n\t")
 }
 
-const hostShell = runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
+const hostShell = callerShell + runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
 # manager runs it. Nothing has changed yet.
 check_manager() {
 	{{.ManagerPresent}} && return 0
@@ -520,7 +524,7 @@ run_path() {
 	set -- {{.Notice}}
 	[ $# -gt 0 ] && [ -x "$1" ] || return 0
 {{if .SystemOwner}}	if [ "$(id -u)" = 0 ]; then
-		[ "$OWNER" != root ] && sudo -u "$OWNER" -- "$@" || true
+		[ "$OWNER" != root ] && become "$OWNER" "$@" || true
 		return
 	fi
 {{end}}	"$@" || true
@@ -771,12 +775,12 @@ unlink_shims() {
  for name in $EXPOSE; do guard_restore "$SHIMS/$name"; done
 }{{end}}
 {{define "link"}}link() {
- shim_owner={{if .SystemOwner}}"$OWNER:$GROUP"{{else}}current{{end}}
+ shim_owner={{if .SystemOwner}}"$SHIM_OWNER:$SHIM_GROUP"{{else}}current{{end}}
  for name in $EXPOSE; do plan_write "$SHIMS/$name" 0755 "$shim_owner"; done
  approve_changes
  [ -n "$EXPOSE" ] || return 0
  if [ ! -d "$SHIMS" ]; then
-{{if .SystemOwner}}	install -d -o "$OWNER" -g "$GROUP" -m 755 "$SHIMS"
+{{if .SystemOwner}}	install -d -o "$SHIM_OWNER" -g "$SHIM_GROUP" -m 755 "$SHIMS"
 {{else}}	mkdir -p "$SHIMS"
 {{end}} fi
  for name in $EXPOSE; do

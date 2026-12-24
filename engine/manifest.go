@@ -54,12 +54,8 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	}
 
 	if man.Runtime == platform.Host {
-		// Unwritten, the deployment picks its platform's default.
-		if dir, _ := inst.Deploy["dir"].(string); dir != "" {
-			if !path.IsAbs(dir) {
-				return nil, fmt.Errorf("%s: deploy dir %q is not absolute", instance, dir)
-			}
-			man.Dir = dir
+		if err := cmp.Or(setHostDir(&man, inst.Deploy), setHostAccount(&man, node, inst.Deploy)); err != nil {
+			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 	}
 
@@ -106,9 +102,35 @@ func containerAccounts(node inventory.Node) map[string]bundle.Account {
 	}
 	out := map[string]bundle.Account{}
 	for name, a := range node.Accounts {
-		out[name] = bundle.Account{UID: a.UID, GID: cmp.Or(a.GID, a.UID), Group: cmp.Or(a.Group, name)}
+		out[name] = numericAccount(name, a)
 	}
 	return out
+}
+
+func numericAccount(name string, a inventory.Account) bundle.Account {
+	gid, group := a.PrimaryGroup(name)
+	return bundle.Account{UID: a.UID, GID: gid, Group: group}
+}
+
+// setHostDir puts the directory that deploy has a process of the machine installed
+// in in man. Unwritten, the deployment picks its platform's default.
+func setHostDir(man *bundle.Manifest, deploy map[string]any) error {
+	dir, _ := deploy["dir"].(string)
+	if dir != "" && !path.IsAbs(dir) {
+		return fmt.Errorf("dir %q is not absolute", dir)
+	}
+	man.Dir = dir
+	return nil
+}
+
+// setHostAccount puts the account that deploy has a process of node run as in man.
+func setHostAccount(man *bundle.Manifest, node inventory.Node, deploy map[string]any) error {
+	name, a, err := node.HostAccount(deploy)
+	if err != nil || name == "" {
+		return err
+	}
+	man.Account, man.Accounts = name, map[string]bundle.Account{name: numericAccount(name, a)}
+	return nil
 }
 
 // memberships is the networks inst's container is itself a member of.
@@ -190,6 +212,9 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
 		}
 		man.Privileges = deployment.Privileges
+		if err := setHostAccount(&man, node, node.Profiles[ci.Profile].Deploy); err != nil {
+			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
+		}
 		view := func() (render.Input, error) {
 			plan, err := m.planTarget(instance, t)
 			if err != nil {

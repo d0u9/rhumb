@@ -89,7 +89,8 @@ func (c *checkContext) checkProfiles(n inventory.Node, services map[string]bool,
 			checkExport(subject, p.Export, services)
 		}
 
-		c.checkRunMode(subject, p.Deploy, nil)
+		c.checkRunMode(subject, p.Deploy, []string{"account"})
+		c.checkHostAccount(subject, n, p.Deploy)
 
 		// A profile chooses among the routes the device's credential
 		// opens, as a credential chooses among its owner's.

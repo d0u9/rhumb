@@ -130,6 +130,7 @@ var launchdKeepAlive = map[string]string{
 func (launchdManager) defaultDir(bundle.Manifest, string) string { return `"$HERE"` }
 func (launchdManager) ctl(h hostCtl) ([]byte, error) {
 	addLaunchdJob(h, h["StopSeconds"].(int))
+	addAccount(h)
 	h["KeepAlive"] = launchdKeepAlive[h["Restart"].(string)]
 	// launchd has no environment file and no hook of its own: ctl launch does
 	// both around the program.
@@ -478,7 +479,12 @@ xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
 {{template "write_plist" .}}
 
-# registered_path is the PATH the installed service has.
+{{if .Account}}{{template "account" .}}
+check_account() {
+	check_user
+	[ "$OWNER" = {{.Owner}} ] || refuse_account "you are $OWNER, and launchd runs an agent as the user who installs it: run this as "{{.Owner}}
+}
+{{end}}# registered_path is the PATH the installed service has.
 registered_path() {
 	[ ! -f "$PLIST" ] || sed -n 's/^.*<key>PATH<\/key><string>\(.*\)<\/string>.*$/\1/p' "$PLIST" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
@@ -529,7 +535,7 @@ launch_with_hooks() {
 check_home
 case "${1:-}" in
 install)
-	requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
+	{{if .Account}}check_account; {{end}}requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_plist
 {{- if not .Manual}}
 	echo "{{if .Schedule}}SCHEDULE $LABEL, {{.ScheduleText}}, now and at every login{{else}}START $LABEL now and at every login{{end}}" >&2
 {{- end}}

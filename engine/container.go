@@ -235,10 +235,7 @@ func (s composeSettings) composeAccount(c *bundle.Container, node inventory.Node
 	if !ok {
 		return s.fail("account %q is not in node %s's accounts", account, node.ID)
 	}
-	gid := a.GID
-	if gid == 0 {
-		gid = a.UID
-	}
+	gid, _ := a.PrimaryGroup(account)
 	c.User = strconv.Itoa(a.UID) + ":" + strconv.Itoa(gid)
 	return nil
 }

@@ -1539,6 +1539,31 @@ func expandSets(rt *Root) {
 // unwritten gid its uid.
 type Account struct {
 	UID   int    `yaml:"uid"`
-	GID   int    `yaml:"gid"`
+	GID   *int   `yaml:"gid"`
 	Group string `yaml:"group"`
+}
+
+// PrimaryGroup is the gid and the name of the primary group of a, whose name in
+// its node's accounts is name.
+func (a Account) PrimaryGroup(name string) (int, string) {
+	gid := a.UID
+	if a.GID != nil {
+		gid = *a.GID
+	}
+	return gid, cmp.Or(a.Group, name)
+}
+
+// HostAccount is the account of n that deploy has a process of the machine run as,
+// and its name. The name is empty when deploy writes none.
+func (n Node) HostAccount(deploy map[string]any) (string, Account, error) {
+	written, set := deploy["account"]
+	if !set {
+		return "", Account{}, nil
+	}
+	name, _ := written.(string)
+	a, ok := n.Accounts[name]
+	if !ok {
+		return "", a, fmt.Errorf("account %v is not in node %s's accounts", written, n.ID)
+	}
+	return name, a, nil
 }

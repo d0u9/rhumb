@@ -502,7 +502,10 @@ accounts:
 An unwritten `gid` is the uid, an unwritten `group` the account's name. A
 template reads them as `(node).accounts.<name>` — `name`, `uid`, `gid`,
 `group` — and an instance names an account rather than repeating its
-numbers: a file on a volume keeps the number, so it is written once.
+numbers: a file on a volume keeps the number, so it is written once. A container and
+[a process of the machine](export.md#whom-a-program-runs-as) run as the `account` of
+their `deploy`. Leaving `gid` out follows the many systems that give each user a group
+of its own with the same number; where users share one, as on macOS, write it.
 
 ## Hosts
 
@@ -2413,7 +2416,7 @@ carries, and a server does not know the formats of the programs dialling it.
 Unwritten, the profile is files for a person to put wherever they go, one per
 route in its export's format, with its listener in `values`; it takes no
 `bind`, `ports`, `limits` or `deploy`. The service must be defined. With `runs`,
-`deploy` may hold `start`, `restart` and `stop_timeout`:
+`deploy` may hold `account`, [whom the program runs as](export.md#whom-a-program-runs-as), and `start`, `restart` and `stop_timeout`:
 [how the program is kept running](export.md#how-a-program-is-kept-running) on this
 device, and `schedule`, [when it runs](export.md#schedules), over what its service writes.
 
@@ -3352,8 +3355,8 @@ deploy build` reads an export, not the root, and checks only that.
 23. An instance's `runtime`, after it takes its node's, is `host`, `docker`
     or `podman`. The error lists the three.
 24. A `host` instance's `deploy` holds only `dir`, an absolute path: where its
-    bundle installs it; `start`, `restart` and `stop_timeout`, how it is kept
-    running; and `schedule`, when it runs. That of a device profile holds those four, beside `runs` only. A host
+    bundle installs it; `account`, one of the node's `accounts`: whom it runs as; `start`, `restart` and `stop_timeout`, how it is kept
+    running; and `schedule`, when it runs. That of a device profile holds all but `dir`, beside `runs` only. A host
     process starts no container, so any other key starts nothing. Any other instance writing `deploy` names a
     service with a `container` section.
 25. No `deploy` mapping writes a port mapping or a secret. Both are derived or
@@ -3413,7 +3416,7 @@ deploy build` reads an export, not the root, and checks only that.
 35. Every dial a service declares resolves, for each instance of it that does
     not write it, to exactly one instance in the innermost shared scope.
 36. A node's id is its file's name without `.yaml`, and every account in a
-    node's `accounts` has a uid.
+    node's `accounts` has a uid, and no negative `gid`.
 37. A link's `from` names an existing authored instance, and its `to` an
     existing authored instance and port. The two run on different nodes, and
     their services declare `link.from` and `link.to` respectively.
@@ -3431,7 +3434,8 @@ deploy build` reads an export, not the root, and checks only that.
     the same fixed addresses or runtime allocation on each network, and the
     same `networks`. IP spellings
     are normalized for equality. Their port names and their numbers on each
-    protocol are distinct.
+    protocol are distinct. None writes `deploy`, which is of the whole program
+    and goes on the process.
 44. A node's `platform` is a GOOS/GOARCH pair of names the Go toolchain knows,
     its `service_manager` is `launchd` or `systemd` and runs on that platform,
     and its `download` is `build` or `install` when specified.

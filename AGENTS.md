@@ -350,6 +350,8 @@ row names where it names them. A missing guard is not permission.
 | Know why no platform could run a program as a manifest says: how it runs, its rights, its account | `Manifest.Check` | checking a section of it alone |
 | Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.Check` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
 | Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
+| Know in ctl who runs it, or run something as another user | `CALLER` and `become` in `caller_ctl.go` | `SUDO_USER`, or calling `sudo` |
+| Know the numbers of a node's account | `Account.PrimaryGroup`; for a process of the machine, `Node.HostAccount` | defaults of your own |
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
@@ -417,6 +419,7 @@ How the shared rules on facts and kinds apply here.
 | --- | --- |
 | `host.go` | The manager interface, `managerFor`, `hostCtl` data and the shared shell blocks: `requires` with the program's `PATH`, `notice`, `environment`, `install_binary`, `prepare_binary`, `self_signed`, `command_line`, `copy_in`, `unlink_shims`, `link` |
 | `protected.go` | `protected`, which guards every file registered outside the instance |
+| `caller_ctl.go` | Who has ctl run as root, how ctl runs something as a person again, and the check of the account a host program runs as |
 | `asset_ctl.go` | `asset_preflight` |
 | `run_ctl.go` | What every ctl says and checks about a running program, over three functions of each adapter, and a fourth on a schedule; the commands that have another name now |
 | `options_ctl.go` | The options every ctl shares, `--yes` among them; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |

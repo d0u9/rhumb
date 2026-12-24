@@ -370,7 +370,7 @@ func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 		`printf 'ExecStopPost='; exec_line /bin/sh "$DIR/ctl" hook stop`,
 		`start) set -- "$ROOT"'/hopping.sh' 'up' ;;`,
 		`stop) set -- "$ROOT"'/hopping.sh' 'down' ;;`,
-		`sudo -u "$OWNER" -- "$@"`,
+		`become "$OWNER" "$@"`,
 	} {
 		if !strings.Contains(string(ctl), want) {
 			t.Errorf("ctl lacks %q", want)

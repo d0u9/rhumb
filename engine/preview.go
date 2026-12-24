@@ -223,13 +223,7 @@ func (m Renderer) nodeValues(n inventory.Node) (map[string]any, error) {
 	if len(n.Accounts) > 0 {
 		accounts := map[string]any{}
 		for name, a := range n.Accounts {
-			gid, group := a.GID, a.Group
-			if gid == 0 {
-				gid = a.UID
-			}
-			if group == "" {
-				group = name
-			}
+			gid, group := a.PrimaryGroup(name)
 			accounts[name] = map[string]any{"name": name, "uid": a.UID, "gid": gid, "group": group}
 		}
 		out["accounts"] = accounts

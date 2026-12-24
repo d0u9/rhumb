@@ -67,7 +67,8 @@ func TestRunModeOfAnInstance(t *testing.T) {
 	}
 }
 
-// A device writes how a profile's program is kept running, as an instance does.
+// A device writes how a profile's program is kept running and whom it runs as, as an
+// instance does.
 func TestRunModeOfAProfile(t *testing.T) {
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../examples/conf")); err != nil {
@@ -82,11 +83,11 @@ func TestRunModeOfAProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(data), "runs: sslocal\n", "runs: sslocal\n    deploy: {start: manual}\n", 1)
+	text := strings.Replace(string(data), "runs: sslocal\n", "runs: sslocal\n    deploy: {start: manual, account: svc}\n", 1)
 	if text == string(data) {
 		t.Fatal("no profile runs sslocal")
 	}
-	if err := os.WriteFile(node, []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(node, []byte(text+"\naccounts: {svc: {uid: 1001}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	l, err := Load(root)
@@ -99,7 +100,7 @@ func TestRunModeOfAProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	man, err := r.manifestFor("laptop-browser", ref, []artefact{{Output: "config.json"}})
-	if err != nil || man.Start != "manual" {
+	if err != nil || man.Start != "manual" || man.Account != "svc" || man.Accounts["svc"].UID != 1001 {
 		t.Errorf("%+v, %v", man, err)
 	}
 }

@@ -336,7 +336,7 @@ echo "$*" >>units.calls`,
 	}
 	env = append(env, "SUDO_USER=alice", "SUDO_UID="+strconv.Itoa(os.Getuid()), "SUDO_GID="+strconv.Itoa(os.Getgid()))
 	writeGoldenInput(t, filepath.Join(root, "uid"), []byte("1001"), 0o600)
-	if out, err := ctlRun(t, dst, env, "install", "--yes"); err == nil || !strings.Contains(out, "run this with sudo. Nothing was changed.") || exists(dir) {
+	if out, err := ctlRun(t, dst, env, "install", "--yes"); err == nil || !strings.Contains(out, "run this as root, through sudo or doas. Nothing was changed.") || exists(dir) {
 		t.Fatalf("without root: %v\n%s", err, out)
 	}
 	writeGoldenInput(t, filepath.Join(root, "uid"), []byte("0"), 0o600)
@@ -371,7 +371,7 @@ echo "$*" >>units.calls`,
 			t.Errorf("service lacks %s:\n%s", want, service)
 		}
 	}
-	if sudo := readString(t, filepath.Join(root, "sudo")); !strings.HasPrefix(sudo, "-H -u #") {
+	if sudo := readString(t, filepath.Join(root, "sudo")); !strings.HasPrefix(sudo, "-H -u alice\n") {
 		t.Errorf("sudo %s", sudo)
 	}
 	out, err := ctlRun(t, dst, env, "uninstall", "--yes")

@@ -20,7 +20,7 @@ func TestComposeFieldsGolden(t *testing.T) {
 	inst := *r.programByID(id)
 	node, _ := r.Data.Resolved.Node("host-b", 0)
 	node.Accounts = map[string]inventory.Account{
-		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: 1003},
+		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: new(1003)},
 	}
 	docker := confgen.Container{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
 	expected := map[string][]byte{}

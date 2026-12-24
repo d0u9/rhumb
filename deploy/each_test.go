@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -23,8 +22,7 @@ func testBundleEachRemoval(t *testing.T, writable bool) {
 	base := t.TempDir()
 	dir, dst := filepath.Join(base, "install"), filepath.Join(base, "bundle")
 	root := eachServiceRoot(t, dir, writable)
-	env := []string{"COMPOSE=" + fakeCompose(t, base), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH"),
-		"SUDO_UID=" + strconv.Itoa(os.Getuid()), "SUDO_GID=" + strconv.Itoa(os.Getgid())}
+	env := asRoot(t, "COMPOSE="+fakeCompose(t, base), "PATH="+fakeDocker(t)+":"+os.Getenv("PATH"))
 
 	buildEachBundle(t, root, dst, "{sites: {beta: edge, alpha: apps}}")
 	if out, err := ctlRun(t, dst, env, "install"); err != nil {
@@ -173,8 +171,7 @@ files:
   - {template: site.tmpl, each: nested, output: '{key}/site.conf'}
 `)
 	testfixture.WriteFile(t, filepath.Join(root, "services/app/deploy.yaml"), fmt.Sprintf("container:\n  defaults: {image: example:1, dir: %q}\n", dir))
-	env = []string{"COMPOSE=" + fakeCompose(t, base), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH"),
-		"SUDO_UID=" + strconv.Itoa(os.Getuid()), "SUDO_GID=" + strconv.Itoa(os.Getgid())}
+	env = asRoot(t, "COMPOSE="+fakeCompose(t, base), "PATH="+fakeDocker(t)+":"+os.Getenv("PATH"))
 	return root, dir, dst, env
 }
 

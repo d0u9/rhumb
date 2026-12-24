@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -117,4 +119,16 @@ func ctlIn(t *testing.T, dst, home string) func(verb string, wantOK bool) {
 			t.Fatalf("%s: %v\n%s", verb, err, out)
 		}
 	}
+}
+
+// asRoot is env, whose last entry is its PATH, for a ctl that this user has run as
+// root through sudo. What is given back to them, or run as them, is this same user's.
+func asRoot(t *testing.T, env ...string) []string {
+	t.Helper()
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\nif [ \"$*\" = -u ]; then echo 0; else exec /usr/bin/id \"$@\"; fi\n"), 0o755)
+	writeGoldenInput(t, filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nshift 4\nexec \"$@\"\n"), 0o755)
+	last := len(env) - 1
+	env[last] = strings.Replace(env[last], "PATH=", "PATH="+bin+":", 1)
+	return append(env, "SUDO_USER=alice", "SUDO_UID="+strconv.Itoa(os.Getuid()), "SUDO_GID="+strconv.Itoa(os.Getgid()))
 }

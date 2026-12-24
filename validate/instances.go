@@ -132,6 +132,9 @@ func ruleNodeFileAndAccount(c *checkContext) {
 			if a.UID <= 0 {
 				c.add("node %q: account %q has no uid", n.ID, name)
 			}
+			if a.GID != nil && *a.GID < 0 {
+				c.add("node %q: account %q: gid %d is negative", n.ID, name, *a.GID)
+			}
 		}
 	}
 }

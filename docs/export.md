@@ -685,12 +685,12 @@ changed one is created anew before its next run.
 
 - The node has to write its `platform`, which says which service manager it has.
 - Under systemd the schedule belongs to the machine, so `install`, `start`, `stop`,
-  `trigger` and `uninstall` run with `sudo`. The runtime is asked as the user who ran
-  `sudo`, by ctl and by each run, with that user's home and so their choice of runtime.
+  `trigger` and `uninstall` run as root, through `sudo` or `doas`. The runtime is asked
+  as the user who ran that, by ctl and by each run, with that user's home and so their choice of runtime.
   An install stops before it changes anything when that user cannot use it. Under
-  launchd they run without `sudo`, so a mount with an `owner`, which needs it, is refused.
+  launchd they run as the user, so a mount with an `owner`, which needs it, is refused.
 - `COMPOSE`, `DOCKER_HOST`, `DOCKER_CONTEXT` and `DOCKER_CONFIG` are kept from the
-  install, when they are set; `sudo` usually removes them.
+  install, when they are set; `sudo` and `doas` usually remove them.
 - When the runtime is not up yet, a run waits for it for up to a minute.
 - `reload` and `restart_on` do nothing, since each run reads its files anew. `setup` is
   refused: it is for a container that is up.
@@ -739,6 +739,41 @@ differs, so each of the three is about that:
   only when the image itself passes it on; the plan of a build says so for an `account`.
 - The names are those of `capabilities(7)`; any other is an error.
 - They belong to the service. A service that writes its own compose file says them there.
+
+#### Whom a program runs as
+
+In a container, `account` in an instance's `deploy` is the user inside it. A process of
+the machine takes it too, in the `deploy` of its instance or device profile:
+
+```yaml
+# nodes/host-a.yaml
+accounts:
+  svc: {uid: 1001}
+  bob: {uid: 1002, gid: 0, group: wheel}
+instances:
+  - id: app-01
+    service: app
+    deploy: {account: svc}
+```
+
+- The machine needs a user of that name with that uid and that primary group. `ctl
+  install` compares them and stops before it changes anything when one differs. It
+  creates no user.
+- Under systemd the unit runs as that user, whoever installs it. When the service ran as
+  another user until now, install stops and prints how to give it that user's files.
+- Under launchd an agent runs as the user who installs it, so install stops for any
+  other.
+- The commands `ctl link` installs are for whoever runs it, and never go to the account.
+  Whoever ran `ctl link` runs `ctl unlink`.
+- Without `account`, the program runs as the user who had `ctl install` run as root, and
+  goes on as that one whoever runs `ctl` later; under launchd, as whoever installs it.
+- `ctl` learns who that user is from `sudo`, from `doas`, and from `run0`, which says it
+  as `sudo` does. When nothing says it, install stops and asks for `account`.
+- Under launchd the program belongs to the user it runs as, and could change its own
+  files, its executable included. Under systemd those belong to root.
+
+What `ctl` runs as a person again, such as a hook, a notice or the container runtime of
+a schedule, it runs through `sudo` where there is one, and through `su` otherwise.
 
 #### Environment files
 
@@ -878,7 +913,7 @@ A replaced file outside the instance's directory is kept there too, under
 `.<tool>-external/` and its full path: `/srv/www/index.html` goes to
 `.<tool>-backup/.<tool>-external/srv/www/index.html`, and install prints both
 paths. The backup directory has mode `0700` and its files `0600`, and they
-belong to the user who ran install, through `sudo` or not, whatever the mode and
+belong to the user who ran install, through `sudo`, `doas` or neither, whatever the mode and
 owner of the original: that user can then read the old content.
 
 Install records placed paths in `.<tool>-placed` (mode `0600`), relative to the
@@ -1329,7 +1364,7 @@ because nothing deploys it -- unless it is a device profile that names, with
 `runs`, the service whose program reads it on the device. That manifest has
 `runtime: host`, the profile's `service` as `runs` names it, its `files`, and its
 `limits` when there are any: the program listens where the file says, so there
-are no ports, networks or accounts to carry. The manifest is what a deployment
+are no ports or networks to carry, and no account but the one it [runs as](#whom-a-program-runs-as). The manifest is what a deployment
 tool reads in place of the inventory: the derived values a deployment needs, and
 nothing the tool would have to interpret.
 
@@ -1351,7 +1386,8 @@ networks:                 # container networks joined, with a fixed address
   - {name: tailnet, subnet: 172.29.250.0/24, address: 172.29.250.10}
 memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
-accounts: {}              # the node's accounts, containerised instances only
+accounts: {}              # the node's accounts for a container, or the one a process runs as
+account: svc              # which of them a process of the machine runs as, when it says
 limits: {memory: 1g}      # what it may use at most; see how limits are enforced
 host: {}                  # a host instance's program, from deploy.yaml
 container: {}             # a containerised instance's container, resolved
@@ -1634,8 +1670,8 @@ The unpacked bundle can be deleted after a successful separate install. On Linux
 `<root>/<service>`, where `<root>` is `rhumb deploy build --install-root` and
 `/srv/rhumb` when that is not given, beside `/srv/docker/<service>`; install registers
 the unit and starts it, now and at boot unless `start` is `manual`. The unit runs
-as the user who invoked `sudo`, with the install dir's `mnt/var/` as its working directory. Later commands keep the
-owner of `mnt/var/` as the service user, whoever runs them.
+as [its account](#whom-a-program-runs-as), with the install dir's `mnt/var/` as its working directory. Without an
+account, later commands keep the owner of `mnt/var/` as the service user, whoever runs them.
 
 With SELinux enforcing, systemd may not start a program below `/srv`: the
 system policy labels that tree as data. Add one rule per install root, once on
@@ -1721,10 +1757,10 @@ not running. launchd has no hooks, so `ctl launch` stays beside the program ther
 passes on the signal to stop. When launchd kills it, because the program took longer
 than `stop_timeout` to end, the stop hook does not run.
 
-On Linux, use sudo from the intended non-root service account with a
+On Linux, run the commands that change the service as root, through `sudo` or `doas`, with a
 trusted, root-owned bundle. Keep the control directory and executables
 root-owned and inaccessible for writing by the service. Run foreground
-commands without sudo. Lifecycle changes require intact registration
+commands as the service user. Lifecycle changes require intact registration
 records and matching installed files.
 
 

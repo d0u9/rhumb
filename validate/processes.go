@@ -76,6 +76,9 @@ func checkProcessMembers(c *checkContext) {
 				}) {
 					c.add("process %q: %s and %s differ in container addresses, which one program shares", id, first.ID, mb.ID)
 				}
+				if mb.Deploy != nil {
+					c.add("instance %q: deploy is of a whole program: write it on process %q, which runs it", mb.ID, id)
+				}
 				if !maps.Equal(mb.Networks, first.Networks) {
 					c.add("process %q: %s and %s differ in networks, which one program shares", id, first.ID, mb.ID)
 				}

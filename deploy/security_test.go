@@ -133,7 +133,7 @@ func TestHostRunRefusesRootBeforePayload(t *testing.T) {
 	if e := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "linux/amd64", InstallRoot: t.TempDir()}); e != nil {
 		t.Fatal(e)
 	}
-	log, e := ctlRun(t, dst, []string{"SUDO_USER=alice", "PATH=" + bin + ":" + os.Getenv("PATH")}, "run")
+	log, e := ctlRun(t, dst, []string{"SUDO_USER=alice", "SUDO_UID=501", "SUDO_GID=20", "PATH=" + bin + ":" + os.Getenv("PATH")}, "run")
 	if e == nil || !strings.Contains(log, "run requires a non-root user") {
 		t.Fatal(e, log)
 	}

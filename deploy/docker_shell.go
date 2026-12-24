@@ -11,7 +11,7 @@ package deploy
 // RUNTIME is the runtime's command, which a service's own scripts are given.
 const dockerShell = `{{define "runtime"}}RUNTIME=docker
 {{- if .Schedule}}
-# The service manager starts the container as the user who runs sudo, so all of ctl
+# The service manager starts the container as the user who has ctl run as root, so all of ctl
 # asks the runtime as that user: root may reach another one.
 docker() { as_user docker "$@"; }
 {{- end}}

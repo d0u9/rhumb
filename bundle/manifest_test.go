@@ -34,6 +34,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Networks:    []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
 		Memberships: []Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
+		Account:     "alice",
 		Limits: &limits.Limits{Memory: &limits.Limit{Max: 1 << 30, Written: "1g"}, Swap: &limits.Limit{Written: "0"},
 			CPUs: &limits.Limit{Max: 1500, Written: "1.5"}, PIDs: &limits.Limit{Written: limits.Unlimited}},
 		Host: &hostprogram.Service{

@@ -49,7 +49,7 @@ umask 077
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 LABEL={{.Label}}
 DIR={{q .C.Dir}}
-{{template "runtime" .}}{{template "options" .}}
+{{template "caller" .}}{{template "runtime" .}}{{template "options" .}}
 {{template "limits_preflight" .}}
 # A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
@@ -77,12 +77,12 @@ networks() {
 	:
 }
 
-# give PATH hands what an install run through sudo wrote in the instance's
-# directory back to the user who ran it. Anything outside that directory
+# give PATH hands what an install run as root wrote in the instance's
+# directory back to the user who had it run. Anything outside that directory
 # keeps the owner root gives it: a machine directory is not the user's.
 give() {
-	[ -n "${SUDO_UID:-}" ] || return 0
-	case $1 in "$DIR" | "$DIR"/*) chown -h "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$1" ;; esac
+	[ -n "$CALLER" ] || return 0
+	case $1 in "$DIR" | "$DIR"/*) chown -h "$CALLER_UID:$CALLER_GID" "$1" ;; esac
 }
 
 # give_dirs DIR gives DIR and every directory above it inside the
@@ -99,15 +99,11 @@ give_dirs() {
 # CHANGED_LIST holds, one per line, the output paths install changed or
 # removed since setup last succeeded; setup reads it as CHANGED.
 CHANGED_LIST="$DIR/.{{.Tool}}-changed"
-# as_user runs env ARGS as the user who ran sudo, with that user's home, when ctl
-# runs through it: what a script or the runtime does is then the same as without,
+# as_user runs env ARGS as the user who had ctl run as root, with that user's home,
+# when there is one: what a script or the runtime does is then the same as without,
 # and what it writes stays that user's.
 as_user() {
-	if [ -n "${SUDO_UID:-}" ] && [ "$(id -u)" = 0 ]; then
-		sudo -H -u "#$SUDO_UID" -g "#${SUDO_GID:-$SUDO_UID}" env "$@"
-	else
-		env "$@"
-	fi
+	if [ -n "$CALLER" ]; then become "$CALLER" env "$@"; else env "$@"; fi
 }
 changed_env() { if [ -f "$CHANGED_LIST" ]; then echo "$CHANGED_LIST"; else echo /dev/null; fi; }
 
@@ -500,9 +496,9 @@ stage() {
 	install -m {{.Mode}} "$ASSET_STAGE/files/"{{q .From}} "$STAGE/"{{q .Rel}}
 {{- end}}
 {{- if .Schedule}}
-	# The runtime is asked as the user who ran sudo, who has to read them.
+	# The runtime is asked as CALLER, who has to read them.
 	install -m 600 "$ASSET_STAGE/compose.check.yaml" "$STAGE/compose.check.yaml"
-	[ -z "${SUDO_UID:-}" ] || chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$STAGE"
+	[ -z "$CALLER" ] || chown -hR "$CALLER_UID:$CALLER_GID" "$STAGE"
 {{- end}}
 {{- range .Owners}}
 	chown -R {{q .Owner}} "$STAGE/"{{q .Rel}}
@@ -581,7 +577,7 @@ install_layer() {
 {{- end}}
 		[ ! -e "$HERE/$name" ] || cp -Rp "$HERE/$name" "$layer/$name"
 	done
-	[ -z "${SUDO_UID:-}" ] || chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$layer"
+	[ -z "$CALLER" ] || chown -hR "$CALLER_UID:$CALLER_GID" "$layer"
 	for name in {{.LayerList}}; do
 {{- if .AssetDigest}}
 		if [ "$name" = ctl ] && in_place; then continue; fi

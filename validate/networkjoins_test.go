@@ -110,6 +110,10 @@ func TestValidate_NetworkJoinOfAProcess(t *testing.T) {
 	if got := check(); containsSubstring(got, "differ in networks") || containsSubstring(got, "is held by") {
 		t.Fatalf("Validate = %v", messages(got))
 	}
+	srv.Instances[len(srv.Instances)-1].Deploy = map[string]any{"account": "svc"}
+	if got := check(); !containsSubstring(got, `instance "srv/two": deploy is of a whole program: write it on process "srv/both"`) {
+		t.Fatalf("Validate = %v, want the deploy of a member refused", messages(got))
+	}
 	srv.Instances[len(srv.Instances)-1].Networks = nil
 	if got := check(); !containsSubstring(got, "differ in networks") {
 		t.Fatalf("Validate = %v, want members to differ", messages(got))

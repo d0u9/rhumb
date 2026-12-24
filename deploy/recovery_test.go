@@ -171,7 +171,7 @@ func runPrefix(t *testing.T, root, marker, tail string) string {
 	writeGoldenInput(t, file, []byte(prefix+tail), 0700)
 	bin := t.TempDir()
 	writeGoldenInput(t, filepath.Join(bin, "stat"), []byte("#!/bin/sh\necho alice\n"), 0755)
-	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\necho staff\n"), 0755)
+	writeGoldenInput(t, filepath.Join(bin, "id"), []byte("#!/bin/sh\ncase $* in -u) echo 0 ;; -u*) echo 1002 ;; *) echo staff ;; esac\n"), 0755)
 	writeGoldenInput(t, filepath.Join(bin, "getent"), []byte("#!/bin/sh\necho x:x:1:1::/home/x:/bin/sh\n"), 0755)
 	cmd := exec.Command("sh", file)
 	cmd.Env = append(os.Environ(), "SUDO_USER=bob", "PATH="+bin+":"+os.Getenv("PATH"))

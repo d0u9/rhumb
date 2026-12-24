@@ -8,6 +8,7 @@ import (
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -49,9 +50,11 @@ func ruleDeployShape(c *checkContext) {
 		}
 		if !inst.Containerised() {
 			// A host process starts no container, but a bundle
-			// installs it, and `dir` is where. Beside it go the keys that say how
+			// installs it, and `dir` is where. Beside it go the account it runs as and the keys that say how
 			// any program is kept running.
-			c.checkRunMode(fmt.Sprintf("instance %q", id), inst.Deploy, []string{"dir"})
+			c.checkRunMode(fmt.Sprintf("instance %q", id), inst.Deploy, []string{"dir", "account"})
+			_, node, _ := c.g.Program(id, resolve.SkipBroken)
+			c.checkHostAccount(fmt.Sprintf("instance %q", id), node, inst.Deploy)
 			if dir, ok := inst.Deploy["dir"]; ok {
 				if s, _ := dir.(string); !path.IsAbs(s) {
 					c.add("instance %q: deploy dir %v is not an absolute path", id, dir)
@@ -75,6 +78,13 @@ func ruleDeployShape(c *checkContext) {
 		}
 	}
 
+}
+
+// checkHostAccount reports a deploy whose account its node does not have.
+func (c *checkContext) checkHostAccount(subject string, node inventory.Node, deploy map[string]any) {
+	if _, _, err := node.HostAccount(deploy); err != nil {
+		c.add("%s: deploy %v", subject, err)
+	}
 }
 
 // checkRunMode reports what is wrong with the deploy of a program that runs as

@@ -911,8 +911,8 @@ func TestValidate_DeployWithoutAContainerSection(t *testing.T) {
 }
 
 // TestValidate_DeployOnAHostProcess is the other half of rule 24: a host
-// process starts no container, so its deploy holds only dir and how it is kept
-// running.
+// process starts no container, so its deploy holds only dir, the account it runs
+// as and how it is kept running.
 func TestValidate_DeployOnAHostProcess(t *testing.T) {
 	for _, tc := range []struct {
 		deploy map[string]any
@@ -920,12 +920,16 @@ func TestValidate_DeployOnAHostProcess(t *testing.T) {
 	}{
 		{map[string]any{"dir": "/srv/example/app"}, ""},
 		{map[string]any{"dir": "/srv/example/app", "start": "manual", "restart": "never", "stop_timeout": "2m"}, ""},
-		{map[string]any{"image": "example:1"}, `deploy "image": the program is a process of its machine, and starts no container: its deploy takes dir, start, restart, stop_timeout`},
+		{map[string]any{"account": "svc"}, ""},
+		{map[string]any{"account": "other"}, `deploy account other is not in node `},
+		{map[string]any{"account": 1}, `deploy account 1 is not in node `},
+		{map[string]any{"image": "example:1"}, `deploy "image": the program is a process of its machine, and starts no container: its deploy takes dir, account, start, restart, stop_timeout`},
 		{map[string]any{"restart": "unless-stopped"}, `deploy restart: "unless-stopped" is not always, on-failure or never`},
 		{map[string]any{"dir": "srv/example/app"}, `deploy dir srv/example/app is not an absolute path`},
 	} {
 		inv := validInventory()
 		inv.Nodes[0].Instances[0].Deploy = tc.deploy
+		inv.Nodes[0].Accounts = map[string]inventory.Account{"svc": {UID: 1001}}
 		manifests := validManifests()
 		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
 		if tc.want == "" {
@@ -936,6 +940,18 @@ func TestValidate_DeployOnAHostProcess(t *testing.T) {
 		}
 		if !containsSubstring(got, tc.want) {
 			t.Fatalf("Validate with deploy %v = %v, want %q", tc.deploy, messages(got), tc.want)
+		}
+	}
+}
+
+func TestValidate_AccountGID(t *testing.T) {
+	for gid, want := range map[int]int{0: 0, -1: 1} {
+		inv := validInventory()
+		inv.Nodes[0].Accounts = map[string]inventory.Account{"svc": {UID: 1001, GID: &gid}}
+		manifests := validManifests()
+		got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)
+		if len(got) != want || want > 0 && !containsSubstring(got, "gid -1 is negative") {
+			t.Errorf("gid %d: %v", gid, messages(got))
 		}
 	}
 }

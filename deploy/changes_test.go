@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -97,10 +96,8 @@ func readString(t *testing.T, p string) string {
 func TestCtl_ChangedListAndRestartOn(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "app")
 	b := buildChangesBundle(t, dir, "", "  restart_on: [conf/a.conf]\n")
-	// SUDO_UID as this user runs every give, which hands a file to this
-	// same user and so needs no root.
-	env := []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH"),
-		"SUDO_UID=" + strconv.Itoa(os.Getuid()), "SUDO_GID=" + strconv.Itoa(os.Getgid())}
+	// Every give hands a file to this same user, and so needs no root.
+	env := asRoot(t, "COMPOSE="+fakeCompose(t, filepath.Dir(dir)), "PATH="+fakeDocker(t)+":"+os.Getenv("PATH"))
 	calls := filepath.Join(filepath.Dir(dir), "calls")
 	install := func(wantErr bool) string {
 		t.Helper()
