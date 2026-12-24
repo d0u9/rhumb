@@ -64,7 +64,9 @@ type migrationRuntime struct {
 	Service, Instance string
 	Job               bool // no ports: a consumer, stopped first and started last
 	// Dir is the directory a bundle's ctl manages the instance in, and Stop
-	// the verb that stops it there. Both are empty without a manifest.
+	// the verb that stops it there: for a container the one that removes it,
+	// since its name would be taken. Its data stays. Both are empty without a
+	// manifest.
 	Dir, Stop string
 	// Export is where an export of the node alone puts the instance.
 	Export string
@@ -184,7 +186,7 @@ func migrationBundleHome(r engine.Renderer, item target.Target, secrets string) 
 			return "", ""
 		}
 		if m.Container != nil {
-			return m.Container.Dir, "down"
+			return m.Container.Dir, "uninstall"
 		}
 		return cmp.Or(m.Dir, "INSTALL_ROOT/"+m.Service), "stop"
 	}
@@ -382,7 +384,7 @@ func (r *migrationReport) writeVerifyPhase(b *bytes.Buffer) {
 func writeRollback(b *bytes.Buffer, replace bool) {
 	b.WriteString("\n### Rollback\n\n1. Stop the new services with their `ctl`.\n2. Restore the inventory from the `.rhumb-migration-backup-*` directory the apply result printed.\n")
 	if replace {
-		b.WriteString("3. Bring the old machine back; its disks were not touched.\n4. Start each instance again with the `ctl` still in its directory: `up` for a container, `start` for any other.\n")
+		b.WriteString("3. Bring the old machine back; its disks were not touched.\n4. Start each instance again with the `ctl` still in its directory: `install` for a container, `start` for any other.\n")
 	} else {
 		b.WriteString("3. Restore the old network settings.\n4. Build each old bundle from the export in `$M/old` with `rhumb deploy build` and run its `ctl install`; if a disk was damaged, import `~/rhumb-migration-data.tgz` first as in the replace procedure.\n")
 	}

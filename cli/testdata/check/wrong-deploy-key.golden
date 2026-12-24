@@ -1,2 +1,2 @@
-instance "host-a/app": unknown unknown-key; a container's deploy takes image, logging, restart, dir, container_name, hostname, account, dns, volumes
+instance "host-a/app": unknown unknown-key; a container's deploy takes image, logging, dir, container_name, hostname, account, dns, volumes, start, restart, stop_timeout
 error: 1 problem found

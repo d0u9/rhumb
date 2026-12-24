@@ -25,4 +25,3 @@ container:
   setup: setup.sh
   defaults:
     image: ghcr.io/example/samba:latest
-    restart: unless-stopped

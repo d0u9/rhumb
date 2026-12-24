@@ -1,4 +1,8 @@
 node "host-a": profile "example-bound": bind and ports are where a program listens; a profile that runs none has its listener in values
+node "host-a": profile "example-keeper": deploy "dir": the program is a process of its machine, and starts no container: its deploy takes start, restart, stop_timeout
+node "host-a": profile "example-keeper": deploy start: "never" is not boot, login or manual
+node "host-a": profile "example-kept": deploy is for a program that runs, and this profile runs none
 node "host-a": profile "example-runs": runs example-missing, whose own service writes its configuration; export is for a profile a person carries, so remove it
+node "host-a": profile "example-keeper": runs names service "example-server", which is not defined
 node "host-a": profile "example-runs": runs names service "example-missing", which is not defined
 node "host-a": credential "example-missing" is not one of "alice"'s credentials, which are default

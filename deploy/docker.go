@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 // containerLayer is what manages a container's instance: the entries of its
@@ -48,7 +51,34 @@ func checkContainer(m bundle.Manifest) error {
 			return fmt.Errorf("network %s: Docker cannot use the uplink device %q: a name is at most 15 letters, digits, - and _", n.Network, n.Parent)
 		}
 	}
-	return cmp.Or(checkContainerLimits(m), m.CheckContainerAssets())
+	_, err := composeRestart(m)
+	return cmp.Or(err, checkContainerLimits(m), m.CheckContainerAssets())
+}
+
+// composeRestart is the restart policy that keeps m's run mode, or why there is
+// none. One policy says both what happens when a container ends and whether the
+// daemon starts it as it starts itself, so not every pair has one.
+func composeRestart(m bundle.Manifest) (string, error) {
+	if err := m.Mode.Check(); err != nil {
+		return "", err
+	}
+	restart := m.RestartOr()
+	switch {
+	case m.Container.Compose != "":
+		return "", nil // the service's own file says it.
+	case m.Start == runmode.StartLogin:
+		return "", errors.New("start: login is not supported by container bundles: the container runtime starts them, not a login; write boot or manual")
+	case m.Manual() && restart == runmode.RestartAlways:
+		return "", errors.New("start: manual with restart: always is not supported by container bundles: Docker starts such a container again whenever it starts itself; write restart: on-failure or never")
+	case m.Manual() && restart == runmode.RestartNever:
+		return "no", nil
+	case m.Manual():
+		return "on-failure", nil
+	case restart != runmode.RestartAlways:
+		return "", fmt.Errorf("restart: %s without start: manual is not supported by container bundles: Docker starts a container with itself only when it always starts it again; write restart: always or start: manual", restart)
+	}
+	// Unlike always, it leaves a container that was stopped by hand stopped.
+	return "unless-stopped", nil
 }
 
 func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, opt Options, prefix, tool string, sources buildSources) error {
@@ -63,7 +93,19 @@ func (containerRuntime) build(m bundle.Manifest, src string, staged *stagedBundl
 }
 
 func (containerRuntime) describe(m bundle.Manifest, _ Options) Description {
-	return Description{Manager: "docker compose", Err: checkContainer(m)}
+	d := Description{Manager: "docker compose", Err: checkContainer(m)}
+	if d.Err != nil {
+		return d
+	}
+	switch {
+	case m.Manual():
+		d.Plan = []string{"Starts only by ctl start"}
+	case m.Container.Compose != "":
+		d.Plan = []string{"Starts now, and as its own compose file says"}
+	default:
+		d.Plan = []string{"Starts now and with the container runtime"}
+	}
+	return d
 }
 
 // Compose is the compose file of a containerised instance: one project, one
@@ -163,7 +205,6 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	cc.Volumes = maps.Clone(c.Volumes)
 	maps.DeleteFunc(cc.Volumes, func(_, target string) bool { return slices.Contains(unchecked, target) })
 	cc.Privileges = nil
-	cc.Restart = ""
 	cm := m
 	cm.Container = &cc
 	cm.Ports = nil
@@ -175,7 +216,9 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	services := doc["services"].(map[string]any)
 	svc := services[c.Name].(map[string]any)
 	delete(services, c.Name)
-	delete(svc, "container_name")
+	for _, key := range []string{"container_name", "restart", "stop_grace_period"} {
+		delete(svc, key)
+	}
 	svc["network_mode"] = "none"
 	svc["entrypoint"] = c.Check[:1]
 	delete(svc, "command")
@@ -219,6 +262,12 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 		return nil, fmt.Errorf("%s/%s: the manifest has no container", m.Node, m.Instance)
 	}
 	svc := composeService(c)
+	restart, err := composeRestart(m)
+	if err != nil {
+		return nil, err
+	}
+	svc["restart"] = restart
+	svc["stop_grace_period"] = strconv.Itoa(m.StopSeconds()) + "s"
 	maps.Copy(svc, composeLimits(m.Limits))
 	if volumes := composeVolumes(c); len(volumes) > 0 {
 		svc["volumes"] = volumes
@@ -269,9 +318,6 @@ func composeService(c *bundle.Container) map[string]any {
 	}
 	if c.Logging != nil {
 		svc["logging"] = c.Logging
-	}
-	if c.Restart != "" {
-		svc["restart"] = c.Restart
 	}
 	if c.User != "" {
 		svc["user"] = c.User
@@ -446,7 +492,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(optionShell + systemPathShell + dockerShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript}).Parse(runStateShell + optionShell + systemPathShell + dockerShell + dockerLimitShell + checksumShell + assetShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -520,6 +566,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"MinDocker": minDocker, "MinCompose": minCompose,
 		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
+		"Manual": m.Manual(), "Restart": m.RestartOr(), "Settle": settleSeconds,
 		"Reload": strings.Join(quoteAll(m.Container.Reload), " "),
 		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),

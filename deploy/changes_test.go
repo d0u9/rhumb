@@ -77,7 +77,7 @@ exit 0
 func ctlRun(t *testing.T, bundle string, env []string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("sh", append([]string{filepath.Join(bundle, "ctl")}, args...)...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(append(os.Environ(), "HOME="+testHome(t)), env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

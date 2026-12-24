@@ -3,7 +3,6 @@
   "Name": "example-override",
   "Hostname": "override.example.com",
   "Image": "registry.example.com/example:override",
-  "Restart": "on-failure",
   "User": "1002:1003",
   "DNS": [
     "198.51.100.53"
@@ -28,6 +27,5 @@
   "Check": null,
   "Setup": "",
   "Compose": "",
-  "OneShot": false,
   "Teardown": ""
 }

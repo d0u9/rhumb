@@ -17,6 +17,7 @@ import (
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 // ManifestFile is the file an exported instance describes itself in.
@@ -56,6 +57,10 @@ type Manifest struct {
 	// Limits is what the whole program may use at most, the service's
 	// defaults already merged in. A build refuses one it cannot enforce.
 	Limits *limits.Limits `yaml:"limits,omitempty"`
+	// Mode is when the program starts and whether it is started again, the
+	// instance's own laid over its service's. A build refuses one it cannot
+	// keep.
+	runmode.Mode `yaml:",inline"`
 	// Host is how the program of a host instance is fetched and started,
 	// from the host section of its service's deploy.yaml.
 	Host *hostprogram.Service `yaml:"host,omitempty"`
@@ -144,7 +149,6 @@ type Container struct {
 	Hostname    string            `yaml:"hostname"`
 	Image       string            `yaml:"image"`
 	Logging     *logging.Logging  `yaml:"logging,omitempty" json:"Logging,omitempty"`
-	Restart     string            `yaml:"restart,omitempty"`
 	User        string            `yaml:"user,omitempty"`
 	DNS         []string          `yaml:"dns,omitempty"`
 	EnvFiles    []string          `yaml:"env_files,omitempty"`
@@ -164,7 +168,6 @@ type Container struct {
 	// ComposeStorage is set when the service reviewed the storage of
 	// Compose. Without it, storage checks report the file as unknown.
 	ComposeStorage *ComposeStorage `yaml:"compose_storage,omitempty" json:"ComposeStorage,omitempty"`
-	OneShot        bool            `yaml:"oneshot,omitempty"`
 	Teardown       string          `yaml:"teardown,omitempty"`
 }
 

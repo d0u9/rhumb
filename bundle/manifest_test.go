@@ -12,6 +12,7 @@ import (
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 // Exercise every schema field, including mutually exclusive container
@@ -42,9 +43,10 @@ func TestManifestContract_AllFields(t *testing.T) {
 			},
 			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"},
 		},
+		Mode: runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "30s"},
 		Container: &Container{
 			Assets: assets,
-			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", Restart: "unless-stopped", User: "1001:1002",
+			Dir:    "/srv/example", Name: "example-01", Hostname: "host-a", Image: "example:1", User: "1001:1002",
 			Logging: &logging.Logging{Driver: "json-file", Options: map[string]string{"max-file": "3"}},
 			DNS:     []string{"192.0.2.53"}, EnvFiles: []string{"example.env"}, Environment: map[string]string{"EXAMPLE": "value"},
 			Mounts:  []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, State: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
@@ -52,7 +54,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Command: new(argv.List{"example", "run"}),
 			Reload:  []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
-			Compose:        "custom.yaml", OneShot: true, Teardown: "teardown.sh",
+			Compose:        "custom.yaml", Teardown: "teardown.sh",
 		},
 	}
 	want.Host.Hooks.Start, want.Host.Hooks.Stop = []string{"{bin}/up"}, []string{"{bin}/down"}

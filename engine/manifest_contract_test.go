@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 func checkManifestContract(t *testing.T, data []byte, want bundle.Manifest) {
@@ -36,8 +37,8 @@ func TestManifestContract_RenderAll(t *testing.T) {
 			}
 			node += "instances:\n  - id: app-01\n    service: app\n    ports: {web: {port: 8443, published: web.example.com}}\n"
 			if runtime == "docker" {
-				node += "    containers: {example-net: 10.0.0.2}\n"
-				deployment := "ports: {web: tcp}\n" + treeContainer + `  environment: {EXAMPLE: value}
+				node += "    containers: {example-net: 10.0.0.2}\n    deploy: {start: manual, stop_timeout: 2m}\n"
+				deployment := "ports: {web: tcp}\nrestart: on-failure\nstop_timeout: 30s\n" + treeContainer + `  environment: {EXAMPLE: value}
   privileges: {read_only: true}
   restart_on: [conf/app.json]
   check: [example, check]
@@ -45,7 +46,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
   volumes: [{source: /srv/example-data, target: /data, ro: true, propagation: rslave}]
   state: {cache: {target: /cache, named: true}, store: /store}
 `
-				deployment = strings.Replace(deployment, "defaults: {image: example:1}", "defaults: {image: 'example:1', restart: unless-stopped, account: alice, dns: [192.0.2.53]}", 1)
+				deployment = strings.Replace(deployment, "defaults: {image: example:1}", "defaults: {image: 'example:1', account: alice, dns: [192.0.2.53]}", 1)
 				if err := os.WriteFile(filepath.Join(m.RootPath, "services/app/deploy.yaml"), []byte(deployment), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -79,6 +80,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 				want.Dir = "/opt/example"
 			} else {
 				want.Ports[0].Transport = "tcp"
+				want.Mode = runmode.Mode{Start: "manual", Restart: "on-failure", StopTimeout: "2m"}
 				want.Networks = []bundle.Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}}
 				want.Accounts = map[string]bundle.Account{"alice": {UID: 1001, GID: 1002, Group: "example"}}
 				for i := range want.Files {
@@ -99,7 +101,7 @@ func TestManifestContract_RenderAll(t *testing.T) {
 				}
 				want.Container = &bundle.Container{
 					Dir: "/srv/docker/app", Name: "app-01", Hostname: "app-01", Image: "example:1",
-					Restart: "unless-stopped", User: "1001:1002", DNS: []string{"192.0.2.53"},
+					User: "1001:1002", DNS: []string{"192.0.2.53"},
 					Environment: map[string]string{"EXAMPLE": "value"}, Privileges: map[string]any{"read_only": true},
 					RestartOn: []string{"conf/app.json"}, Check: []string{"example", "check"}, Setup: "setup.sh",
 					Volumes: map[string]string{"cache": "/cache"},

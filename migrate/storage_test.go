@@ -83,15 +83,15 @@ func TestProcedureMovesWholeManagedDirectory(t *testing.T) {
 	r := migrationReport{OldID: "node-a", NewID: "node-b"}
 	r.Procedure = migrationProcedure{
 		Scenario: Replace,
-		Old:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/docker/sample", Stop: "down"}},
-		New:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/new/sample", Stop: "down", Export: "files/example/sample"}},
+		Old:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/docker/sample", Stop: "uninstall"}},
+		New:      []migrationRuntime{{Service: "example", Instance: "sample", Dir: "/srv/new/sample", Stop: "uninstall", Export: "files/example/sample"}},
 		Pair:     map[string]string{"sample": "sample"},
 	}
 	var b bytes.Buffer
 	r.writeProcedure(&b, nil)
 	last := -1
 	for _, want := range []string{
-		"(cd '/srv/docker/sample' && sudo ./ctl down)",
+		"(cd '/srv/docker/sample' && sudo ./ctl uninstall)",
 		"sudo tar -C '/srv/docker/sample' -czpf \"$M/data/sample.tgz\" .",
 		"sudo tar -C '/srv/new/sample' -xzpf \"$M/data/sample.tgz\"",
 		"rhumb deploy build \"$M/new/files/example/sample\" --to \"$M/bundle/sample\"",

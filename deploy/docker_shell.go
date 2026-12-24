@@ -73,6 +73,17 @@ container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }
 container_mounts() {
 	docker container inspect --format '{{"{{range .Mounts}}{{println .Type .Source .Destination}}{{end}}"}}' "$1"
 }
+# container_state CONTAINER prints "running" and what names this start of it,
+# "restarting", or "ended" and its exit code.
+container_state() (
+	state=$(docker container inspect --format '{{"{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}/{{.State.StartedAt}}"}}' "$1") || exit 1
+	set -- ${state:-unknown 1 0}
+	case $1 in
+	running | paused | removing) echo "running $3" ;;
+	restarting) echo restarting ;;
+	*) echo "ended $2" ;;
+	esac
+)
 # container_usage ID... shows what each running container uses, its limits as
 # the runtime holds them, and how often it was restarted.
 container_usage() {

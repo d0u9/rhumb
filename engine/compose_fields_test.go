@@ -31,12 +31,12 @@ func TestComposeFieldsGolden(t *testing.T) {
 		{"fallbacks", nil},
 		{"defaults", map[string]any{
 			"dir": "/srv/example-default", "container_name": "example-default", "hostname": "default.example.com",
-			"image": "registry.example.com/example:default", "restart": "always", "account": "example-default",
+			"image": "registry.example.com/example:default", "account": "example-default",
 			"dns": []any{"192.0.2.53"}, "volumes": []any{map[string]any{"source": "/srv/example-default/data", "target": "/data"}},
 		}},
 		{"overrides", map[string]any{
 			"dir": "/srv/example-override", "container_name": "example-override", "hostname": "override.example.com",
-			"image": "registry.example.com/example:override", "restart": "on-failure", "account": "example-override",
+			"image": "registry.example.com/example:override", "account": "example-override",
 			"dns": []any{"198.51.100.53"}, "volumes": []any{map[string]any{"source": "/srv/example-override/data", "target": "/data"}},
 		}},
 	} {

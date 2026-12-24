@@ -59,7 +59,7 @@ func TestContainerMovedElsewhereIsRefusedUntilRebuilt(t *testing.T) {
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"install", "down"} {
+	for _, verb := range []string{"install", "stop"} {
 		if log, err := ctlRun(t, moved, installEnv(t), verb, "--accept-external-storage"); err == nil || !strings.Contains(log, "Move it back") || exists(dir) {
 			t.Fatal(verb, err, log)
 		}
@@ -108,7 +108,7 @@ func TestPrivateDataAndInnerLinksNeedNoConsent(t *testing.T) {
 	if err := os.Symlink("real", filepath.Join(data, "inner")); err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"install", "up", "down"} {
+	for _, verb := range []string{"install", "start", "stop", "restart"} {
 		if log, err := ctlRun(t, b, installEnv(t), verb); err != nil {
 			t.Fatal(verb, err, log)
 		}
@@ -135,7 +135,11 @@ func TestExternalMountMayBeReachedThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, verb := range []string{"install", "logs"} {
-		if log, err := ctlRun(t, b, installEnv(t), verb, "--accept-external-storage"); err != nil {
+		args := []string{verb}
+		if verb == "install" {
+			args = append(args, "--accept-external-storage")
+		}
+		if log, err := ctlRun(t, b, installEnv(t), args...); err != nil {
 			t.Fatal(verb, err, log)
 		}
 	}
@@ -155,9 +159,12 @@ func TestHostDirectoryMovesAndKeepsEditedConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home}
+	if err := os.Mkdir(filepath.Join(home, ".fake-launchd"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	install := func(from string, wantOK bool) string {
 		t.Helper()
-		log, err := ctlRun(t, from, env, "install")
+		log, err := ctlRun(t, from, env, "install", "--yes")
 		if (err == nil) != wantOK {
 			t.Fatal(err, log)
 		}
@@ -166,7 +173,7 @@ func TestHostDirectoryMovesAndKeepsEditedConfiguration(t *testing.T) {
 	install(b, true)
 	config := filepath.Join(dir, "mnt/config.json")
 	writeGoldenInput(t, config, []byte("edited"), 0600)
-	if err := os.Mkdir(filepath.Join(dir, "mnt/var"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "mnt/var"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	install(b, true)

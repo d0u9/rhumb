@@ -37,6 +37,7 @@ func TestParseRefuses(t *testing.T) {
 		"secret":              "is not NAME=VALUE",
 		"export A=secret":     "is not NAME=VALUE",
 		" A=secret":           "is not NAME=VALUE",
+		"secret= x":           "begins or ends with a space",
 		"A.B=secret":          "is not NAME=VALUE",
 		"A= secret":           "begins or ends with a space",
 		"A=secret\r":          "control character",

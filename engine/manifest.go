@@ -1,14 +1,17 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
 	"slices"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/envfile"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 	"github.com/d0u9/rhumb/resolve"
@@ -47,18 +50,8 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 
 	man.Memberships = m.memberships(*inst, node)
 
-	if inst.Containerised() && len(node.Accounts) > 0 {
-		man.Accounts = map[string]bundle.Account{}
-		for name, a := range node.Accounts {
-			gid, group := a.GID, a.Group
-			if gid == 0 {
-				gid = a.UID
-			}
-			if group == "" {
-				group = name
-			}
-			man.Accounts[name] = bundle.Account{UID: a.UID, GID: gid, Group: group}
-		}
+	if inst.Containerised() {
+		man.Accounts = containerAccounts(node)
 	}
 
 	if man.Runtime == platform.Host {
@@ -72,6 +65,10 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	}
 
 	deployment := m.Data.Deployments[t.Service]
+	var err error
+	if man.Mode, err = runMode(deployment.Shared, inst.Deploy); err != nil {
+		return nil, fmt.Errorf("%s: deploy: %w", instance, err)
+	}
 	if deployment.Container != nil && inst.Containerised() {
 		if err := m.containerFor(instance, *inst, node, *deployment.Container, &man); err != nil {
 			return nil, err
@@ -84,6 +81,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
+		dropSharedRestart(deployment, inst.Deploy, &man)
 	}
 
 	if man.Host != nil || man.Container != nil && man.Container.Compose == "" {
@@ -97,6 +95,18 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	}
 
 	return &man, nil
+}
+
+// containerAccounts is the accounts of node a container may run as, or nil.
+func containerAccounts(node inventory.Node) map[string]bundle.Account {
+	if len(node.Accounts) == 0 {
+		return nil
+	}
+	out := map[string]bundle.Account{}
+	for name, a := range node.Accounts {
+		out[name] = bundle.Account{UID: a.UID, GID: cmp.Or(a.GID, a.UID), Group: cmp.Or(a.Group, name)}
+	}
+	return out
 }
 
 // memberships is the networks inst's container is itself a member of.
@@ -173,6 +183,10 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		Limits:         m.Data.Manifests[ci.Service].LimitsFor(node.Profiles[ci.Profile].Limits),
 	}
 	if deployment := m.Data.Deployments[ci.Service]; deployment.Host != nil {
+		var err error
+		if man.Mode, err = runMode(deployment.Shared, node.Profiles[ci.Profile].Deploy); err != nil {
+			return nil, fmt.Errorf("%s: deploy: %w", instance, err)
+		}
 		view := func() (render.Input, error) {
 			plan, err := m.planTarget(instance, t)
 			if err != nil {
@@ -183,11 +197,28 @@ func (m Renderer) profileManifest(instance string, t targetRef, files []artefact
 		if err := m.hostFor(instance, deployment, view, &man); err != nil {
 			return nil, err
 		}
+		dropSharedRestart(deployment, node.Profiles[ci.Profile].Deploy, &man)
 		if err := checkEnvFiles(instance, deployment.EnvFiles, files); err != nil {
 			return nil, err
 		}
 	}
 	return &man, nil
+}
+
+// dropSharedRestart takes a service's own restart out of the manifest of a
+// scheduled program when the service has a container section, which it is then
+// for. One the program's own deploy writes stays, and is refused.
+func dropSharedRestart(service confgen.Deployment, deploy map[string]any, man *bundle.Manifest) {
+	if _, own := deploy["restart"]; !own && service.Container != nil && man.Host.Schedule != "" {
+		man.Restart = ""
+	}
+}
+
+// runMode is how a program is kept running: its own deploy laid over what its
+// service writes.
+func runMode(service confgen.Shared, deploy map[string]any) (runmode.Mode, error) {
+	own, err := runmode.Of(deploy)
+	return own.Over(service.Mode), err
 }
 
 // checkEnvFiles refuses a rendered file of env_files that is not in the format

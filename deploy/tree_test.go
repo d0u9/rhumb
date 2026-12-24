@@ -57,7 +57,7 @@ func buildTreeBundle(t *testing.T, dir string, files map[string]string) string {
 func runCtl(t *testing.T, bundle string, args ...string) string {
 	t.Helper()
 	fake := filepath.Join(t.TempDir(), "compose")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\n[ \"$5\" != ps ] || echo id\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("sh", append([]string{filepath.Join(bundle, "ctl")}, args...)...)
@@ -74,7 +74,7 @@ func runCtl(t *testing.T, bundle string, args ...string) string {
 func fakeDocker(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
-	if err := os.WriteFile(filepath.Join(d, "docker"), []byte("#!/bin/sh\n[ \"$1\" = network ] || exit 0\necho 172.29.0.0/24\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(d, "docker"), []byte(dockerRuns+"[ \"$1\" = network ] || exit 0\necho 172.29.0.0/24\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return d

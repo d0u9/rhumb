@@ -25,8 +25,9 @@ type Service struct {
 	Program `yaml:",inline"`
 	Assets  []releaseasset.ReleaseAsset `yaml:"assets,omitempty"`
 	// EnvFiles are rendered files under the runtime root that hold the program's
-	// environment as KEY=VALUE lines. Only the service manager reads them,
-	// so a secret in one never appears in the unit or plist.
+	// environment as KEY=VALUE lines. ctl reads them as the service user
+	// right before the program, so a secret in one never appears in the unit
+	// or plist.
 	EnvFiles []string `yaml:"env_files,omitempty"`
 	// Ships are the files beside the manifest, in ShipsDir, that go into the
 	// bundle's bin/ beside the program.
@@ -55,9 +56,9 @@ type Program struct {
 	// when it is missing and the rendered configuration names it: for a
 	// server whose clients pin or skip verification rather than trust a CA.
 	SelfSigned *SelfSigned `yaml:"self_signed,omitempty"`
-	// Hooks are commands systemd runs as the service user around the program, such as
-	// a firewall rule its port range needs: start before it starts, stop
-	// after it stops, and stop again on uninstall. A hook whose program is
+	// Hooks are commands run as the service user around the program, such as
+	// a firewall rule its port range needs: start before it starts, and stop
+	// after it ends. A hook whose program is
 	// missing or empty is skipped, so a rendered script can opt out by
 	// rendering nothing.
 	Hooks struct {

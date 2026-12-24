@@ -142,7 +142,7 @@ bin_rollback() {
 	bin_prepare previous
 	stage_binary
 	publish_binary
-	echo "a running service uses it after ./ctl reload"
+	echo "a running service uses it after ./ctl restart"
 }
 
 bin_usage() {

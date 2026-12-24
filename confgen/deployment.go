@@ -17,6 +17,7 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/logging"
 	"github.com/d0u9/rhumb/internal/releaseasset"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 // DeployFilename is a service's description of how its program is deployed:
@@ -33,7 +34,8 @@ const oldDockerFilename = "docker.yaml"
 
 var errOldDocker = errors.New(oldDockerFilename + " is no longer read; move it to " + DeployFilename +
 	": ports and assets to the top level, each file with env_file: true to the top-level list env_files, " +
-	"and every other field, unchanged, under container")
+	"oneshot: true to start: manual at the top level, defaults.restart to the top-level restart, " +
+	"which is always when left out, and every other field, unchanged, under container")
 
 // Deployment is a service's DeployFilename.
 type Deployment struct {
@@ -46,6 +48,9 @@ type Deployment struct {
 
 // Shared is what means the same however the program runs.
 type Shared struct {
+	// Mode is when the program starts on its own and whether it is started
+	// again. An instance's deploy is laid over it.
+	runmode.Mode `yaml:",inline"`
 	// Ports gives each port the service listens on its transport. A
 	// container's port that this does not name is refused at render.
 	Ports map[string]string `yaml:"ports"`
@@ -66,8 +71,9 @@ const (
 // DeployKeys are the keys an instance's `deploy` may write for a service
 // with a container section, and what the service's own `defaults` may
 // set. The set is fixed: the deployment tool reads every one, so a key it
-// does not know is a typo rather than something a template might read.
-var DeployKeys = []string{"image", "logging", "restart", "dir", "container_name", "hostname", "account", "dns", "volumes"}
+// does not know is a typo rather than something a template might read. The keys
+// of runmode are an instance's alone: a service writes them at the top level.
+var DeployKeys = append([]string{"image", "logging", "dir", "container_name", "hostname", "account", "dns", "volumes"}, runmode.Keys()...)
 
 // DefaultDir is where an instance of service is installed when neither its
 // `deploy` nor the service's defaults write a dir: one place per service, so
@@ -157,15 +163,13 @@ type Container struct {
 	// containers. rhumb still creates the networks and the instance's
 	// directory, installs the files and runs Setup; everything the compose
 	// file itself says is the service's. With it, only Files, Setup,
-	// Teardown, OneShot, ComposeStorage and a `dir` default may be written.
+	// Teardown, ComposeStorage and a `dir` default may be written, and of the
+	// shared fields start: manual, which says that installing does not bring
+	// the project up.
 	Compose string `yaml:"compose"`
 	// ComposeStorage says the storage of Compose has been reviewed. Nil
 	// when the service does not say so.
 	ComposeStorage *ComposeStorage `yaml:"compose_storage"`
-	// OneShot says the compose file starts nothing on its own: every
-	// container is run by something else, such as a timer, so installing
-	// does not bring the project up.
-	OneShot bool `yaml:"oneshot"`
 	// Teardown names a rendered file, a shell script, run from the
 	// instance's directory before its containers are stopped on uninstall:
 	// the undoing of what Setup did outside the project, such as a timer.
@@ -317,6 +321,12 @@ func (d Deployment) check() error {
 	if d.Host == nil && d.Container == nil {
 		return errors.New("write a host section, a container section or both; an empty one is {}")
 	}
+	if err := d.Mode.Check(); err != nil {
+		return err
+	}
+	if d.Host != nil && d.Host.Schedule != "" && d.Restart != "" && d.Container == nil {
+		return runmode.ErrSchedule
+	}
 	for name, t := range d.Ports {
 		switch t {
 		case TransportTCP, TransportUDP, TransportBoth:
@@ -401,9 +411,6 @@ func (d Container) check(shared bool) error {
 			return fmt.Errorf("check[%d] is empty", i)
 		}
 	}
-	if len(d.RestartOn) > 0 && d.OneShot {
-		return errors.New("restart_on with oneshot: nothing runs, so nothing is restarted")
-	}
 	if err := d.checkFilesAndMounts(); err != nil {
 		return err
 	}
@@ -427,8 +434,8 @@ func (d Container) check(shared bool) error {
 		if err := d.checkCompose(shared); err != nil {
 			return err
 		}
-	} else if d.OneShot || d.Teardown != "" {
-		return errors.New("oneshot and teardown are only for a service that writes its own compose")
+	} else if d.Teardown != "" {
+		return errors.New("teardown is only for a service that writes its own compose")
 	}
 	if d.Setup != "" {
 		if d.placed(d.Setup) {
@@ -444,6 +451,11 @@ func (d Container) check(shared bool) error {
 	for key := range d.Privileges {
 		if !slices.Contains(Privileges, key) {
 			return fmt.Errorf("privileges.%s: not one of %s", key, strings.Join(Privileges, ", "))
+		}
+	}
+	for _, key := range runmode.Keys() {
+		if _, written := d.Defaults[key]; written {
+			return fmt.Errorf("defaults.%s: write %s at the top level of the file, where it holds however the program runs", key, key)
 		}
 	}
 	return CheckDeploy("defaults", d.Defaults)
@@ -540,7 +552,8 @@ func (d Container) checkFilesAndMounts() error {
 func (d Container) checkCompose(shared bool) error {
 	var set []string
 	for key, on := range map[string]bool{
-		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
+		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared,
+		"start": d.Start != "" && !d.Manual() && !shared, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": len(d.Privileges) > 0, "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
@@ -568,13 +581,16 @@ func (d Container) checkCompose(shared bool) error {
 
 // CheckDeploy refuses what an instance's `deploy`, or a service's
 // container defaults, may not hold: a key not in DeployKeys, or invalid logging
-// settings. Logging is literal, so it is checked here, before anything
-// renders.
+// or run mode settings. Both are literal, so they are checked here, before
+// anything renders.
 func CheckDeploy(where string, m map[string]any) error {
 	if value, set := m["logging"]; set {
 		if _, err := logging.Parse(value); err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
+	}
+	if _, err := runmode.Of(m); err != nil {
+		return fmt.Errorf("%s: %w", where, err)
 	}
 	var bad []string
 	for key := range m {

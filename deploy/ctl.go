@@ -4,10 +4,11 @@ package deploy
 const ctlDocker = `#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
 #
-#   ./ctl install [--pull]  create networks and directories, install files, start;
+#   ./ctl install [--pull]  create networks and directories, install files{{if not .Manual}}, start{{end}};
 #                      an image already here is kept unless --pull or the
 #                      prompt asks for a newer one
-#   ./ctl up | down | status | logs
+#   ./ctl start | stop     run it, or keep it stopped until start
+#   ./ctl restart | status | logs [-f] [-n lines]
 {{- if .C.Check}}
 #   ./ctl check        run the check against this bundle's files; change nothing
 {{- end}}
@@ -667,6 +668,50 @@ registered() {
 	services=$(compose ps -a --format '{{"{{.Service}}"}}') || exit 1
 	printf '%s\n' "$services" | grep -v '^$' | grep -Fxvq -- {{q .C.Name}}
 }
+{{- if .C.Name}}
+run_state() {
+	if [ ! -f "$DIR/compose.yaml" ]; then echo absent; return; fi
+	id=$(compose ps -a -q {{q .C.Name}}) || exit 1
+	if [ -n "$id" ]; then container_state "$id"; else echo 'ended 0'; fi
+}
+{{- else}}
+# The service's own compose file may have several containers: one that runs is
+# enough to say that it does.
+run_state() {
+	if [ ! -f "$DIR/compose.yaml" ]; then echo absent
+	elif [ -n "$(compose ps -q)" ]; then echo running
+	else echo 'ended 0'; fi
+}
+{{- end}}
+check_installed() { [ -f "$DIR/compose.yaml" ] || { echo 'not installed; run ./ctl install' >&2; exit 1; }; }
+run_when() {
+{{- if .Manual}}
+	echo 'starts only by ./ctl start'
+{{- else if .C.Compose}}
+	echo 'starts as its own compose file says'
+{{- else}}
+	if is_running; then echo 'starts with the container runtime'; else echo 'does not start with the container runtime until ./ctl start'; fi
+{{- end}}
+}
+show_logs() { compose logs --tail "$LINES" ${FOLLOW:+-f}; }
+{{template "run" .}}
+# begin brings the project up, and finishes the setup an install left to do.
+begin() {
+	compose up -d
+{{- with .C.Setup}}
+	if [ -f "$CHANGED_LIST" ]; then run_setup; fi
+{{- end}}
+{{- if not .C.Compose}}
+	watch_start
+{{- end}}
+}
+{{- with .C.Setup}}
+# run_setup runs the setup script, and forgets the changes it was told of.
+run_setup() {
+	(cd "$DIR" && as_user CHANGED="$(changed_env)" RUNTIME="$RUNTIME" {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
+	rm -f "$CHANGED_LIST"
+}
+{{- end}}
 installed_storage() {
 {{- if .C.Compose}}
 	[ -f "$DIR/compose.yaml" ] || return 0
@@ -724,9 +769,9 @@ review_instance() {
 	[ -z "$missing" ] || accept_loss --accept-empty-data "$EMPTY"
 }
 review_storage() {
-	if [ "$1" = install ] || [ "$1" = up ]; then review_instance; fi
+	if [ "$1" = install ] || [ "$1" = start ]; then review_instance; fi
 	extra_warnings=$(installed_storage
-		if [ "$1" = install ] || [ "$1" = up ]; then image_storage; fi)
+		if [ "$1" = install ] || [ "$1" = start ]; then image_storage; fi)
 	confirm_storage "$DIR" "$extra_warnings" "$ACCEPT" "$1"
 }
 
@@ -785,25 +830,36 @@ install)
 {{- if .C.Compose}}
 	if [ -n "$pull_images" ]; then compose pull; fi
 {{- end}}
-{{- if not .C.OneShot}}
+{{- if .Manual}}
+	# Nothing starts, and what runs goes on with the new files.
+	runs=
+	if is_running; then runs=yes; {{if not .C.Compose}}compose up -d; {{end}}fi
+{{- else}}
 	compose up -d
 {{- end}}
 {{- if .RestartOn}}
-	if [ -n "$container" ]; then
+	if [ -n "$container" ]{{if .Manual}} && [ -n "$runs" ]{{end}}; then
 		compose restart {{q .C.Name}}
 	fi
 	rm -f "$DIR/.{{.Tool}}-restart-pending"
 {{- end}}
 {{- if .Reload}}
-	compose exec {{q .C.Name}} {{.Reload}}
+	{{if .Manual}}[ -z "$runs" ] || {{end}}compose exec {{q .C.Name}} {{.Reload}}
 {{- end}}
-{{- with .C.Setup}}
-	(cd "$DIR" && as_user CHANGED="$(changed_env)" RUNTIME="$RUNTIME" {{with $.C.Name}}CONTAINER={{q .}} {{end}}sh ./{{q .}})
-	rm -f "$CHANGED_LIST"
-{{- end}}
-{{- if .C.OneShot}}
-	echo "installed into $DIR; nothing there runs until started"
+{{- if .C.Setup}}
+{{- if and .Manual (not .C.Compose)}}
+	# Without a container, ./ctl start runs it.
+	if [ -n "$runs" ]; then run_setup; fi
 {{- else}}
+	run_setup
+{{- end}}
+{{- end}}
+{{- if .C.Compose}}
+	echo "installed into $DIR{{if .Manual}}; ./ctl start brings it up{{end}}"
+{{- else if .Manual}}
+	if [ -n "$runs" ]; then watch_start; else echo "installed into $DIR; ./ctl start runs it"; fi
+{{- else}}
+	watch_start
 	echo "{{.C.Name}} started from $DIR"
 {{- end}}
 	;;
@@ -826,18 +882,20 @@ check)
 	echo "the check passed"
 	;;
 {{- end}}
-up)
+start | restart)
 	runtime_preflight
 	limits_preflight
 {{- if not .C.Compose}}
-	ensure_image up
+	ensure_image start
 {{- end}}
-	review_storage "$@"
-	compose up -d
+	review_storage start
+	check_installed
+	if [ "$1" = restart ]; then compose stop; fi
+	begin
 	;;
-down) review_storage "$@"; compose down ;;
-status) compose ps; usage ;;
-logs) shift; compose logs "$@" ;;
+stop) check_installed; compose stop ;;
+status) say_status; compose ps; usage ;;
+logs) log_options "$@"; show_logs ;;
 uninstall)
 	review_storage "$@"
 {{- with .C.Teardown}}

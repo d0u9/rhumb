@@ -201,6 +201,9 @@ func TestHostInstallAsksBeforeTakingOverAnotherInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(home, ".fake-launchd"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	defs, dir := t.TempDir(), filepath.Join(home, "app")
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /bin/echo}\ncommand: [/bin/echo]\n"), 0600)
 	build := func(name string) string {
@@ -222,21 +225,16 @@ func TestHostInstallAsksBeforeTakingOverAnotherInstance(t *testing.T) {
 		return b
 	}
 	env, installed := []string{"HOME=" + home}, filepath.Join(dir, "ctl")
-	if log, err := ctlRun(t, build("first"), env, "install"); err != nil {
+	if log, err := ctlRun(t, build("first"), env, "install", "--yes"); err != nil {
 		t.Fatal(err, log)
 	}
 	second, before := build("second"), readString(t, installed)
 	// One launchd still has would go on running from the new one's files.
-	agent := filepath.Join(home, agentDir, "rhumb.laptop.first.plist")
-	if err := os.MkdirAll(filepath.Dir(agent), 0700); err != nil {
-		t.Fatal(err)
-	}
-	writeGoldenInput(t, agent, nil, 0600)
 	if log, err := ctlRun(t, second, env, "install", "--accept-takeover"); err == nil || !strings.Contains(log, "still registered here. Run "+dir+"/ctl uninstall first") {
 		t.Fatalf("took over a registered instance: %v %s", err, log)
 	}
-	if err := os.Remove(agent); err != nil {
-		t.Fatal(err)
+	if log, err := ctlRun(t, dir, env, "uninstall", "--yes"); err != nil {
+		t.Fatal(err, log)
 	}
 	log, err := ctlRun(t, second, env, "install", "--yes")
 	if err == nil || !strings.Contains(log, "another instance: laptop/first") || !strings.Contains(log, "--accept-takeover") {
@@ -245,7 +243,7 @@ func TestHostInstallAsksBeforeTakingOverAnotherInstance(t *testing.T) {
 	if readString(t, installed) != before {
 		t.Fatal("a refused install changed the directory")
 	}
-	if log, err := ctlRun(t, second, env, "install", "--accept-takeover"); err != nil {
+	if log, err := ctlRun(t, second, env, "install", "--yes", "--accept-takeover"); err != nil {
 		t.Fatal(err, log)
 	}
 	if !strings.Contains(readString(t, installed), "laptop/second") {

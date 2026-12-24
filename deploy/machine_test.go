@@ -6,36 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/bundle"
 )
-
-// The tests install launchd bundles for darwin/arm64 on any machine. Elsewhere
-// a launchctl that knows no service, and a sysctl that tells of such a Mac,
-// stand in for its own.
-func TestMain(m *testing.M) {
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		os.Exit(m.Run())
-	}
-	dir, err := os.MkdirTemp("", "rhumb-mac-")
-	if err != nil {
-		panic(err)
-	}
-	for name, body := range map[string]string{"launchctl": "exit 1", "sysctl": "echo 1"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			panic(err)
-		}
-	}
-	if err := os.Setenv("PATH", dir+":"+os.Getenv("PATH")); err != nil {
-		panic(err)
-	}
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
-}
 
 // A machine another service manager runs is left as it was.
 func TestHostCtlRefusesAMachineItsManagerDoesNotRun(t *testing.T) {
@@ -51,7 +26,7 @@ func TestHostCtlRefusesAMachineItsManagerDoesNotRun(t *testing.T) {
 		}
 		b := t.TempDir()
 		writeGoldenInput(t, filepath.Join(b, "ctl"), []byte(strings.Replace(ctl, tc.present, "false", 1)), 0o755)
-		for _, verb := range []string{"install", "uninstall", "start", "stop", "reload", "status", "logs", "link", "unlink"} {
+		for _, verb := range []string{"install", "uninstall", "start", "stop", "restart", "status", "logs", "link", "unlink"} {
 			out, err := ctlRun(t, b, []string{"HOME=" + b}, verb, "--yes")
 			if err == nil || !strings.Contains(out, "registers with "+tc.manager+", which does not run this machine. Nothing was changed.") {
 				t.Errorf("%s %s: %v\n%s", tc.platform, verb, err, out)
@@ -114,7 +89,7 @@ func runtimeShell(t *testing.T, docker string) (string, []string) {
 		t.Fatal("no runtime block")
 	}
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+docker), 0o755)
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+""+docker), 0o755)
 	return "set -eu\nRUNTIME=docker\n" + block + "\n", []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "COMPOSE=docker compose"}
 }
 
@@ -215,8 +190,7 @@ func TestContainerCtlChecksTheMachineFirst(t *testing.T) {
 `)
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case "$1 $2" in
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
 version*) echo "$DOCKER_HAS" ;;
 "compose version") echo 2.40.0 ;;
 "network inspect") exit 1 ;;
@@ -225,7 +199,7 @@ version*) echo "$DOCKER_HAS" ;;
 esac
 `), 0o755)
 	env := []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
-	for _, verb := range []string{"install", "up"} {
+	for _, verb := range []string{"install", "start"} {
 		out, err := ctlRun(t, b, append(env, "DOCKER_HAS=27.5.1"), verb, "--yes")
 		if err == nil || !strings.Contains(out, "needs Docker 28.0.0 or later") || exists(dir) || exists(calls) {
 			t.Errorf("%s with an old Docker: %v\n%s", verb, err, out)

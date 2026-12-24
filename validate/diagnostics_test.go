@@ -67,8 +67,10 @@ func profileDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 	return &inventory.Root{Nodes: []inventory.Node{
 		{ID: "host-a", Owner: "alice", Credential: "example-missing",
 			Profiles: map[string]inventory.Profile{
-				"example-bound": {Bind: "127.0.0.1"},
-				"example-runs":  {Runs: "example-missing", Export: "example-export"},
+				"example-bound":  {Bind: "127.0.0.1"},
+				"example-kept":   {Deploy: map[string]any{"start": "manual"}},
+				"example-keeper": {Runs: "example-server", Deploy: map[string]any{"dir": "/srv/example", "start": "never"}},
+				"example-runs":   {Runs: "example-missing", Export: "example-export"},
 			}},
 	}, Users: map[string]inventory.User{"alice": {}}}, nil, nil
 }

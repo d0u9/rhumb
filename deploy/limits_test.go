@@ -136,14 +136,13 @@ func TestCtl_ContainerLimitsPreflight(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
 			b := buildChangesBundle(t, dir, "", "limits: {memory: 1g, cpus: 1.5, pids: 64}\n")
 			bin := t.TempDir()
-			writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case $1 in
+			writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case $1 in
 network) echo '"Subnet": "172.29.0.0/24"' ;;
 info) field=${3#*.}; case ${field%\}\}} in `+tc.answers+` *) exit 1 ;; esac ;;
 esac
 `), 0o755)
 			env := []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}
-			for _, verb := range []string{"install", "up"} {
+			for _, verb := range []string{"install", "start"} {
 				out, err := ctlRun(t, b, env, verb, "--accept-external-storage")
 				if tc.want == "" {
 					if err != nil {
@@ -252,7 +251,7 @@ func TestCtl_SystemdLimitsRefusedBeforeChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		run := systemdHarnessOf(t, root, limitedCtl(t, service, "{memory: 1g}", filepath.Join(root, "no-cgroups")))
-		for _, verb := range []string{"install", "reload"} {
+		for _, verb := range []string{"install"} {
 			if calls, err := run(verb, false); err == nil || calls != "as_root\n" {
 				t.Errorf("%s %s: %v, calls %q", service, verb, err, calls)
 			}

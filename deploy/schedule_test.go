@@ -134,22 +134,35 @@ self_signed() { record self_signed; }
 notice() { record notice; }
 unlink_shims() { record unlink_shims; }
 install() { mkdir -p "$ROOT/var"; }
+# A unit is on when the link boot follows is there, or after enable and start.
 systemctl() {
-	if [ "$1" = show ]; then
-		unit="$DIR/$3"
-		if [ -e "$DIR/changed" ]; then
-			printf 'LoadState=loaded\nUnitFileState=disabled\nActiveState=active\n'
-		elif [ -f "$DIR/multi-user.target.wants/$3" ]; then
-			printf 'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\n'
-		elif [ -f "$unit" ]; then
-			printf 'LoadState=loaded\nUnitFileState=disabled\nActiveState=inactive\n'
+	for unit; do :; done
+	on="$DIR/state/$unit"
+	mkdir -p "$DIR/state"
+	link="$DIR/multi-user.target.wants/$unit"
+	enabled=disabled active=inactive
+	if [ -e "$link" ] || [ -e "$on.enabled" ]; then enabled=enabled; fi
+	if [ -e "$link" ] || [ -e "$on.active" ]; then active=active; fi
+	case $1 in
+	show)
+		if [ -e "$DIR/changed" ]; then enabled=disabled active=active; fi
+		if [ -e "$DIR/dies" ]; then active=failed; fi
+		if [ -e "$DIR/$unit" ] || [ -e "$DIR/changed" ]; then
+			printf 'LoadState=loaded\nUnitFileState=%s\nActiveState=%s\nMainPID=1\nExecMainCode=%s\nExecMainStatus=3\n' "$enabled" "$active" "$(cat "$DIR/dies" 2>/dev/null)"
 		else
 			printf 'LoadState=not-found\nUnitFileState=\nActiveState=inactive\n'
 		fi
-		return
-	fi
+		return ;;
+	is-enabled) [ "$enabled" = enabled ]; return ;;
+	is-active) [ "$active" = active ]; return ;;
+	enable) : >"$on.enabled" ;;
+	start | restart) : >"$on.active" ;;
+	stop) rm -f "$on.active" ;;
+	disable) rm -f "$on.enabled" "$link"; [ "$2" != --now ] || rm -f "$on.active" ;;
+	esac
 	record "systemctl $*"
 }
+journalctl() { record "journalctl $*"; }
 ` + "\ncheck_home\ncase \"${1:-}\" in\n" + verbs
 	script := filepath.Join(root, "ctl")
 	writeGoldenInput(t, script, []byte(harness), 0o700)
@@ -181,7 +194,7 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	label := "rhumb.node-1.example-schedule-01"
 	service := filepath.Join(root, label+".service")
 	timer := filepath.Join(root, label+".timer")
-	for _, verb := range []string{"install", "reload"} {
+	for _, verb := range []string{"install"} {
 		calls, err := run(verb, true)
 		if err == nil || strings.Contains(calls, "copy_in") || strings.Contains(calls, "systemctl") {
 			t.Fatalf("failed validation mutated state: %v %s", err, calls)
@@ -212,9 +225,9 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 		t.Fatalf("timer=%s\nwant=%s", got, wantTimer)
 	}
 	for _, tc := range []struct{ verb, want string }{
-		{"reload", "as_root\nvalidate calendar -- *:0/15\nsystemctl daemon-reload\nsystemctl restart " + label + ".timer\n"},
-		{"start", "as_root\nsystemctl start " + label + ".timer\nnotice\n"},
-		{"stop", "as_root\nsystemctl stop " + label + ".timer\nsystemctl stop " + label + ".service\n"},
+		{"restart", "as_root\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nnotice\n"},
+		{"stop", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\n"},
+		{"start", "as_root\nsystemctl enable " + label + ".timer\nsystemctl start " + label + ".timer\nnotice\n"},
 		{"trigger", "as_root\nsystemctl start " + label + ".service\n"},
 		{"status", "systemctl --no-pager status " + label + ".timer " + label + ".service\nnotice\n"},
 		{"uninstall", "as_root\nsystemctl disable --now " + label + ".timer\nsystemctl stop " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".service\nsystemctl start " + label + ".service\nunlink_shims\n"},
@@ -277,7 +290,7 @@ func TestSystemdPreservesUnmanagedAndEditedUnits(t *testing.T) {
 		t.Fatalf("install: %v %s", err, calls)
 	}
 	writeGoldenInput(t, unit, []byte("edited unit"), 0600)
-	for _, verb := range []string{"start", "stop", "reload", "uninstall"} {
+	for _, verb := range []string{"start", "stop", "restart", "uninstall"} {
 		if calls, err := run(verb, false); err == nil || strings.Contains(calls, "systemctl") || readString(t, unit) != "edited unit" {
 			t.Fatalf("changed operator edit on %s: %v %s", verb, err, calls)
 		}

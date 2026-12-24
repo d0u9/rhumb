@@ -47,6 +47,9 @@ limits:
   swap: 0
   cpus: 1.5
   pids: unlimited
+start: manual
+restart: on-failure
+stop_timeout: 30s
 host:
   packages:
     example:
@@ -138,7 +141,6 @@ container:
     driver: json-file
     options:
       max-file: "3"
-  restart: unless-stopped
   user: 1001:1002
   dns:
     - 192.0.2.53
@@ -175,5 +177,4 @@ container:
   compose_storage:
     external:
       - /srv/www
-  oneshot: true
   teardown: teardown.sh

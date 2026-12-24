@@ -15,6 +15,7 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/relpath"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 type hostRuntime struct{}
@@ -33,7 +34,7 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 	if err != nil {
 		return err
 	}
-	if err := mgr.check(m, svc, target); err != nil {
+	if err := checkHost(mgr, m, svc, target); err != nil {
 		return fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	source, err := binarySourceFor(m, svc, opt, target)
@@ -92,11 +93,23 @@ func (hostRuntime) build(m bundle.Manifest, src string, staged *stagedBundle, op
 		return err
 	}
 	staged.assets = assets
-	staged.plan = hostPlan(svc, source, mgr, label)
+	staged.plan = hostPlan(m, svc, source, mgr, label)
 	if err := os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755); err != nil {
 		return err
 	}
 	return recordHostFiles(staged)
+}
+
+// checkHost returns why svc cannot run on platform as m says, or nil: what no
+// manager could do, and what mgr cannot.
+func checkHost(mgr manager, m bundle.Manifest, svc hostprogram.Service, platform string) error {
+	if err := m.Mode.Check(); err != nil {
+		return err
+	}
+	if svc.Schedule != "" && m.Restart != "" {
+		return runmode.ErrSchedule
+	}
+	return mgr.check(m, svc, platform)
 }
 
 func recordHostFiles(staged *stagedBundle) error {
@@ -222,7 +235,7 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 		return d
 	}
 	d.Manager = mgr.name(svc)
-	if err := mgr.check(m, svc, d.Platform); err != nil {
+	if err := checkHost(mgr, m, svc, d.Platform); err != nil {
 		d.Err = fmt.Errorf("service %q: %w", m.Service, err)
 	}
 	if d.Err == nil {
@@ -242,7 +255,7 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 			d.Err = err
 			return d
 		}
-		d.Plan = hostPlan(svc, source, mgr, Label(m, prefix))
+		d.Plan = hostPlan(m, svc, source, mgr, Label(m, prefix))
 	}
 	d.Binary = source.describe(svc)
 	return d
@@ -252,7 +265,9 @@ func (hostRuntime) describe(m bundle.Manifest, opt Options) Description {
 // systems a host bundle registers with. Each lives in its own file; generic
 // code reaches it only through managerFor.
 type manager interface {
-	registrations(hostprogram.Service, string) []string
+	// registrations is what install registers under a label, and when that
+	// starts the program.
+	registrations(bundle.Manifest, hostprogram.Service, string) []string
 	// name is Description.Manager.
 	name(svc hostprogram.Service) string
 	// check returns why the manager cannot run m's svc on platform, or nil.
@@ -261,6 +276,9 @@ type manager interface {
 	// defaultDir is the shell word ctl sets DIR to when the manifest names
 	// no dir; root is Options.InstallRoot.
 	defaultDir(m bundle.Manifest, root string) string
+	// systemPath is the PATH a machine of this manager gives its own programs.
+	// Whoever runs ctl may have another, which no service is to depend on.
+	systemPath() string
 	// relabel reports whether Options.Relabel may replace a bundle built
 	// under another label prefix.
 	relabel() bool
@@ -332,7 +350,8 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 	return hostCtl{
 		"Platform": platform, "Machine": mgr.machine(arch),
 		"PackageScript": packageScript(svc, source), "RecordSuffix": recordSuffix,
-		"RuntimePath": `$ROOT/bin:$PATH`,
+		"SystemPath": mgr.systemPath(),
+		"Manual":     m.Manual(), "Restart": m.RestartOr(), "StopSeconds": m.StopSeconds(), "Settle": settleSeconds,
 		"RuntimeEnv": map[string]string{
 			"HOME": "var", "XDG_DATA_HOME": "var/share", "XDG_CONFIG_HOME": "var/config", "XDG_STATE_HOME": "var/state", "XDG_CACHE_HOME": "var/cache",
 		},
@@ -399,7 +418,7 @@ func selfSigned(m bundle.Manifest, svc hostprogram.Service) string {
 	}, "\n\t")
 }
 
-const hostShell = optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
+const hostShell = runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
 # manager runs it. Nothing has changed yet.
 check_manager() {
 	{{.ManagerPresent}} && return 0
@@ -425,14 +444,41 @@ check_architecture() {
 	echo "Correct platform in the node's file, then build the bundle again." >&2
 	exit 1
 }
-case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
 {{end}}{{define "requires"}}{{template "protected" .}}
 {{.PackageScript}}
+# SERVICE_PATH is the PATH of the program: its own bin and the system's
+# directories. requires puts before those the directory of each program that
+# whoever runs ctl finds elsewhere, so that the program runs the one they do.
+SERVICE_PATH="$ROOT/bin:{{.SystemPath}}"
 requires() {
+	own_path=
 	for p in {{.Requires}}; do
-		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+		found=$(command -v "$p" 2>/dev/null) || found=
+		case $found in
+		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		# Version managers keep such stand-ins in a directory of this name. One
+		# finds the program by the home and settings of a person, which a service
+		# does not have, and may run another version without a word.
+		*/shims/*)
+			echo "$p is $found, which picks a version by your own settings, and the program runs without them. Put the directory of the $p it stands for first on \$PATH and run ./ctl install again" >&2
+			exit 1
+			;;
+		/*) ;;
+		*) continue ;; # the shell has it built in, and so has every machine.
+		esac
+		case ":$own_path:$SERVICE_PATH:" in *":${found%/*}:"*) continue ;; esac
+		own_path="$own_path:${found%/*}"
+		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	SERVICE_PATH="$ROOT/bin$own_path:{{.SystemPath}}"
+}
+# run_path gives a run in the foreground the PATH the installed service has.
+# Before an install there is none, so it is the one install would give.
+run_path() {
+	installed_path=$(registered_path)
+	if [ -n "$installed_path" ]; then SERVICE_PATH=$installed_path; else requires; fi
 }{{end}}
 {{define "notice"}}notice() {
 	set -- {{.Notice}}
@@ -638,7 +684,8 @@ publish_binary() {
 {{define "self_signed"}}self_signed() {
 	{{.SelfSigned}}
 }{{end}}
-{{define "environment"}}env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
+{{define "environment"}}# env_files prints the environment files, one a line.
+env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
 # load_env FILE exports the variables of a file of env_files as a service
 # manager reads them: each value between double quotes, and a \ before a
 # character that would mean something there. Nothing in it is run.
@@ -648,7 +695,38 @@ load_env() {
 		value=$(printf '%s.' "${value%\"}" | LC_ALL=C sed 's/\\\(.\)/\1/g')
 		export "${line%%=*}=${value%.}"
 	done <"$1"
-}{{end}}
+}
+# service_environment gives what runs next the directory and the environment of
+# the installed service, whoever asks.
+service_environment() {
+{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
+{{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"
+	run_path
+	export PATH="$SERVICE_PATH"
+	IFS='
+'
+	for f in $(env_files); do load_env "$f"; done
+	unset IFS
+}
+# launch becomes the program.
+launch() {
+	service_environment
+	set -- {{.Args}}
+	exec "$@"
+}
+{{- if or .HookStart .HookStop}}
+# run_hook start|stop becomes that hook. One whose program is missing or empty is
+# left out.
+run_hook() {
+	service_environment
+	case $1 in
+	start) set -- {{.HookStart}} ;;
+	stop) set -- {{.HookStop}} ;;
+	*) return 2 ;;
+	esac
+	if [ $# -gt 0 ] && [ -s "$1" ]; then exec "$@"; fi
+}
+{{- end}}{{end}}
 {{define "command_line"}}command_line() { set -- {{.Args}}; for a; do printf '%s\n' "$a"; done; }{{end}}
 {{define "unlink_shims"}}plan_unlink_shims() {
  for name in $EXPOSE; do plan_restore "$SHIMS/$name"; done

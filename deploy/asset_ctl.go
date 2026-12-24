@@ -35,7 +35,6 @@ EOF_ENTRIES
 const hostAssetShell = `{{define "host_asset_preflight"}}{{if .AssetDigest}}{{template "asset_preflight" .}}
 asset_entries() { cat "$HERE/$list"; }
 host_asset_preflight() {
-	if [ -d "$DIR" ]; then DIR=$(cd "$DIR" && pwd -P); fi
 	[ -f "$HERE/manifest.yaml" ] && [ ! -L "$HERE/manifest.yaml" ] || asset_fail 'missing manifest.yaml'
 {{if .CarriedBinary}}	if [ "$HERE" != "$DIR" ]; then
 		carried="$INPUT/bin/"{{.CarriedBinary}}

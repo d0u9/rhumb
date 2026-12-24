@@ -54,11 +54,11 @@ defaults: {image: example:1, container_name: srv.app}
 }
 
 func TestLoadContainer_OwnCompose(t *testing.T) {
-	d, err := loadContainer(t, "", "compose: c.yaml\noneshot: true\nsetup: s.sh\nteardown: t.sh\nfiles: {run: {mode: \"0700\"}}\ndefaults: {dir: /srv/x}\n")
+	d, err := loadContainer(t, "start: manual", "compose: c.yaml\nsetup: s.sh\nteardown: t.sh\nfiles: {run: {mode: \"0700\"}}\ndefaults: {dir: /srv/x}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Compose != "c.yaml" || !d.OneShot || d.Teardown != "t.sh" {
+	if d.Compose != "c.yaml" || !d.Manual() || d.Teardown != "t.sh" {
 		t.Errorf("%+v", d)
 	}
 }
@@ -88,13 +88,16 @@ func TestLoadContainer_Refuses(t *testing.T) {
 		{"a mount without a target", "", `mounts: {conf: {mode: "0600"}}`, "target is required"},
 		{"a privilege not allowed", "", `privileges: {network_mode: host}`, "not one of"},
 		{"a deploy key not known", "", `defaults: {root: /srv}`, "unknown root"},
-		{"an unknown key", "", `start: always`, "not found"},
+		{"an unknown key", "", `start: boot`, "not found"},
 		{"a field its own compose would ignore", "ports: {web: tcp}\nenv_files: [a]", "compose: c.yaml\ndefaults: {image: x}", "defaults.image, env_files, ports would be ignored"},
-		{"oneshot without its own compose", "", `oneshot: true`, "only for a service that writes its own compose"},
+		{"teardown without its own compose", "", `teardown: t.sh`, "only for a service that writes its own compose"},
+		{"a runtime's own restart word", "restart: unless-stopped", "", `restart: "unless-stopped" is not always, on-failure or never`},
+		{"restart among the defaults", "", "defaults: {restart: always}", "defaults.restart: write restart at the top level"},
+		{"a run mode beside its own compose", "start: boot\nrestart: always\nstop_timeout: 10s", "compose: c.yaml", "restart, start, stop_timeout would be ignored"},
 		{"its own compose placed elsewhere", "", "compose: c.yaml\nfiles: {c.yaml: {host: /etc}}", "placed elsewhere"},
 		{"reload beside restart_on", "", "reload: [x]\nrestart_on: [a]", "reload and restart_on exclude each other"},
 		{"restart_on leaving the directory", "", "restart_on: [../a]", "leaves the instance's directory"},
-		{"restart_on with oneshot", "", "compose: c.yaml\noneshot: true\nrestart_on: [a]", "restart_on"},
+		{"restart_on beside its own compose", "", "compose: c.yaml\nrestart_on: [a]", "restart_on would be ignored"},
 		{"compose_storage without its own compose", "", "compose_storage: {external: []}", "mark a volume external: true instead"},
 		{"compose_storage without a list", "", "compose: c.yaml\ncompose_storage: {}", "external is required"},
 		{"compose_storage with a null list", "", "compose: c.yaml\ncompose_storage: {external: }", "external is required"},
@@ -151,6 +154,8 @@ func TestLoadDeployment_Host(t *testing.T) {
 		{"an empty host", "host:\ncontainer: {}\n", "host: is empty"},
 		{"an empty container", host + "container:\n", "container: is empty"},
 		{"shared fields beside an own compose", "ports: {web: tcp}\nenv_files: [app.env]\n" + host + "container: {compose: c.yaml}\n", ""},
+		{"a restart of a schedule", "restart: always\n" + host + "  schedule: daily\n", "one with a schedule runs again at its next time"},
+		{"a run mode beside an own compose", "start: boot\nrestart: never\n" + host + "container: {compose: c.yaml}\n", ""},
 		{"an asset both sections share", "assets: [{github: example-org/project, version: latest, name: a.tar.gz, destination: etc/a}]\n" + host + "container: {mounts: {etc/a: {target: /a}}}\n", ""},
 	} {
 		d, err := loadDeployYAML(t, tc.yaml)

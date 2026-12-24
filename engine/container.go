@@ -15,6 +15,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/render"
 )
@@ -206,7 +207,6 @@ func (s composeSettings) applyFields(c *bundle.Container, instance string, node 
 			c.Logging = node.Logging.Clone()
 			return nil
 		}},
-		{"restart", text(func(value string) error { c.Restart = value; return nil })},
 		{"account", text(func(value string) error { return s.composeAccount(c, node, value) })},
 		{"dns", func(key string) error {
 			if dns, ok := s.values[key].([]any); ok {
@@ -438,9 +438,18 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 		return fmt.Errorf("%s: %s: %s", instance, confgen.DeployFilename, fmt.Sprintf(format, args...))
 	}
 	for key := range overlay {
-		if key != "dir" {
-			return fail("deploy.%s: the service writes its own compose file; its deploy takes only dir", key)
+		if key != "dir" && key != "start" {
+			return fail("deploy.%s: the service writes its own compose file; its deploy takes only dir and start", key)
 		}
+	}
+	if start, written := overlay["start"]; written && start != runmode.StartManual {
+		return fail("deploy.start: the service writes its own compose file, which says when its containers start; write %s, which leaves them down, or leave it out", runmode.StartManual)
+	}
+	// What the shared fields say beyond that is for a host section.
+	manual := man.Manual()
+	man.Mode = runmode.Mode{}
+	if manual {
+		man.Start = runmode.StartManual
 	}
 	for _, name := range []string{declared.Compose, declared.Setup, declared.Teardown} {
 		if name != "" && !hasFile(man.Files, name) {
@@ -477,7 +486,6 @@ func (m Renderer) ownCompose(instance string, overlay map[string]any, declared c
 	}
 	c.Compose = declared.Compose
 	c.ComposeStorage = storage
-	c.OneShot = declared.OneShot
 	c.Setup = declared.Setup
 	c.Teardown = declared.Teardown
 	man.Container = &c

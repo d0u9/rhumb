@@ -489,6 +489,9 @@ of running it:
 # services/example/deploy.yaml
 ports: {web: tcp}               # shared by both sections
 env_files: [server.env]
+start: boot                     # or login, or manual
+restart: always                 # or on-failure, or never
+stop_timeout: 90s
 host:                           # as a process of the machine
   binary: {name: example, path: /usr/bin/example}
   command: [/usr/bin/example, --conf, "{conf}/app.conf"]
@@ -499,18 +502,18 @@ container:                      # in a container
 
 An instance whose `runtime` is `host` uses the `host` section, and one that runs
 in a container the `container` section. A service writes the sections it needs, at
-least one. An instance whose section is
-missing is rendered, and no bundle is built for it.
+least one. An instance whose section is missing is rendered, and no bundle is built for it.
 
 | Key | Meaning |
 | --- | --- |
+| `start`, `restart`, `stop_timeout` | When the program starts on its own, whether it is started again after it ends, and how long it has to stop; see [how a program is kept running](#how-a-program-is-kept-running). |
 | `ports` | Each port's transport: `tcp`, `udp` or `both`. The port's own `protocol` has to agree, unless this is `both`, which takes the number on both. Every port of an instance has to be named here, except that a service with only a `host` section, or its own compose file, may leave `ports` out. |
 | `env_files` | Rendered files, by output path, that hold the program's [environment](#environment-files), in the order they are read. In a container one is installed `0600` unless `files` gives it a mode. One the service does not render is an error, and one that an `each` pattern renders only for other instances is left out. |
 | `assets` | Archives of a GitHub release that bring configuration; see [release assets](#release-assets). Beside a `host` section, a destination is below `etc/`, and the container mounts that same name. |
 | `host` | How it runs as a process of the machine; see [host programs](#host-programs). |
 | `container` | How it runs in a container, below. |
 
-In `host`, any string value may hold a template expression; in `container`, those
+The keys at the top level are literal. In `host`, any string value may hold a template expression; in `container`, those
 of `files.<path>.host`, `volumes`, `environment`, `defaults` and
 `compose_storage` may, and the rest is literal. An expression is rendered with
 the instance's view, which holds names and topology and never a credential: what
@@ -520,11 +523,72 @@ will not parse included. What an expression becomes is checked when the instance
 is rendered.
 
 A `docker.yaml`, which held a container's part before, is refused: its `ports` and
-`assets` move to the top level, each file with `env_file: true` to `env_files`, and
-everything else, unchanged, under `container`. A directory of host definitions,
+`assets` move to the top level, each file with `env_file: true` to `env_files`,
+`oneshot: true` becomes `start: manual`, `defaults.restart` becomes the top-level
+`restart`, and everything else, unchanged, under `container`. A directory of host definitions,
 once named by `--services`, is refused too: `<dir>/<service>.yaml` becomes the
 `host` section, less its `assets` and `env_files`, and the files of
 `<dir>/<service>/` move to `services/<service>/bin/`.
+
+#### How a program is kept running
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `start` | `boot` | It starts with the machine. |
+| | `login` | It starts when its user logs in, and ends when they log out. |
+| | `manual` | Nothing starts it but `ctl start`. |
+| | left out | It starts on its own the way its manager does it: at boot under systemd, at login under launchd, and with the container runtime. `ctl status` says which. |
+| `restart` | `always` | However it ends, it is started again. This is what leaving it out means. |
+| | `on-failure` | It is started again after it exits with an error or is killed. |
+| | `never` | It is not started again. |
+| `stop_timeout` | whole seconds, such as `30s` or `2m` | How long it has to end once it is asked to. Then it is killed. `90s` when left out: no manager gives it less on its own, and a database that is cut short loses data. |
+
+An instance's `deploy`, and that of a device profile that `runs` a program, may
+write each key over its service's. What a manager cannot keep is refused when the
+bundle is built, with what to write instead:
+
+| | systemd | launchd | container |
+| --- | --- | --- | --- |
+| `start: boot` | yes | refused | yes, with `restart: always` only |
+| `start: login` | refused | yes | refused |
+| `start: manual` | yes | yes | yes, with `restart: on-failure` or `never` only |
+
+macOS can start a program at boot, and systemd one at login, but each needs another
+kind of registration, with other rights, which no bundle has yet. Docker has one
+policy for both questions, so a container that it starts with itself is one that it
+always starts again, and one that it always starts again starts with it.
+
+- **Boot, for a container, is the start of its runtime.** Whether that starts with
+  the machine is the machine's own setting, which ctl does not read or change.
+- Docker applies a restart policy only once a container has been up for ten seconds.
+- How long a manager waits before it starts a program again is its own: 5 seconds
+  under systemd, and at least 10 between starts under launchd.
+- A program with a [`schedule`](#scheduled-host-programs) has no `restart`: the
+  service's own is then for its `container` section, and without one it is an error.
+  `start` says when its schedule runs.
+- A service that writes its own compose file says these things there. Of the three it
+  may write `start: manual`: installing then brings nothing up.
+
+`ctl` has the same commands however the program runs:
+
+| Command | What it does |
+| --- | --- |
+| `install` | Puts the files in place and starts the program, now and as `start` says. A running one is started again with the new files. With `start: manual` one that does not run stays that way. |
+| `start` | Runs it, and has it start on its own again. |
+| `stop` | Stops it, and keeps it stopped: also when the machine starts or the user logs in, until `start`, `restart` or `install`. The container is kept. |
+| `restart` | Stops it and starts it. A program that was stopped runs afterwards. |
+| `status` | Its first line reads the same everywhere: whether the program runs, and when it starts on its own. The manager's own report follows. |
+| `logs [-f] [-n lines]` | Its last lines, 100 unless `-n` says otherwise. `-f` goes on as they are written. |
+| `uninstall` | Stops it and takes its registration back; its data stays. |
+
+`install`, `start` and `restart` watch the program for five seconds. When it ends or
+is started again within them, ctl shows its last lines and fails; what is installed
+stays. With `restart: on-failure` or `never`, ending without an error is no failure.
+This says that the program runs, not that it is ready to serve. ctl does not watch
+the containers of a service's own compose file.
+
+rhumb and ctl keep no record of this: whether a program is stopped is read from its
+service manager or container runtime.
 
 #### Environment files
 
@@ -543,8 +607,8 @@ APP_TITLE=' with spaces around it '
 - Single quotes around the whole value are taken off, and nothing between them is
   changed. A value that begins or ends with a space needs them.
 - A line that is not a variable, a value that begins with a double quote and one
-  holding a control character are errors. The error names the file and the line and
-  quotes nothing.
+  holding a control character are errors. The error gives the file and the number of
+  the line, and quotes nothing.
 
 The programs that read such a file, a service manager and a container runtime, each
 have their own rules for quotes and `$`. So a bundle carries the file rewritten in a
@@ -579,7 +643,6 @@ container:
   reload: [caddy, reload, --config, /etc/caddy/Caddyfile]
   defaults:                               # what an instance's deploy overrides
     image: d0u9/caddy-cloudflare:latest
-    restart: unless-stopped
     container_name: srv.caddy
 ```
 
@@ -593,10 +656,10 @@ container:
 | `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
 | `privileges` | Merged into the compose service: only `devices`, `cap_add`, `cap_drop`, `sysctls`, `read_only`, `security_opt`, `tmpfs`. |
 | `reload` | Run in the container once it is started, for a program that does not reread its configuration. |
-| `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`, and is refused with `oneshot`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
+| `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `command` | An optional list of literal arguments. They reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
 | `check` | A command the program checks its configuration with, such as `[app, --check-config, /etc/app/app.conf]`. Optional: a service without it installs as it always has. With it, `ctl install` runs it before replacing any file whenever install would change one, and `./ctl check` runs it on demand; see [checking before install](#checking-before-install). It cannot read `state` that another mount lies inside. Refused beside `compose`. |
-| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory, with `CONTAINER` set to its name, `RUNTIME` to the container runtime's command, such as `docker`, and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
+| `setup` | A file of the service, by output path, a shell script, run on the machine after the container starts, from the instance's directory — with `start: manual`, once `ctl start` has started it — with `CONTAINER` set to its name, `RUNTIME` to the container runtime's command, such as `docker`, and `CHANGED` to a file listing, one per line, the outputs install changed or removed since setup last succeeded (`/dev/null` when none): what only this program needs done once it is up, such as creating its accounts, and what only it knows how to apply, such as reloading what changed. `./ctl setup [ARGS]` runs it again with ARGS, which is how one setup program also answers questions about the running instance. It may not be inside a mount. |
 | `defaults` | The keys an instance's [`deploy`](inventory.md#what-a-container-needs-beyond-the-model) may override. |
 
 **A mount over part of a named volume owns that part.** A program that keeps
@@ -753,9 +816,9 @@ other file and names it:
 
 ```yaml
 # services/ai-digest/deploy.yaml
+start: manual              # install brings nothing up; something else runs it
 container:
   compose: compose.yaml    # a file the service renders; installed as compose.yaml
-  oneshot: true            # install brings nothing up; something else runs it
   setup: setup.sh
   # Run before `ctl uninstall` stops the project, with RUNTIME as setup has it.
   teardown: teardown.sh
@@ -764,12 +827,12 @@ container:
 ```
 
 rhumb still owns the rest: it creates the networks the instance joins, the
-instance's directory (`deploy.dir`, the only key its `deploy` then takes),
-places the files and runs `setup`. Everything the compose file says is the
+instance's directory (`deploy.dir`, which with `start: manual` is all its `deploy`
+then takes), places the files and runs `setup`. Everything the compose file says is the
 service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `reload`,
 `restart_on`, a file's `target`, and any default but `dir` are refused beside
-`compose`: they would be ignored. So are `ports`, `env_files` and `assets`, unless
-a `host` section uses them. Node `logging` is not inherited, and `deploy.logging`
+`compose`: they would be ignored. So are `ports`, `env_files`, `assets`, `restart`,
+`stop_timeout` and any `start` but `manual`, unless a `host` section uses them. Node `logging` is not inherited, and `deploy.logging`
 is refused.
 
 rhumb does not read that compose file, so migration previews and `ctl`
@@ -1149,7 +1212,7 @@ its containers also reach each other at their own addresses, which macvlan
 prevents on a shared device. The device must exist before the container starts,
 at boot too: Docker does not retry a container whose device was missing. It
 needs Docker 28 and Compose 2.33.1, the first with `gw_priority`; `ctl install`
-and `ctl up` ask for both versions and stop before changing anything on an older
+and `ctl start` ask for both versions and stop before changing anything on an older
 one. Docker takes a device name of at most 15 letters, digits, `-` and `_`; a
 build refuses another. `ipv6`, written only when true, enables IPv6 on that one
 interface, through Docker's per-interface sysctls; the Docker network itself
@@ -1165,7 +1228,7 @@ configure the program, and reach it through its rendered files.
 
 For a service with a [`container` section](#in-a-container),
 the manifest carries `container` instead of `deploy`: the instance's `dir`,
-container `name` and `hostname`, `image`, `logging`, `restart`, `user`, `dns`,
+container `name` and `hostname`, `image`, `logging`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
 `create` and any `owner` for the ones inside `dir` that installing makes, and
 `state` for the ones that keep the program's state), named `volumes`,
@@ -1176,7 +1239,9 @@ gains its `transport`, and each file its
 `place` — relative to `dir`, or an absolute machine path — and `mode`, with
 `external` when it is outside by design. A service writing its own compose file
 has `compose` in place of the fields of a generated one, and `compose_storage`
-when it declares that. It is everything `rhumb deploy` needs, and all it reads.
+when it declares that. `start`, `restart` and `stop_timeout` stand beside the section
+the instance uses, as they were written; one that nobody writes is left out. It is
+everything `rhumb deploy` needs, and all it reads.
 
 ### How limits are enforced
 
@@ -1196,7 +1261,7 @@ nothing enforced, so every platform accepts it.
 
 **The machine is asked first.** Before it changes anything, `ctl install` checks
 that the machine enforces every finite limit, and stops when it does not or
-does not say so. `ctl up` and `ctl check` ask too.
+does not say so. `ctl start` and `ctl check` ask too.
 
 **Containers.** Docker discards a limit its kernel cannot enforce with only a
 warning, so ctl reads the support from `docker info`; it also refuses more
@@ -1215,7 +1280,7 @@ has the same limits. A service writing its own Compose file sets its own.
 run of a scheduled one. They need the unified cgroup hierarchy with the memory,
 cpu or pids controller the limit is enforced by, a systemd that knows the
 setting, and for `swap` a kernel that accounts for swap. `CPUQuota=` takes whole
-percents, so `cpus` has at most two decimals. `ctl reload` asks the machine too.
+percents, so `cpus` has at most two decimals.
 `ctl run` starts the program outside its unit, so no limit applies, and says so.
 
 **launchd.** With `unlimited`, or with nothing written, launchd still favours the
@@ -1300,7 +1365,7 @@ chooses nothing: `uninstall` deletes `mnt/var/` only with `--purge`, and
 plan before scripting it.
 
 `--yes` does not approve what can lose data. In a container bundle, `install`
-and `up` stop in these cases. Each is approved by its own option, or by
+and `start` stop in these cases. Each is approved by its own option, or by
 answering on a terminal when `--yes` is not given:
 
 | Found | Option |
@@ -1365,10 +1430,10 @@ these reports, never how a file is placed, tracked or removed. A migration
 preview lists what it covers apart from the warnings, since those paths do not
 move with the instance's directory.
 `ctl install` reports symlinks below `mnt/` that lead out of the instance.
-`ctl install`, `ctl up`, `ctl down` and `ctl uninstall` check live container
+`ctl install`, `ctl start` and `ctl uninstall` check live container
 mounts, except binds marked `external: true` or listed in `compose_storage`.
 Generated Compose also checks the local image for anonymous volumes before
-startup. `ctl install`, `ctl up` and `ctl check` first pull an image that is
+startup. `ctl install`, `ctl start` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image
 already there unless `--pull` is given or the user answers yes to its prompt;
 with `--yes` or without a terminal it keeps it. The compose file sets `pull_policy: never`,
@@ -1377,8 +1442,8 @@ the image check; its `ctl install` asks the same question before it changes
 anything and runs `compose pull` on yes. Check actual mounts after startup. For custom Compose,
 review all services, including inactive profiles, by hand.
 
-`ctl down` and `ctl uninstall` check storage before stopping containers or
-running teardown. They preserve Docker volumes and leave orphan containers
+`ctl uninstall` checks storage before stopping containers or
+running teardown. It preserves Docker volumes and leaves orphan containers
 alone. Save anonymous volume IDs before removal. A new container may attach
 a fresh volume even when the original volume still exists.
 
@@ -1397,8 +1462,8 @@ manager runs the machine, and stops before changing anything if not. `ctl
 install` also stops on a machine whose processor cannot run programs of the
 bundle's `platform`; where it cannot tell, such as for `arm` on `aarch64`, it
 says so and goes on. The manager decides what the bundle may contain; see the
-refusals for [hooks](#host-bundle-refusals), environment files and capabilities
-below.
+refusals for [run modes](#how-a-program-is-kept-running) and for
+[capabilities](#other-host-definition-fields).
 
 `ctl install` copies the bundle into the instance's `deploy.dir` when there is
 one. The top-level `.rhumb-managed` records individual files. Updates replace
@@ -1410,8 +1475,8 @@ is kept in `.<tool>-backup/`, in one directory per install.
 The unpacked bundle can be deleted after a successful separate install. On Linux the dir defaults to
 `<root>/<service>`, where `<root>` is `rhumb deploy build --install-root` and
 `/srv/rhumb` when that is not given, beside `/srv/docker/<service>`; install registers
-and starts the unit, which runs as the user who invoked `sudo`, with the
-install dir's `mnt/var/` as its working directory. Later commands keep the
+the unit and starts it, now and at boot unless `start` is `manual`. The unit runs
+as the user who invoked `sudo`, with the install dir's `mnt/var/` as its working directory. Later commands keep the
 owner of `mnt/var/` as the service user, whoever runs them.
 
 With SELinux enforcing, systemd may not start a program below `/srv`: the
@@ -1432,10 +1497,10 @@ A bundle directory without `.rhumb-managed` is not rebuilt in place. Build into
 a new directory, stop the service and move its data to `mnt/` before installing.
 
 On macOS the bundle stays where it was unpacked unless `deploy.dir` says
-otherwise, and install only puts the program in place: nothing starts, and a
-running service keeps the old one until `ctl reload`. `ctl start` runs it under launchd until `ctl stop` or logout;
-`ctl enable` makes it a LaunchAgent that starts at every login, and `ctl
-disable` takes that back. Either way launchd restarts it when it exits.
+otherwise. Install makes the program a LaunchAgent, which starts now and at every
+login; it says so and asks first. With `start: manual` the plist is beside `ctl`
+instead, where nothing loads it at login. `ctl stop` tells launchd to leave the agent
+unloaded, which launchd remembers, and `ctl start` takes that back.
 
 On either system install puts nothing on `$PATH`: a bundle's commands run
 from its `mnt/bin/`, and `ctl link` puts them in
@@ -1468,8 +1533,15 @@ copied as they are; they are exported beside the manifest in `bin/` and put in
 the bundle's `mnt/bin/`. Its subdirectories are left out. A link in it or in
 its place is an error, and so is a file with the name of a program the bundle
 holds. `requires` names programs the machine must have, which install checks
-for; a launchd plist keeps the `$PATH` it was written with, so a program found
-through a version manager is found again. A release whose binary is not at the
+for. The program's `PATH` is `mnt/bin/`, then the directory of each required program
+that whoever runs install finds outside the system's own directories, such as one of a
+version manager, and then those of the system. Install prints what it adds. It refuses
+one in a directory named `shims`: such a stand-in picks a version by a person's own
+settings, which a service does not have. With the real program's directory first on
+`PATH`, install takes that one. The rest of
+the `PATH` of that person is not passed on, so a program that needs a command names it.
+`ctl run` uses the `PATH` the installed service has.
+A release whose binary is not at the
 top of its archive names it with `member`.
 
 <a id="host-bundle-refusals"></a>
@@ -1478,11 +1550,18 @@ A `command` reaches the program as written: only `{bin}` and `{conf}` are
 replaced, a `$` or `%` stays, and an argument is one line. The program of a hook
 or a `notice` is a path, beginning with `/`, `{bin}/` or `{conf}/`.
 
-A definition may name `hooks`, a `start` and a `stop` command that systemd
-runs as the service user, before the program starts and after it stops; uninstall runs
-`stop` once more, for a unit that was not running. A hook whose program is
-missing or empty is left out of the unit, so a rendered script opts out by
-rendering nothing. Only Linux bundles take hooks.
+A definition may name `hooks`: a `start` command that runs as the service user before
+the program starts, each time it does, and a `stop` command that runs after it ends. A
+program whose start hook fails does not start. A hook whose program is missing or empty
+is left out, so a rendered script opts out by rendering nothing.
+
+Under both managers `ctl` itself reads the environment files and runs the hooks, as the
+service user: a unit or plist names `ctl launch` or `ctl hook`. systemd may not read
+these files itself where SELinux enforces its policy, since they are below `/srv`, nor
+start a script there. On Linux, uninstall runs `stop` once more, for a unit that was
+not running. launchd has no hooks, so `ctl launch` stays beside the program there and
+passes on the signal to stop. When launchd kills it, because the program took longer
+than `stop_timeout` to end, the stop hook does not run.
 
 On Linux, use sudo from the intended non-root service account with a
 trusted, root-owned bundle. Keep the control directory and executables
@@ -1501,8 +1580,7 @@ deleting the old directory deletes the data. Move it first:
 1. In the old directory run `./ctl uninstall`, without `--purge`, which would
    delete the data.
 2. Move `mnt/var/` from the old directory to the new one, before installing.
-3. In the new directory run `./ctl install`, then `./ctl start` or
-   `./ctl enable`.
+3. In the new directory run `./ctl install`.
 4. Delete the old directory only once the service runs with its data.
 
 A bundle that installs to a directory of its own, the default on Linux or with
@@ -1525,10 +1603,8 @@ before units carried the marker is found once its bundle is installed again.
 
 To change the tool name, run the old bundle's `ctl unlink` or remove its
 shims before rebuilding. Then run the new bundle's `ctl link`. On macOS, a
-plist keeps the old tool's key until `ctl enable`, `ctl reload` or a
-`ctl start` of a stopped service writes it again; `link` does not touch it,
-and `start` changes nothing while the service runs. On Linux, a unit keeps the
-old tool's marker until `ctl install` or `ctl reload` writes it again.
+plist keeps the old tool's key until `ctl install` writes it again. On Linux, a unit keeps the
+old tool's marker until `ctl install` does.
 The new `unlink` and garbage collector ignore the old markers, and
 `link` refuses to replace an old shim. For rollback, unlink with the
 current tool, rebuild with the previous name and relink.
@@ -1638,30 +1714,29 @@ describes the syntax: `*:0/15` runs every 15 minutes, `daily` at midnight,
 and `Mon *-*-* 03:00` on Mondays at 03:00. Building checks for control
 characters and rejects combining hooks with a schedule: `ExecStartPre` and
 `ExecStopPost` run on every oneshot invocation. Other syntax is checked on
-the target by `systemd-analyze calendar` during install and reload, before
-changing files or services. Scheduled bundles support Linux only; launchd
-refuses the field.
+the target by `systemd-analyze calendar` during install, before changing files or
+services. Scheduled bundles support Linux only; launchd refuses the field.
 
 A scheduled bundle writes two units. `<label>.service` keeps the resident
 service's user, environment, working directory and capabilities, but uses
 `Type=oneshot`, with no restart settings and no `[Install]` section.
 `<label>.timer` names that service in `Unit=`, carries the expression in
-`OnCalendar=`, and is enabled under `timers.target`. `Persistent=true` is
+`OnCalendar=`, and is enabled under `timers.target` unless `start` is `manual`. `Persistent=true` is
 fixed: if one or more calendar events were missed while the timer was
 inactive, activation can make up one run. Consequently, although install
-and reload do not explicitly start the program, enabling or restarting a
+and restart do not explicitly start the program, starting a
 timer can trigger a missed run.
 
 For scheduled bundles, ctl verbs work as follows:
 
 - `install` validates, copies the bundle, writes both units, enables and
   starts the timer, and prints its next run. It does not start the service
-  directly.
+  directly. With `start: manual`, a timer that was not on stays off.
 - `uninstall` disables and stops the timer, stops any service run, removes
   both units and unlinks command shims. `--purge` also deletes `mnt/var/`.
-- `start` resumes the timer; `stop` pauses it and stops a run in progress.
-- `reload` validates, rewrites both units and restarts the timer.
-- `status` shows timer and service state, including the next run and last
+- `start` and `restart` start the timer. `stop` stops it, also through the next
+  start of the machine, and stops a run in progress. None of them watches a run.
+- `status` says whether the schedule is on, and shows timer and service state, including the next run and last
   run's time, result and exit code.
 - `trigger` starts the service immediately under its configured user,
   environment and capabilities. `run` instead runs in the foreground.
@@ -1696,9 +1771,8 @@ existing pair is never replaced.
 
 `--platform` overrides the node's `platform`. With neither, a host bundle is
 refused: the machine that builds it says nothing about the one it is for. The
-files of `env_files` are handed to the service manager as the program's
-environment, so no secret is written into the unit. Launchd bundles refuse
-`env_files`.
+files of `env_files` are read by `ctl` right before the program, as its
+environment, so no secret is written into the unit or the plist.
 
 A Linux unit gives the program no capability unless the definition names it
 under `capabilities`, such as `CAP_NET_BIND_SERVICE` for a server on 80 and
@@ -1825,7 +1899,7 @@ ctl install         install the bundle, with the program chosen below
 
 `ctl bin` alone prints its usage.
 `bin rollback` replaces the file and does not touch the service; it prints
-that `ctl reload` restarts the service with it. A program that is
+that `ctl restart` restarts the service with it. A program that is
 downloaded and not installed stays downloaded.
 
 ##### Three slots

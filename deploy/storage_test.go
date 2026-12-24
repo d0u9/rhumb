@@ -68,8 +68,7 @@ func TestVolumeLifecycle(t *testing.T) {
 	dir := filepath.Join(root, "app")
 	b := storageBundle(t, root, dir)
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case "$1 $2" in
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
 "image inspect") [ "$IMAGE" != unknown ] || exit 1; printf '%s\n' "$IMAGE" ;;
 "pull "*) ;;
 "container ls") echo srv.app ;;
@@ -82,8 +81,8 @@ esac
 		{"install", "/data\n/cache", "", "/cache"},
 		{"install", "unknown", "", "Cannot verify"},
 		{"install", "/data/child", "", "/data/child"},
-		{"up", "/cache", "", "/cache"},
-		{"down", "", "volume /volumes/random /records", "/records"},
+		{"start", "/cache", "", "/cache"},
+		{"uninstall", "", "volume /volumes/random /records", "/records"},
 		{"uninstall", "", "volume /volumes/random /records", "/records"},
 	} {
 		log, e := ctlRun(t, b, append(env, "IMAGE="+tc.image, "LIVE="+tc.live), tc.verb, "--accept-empty-data")
@@ -94,13 +93,14 @@ esac
 	if log, e := ctlRun(t, b, append(env, "IMAGE=/data"), "install", "--accept-empty-data"); e != nil {
 		t.Fatal(e, log)
 	}
-	for _, tc := range []struct{ verb, flag string }{{"install", "--yes"}, {"down", "--accept-external-storage"}, {"uninstall", "-y"}} {
+	for _, tc := range []struct{ verb, flag string }{{"install", "--yes"}, {"uninstall", "--accept-external-storage"}, {"uninstall", "-y"}} {
 		if log, e := ctlRun(t, b, append(env, "IMAGE=/data", "LIVE=volume /volumes/random /records"), tc.verb, tc.flag); e != nil || !strings.Contains(log, "/records") {
 			t.Fatal(tc, e, log)
 		}
 	}
-	if got := readString(t, filepath.Join(root, "calls")); got != "up -d\nup -d\ndown\ndown\n" {
-		t.Fatal(got)
+	calls := strings.ReplaceAll(readString(t, filepath.Join(root, "calls")), "ps -a -q srv.app\n", "")
+	if calls != "up -d\nup -d\ndown\ndown\n" {
+		t.Fatal(calls)
 	}
 }
 
@@ -108,8 +108,7 @@ esac
 // before storage is reviewed, so the review reads the image that runs.
 func TestCtl_PullsMissingImagesAndNewerOnlyWhenAsked(t *testing.T) {
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case "$1 $2" in
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
 "image inspect") [ -n "$HAVE" ] || [ -f "$PULLS" ] ;;
 "pull "*) echo "$2" >>"$PULLS" ;;
 "container ls") ;;
@@ -119,9 +118,9 @@ esac
 		name, have, verb, flag, want string
 	}{
 		{"missing image", "", "install", "", "example:1\n"},
-		{"missing image on up", "", "up", "", "example:1\n"},
+		{"missing image on start", "", "start", "", "example:1\n"},
 		{"present image kept", "yes", "install", "", ""},
-		{"present image on up", "yes", "up", "--pull", ""},
+		{"present image on start", "yes", "start", "--pull", ""},
 		{"present image kept with --yes", "yes", "install", "--yes", ""},
 		{"present image pulled", "yes", "install", "--pull", "example:1\n"},
 	} {
@@ -129,6 +128,12 @@ esac
 		b := storageBundle(t, root, filepath.Join(root, "app"))
 		pulls := filepath.Join(root, "pulls")
 		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "HAVE=" + tc.have, "PULLS=" + pulls}
+		if tc.verb == "start" {
+			// What install left.
+			if log, err := ctlRun(t, b, append(env, "HAVE=yes"), "install", "--yes"); err != nil {
+				t.Fatalf("%s: %v %s", tc.name, err, log)
+			}
+		}
 		args := []string{tc.verb}
 		if tc.flag != "--yes" {
 			args = append(args, "--accept-external-storage")
@@ -173,8 +178,7 @@ func TestCtl_LiveCheckSkipsExternalBinds(t *testing.T) {
 		return strings.Replace(man, "create: true}\n", "create: true}\n    - {source: /shared/media, target: /media, external: true}\n", 1)
 	})
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case "$1 $2" in
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
 "image inspect") ;;
 "container ls") echo srv.app ;;
 "container inspect") printf '%s\n' "$LIVE" ;;
@@ -184,7 +188,7 @@ esac
 	if log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media"), "install", "--accept-empty-data"); err != nil || strings.Contains(log, "WARNING") {
 		t.Fatalf("external bind warned: %v %s", err, log)
 	}
-	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o\nbind /shared/media old /old"), "up")
+	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o\nbind /shared/media old /old"), "start")
 	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || !strings.Contains(log, "outside mnt: bind /shared/media old /old") || strings.Contains(log, "/shared/media /media") {
 		t.Fatalf("other bind not reported alone: %v %s", err, log)
 	}
@@ -215,8 +219,7 @@ func TestCtl_ReportsOnlyUnmarkedExternalFiles(t *testing.T) {
 func TestCtl_ReviewedComposeStorage(t *testing.T) {
 	const unread = "Custom Compose file: verify all storage manually"
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-case "$1 $2" in
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
 "container inspect") printf '%s\n' "$LIVE" ;;
 esac
 `), 0755)
@@ -249,7 +252,7 @@ esac
 		for _, name := range []string{filepath.Join(dir, "compose.yaml"), filepath.Join(root, "container")} {
 			writeGoldenInput(t, name, nil, 0600)
 		}
-		log, err := ctlRun(t, dst, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "LIVE=" + tc.live}, "down")
+		log, err := ctlRun(t, dst, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "LIVE=" + tc.live}, "uninstall")
 		if (err != nil) != (len(tc.want) > 0) || strings.Count(log, "outside mnt: ")+strings.Count(log, unread) != len(tc.want) {
 			t.Errorf("%s: %v\n%s", tc.name, err, log)
 		}

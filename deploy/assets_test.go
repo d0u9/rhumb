@@ -124,8 +124,13 @@ func TestReleaseAssetsBuildAndInstall(t *testing.T) {
 	}
 	custom := filepath.Join(installed, "mnt/etc/dashboard/local.css")
 	for _, b := range []string{old, installed, newer, old} {
-		if out, err := ctlRun(t, b, nil, "install"); err != nil {
+		out, err := ctlRun(t, b, nil, "install", "--yes")
+		if err != nil {
 			t.Fatalf("install %s: %v\n%s", b, err, out)
+		}
+		// Also where the temporary directory is reached through a link.
+		if strings.Contains(out, "may be deleted") == (b == installed) {
+			t.Errorf("install %s says of its bundle:\n%s", b, out)
 		}
 		if b == old {
 			writeGoldenInput(t, custom, []byte("local"), 0600)
@@ -250,7 +255,7 @@ func TestReleaseAssetPreflightBeforeServiceChanges(t *testing.T) {
 		if err := change(); err != nil {
 			t.Fatal(err)
 		}
-		out, err := ctlRun(t, dst, nil, "install")
+		out, err := ctlRun(t, dst, nil, "install", "--yes")
 		if err == nil || !strings.Contains(out, "Invalid bundle configuration") || strings.Contains(out, "unexpected-") {
 			t.Fatalf("preflight: %v\n%s", err, out)
 		}
@@ -281,13 +286,13 @@ func TestAssetInstallRefusesMissingCarriedBinary(t *testing.T) {
 	if _, err := buildAll([]BuildTarget{{src, dst}}, opt, f.resolver()); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := ctlRun(t, dst, nil, "install"); err != nil {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	if err := os.Remove(filepath.Join(dst, "mnt/bin/example-client")); err != nil {
 		t.Fatal(err)
 	}
-	out, err := ctlRun(t, dst, nil, "install")
+	out, err := ctlRun(t, dst, nil, "install", "--yes")
 	if err == nil || !strings.Contains(out, "invalid carried executable") {
 		t.Fatalf("%v: %s", err, out)
 	}

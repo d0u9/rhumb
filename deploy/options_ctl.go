@@ -25,7 +25,7 @@ for arg in "$@"; do
 	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
-` + askShell + lossShell + `{{end}}`
+` + removedShell + askShell + lossShell + `{{end}}`
 
 // lossShell stops what can lose data, which --yes does not approve.
 const lossShell = `# accept_loss OPTION VALUE asks about something that can lose data. --yes does

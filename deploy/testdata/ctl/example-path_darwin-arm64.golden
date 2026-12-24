@@ -1,11 +1,10 @@
 #!/bin/sh
 # ctl for node-1/example-path-01 (example-path), written by rhumb deploy.
 #
-#   ./ctl install      put the program in place; nothing starts
-#   ./ctl start | stop     run under launchd until stopped or logged out
-#   ./ctl enable | disable start at every login, or no longer
-#   ./ctl uninstall    stop, disable, unlink; --purge also deletes mnt/var/
-#   ./ctl reload | status | logs
+#   ./ctl install      put the program in place and start it, now and at every login
+#   ./ctl uninstall    stop, unregister, unlink; --purge also deletes mnt/var/
+#   ./ctl start | stop     run it, or keep it stopped until start
+#   ./ctl restart | status | logs [-f] [-n lines]
 #   ./ctl link | unlink    put the bundle's commands on $PATH, or take them off
 #   ./ctl run          run in the foreground, for debugging
 #   --yes, or -y, after a command approves what it would ask about, for scripts
@@ -25,6 +24,13 @@ for arg in "$@"; do
 	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
+replaced() { echo "ctl $1 is no longer a command: $2" >&2; exit 2; }
+case ${1:-} in
+up) replaced up 'use ./ctl start' ;;
+down) replaced down 'use ./ctl stop, or ./ctl uninstall' ;;
+reload) replaced reload 'use ./ctl restart' ;;
+enable | disable) replaced "$1" "start in the service's deploy.yaml says when it starts on its own; ./ctl stop keeps it stopped until ./ctl start" ;;
+esac
 ask() {
 	printf '%s [y/N] ' "$1" >&2
 	IFS= read -r answer || return 1
@@ -74,10 +80,13 @@ check_architecture() {
 	echo "Correct platform in the node's file, then build the bundle again." >&2
 	exit 1
 }
-case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR="$HERE"
+# DIR is written as it is declared, everywhere and in every record, also where a
+# link leads to it.
+if [ "$HERE" -ef "$DIR" ]; then HERE=$DIR; fi
 ROOT="$DIR/mnt"
 INPUT="$HERE/mnt"
 
@@ -117,10 +126,12 @@ confirm_storage() (
 )
 
 LABEL=rhumb.node-1.example-path-01
-# Enabled, the plist is in LaunchAgents and launchd loads it at login;
-# started only, it is beside ctl and nothing loads it again.
+# A plist in LaunchAgents is loaded at every login. One beside ctl is loaded by
+# ctl alone. PLIST is the one install writes, and FORMER the one it did when the
+# service started the other way.
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 SESSION="$DIR/$LABEL.plist"
+PLIST=$AGENT FORMER=$SESSION
 # The program comes from its path source; BIN is its directory.
 BIN='/bin'
 # requires fails install when a program the bundle runs with is missing.
@@ -271,10 +282,37 @@ guard_restore() (
 )
 
 install_packages() { :; }
+# SERVICE_PATH is the PATH of the program: its own bin and the system's
+# directories. requires puts before those the directory of each program that
+# whoever runs ctl finds elsewhere, so that the program runs the one they do.
+SERVICE_PATH="$ROOT/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 requires() {
+	own_path=
 	for p in ; do
-		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+		found=$(command -v "$p" 2>/dev/null) || found=
+		case $found in
+		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		# Version managers keep such stand-ins in a directory of this name. One
+		# finds the program by the home and settings of a person, which a service
+		# does not have, and may run another version without a word.
+		*/shims/*)
+			echo "$p is $found, which picks a version by your own settings, and the program runs without them. Put the directory of the $p it stands for first on \$PATH and run ./ctl install again" >&2
+			exit 1
+			;;
+		/*) ;;
+		*) continue ;; # the shell has it built in, and so has every machine.
+		esac
+		case ":$own_path:$SERVICE_PATH:" in *":${found%/*}:"*) continue ;; esac
+		own_path="$own_path:${found%/*}"
+		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	SERVICE_PATH="$ROOT/bin$own_path:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+}
+# run_path gives a run in the foreground the PATH the installed service has.
+# Before an install there is none, so it is the one install would give.
+run_path() {
+	installed_path=$(registered_path)
+	if [ -n "$installed_path" ]; then SERVICE_PATH=$installed_path; else requires; fi
 }
 install_binary() {
 	:
@@ -466,8 +504,40 @@ copy_in() {
 	copy_one "$HERE/$list" "$DIR/$list"
 	echo "installed into $DIR; $HERE may be deleted"
 }
-
-enabled() { has_record "$AGENT"; }
+# env_files prints the environment files, one a line.
+env_files() { set -- ; for a; do printf '%s\n' "$a"; done; }
+# load_env FILE exports the variables of a file of env_files as a service
+# manager reads them: each value between double quotes, and a \ before a
+# character that would mean something there. Nothing in it is run.
+load_env() {
+	while IFS= read -r line; do
+		value=${line#*=\"}
+		value=$(printf '%s.' "${value%\"}" | LC_ALL=C sed 's/\\\(.\)/\1/g')
+		export "${line%%=*}=${value%.}"
+	done <"$1"
+}
+# service_environment gives what runs next the directory and the environment of
+# the installed service, whoever asks.
+service_environment() {
+	export HOME="$ROOT/var"
+	export XDG_CACHE_HOME="$ROOT/var/cache"
+	export XDG_CONFIG_HOME="$ROOT/var/config"
+	export XDG_DATA_HOME="$ROOT/var/share"
+	export XDG_STATE_HOME="$ROOT/var/state"
+	mkdir -p "$ROOT/var"; cd "$ROOT/var"
+	run_path
+	export PATH="$SERVICE_PATH"
+	IFS='
+'
+	for f in $(env_files); do load_env "$f"; done
+	unset IFS
+}
+# launch becomes the program.
+launch() {
+	service_environment
+	set -- '/bin/sh' "$ROOT"'/run.sh'
+	exec "$@"
+}
 
 # launchd opens these logs itself. Reject links before stopping a service
 # or changing any plist.
@@ -478,14 +548,14 @@ plan_plist() {
 	for path in "$ROOT/var/log/out.log" "$ROOT/var/log/err.log"; do
 		[ ! -L "$path" ] && { [ ! -e "$path" ] || [ -f "$path" ]; } || fail_file "$path"
 	done
-	plan_write "$1" 0644 current
+	plan_write "$PLIST" 0644 current
+	plan_restore "$FORMER"
 }
 
-# plist is the file launchd loads this program from.
-plist() { if enabled; then echo "$AGENT"; else echo "$SESSION"; fi; }
+# in_use is the plist launchd loaded this program from.
+in_use() { if has_record "$FORMER"; then echo "$FORMER"; else echo "$PLIST"; fi; }
 
 write_plist() {
-	PLIST=$1
 	mkdir -p "$ROOT/var/log" "${PLIST%/*}"
 	content=$(
 		cat <<EOF
@@ -506,7 +576,7 @@ EOF
 	<key>WorkingDirectory</key><string>$(printf %s "$ROOT/var" | xml)</string>
 	<key>EnvironmentVariables</key>
 	<dict>
-		<key>PATH</key><string>$(printf %s "$ROOT/bin:$PATH" | xml)</string>
+		<key>PATH</key><string>$(printf %s "$SERVICE_PATH" | xml)</string>
 		<key>HOME</key><string>$(printf %s "$ROOT/var" | xml)</string>
 		<key>XDG_CACHE_HOME</key><string>$(printf %s "$ROOT/var/cache" | xml)</string>
 		<key>XDG_CONFIG_HOME</key><string>$(printf %s "$ROOT/var/config" | xml)</string>
@@ -515,6 +585,7 @@ EOF
 	</dict>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
+	<key>ExitTimeOut</key><integer>90</integer>
 	<key>StandardOutPath</key><string>$(printf %s "$ROOT/var/log/out.log" | xml)</string>
 	<key>StandardErrorPath</key><string>$(printf %s "$ROOT/var/log/err.log" | xml)</string>
 </dict>
@@ -524,48 +595,116 @@ EOF
 	printf '%s\n' "$content" | guard_write "$PLIST" 0644 current
 }
 
+# registered_path is the PATH the installed service has.
+registered_path() {
+	[ ! -f "$PLIST" ] || sed -n 's/^.*<key>PATH<\/key><string>\(.*\)<\/string>.*$/\1/p' "$PLIST" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
+}
 # registered says whether launchd has the instance labelled LABEL.
 registered() { [ -e "$HOME/Library/LaunchAgents/$1.plist" ] || launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
 loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
-start() {
-	[ -f "$DIR/ctl" ] || { echo "not installed; run ./ctl install" >&2; exit 1; }
-	if loaded; then
-		check_loaded
-		[ "$1" = reload ] || return 0
-	fi
-	selected=$(plist)
-	plan_plist "$selected"
-	approve_changes
-	if [ "$1" = reload ]; then stop; fi
-	write_plist "$selected"
-	launchctl bootstrap "$DOMAIN" "$selected"
+# launchd remembers that a label is stopped, and does not load it at login.
+stopped() { launchctl print-disabled "$DOMAIN" 2>/dev/null | grep -Fq -e "\"$LABEL\" => disabled" -e "\"$LABEL\" => true"; }
+
+# run_state reads what launchd says of the job. One it is to start again has no
+# process for a while, whatever the state is called.
+run_state() (
+	job=$(launchctl print "$DOMAIN/$LABEL" 2>/dev/null) || {
+		if [ -f "$PLIST" ]; then echo 'ended 0'; else echo absent; fi
+		exit 0
+	}
+	value() { printf '%s\n' "$job" | sed -n "s/^$(printf '\t')$1 = \([^:]*\).*/\1/p" | head -n 1; }
+	pid=$(value pid)
+	if [ -n "$pid" ]; then echo "running $pid"; exit 0; fi
+	code=$(value 'last exit code')
+	case $code in
+	'(never exited)') code=0 ;;
+	# Killed: launchd then gives a signal or a reason, and no exit code.
+	'' | *[!0-9]*) code=128 ;;
+	esac
+	echo restarting
+)
+run_when() {
+	if stopped; then echo 'does not start at login until ./ctl start'; else echo 'starts at login'; fi
+}
+show_logs() {
+	set -- "$ROOT"/var/log/*.log
+	[ -e "$1" ] || { echo 'no log yet' >&2; return 0; }
+	tail -n "$LINES" ${FOLLOW:+-F} "$@"
+}
+# say_status prints the first line of status, which reads the same however the
+# program is run. What follows it is the manager's own.
+say_status() {
+	set -- $(run_state)
+	case ${1:-absent} in
+	running) now=running ;;
+	restarting) now='restarting after it ended' ;;
+	ended) now=stopped; [ "${2:-0}" = 0 ] || now="stopped, last exit code $2" ;;
+	*) echo 'not installed'; return 0 ;;
+	esac
+	echo "$now; $(run_when)"
+}
+# is_running also says yes for a program that is about to be started again.
+is_running() { case "$(run_state)" in running* | restarting) ;; *) return 1 ;; esac; }
+# watch_start fails when the program just started does not stay up, and shows
+# its last lines. What is installed stays.
+watch_start() {
+	first= seconds=0
+	while [ "$seconds" -lt 5 ]; do
+		sleep 1
+		seconds=$((seconds + 1))
+		set -- $(run_state)
+		case ${1:-absent} in
+		running)
+			[ -n "$first" ] || first=${2:-0}
+			[ "${2:-0}" != "$first" ] || continue
+			;;
+		esac
+		echo 'the program does not stay up. Its last lines:' >&2
+		FOLLOW= LINES=20
+		show_logs >&2 || true
+		exit 1
+	done
+}
+# log_options reads what follows logs: -f goes on as lines are written, and -n
+# says how many of the last ones to begin with.
+log_options() {
+	FOLLOW= LINES=100
+	shift
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-f) FOLLOW=yes ;;
+		-n) LINES=${2:-}; [ $# -lt 2 ] || shift ;;
+		*) LINES= ;;
+		esac
+		shift
+	done
+	case $LINES in '' | *[!0-9]*) echo 'usage: ./ctl logs [-f] [-n lines]' >&2; exit 2 ;; esac
+}
+# begin loads the plist, which starts the program.
+begin() {
+	launchctl enable "$DOMAIN/$LABEL"
+	launchctl bootstrap "$DOMAIN" "$PLIST"
+	watch_start
 }
 
 # A matching launchd label alone does not establish ownership.
-check_loaded() {
-	verify_registration "$(plist)"
-}
+check_loaded() { verify_registration "$(in_use)"; }
 
-# bootout returns before the service is gone. Wait for it: a start right after
-# would still see it loaded and do nothing, and reload would leave it stopped.
-stop() {
+# unload stops the program. bootout returns before it is gone, and may call that
+# an error. Whether it is gone is what counts, so wait and look: a start right
+# after would still see it loaded and do nothing.
+unload() {
 	loaded || return 0
 	check_loaded
-	launchctl bootout "$DOMAIN/$LABEL"
+	launchctl bootout "$DOMAIN/$LABEL" || :
 	n=0
-	while loaded && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+	while loaded && [ "$n" -lt 950 ]; do sleep 0.1; n=$((n + 1)); done
+	! loaded || { echo "launchd still runs $LABEL 90 seconds after it was asked to stop it" >&2; exit 1; }
 }
-
-status() {
-	if loaded; then
-		launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'
-	elif [ -f "$DIR/ctl" ]; then
-		echo "installed, stopped"
-	else
-		echo "not installed"
-	fi
-	if enabled; then echo "starts at login"; else echo "does not start at login"; fi
+check_installed() {
+	[ -f "$PLIST" ] || { echo 'not installed; run ./ctl install' >&2; exit 1; }
+	verify_registration "$PLIST"
 }
 
 link() {
@@ -591,13 +730,20 @@ unlink_shims() {
 check_home
 case "${1:-}" in
 install)
-	requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; prepare_binary; stage_binary; copy_in; publish_binary; self_signed
-	if loaded; then
-		echo "installed; the service still runs as before, ./ctl reload restarts it with this"
-	else
-		echo "installed; ./ctl start runs it now, ./ctl enable at every login"
-	fi
+	requires; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_plist
+	echo "START $LABEL now and at every login" >&2
+	if loaded; then check_loaded; fi
+	was=$(is_running && echo 1 || :)
+	approve_changes
+	prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	# Everything is in place, so what ran is down only for the change itself.
+	unload
+	write_plist
+	guard_restore "$FORMER"
+	begin
+	say_status
 	[ -z "$EXPOSE" ] || echo "commands are in $BIN; ./ctl link puts them on \$PATH"
+	if loaded; then notice; fi
 	;;
 uninstall)
 	[ ! -L "$ROOT" ] || fail_file "$ROOT"
@@ -606,51 +752,44 @@ uninstall)
 	plan_unlink_shims
 	[ -z "$PURGE" ] || plan_purge
 	approve_changes
-	stop
+	unload
+	# Another service of this label is not to be born stopped.
+	if stopped; then launchctl enable "$DOMAIN/$LABEL"; fi
 	guard_restore "$AGENT"
 	guard_restore "$SESSION"
 	unlink_shims
 	if [ -n "$PURGE" ]; then purge_runtime; fi
 	;;
-start) start start; notice ;;
-stop) stop ;;
-enable)
-	was=$(loaded && echo 1 || true)
-	plan_plist "$AGENT"
-	plan_restore "$SESSION"
-	approve_changes
-	stop
-	write_plist "$AGENT"
-	guard_restore "$SESSION"
-	# Enabling does not start what was stopped.
-	[ -z "$was" ] || launchctl bootstrap "$DOMAIN" "$AGENT"
-	echo "starts at every login; ./ctl start runs it now"
-	;;
-disable)
-	was=$(loaded && echo 1 || true)
-	plan_restore "$AGENT"
-	if [ -n "$was" ]; then plan_plist "$SESSION"; fi
-	approve_changes
-	stop
-	guard_restore "$AGENT"
-	if [ -n "$was" ]; then
-		write_plist "$SESSION"
-		launchctl bootstrap "$DOMAIN" "$SESSION"
+start)
+	check_installed
+	# launchd goes on knowing a program that ended, and does not start it again.
+	if is_running; then
+		check_loaded
+		launchctl enable "$DOMAIN/$LABEL"
+		watch_start
+	else
+		unload
+		begin
 	fi
-	echo "no longer starts at login"
+	notice
 	;;
-reload) if loaded; then start reload; fi ;;
-status) status; if loaded; then notice; fi ;;
-logs) tail -n 100 "$ROOT"/var/log/*.log ;;
+stop)
+	check_installed
+	launchctl disable "$DOMAIN/$LABEL"
+	unload
+	;;
+restart) check_installed; unload; begin; notice ;;
+status)
+	say_status
+	if loaded; then
+		launchctl print "$DOMAIN/$LABEL" | grep -E "^$(printf '\t')(state|pid|last exit code) =" | sed 's/^[[:space:]]*//'
+		notice
+	fi
+	;;
+logs) log_options "$@"; show_logs ;;
 link) link ;;
 unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
-	export HOME="$ROOT/var"
-	export XDG_CACHE_HOME="$ROOT/var/cache"
-	export XDG_CONFIG_HOME="$ROOT/var/config"
-	export XDG_DATA_HOME="$ROOT/var/share"
-	export XDG_STATE_HOME="$ROOT/var/state"
-	mkdir -p "$ROOT/var"; cd "$ROOT/var"; export PATH="$ROOT/bin:$PATH"
-	set -- '/bin/sh' "$ROOT"'/run.sh'; exec "$@" ;;
+	launch ;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

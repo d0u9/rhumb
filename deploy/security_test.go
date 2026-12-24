@@ -90,7 +90,7 @@ func TestCertificateBoundaries(t *testing.T) {
 		}
 		key := filepath.Join(tls, "key.pem")
 		writeGoldenInput(t, key, []byte("keep"), 0600)
-		log, e := ctlRun(t, dst, nil, "install")
+		log, e := ctlRun(t, dst, nil, "install", "--yes")
 		if e == nil || !strings.Contains(log, "tls") && !strings.Contains(log, "incomplete certificate pair") {
 			t.Fatal(e, log)
 		}

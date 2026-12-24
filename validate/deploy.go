@@ -1,12 +1,14 @@
 package validate
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/internal/runmode"
 	"github.com/d0u9/rhumb/resolve"
 )
 
@@ -48,13 +50,9 @@ func ruleDeployShape(c *checkContext) {
 		}
 		if !inst.Containerised() {
 			// A host process starts no container, but a bundle
-			// installs it, and `dir` is where: the one key it may write.
-			for _, key := range deployKeys(inst.Deploy) {
-				if key != "dir" {
-					c.add("instance %q: deploy %q: a %s process starts no container, and its deploy takes only dir, where its bundle installs it",
-						id, key, platform.Host)
-				}
-			}
+			// installs it, and `dir` is where. Beside it go the keys that say how
+			// any program is kept running.
+			c.checkRunMode(fmt.Sprintf("instance %q", id), inst.Deploy, []string{"dir"})
 			if dir, ok := inst.Deploy["dir"]; ok {
 				if s, _ := dir.(string); !path.IsAbs(s) {
 					c.add("instance %q: deploy dir %v is not an absolute path", id, dir)
@@ -78,4 +76,20 @@ func ruleDeployShape(c *checkContext) {
 		}
 	}
 
+}
+
+// checkRunMode reports what is wrong with the deploy of a program that runs as
+// a process of its machine: a key that is neither one of runmode nor in others,
+// or a value of one that means nothing.
+func (c *checkContext) checkRunMode(subject string, deploy map[string]any, others []string) {
+	takes := append(slices.Clone(others), runmode.Keys()...)
+	for _, key := range deployKeys(deploy) {
+		if !slices.Contains(takes, key) {
+			c.add("%s: deploy %q: the program is a process of its machine, and starts no container: its deploy takes %s",
+				subject, key, strings.Join(takes, ", "))
+		}
+	}
+	if _, err := runmode.Of(deploy); err != nil {
+		c.add("%s: deploy %v", subject, err)
+	}
 }

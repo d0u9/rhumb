@@ -221,7 +221,7 @@ func TestCtl_ToolLinkAndUnlink(t *testing.T) {
 	if err := Build(defined(t, src, defs), dst, Options{Platform: "darwin/arm64", Binary: "/bin/sh", Tool: "example", LabelPrefix: "example"}); err != nil {
 		t.Fatal(err)
 	}
-	run := mockLaunchd(t, dst, home)
+	run := ctlIn(t, dst, home)
 	run("link", true)
 	shim := filepath.Join(home, ".local", "bin", "demo")
 	data, err := os.ReadFile(shim)

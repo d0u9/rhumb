@@ -32,7 +32,6 @@ container:
   name: ser.example-share
   hostname: ser.example-share
   image: registry.example.com/example/example-share:latest
-  restart: unless-stopped
   environment:
     CONFIG_FILE: /config/share.conf
     GROUP_FILE: /config/groups.txt

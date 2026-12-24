@@ -27,7 +27,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	}
 	writeGoldenInput(t, filepath.Join(installed, HostManagedFile), []byte("mnt/config.json\n"), 0600)
 	writeGoldenInput(t, oldConf, []byte("previous config"), 0o600)
-	if out, err := ctlRun(t, dst, nil, "install", "--accept-external-storage"); err == nil || !strings.Contains(out, binary) {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err == nil || !strings.Contains(out, binary) {
 		t.Fatalf("missing binary: %v\n%s", err, out)
 	}
 	if readString(t, oldConf) != "previous config" {
@@ -54,7 +54,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := ctlRun(t, dst, nil, "install", "--accept-external-storage"); err != nil {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err != nil {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
 	after, err := os.Stat(binary)
@@ -67,7 +67,7 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	payload := filepath.Join(dst, "mnt", "bin", "example-client.gz")
 	writeGoldenInput(t, payload, []byte("corrupt gzip payload"), 0o600)
 	writeGoldenInput(t, oldConf, []byte("previous config"), 0o600)
-	if out, err := ctlRun(t, dst, nil, "install", "--accept-external-storage"); err == nil {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err == nil {
 		t.Fatalf("corrupt payload was installed: %s", out)
 	}
 	if got, err := os.Stat(binary); err != nil || !os.SameFile(before, got) || readString(t, oldConf) != "previous config" {
@@ -78,12 +78,12 @@ func TestHostInstallKeepsExistingExecutable(t *testing.T) {
 	if err := gzipBinary(replacement, payload); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := ctlRun(t, dst, nil, "install", "--accept-external-storage"); err == nil || !strings.Contains(out, "unmanaged") {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err == nil || !strings.Contains(out, "unmanaged") {
 		t.Fatalf("unmanaged executable replaced: %v %s", err, out)
 	}
 	owned := filepath.Join(installed, HostManagedFile)
 	writeGoldenInput(t, owned, []byte(readString(t, owned)+"mnt/bin/example-client.gz\n"), 0600)
-	if out, err := ctlRun(t, dst, nil, "install", "--accept-external-storage"); err != nil {
+	if out, err := ctlRun(t, dst, nil, "install", "--yes"); err != nil {
 		t.Fatalf("install compressed payload: %v\n%s", err, out)
 	}
 	if readString(t, binary) != readString(t, replacement) {

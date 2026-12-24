@@ -258,7 +258,7 @@ DNS, from the networks clients use; section 2 names the expected ingress:
 1. Stop the new services with their `ctl`.
 2. Restore the inventory from the `.rhumb-migration-backup-*` directory the apply result printed.
 3. Bring the old machine back; its disks were not touched.
-4. Start each instance again with the `ctl` still in its directory: `up` for a container, `start` for any other.
+4. Start each instance again with the `ctl` still in its directory: `install` for a container, `start` for any other.
 5. Revert any DNS change you made.
 
 Remove `~/rhumb-migration`, the data archive and retained old secret paths only once rollback is no longer needed.

@@ -11,6 +11,7 @@ import (
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/platform"
+	"github.com/d0u9/rhumb/internal/runmode"
 )
 
 // DefaultInstallRoot is where a Linux host bundle is installed when its
@@ -120,6 +121,9 @@ func (systemdManager) check(m bundle.Manifest, svc hostprogram.Service, platform
 	if err := checkSystemdLimits(m.Limits); err != nil {
 		return err
 	}
+	if m.Start == runmode.StartLogin {
+		return errors.New("start: login is not supported by systemd bundles: the unit belongs to the machine, not to a user; write boot or manual")
+	}
 	if svc.Schedule == "" {
 		return nil
 	}
@@ -132,6 +136,15 @@ func (systemdManager) check(m bundle.Manifest, svc hostprogram.Service, platform
 	return nil
 }
 func (systemdManager) relabel() bool { return true }
+
+func (systemdManager) systemPath() string {
+	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+
+// systemdRestart is Restart= for each runmode restart.
+var systemdRestart = map[string]string{
+	runmode.RestartAlways: "always", runmode.RestartOnFailure: "on-failure", runmode.RestartNever: "no",
+}
 
 // defaultDir is <root>/<service>, root being DefaultInstallRoot when empty.
 func (systemdManager) defaultDir(m bundle.Manifest, root string) string {
@@ -147,6 +160,7 @@ func (systemdManager) ctl(h hostCtl) ([]byte, error) {
 	// The state of a replaced unit, kept in the record beside it.
 	h["ManagerState"] = platform.Systemd
 	h["SELinuxFS"] = selinuxFS
+	h["RestartSetting"] = systemdRestart[h["Restart"].(string)]
 	addSystemdLimits(h, h["M"].(bundle.Manifest).Limits)
 	return executeHost(systemdCtl, h)
 }
@@ -159,11 +173,11 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 		echo "Description={{.M.Service}} {{.M.Node}}/{{.M.Instance}}"{{end}}#!/bin/sh
 # ctl for {{.M.Node}}/{{.M.Instance}} ({{.M.Service}}), written by {{.Writer}}.
 #
-{{if .Schedule}}#   ./ctl install      install units and enable the timer
+{{if .Schedule}}#   ./ctl install      install units and start the schedule{{if .Manual}} once ./ctl start says so{{end}}
 #   ./ctl uninstall    stop timer and service, unregister, unlink
 #                      --purge also deletes {{.RuntimeDir}}/var/
-#   ./ctl start | stop     resume or pause the schedule
-#   ./ctl reload | status | logs
+#   ./ctl start | stop     resume the schedule, or pause it until start
+#   ./ctl restart | status | logs [-f] [-n lines]
 #   ./ctl trigger      run once through the service manager
 #   ./ctl link | unlink    put commands on the owner's $PATH
 #   ./ctl run          run once in the foreground, for debugging
@@ -171,9 +185,10 @@ const ctlLinux = `{{define "unit_header"}}		echo "# Written by $DIR/ctl. Do not 
 {{end}}#   --yes, or -y, after a command approves what it would ask about, for scripts
 #
 {{else}}#   ./ctl install      copy into the install dir, register with systemd,
-#                      link commands, start
+#                      link commands{{if .Manual}}; ./ctl start runs it{{else}}, start, now and at every boot{{end}}
 #   ./ctl uninstall    stop, unregister, unlink; --purge also deletes {{.RuntimeDir}}/var/
-#   ./ctl start | stop | reload | status | logs
+#   ./ctl start | stop     run it, or keep it stopped until start
+#   ./ctl restart | status | logs [-f] [-n lines]
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
 {{if .BinModule}}#   ./ctl bin          show, download or roll back the program
@@ -188,6 +203,9 @@ set -eu
 {{template "options" .}}
 {{template "check_manager" .}}HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
+# DIR is written as it is declared, everywhere and in every record, also where a
+# link leads to it.
+if [ "$HERE" -ef "$DIR" ]; then HERE=$DIR; fi
 ROOT="$DIR/{{.RuntimeDir}}"
 INPUT="$HERE/{{.RuntimeDir}}"
 {{.Storage}}
@@ -199,6 +217,8 @@ TIMER="{{.UnitRoot}}/$LABEL.timer"
 TIMER_LINK="${TIMER%/*}/timers.target.wants/$LABEL.timer"
 SCHEDULE={{.Schedule}}
 {{- end}}
+# STARTS is the unit that boot and ctl start and stop.
+STARTS="$LABEL.{{if .Schedule}}timer{{else}}service{{end}}"
 # The program comes from its {{.Source}} source; BIN is its directory.
 BIN={{.BinDir}}
 # requires fails install when a program the bundle runs with is missing.
@@ -227,17 +247,6 @@ EXPOSE="{{.Expose}}"
 MARK="# {{.Tool}}-bundle: $DIR"
 
 {{template "command_line" .}}
-# hook KEY ARGS... writes a unit line that runs ARGS as the service user, unless its
-# program is missing or empty.
-hook() {
-	key=$1; shift
-	[ $# -gt 0 ] && [ -s "$1" ] || return 0
-	printf '%s=' "$key"
-	exec_line "$@"
-	echo
-}
-# run_stop_hook runs the stop hook now, as uninstall does after stopping.
-run_stop_hook() { set -- {{.HookStop}}; if [ $# -gt 0 ] && [ -s "$1" ]; then sudo -u "$OWNER" -- "$@" || true; fi; }
 {{template "environment" .}}
 
 # systemd takes a path setting as the rest of the line, unquoted, and expands
@@ -299,11 +308,81 @@ label_programs() {
 	[ -e {{.SELinuxFS}}/enforce ] && command -v restorecon >/dev/null 2>&1 || return 0
 	restorecon -R "$ROOT/bin"
 }
+# registered_path is the PATH the installed service has, as unit_word wrote it.
+registered_path() {
+	[ ! -f "$UNIT" ] || sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$UNIT" | sed -e 's/%%/%/g' -e 's/\\\(.\)/\1/g'
+}
 # registered says whether systemd has a unit of the instance labelled LABEL.
 registered() { [ -e "{{.UnitRoot}}/$1.service" ] || [ -e "{{.UnitRoot}}/$1.timer" ]; }
+# run_state reads the state of the program itself, a scheduled one's last run.
+run_state() (
+	load= active= sub= pid= how= code=
+	state=$(systemctl show --property=LoadState,ActiveState,SubState,MainPID,ExecMainCode,ExecMainStatus "$LABEL.service") || exit 1
+	while IFS='=' read -r key value; do
+		case "$key" in
+			LoadState) load=$value ;;
+			ActiveState) active=$value ;;
+			SubState) sub=$value ;;
+			MainPID) pid=$value ;;
+			ExecMainCode) how=$value ;;
+			ExecMainStatus) code=$value ;;
+		esac
+	done <<EOF
+$state
+EOF
+	case "$load:$active:$sub" in
+		not-found:*) echo absent ;;
+		*:activating:auto-restart*) echo restarting ;;
+		*:active:*|*:activating:*|*:reloading:*|*:deactivating:*) echo "running $pid" ;;
+		*:failed:*)
+			# 1 is an exit. Otherwise the status is the signal that ended it, which
+			# a shell counts from 128.
+			case "$how:${code:-0}" in *:0) code=1 ;; 1:*|:*) ;; *) code=$((128 + code)) ;; esac
+			echo "ended $code"
+			;;
+		*) echo 'ended 0' ;;
+	esac
+)
+run_when() {
+{{- if .Manual}}
+	echo 'starts only by ./ctl start'
+{{- else}}
+	if systemctl is-enabled --quiet "$STARTS"; then echo 'starts at boot'; else echo 'does not start at boot until ./ctl start'; fi
+{{- end}}
+}
+show_logs() { journalctl --no-pager -u "$LABEL" -n "$LINES" ${FOLLOW:+-f}; }
+{{template "run" .}}
+# begin start|restart runs what ctl starts, and has boot start it too unless it
+# is started by hand.
+begin() {
+{{- if not .Manual}}
+	systemctl enable "$STARTS"
+{{- end}}
+	systemctl "$1" "$STARTS"
+{{- if not .Schedule}}
+	watch_start
+{{- end}}
+}
+# begin_installed is begin after an install.{{if .Manual}} What ran goes on with the new files, and
+# nothing else starts.{{end}}
+begin_installed() {
+{{- if .Manual}}
+	case "$1" in enabled\ *) systemctl disable "$STARTS" ;; esac
+	case "$1" in *\ active) begin restart ;; *) echo 'installed; ./ctl start runs it' ;; esac
+{{- else}}
+	begin restart
+{{- end}}
+}
+# halt stops it, and keeps it stopped when the machine starts.
+halt() {
+	systemctl {{if .Manual}}stop{{else}}disable --now{{end}} "$STARTS"
+{{- if .Schedule}}
+	systemctl stop "$LABEL.service"
+{{- end}}
+}
 verify_action() {
 	case "$1" in
-		start|stop|trigger|reload)
+		start|stop|trigger|restart)
 			verify_registration "$UNIT"
 {{if .Schedule}}			verify_registration "$TIMER"
 {{end}}			;;
@@ -404,12 +483,11 @@ plan_unit() {
 		fi
 	else
 		printf 'Working directory %s/var (%s:%s 0700)\n' "$ROOT" "$OWNER" "$GROUP" >&2
-		printf 'systemctl daemon-reload and restart %s\n' "{{if .Schedule}}$LABEL.timer{{else}}$LABEL.service{{end}}" >&2
-		if [ "$1" = install ]; then
-			printf 'Enable %s at boot via %s\n' "{{if .Schedule}}$LABEL.timer{{else}}$LABEL.service{{end}}" "{{if .Schedule}}$TIMER_LINK{{else}}$SERVICE_LINK{{end}}" >&2
-{{if .Schedule}}			printf 'Stop prior resident service and disable its boot link if present: %s\n' "$SERVICE_LINK" >&2
-{{end}}		fi
-	fi
+{{if .Manual}}		printf 'systemctl daemon-reload; %s starts only by ctl start\n' "$STARTS" >&2
+{{else}}		printf 'systemctl daemon-reload and restart %s\n' "$STARTS" >&2
+		printf 'Enable %s at boot via %s\n' "$STARTS" "{{if .Schedule}}$TIMER_LINK{{else}}$SERVICE_LINK{{end}}" >&2
+{{end}}{{if .Schedule}}		printf 'Stop prior resident service and disable its boot link if present: %s\n' "$SERVICE_LINK" >&2
+{{end}}	fi
 	approve_changes
 	[ -z "$service_state" ] || check_unit_state "$UNIT" "$service_state" "$1" "$service_before" "$SERVICE_LINK"
 {{if .Schedule}}	[ -z "$timer_state" ] || check_unit_state "$TIMER" "$timer_state" "$1" "$timer_before" "$TIMER_LINK"
@@ -433,12 +511,14 @@ remove_units() {
 {{end}}	if [ -n "$service_state" ]; then
 {{if .Schedule}}		systemctl stop "$LABEL.service"
 {{else}}		systemctl disable --now "$LABEL"
-		run_stop_hook
-{{end}}		guard_restore "$UNIT"
+{{if .HookStop}}		sudo -u "$OWNER" -- /bin/sh "$DIR/ctl" hook stop || true
+{{end}}{{end}}		guard_restore "$UNIT"
 	fi
 {{if .Schedule}}	if [ -n "$timer_state" ]; then guard_restore "$TIMER"; fi
 {{end}}	if [ -n "$service_state{{if .Schedule}}$timer_state{{end}}" ]; then
 		systemctl daemon-reload
+		# systemd remembers that a unit failed, also one that is gone.
+		[ -e "$UNIT" ] || systemctl reset-failed "$LABEL.service" 2>/dev/null || :
 		resume_unit "$UNIT" "$service_before"
 {{if .Schedule}}		resume_unit "$TIMER" "$timer_before"
 {{end}}	fi
@@ -477,28 +557,32 @@ render_timer() {
 		echo "User=$OWNER"
 		echo "Group=$GROUP"
 		echo "WorkingDirectory=$(unit_path "$ROOT/var")"
-		env_files | while IFS= read -r f; do echo "EnvironmentFile=$(unit_path "$f")"; done
+		# The environment files are read by ctl, as the service user, and not by
+		# systemd: it may not read below every directory it starts programs in,
+		# and the hooks are files there too.
 		printf 'ExecStart='
-		command_line | {
+		{{if .EnvFiles}}printf '%s\n' /bin/sh "$DIR/ctl" launch{{else}}command_line{{end}} | {
 			set --
 			while IFS= read -r a; do set -- "$@" "$a"; done
 			exec_line "$@"
 		}
 		echo
-		hook ExecStartPre {{.HookStart}}
-		hook ExecStopPost {{.HookStop}}
-{{if not .Schedule}}		echo "Restart=always"
-		echo "RestartSec=5"
-{{end}}{{range .Limits}}		echo "{{.Line}}"
+{{if .HookStart}}		printf 'ExecStartPre='; exec_line /bin/sh "$DIR/ctl" hook start; echo
+{{end}}{{if .HookStop}}		printf 'ExecStopPost='; exec_line /bin/sh "$DIR/ctl" hook stop; echo
+{{end}}{{if not .Schedule}}		echo "Restart={{.RestartSetting}}"
+{{if ne .Restart "never"}}		echo "RestartSec=5"
+{{end}}{{end}}		echo "TimeoutStopSec={{.StopSeconds}}"
+{{range .Limits}}		echo "{{.Line}}"
 {{end}}		echo "NoNewPrivileges=true"
 		# The program gets these capabilities and no other; none is written
 		# as an empty bounding set, which keeps none.
 		echo "AmbientCapabilities={{.Capabilities}}"
 		echo "CapabilityBoundingSet={{.Capabilities}}"
-		echo "Environment=$(unit_word "PATH={{.RuntimePath}}")"
+		# printf, since an echo may read a \ of its own accord.
+		printf 'Environment=%s\n' "$(unit_word "PATH=$SERVICE_PATH")"
 		# State a program keeps under XDG directories, such as a web
 		# server's certificates, stays in var/ with the rest of it.
-{{range $key, $dir := .RuntimeEnv}}		echo "Environment=$(unit_word "{{$key}}=$ROOT/{{$dir}}")"
+{{range $key, $dir := .RuntimeEnv}}		printf 'Environment=%s\n' "$(unit_word "{{$key}}=$ROOT/{{$dir}}")"
 {{end}}{{if not .Schedule}}		echo
 		echo "[Install]"
 		echo "WantedBy=multi-user.target"
@@ -538,47 +622,47 @@ case "${1:-}" in
 		*\ active) systemctl stop "$LABEL.service" ;;
 	esac
 	write_unit
-	systemctl enable "$LABEL.timer"; systemctl restart "$LABEL.timer"
+	begin_installed "$timer_state"
 	systemctl --no-pager list-timers "$LABEL.timer"
 	notice
 	;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
-start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.timer"; notice ;;
-stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL.timer"; systemctl stop "$LABEL.service" ;;
-reload) as_root "$@"; limits_preflight; verify_action "$1"; validate_schedule; plan_systemd "$@"; write_unit; systemctl restart "$LABEL.timer" ;;
-status) systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
+start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
+stop) as_root "$@"; verify_action "$1"; halt ;;
+status) if systemctl is-active --quiet "$STARTS"; then echo "schedule on; $(run_when)"; else echo "schedule paused; $(run_when)"; fi; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; systemctl start "$LABEL.service" ;;
-{{else}}install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+{{else}}install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
-start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
-stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;
-reload) as_root "$@"; limits_preflight; verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
-status) systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
-{{end}}logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
+start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
+stop) as_root "$@"; verify_action "$1"; halt ;;
+status) say_status; systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
+{{end}}logs) log_options "$@"; show_logs ;;
 link) as_root "$@"; link ;;
 {{if .BinModule}}bin) shift; bin_main "$@" ;;
 {{end}}unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
 	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
 {{if .FiniteLimits}}	echo "The limits do not apply to a run in the foreground." >&2
-{{end}}{{range $key, $dir := .RuntimeEnv}}	export {{$key}}="$ROOT/{{$dir}}"
-{{end}}	mkdir -p "$ROOT/var"; cd "$ROOT/var"
-	export PATH="{{.RuntimePath}}"
-	IFS='
-'
-	for f in $(env_files); do load_env "$f"; done
-	unset IFS
-	set -- {{.Args}}; exec "$@"
+{{end}}	launch
 	;;
-*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+{{if .EnvFiles}}launch) launch ;;
+{{end}}{{if or .HookStart .HookStop}}hook) run_hook "${2:-}" ;;
+{{end}}*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 `
 
-func (systemdManager) registrations(s hostprogram.Service, label string) []string {
+func (systemdManager) registrations(m bundle.Manifest, s hostprogram.Service, label string) []string {
 	base := unitRoot + "/" + label
 	changes := []string{"Register systemd unit: " + base + ".service"}
 	if s.Schedule != "" {
 		changes = append(changes, "Register systemd timer: "+base+".timer")
 	}
+	if m.Manual() {
+		return append(changes, "Starts only by ctl start")
+	}
+	if s.Schedule != "" {
+		return append(changes, "Schedule starts now and at every boot")
+	}
+	changes = append(changes, "Starts now and at every boot")
 	return changes
 }

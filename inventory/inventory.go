@@ -646,6 +646,9 @@ type Profile struct {
 	Ports Ports  `yaml:"ports"`
 	// Limits is what the program of Runs may use at most, as an instance's is.
 	Limits *limits.Limits `yaml:"limits"`
+	// Deploy is how the program of Runs is kept running on this device, over
+	// what its service writes. It takes the keys of runmode and no other.
+	Deploy map[string]any `yaml:"deploy"`
 }
 
 // ProfileNames is n's profile names, sorted.

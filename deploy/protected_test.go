@@ -54,7 +54,7 @@ func TestGuardChecksBackupBeforeRestoringShim(t *testing.T) {
 	if err == nil || !strings.Contains(out, "--yes") || readString(t, file) != "original" {
 		t.Fatalf("unexpected noninteractive link: %v %s", err, out)
 	}
-	run := mockLaunchd(t, dir, home)
+	run := ctlIn(t, dir, home)
 	run("link", true)
 	installed := readString(t, file)
 	backup := filepath.Join(filepath.Dir(file), ".app"+recordSuffix, "original")

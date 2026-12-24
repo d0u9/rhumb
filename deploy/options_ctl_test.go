@@ -10,24 +10,12 @@ import (
 // --yes approves host changes without a terminal and in any position, only
 // as an argument, and deletes data only together with --purge.
 func TestCtl_YesApprovesHostChanges(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := testHome(t)
 	dir, defs := t.TempDir(), t.TempDir()
 	writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte("binary: {name: app, path: /opt/example/app}\ncommand: [app]\nexpose: [app]\n"), 0600)
 	if err := Build(defined(t, writeExport(t), defs), dir, Options{Platform: "darwin/arm64"}); err != nil {
 		t.Fatal(err)
 	}
-	mockLaunchd(t, dir, home)
-	// Keep the launchd stand-ins, and approve through the real function.
-	ctl := filepath.Join(dir, "ctl")
-	const stub = "confirm_changes() { [ ! -f \"$HOME/decline\" ]; }\n"
-	if !strings.Contains(readString(t, ctl), stub) {
-		t.Fatal("missing approval stub")
-	}
-	writeGoldenInput(t, ctl, []byte(strings.Replace(readString(t, ctl), stub, "", 1)), 0755)
-
 	shim, data := filepath.Join(home, ".local/bin/app"), filepath.Join(dir, "mnt/var/data")
 	if err := os.MkdirAll(filepath.Dir(data), 0700); err != nil {
 		t.Fatal(err)

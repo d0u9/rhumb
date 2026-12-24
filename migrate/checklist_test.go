@@ -30,7 +30,7 @@ func TestMigrationProcedureMovesWhatCtlManages(t *testing.T) {
 	at := 0
 	for _, want := range []string{
 		"docker inspect -f '{{$n := .Name}}",
-		"(cd '/srv/docker/samba' && sudo ./ctl down)",
+		"(cd '/srv/docker/samba' && sudo ./ctl uninstall)",
 		"sudo tar -C '/srv/docker/samba' -czpf \"$M/data/nas-samba-nas.tgz\" .",
 		"sudo tar -C '/srv/docker/samba' -xzpf \"$M/data/nas-samba-nas.tgz\"",
 		`rhumb deploy build "$M/new/files/samba/samba-nas" --to "$M/bundle/nas/samba-nas"`,

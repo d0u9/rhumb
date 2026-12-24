@@ -911,15 +911,17 @@ func TestValidate_DeployWithoutAContainerSection(t *testing.T) {
 }
 
 // TestValidate_DeployOnAHostProcess is the other half of rule 24: a host
-// process starts no container, so its deploy holds only dir.
+// process starts no container, so its deploy holds only dir and how it is kept
+// running.
 func TestValidate_DeployOnAHostProcess(t *testing.T) {
 	for _, tc := range []struct {
 		deploy map[string]any
 		want   string // "" when the mapping is fine
 	}{
 		{map[string]any{"dir": "/srv/example/app"}, ""},
-		{map[string]any{"image": "example:1"}, `deploy "image": a host process starts no container`},
-		{map[string]any{"dir": "/srv/example/app", "restart": "always"}, `deploy "restart"`},
+		{map[string]any{"dir": "/srv/example/app", "start": "manual", "restart": "never", "stop_timeout": "2m"}, ""},
+		{map[string]any{"image": "example:1"}, `deploy "image": the program is a process of its machine, and starts no container: its deploy takes dir, start, restart, stop_timeout`},
+		{map[string]any{"restart": "unless-stopped"}, `deploy restart: "unless-stopped" is not always, on-failure or never`},
 		{map[string]any{"dir": "srv/example/app"}, `deploy dir srv/example/app is not an absolute path`},
 	} {
 		inv := validInventory()
@@ -963,7 +965,7 @@ func TestValidate_DeployWritingPortsOrSecrets(t *testing.T) {
 func TestValidate_DeployOnAContainerOfAServiceThatDeploysIsFine(t *testing.T) {
 	inv := validInventory()
 	inv.Nodes[0].Instances[0].Runtime = platform.Docker
-	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", "restart": "unless-stopped"}
+	inv.Nodes[0].Instances[0].Deploy = map[string]any{"image": "example:1", "restart": "always"}
 	manifests := validManifests()
 	manifests["ssserver"] = confgen.Manifest{Auth: confgen.AuthPerPrincipal, Exports: []string{"ss-json"}, Template: "t", Deploys: true}
 	got := validateInventory(inv, manifests, validExports(), derived(t, inv, manifests), nil)

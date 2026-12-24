@@ -24,4 +24,3 @@ container:
   # not been updated yet.
   defaults:
     image: danielszabo99/microbin:2.0.4
-    restart: unless-stopped

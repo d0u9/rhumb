@@ -2,9 +2,10 @@
 # ctl for node-1/example-capabilities-01 (example-capabilities), written by acme.
 #
 #   ./ctl install      copy into the install dir, register with systemd,
-#                      link commands, start
+#                      link commands, start, now and at every boot
 #   ./ctl uninstall    stop, unregister, unlink; --purge also deletes mnt/var/
-#   ./ctl start | stop | reload | status | logs
+#   ./ctl start | stop     run it, or keep it stopped until start
+#   ./ctl restart | status | logs [-f] [-n lines]
 #   ./ctl link | unlink    put the bundle's commands on the owner's $PATH
 #   ./ctl run          run in the foreground, for debugging
 #   --yes, or -y, after a command approves what it would ask about, for scripts
@@ -26,6 +27,13 @@ for arg in "$@"; do
 	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
+replaced() { echo "ctl $1 is no longer a command: $2" >&2; exit 2; }
+case ${1:-} in
+up) replaced up 'use ./ctl start' ;;
+down) replaced down 'use ./ctl stop, or ./ctl uninstall' ;;
+reload) replaced reload 'use ./ctl restart' ;;
+enable | disable) replaced "$1" "start in the service's deploy.yaml says when it starts on its own; ./ctl stop keeps it stopped until ./ctl start" ;;
+esac
 ask() {
 	printf '%s [y/N] ' "$1" >&2
 	IFS= read -r answer || return 1
@@ -75,10 +83,13 @@ check_architecture() {
 	echo "Correct platform in the node's file, then build the bundle again." >&2
 	exit 1
 }
-case " install uninstall start stop enable disable reload status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
+case " install uninstall start stop restart status trigger logs link unlink " in *" ${1:-} "*) check_manager ;; esac
 [ "${1:-}" != install ] || check_architecture
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR='/srv/rhumb/example-capabilities'
+# DIR is written as it is declared, everywhere and in every record, also where a
+# link leads to it.
+if [ "$HERE" -ef "$DIR" ]; then HERE=$DIR; fi
 ROOT="$DIR/mnt"
 INPUT="$HERE/mnt"
 
@@ -120,6 +131,8 @@ confirm_storage() (
 LABEL=rhumb.node-1.example-capabilities-01
 UNIT="/etc/systemd/system/$LABEL.service"
 SERVICE_LINK="${UNIT%/*}/multi-user.target.wants/$LABEL.service"
+# STARTS is the unit that boot and ctl start and stop.
+STARTS="$LABEL.service"
 # The program comes from its path source; BIN is its directory.
 BIN='/usr/bin'
 # requires fails install when a program the bundle runs with is missing.
@@ -271,10 +284,37 @@ guard_restore() (
 )
 
 install_packages() { :; }
+# SERVICE_PATH is the PATH of the program: its own bin and the system's
+# directories. requires puts before those the directory of each program that
+# whoever runs ctl finds elsewhere, so that the program runs the one they do.
+SERVICE_PATH="$ROOT/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 requires() {
+	own_path=
 	for p in ; do
-		command -v "$p" >/dev/null 2>&1 || { echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1; }
+		found=$(command -v "$p" 2>/dev/null) || found=
+		case $found in
+		'') echo "this bundle needs $p on \$PATH; install it and run ./ctl install again" >&2; exit 1 ;;
+		# Version managers keep such stand-ins in a directory of this name. One
+		# finds the program by the home and settings of a person, which a service
+		# does not have, and may run another version without a word.
+		*/shims/*)
+			echo "$p is $found, which picks a version by your own settings, and the program runs without them. Put the directory of the $p it stands for first on \$PATH and run ./ctl install again" >&2
+			exit 1
+			;;
+		/*) ;;
+		*) continue ;; # the shell has it built in, and so has every machine.
+		esac
+		case ":$own_path:$SERVICE_PATH:" in *":${found%/*}:"*) continue ;; esac
+		own_path="$own_path:${found%/*}"
+		echo "$p is in ${found%/*}, which goes on the PATH of the program" >&2
 	done
+	SERVICE_PATH="$ROOT/bin$own_path:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+# run_path gives a run in the foreground the PATH the installed service has.
+# Before an install there is none, so it is the one install would give.
+run_path() {
+	installed_path=$(registered_path)
+	if [ -n "$installed_path" ]; then SERVICE_PATH=$installed_path; else requires; fi
 }
 # notice tells what only the running program knows; it never fails ctl.
 notice() {
@@ -376,17 +416,7 @@ EXPOSE=""
 MARK="# acme-bundle: $DIR"
 
 command_line() { set -- '/usr/bin/example-capabilities'; for a; do printf '%s\n' "$a"; done; }
-# hook KEY ARGS... writes a unit line that runs ARGS as the service user, unless its
-# program is missing or empty.
-hook() {
-	key=$1; shift
-	[ $# -gt 0 ] && [ -s "$1" ] || return 0
-	printf '%s=' "$key"
-	exec_line "$@"
-	echo
-}
-# run_stop_hook runs the stop hook now, as uninstall does after stopping.
-run_stop_hook() { set -- ; if [ $# -gt 0 ] && [ -s "$1" ]; then sudo -u "$OWNER" -- "$@" || true; fi; }
+# env_files prints the environment files, one a line.
 env_files() { set -- ; for a; do printf '%s\n' "$a"; done; }
 # load_env FILE exports the variables of a file of env_files as a service
 # manager reads them: each value between double quotes, and a \ before a
@@ -397,6 +427,28 @@ load_env() {
 		value=$(printf '%s.' "${value%\"}" | LC_ALL=C sed 's/\\\(.\)/\1/g')
 		export "${line%%=*}=${value%.}"
 	done <"$1"
+}
+# service_environment gives what runs next the directory and the environment of
+# the installed service, whoever asks.
+service_environment() {
+	export HOME="$ROOT/var"
+	export XDG_CACHE_HOME="$ROOT/var/cache"
+	export XDG_CONFIG_HOME="$ROOT/var/config"
+	export XDG_DATA_HOME="$ROOT/var/share"
+	export XDG_STATE_HOME="$ROOT/var/state"
+	mkdir -p "$ROOT/var"; cd "$ROOT/var"
+	run_path
+	export PATH="$SERVICE_PATH"
+	IFS='
+'
+	for f in $(env_files); do load_env "$f"; done
+	unset IFS
+}
+# launch becomes the program.
+launch() {
+	service_environment
+	set -- '/usr/bin/example-capabilities'
+	exec "$@"
 }
 
 # systemd takes a path setting as the rest of the line, unquoted, and expands
@@ -458,11 +510,112 @@ label_programs() {
 	[ -e /sys/fs/selinux/enforce ] && command -v restorecon >/dev/null 2>&1 || return 0
 	restorecon -R "$ROOT/bin"
 }
+# registered_path is the PATH the installed service has, as unit_word wrote it.
+registered_path() {
+	[ ! -f "$UNIT" ] || sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$UNIT" | sed -e 's/%%/%/g' -e 's/\\\(.\)/\1/g'
+}
 # registered says whether systemd has a unit of the instance labelled LABEL.
 registered() { [ -e "/etc/systemd/system/$1.service" ] || [ -e "/etc/systemd/system/$1.timer" ]; }
+# run_state reads the state of the program itself, a scheduled one's last run.
+run_state() (
+	load= active= sub= pid= how= code=
+	state=$(systemctl show --property=LoadState,ActiveState,SubState,MainPID,ExecMainCode,ExecMainStatus "$LABEL.service") || exit 1
+	while IFS='=' read -r key value; do
+		case "$key" in
+			LoadState) load=$value ;;
+			ActiveState) active=$value ;;
+			SubState) sub=$value ;;
+			MainPID) pid=$value ;;
+			ExecMainCode) how=$value ;;
+			ExecMainStatus) code=$value ;;
+		esac
+	done <<EOF
+$state
+EOF
+	case "$load:$active:$sub" in
+		not-found:*) echo absent ;;
+		*:activating:auto-restart*) echo restarting ;;
+		*:active:*|*:activating:*|*:reloading:*|*:deactivating:*) echo "running $pid" ;;
+		*:failed:*)
+			# 1 is an exit. Otherwise the status is the signal that ended it, which
+			# a shell counts from 128.
+			case "$how:${code:-0}" in *:0) code=1 ;; 1:*|:*) ;; *) code=$((128 + code)) ;; esac
+			echo "ended $code"
+			;;
+		*) echo 'ended 0' ;;
+	esac
+)
+run_when() {
+	if systemctl is-enabled --quiet "$STARTS"; then echo 'starts at boot'; else echo 'does not start at boot until ./ctl start'; fi
+}
+show_logs() { journalctl --no-pager -u "$LABEL" -n "$LINES" ${FOLLOW:+-f}; }
+# say_status prints the first line of status, which reads the same however the
+# program is run. What follows it is the manager's own.
+say_status() {
+	set -- $(run_state)
+	case ${1:-absent} in
+	running) now=running ;;
+	restarting) now='restarting after it ended' ;;
+	ended) now=stopped; [ "${2:-0}" = 0 ] || now="stopped, last exit code $2" ;;
+	*) echo 'not installed'; return 0 ;;
+	esac
+	echo "$now; $(run_when)"
+}
+# is_running also says yes for a program that is about to be started again.
+is_running() { case "$(run_state)" in running* | restarting) ;; *) return 1 ;; esac; }
+# watch_start fails when the program just started does not stay up, and shows
+# its last lines. What is installed stays.
+watch_start() {
+	first= seconds=0
+	while [ "$seconds" -lt 5 ]; do
+		sleep 1
+		seconds=$((seconds + 1))
+		set -- $(run_state)
+		case ${1:-absent} in
+		running)
+			[ -n "$first" ] || first=${2:-0}
+			[ "${2:-0}" != "$first" ] || continue
+			;;
+		esac
+		echo 'the program does not stay up. Its last lines:' >&2
+		FOLLOW= LINES=20
+		show_logs >&2 || true
+		exit 1
+	done
+}
+# log_options reads what follows logs: -f goes on as lines are written, and -n
+# says how many of the last ones to begin with.
+log_options() {
+	FOLLOW= LINES=100
+	shift
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-f) FOLLOW=yes ;;
+		-n) LINES=${2:-}; [ $# -lt 2 ] || shift ;;
+		*) LINES= ;;
+		esac
+		shift
+	done
+	case $LINES in '' | *[!0-9]*) echo 'usage: ./ctl logs [-f] [-n lines]' >&2; exit 2 ;; esac
+}
+# begin start|restart runs what ctl starts, and has boot start it too unless it
+# is started by hand.
+begin() {
+	systemctl enable "$STARTS"
+	systemctl "$1" "$STARTS"
+	watch_start
+}
+# begin_installed is begin after an install.
+begin_installed() {
+	begin restart
+}
+# halt stops it, and keeps it stopped when the machine starts.
+halt() {
+	systemctl disable --now "$STARTS"
+}
 verify_action() {
 	case "$1" in
-		start|stop|trigger|reload)
+		start|stop|trigger|restart)
 			verify_registration "$UNIT"
 			;;
 	esac
@@ -668,10 +821,8 @@ plan_systemd() {
 		fi
 	else
 		printf 'Working directory %s/var (%s:%s 0700)\n' "$ROOT" "$OWNER" "$GROUP" >&2
-		printf 'systemctl daemon-reload and restart %s\n' "$LABEL.service" >&2
-		if [ "$1" = install ]; then
-			printf 'Enable %s at boot via %s\n' "$LABEL.service" "$SERVICE_LINK" >&2
-		fi
+		printf 'systemctl daemon-reload and restart %s\n' "$STARTS" >&2
+		printf 'Enable %s at boot via %s\n' "$STARTS" "$SERVICE_LINK" >&2
 	fi
 	approve_changes
 	[ -z "$service_state" ] || check_unit_state "$UNIT" "$service_state" "$1" "$service_before" "$SERVICE_LINK"
@@ -693,11 +844,12 @@ resume_unit() {
 remove_units() {
 	if [ -n "$service_state" ]; then
 		systemctl disable --now "$LABEL"
-		run_stop_hook
 		guard_restore "$UNIT"
 	fi
 	if [ -n "$service_state" ]; then
 		systemctl daemon-reload
+		# systemd remembers that a unit failed, also one that is gone.
+		[ -e "$UNIT" ] || systemctl reset-failed "$LABEL.service" 2>/dev/null || :
 		resume_unit "$UNIT" "$service_before"
 	fi
 	unlink_shims
@@ -717,7 +869,9 @@ render_unit() {
 		echo "User=$OWNER"
 		echo "Group=$GROUP"
 		echo "WorkingDirectory=$(unit_path "$ROOT/var")"
-		env_files | while IFS= read -r f; do echo "EnvironmentFile=$(unit_path "$f")"; done
+		# The environment files are read by ctl, as the service user, and not by
+		# systemd: it may not read below every directory it starts programs in,
+		# and the hooks are files there too.
 		printf 'ExecStart='
 		command_line | {
 			set --
@@ -725,23 +879,23 @@ render_unit() {
 			exec_line "$@"
 		}
 		echo
-		hook ExecStartPre 
-		hook ExecStopPost 
 		echo "Restart=always"
 		echo "RestartSec=5"
+		echo "TimeoutStopSec=90"
 		echo "NoNewPrivileges=true"
 		# The program gets these capabilities and no other; none is written
 		# as an empty bounding set, which keeps none.
 		echo "AmbientCapabilities=CAP_NET_BIND_SERVICE"
 		echo "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"
-		echo "Environment=$(unit_word "PATH=$ROOT/bin:$PATH")"
+		# printf, since an echo may read a \ of its own accord.
+		printf 'Environment=%s\n' "$(unit_word "PATH=$SERVICE_PATH")"
 		# State a program keeps under XDG directories, such as a web
 		# server's certificates, stays in var/ with the rest of it.
-		echo "Environment=$(unit_word "HOME=$ROOT/var")"
-		echo "Environment=$(unit_word "XDG_CACHE_HOME=$ROOT/var/cache")"
-		echo "Environment=$(unit_word "XDG_CONFIG_HOME=$ROOT/var/config")"
-		echo "Environment=$(unit_word "XDG_DATA_HOME=$ROOT/var/share")"
-		echo "Environment=$(unit_word "XDG_STATE_HOME=$ROOT/var/state")"
+		printf 'Environment=%s\n' "$(unit_word "HOME=$ROOT/var")"
+		printf 'Environment=%s\n' "$(unit_word "XDG_CACHE_HOME=$ROOT/var/cache")"
+		printf 'Environment=%s\n' "$(unit_word "XDG_CONFIG_HOME=$ROOT/var/config")"
+		printf 'Environment=%s\n' "$(unit_word "XDG_DATA_HOME=$ROOT/var/share")"
+		printf 'Environment=%s\n' "$(unit_word "XDG_STATE_HOME=$ROOT/var/state")"
 		echo
 		echo "[Install]"
 		echo "WantedBy=multi-user.target"
@@ -779,29 +933,17 @@ unlink_shims() {
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; systemctl enable "$LABEL"; systemctl restart "$LABEL"; systemctl --no-pager status "$LABEL" | head -n 3; notice ;;
+install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
-start) as_root "$@"; verify_action "$1"; systemctl start "$LABEL"; notice ;;
-stop) as_root "$@"; verify_action "$1"; systemctl stop "$LABEL" ;;
-reload) as_root "$@"; limits_preflight; verify_action "$1"; plan_systemd "$@"; write_unit; systemctl restart "$LABEL" ;;
-status) systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
-logs) shift; journalctl --no-pager -u "$LABEL" -n 100 "$@" ;;
+start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
+stop) as_root "$@"; verify_action "$1"; halt ;;
+status) say_status; systemctl --no-pager status "$LABEL" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
+logs) log_options "$@"; show_logs ;;
 link) as_root "$@"; link ;;
 unlink) as_root "$@"; plan_unlink_shims; approve_changes; unlink_shims ;;
 run)
 	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
-	export HOME="$ROOT/var"
-	export XDG_CACHE_HOME="$ROOT/var/cache"
-	export XDG_CONFIG_HOME="$ROOT/var/config"
-	export XDG_DATA_HOME="$ROOT/var/share"
-	export XDG_STATE_HOME="$ROOT/var/state"
-	mkdir -p "$ROOT/var"; cd "$ROOT/var"
-	export PATH="$ROOT/bin:$PATH"
-	IFS='
-'
-	for f in $(env_files); do load_env "$f"; done
-	unset IFS
-	set -- '/usr/bin/example-capabilities'; exec "$@"
+	launch
 	;;
 *) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

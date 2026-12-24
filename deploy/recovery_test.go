@@ -105,7 +105,7 @@ func TestMissingDataDirectoryNeedsConsent(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "data")); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"up", "--yes"}, {"install", "--accept-external-storage"}, {"install", "--yes", "--accept-takeover"}} {
+	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"start", "--yes"}, {"install", "--accept-external-storage"}, {"install", "--yes", "--accept-takeover"}} {
 		log, err := ctlRun(t, b, installEnv(t), args...)
 		if err == nil || !strings.Contains(log, "starts empty") || !strings.Contains(log, "--accept-empty-data") || exists(filepath.Join(dir, "data")) {
 			t.Fatal("started without its data", args, err, log)
@@ -223,7 +223,7 @@ func TestGCRestoresWhatALostBundleReplaced(t *testing.T) {
 			}
 			writeGoldenInput(t, file, []byte(original), 0700)
 		}
-		mockLaunchd(t, dir, home)("link", true)
+		ctlIn(t, dir, home)("link", true)
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)
 		}
@@ -253,7 +253,7 @@ func TestLostInstanceDirectoryNeedsConsent(t *testing.T) {
 	dir := filepath.Join(root, "app")
 	b := storageBundle(t, root, dir)
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$1 $2\" in\n\"image inspect\") ;;\n\"container ls\") echo \"$NAME\" ;;\n\"container inspect\") ;;\n*) exit 1 ;;\nesac\n"), 0755)
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+"case \"$1 $2\" in\n\"image inspect\") ;;\n\"container ls\") echo \"$NAME\" ;;\n\"container inspect\") ;;\n*) exit 1 ;;\nesac\n"), 0755)
 	run := func(container string, args ...string) (string, error) {
 		return ctlRun(t, b, []string{"NAME=" + container, "COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH")}, args...)
 	}
@@ -266,7 +266,7 @@ func TestLostInstanceDirectoryNeedsConsent(t *testing.T) {
 	if err := os.Rename(dir, filepath.Join(root, "away")); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"up", "--yes"}} {
+	for _, args := range [][]string{{"install"}, {"install", "--yes"}, {"start", "--yes"}} {
 		log, err := run("srv.app", args...)
 		if err == nil || !strings.Contains(log, "Is its disk mounted?") || !strings.Contains(log, "--accept-empty-data") || exists(dir) {
 			t.Fatal("started without its directory", args, err, log)

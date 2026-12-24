@@ -31,7 +31,6 @@ container:
   name: srv.app
   hostname: srv.app
   image: example:1
-  restart: unless-stopped
   env_files: [mnt/app.env]
   mounts:
     - {source: DIR/conf, target: /etc/app, ro: true, create: true}
@@ -274,6 +273,7 @@ func fakeCheckCompose(t *testing.T, root, dir string) string {
 shift 4
 echo "$*" >> '`+root+`/calls'
 case $1 in
+ps) echo id ;;
 run) grep -q bad '`+dir+`/.rhumb-next/conf/app.conf' && exit 1; exit 0 ;;
 esac
 exit 0

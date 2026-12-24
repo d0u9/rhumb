@@ -36,7 +36,6 @@ container:
   name: srv.app
   hostname: srv.app
   image: example:1
-  restart: unless-stopped
   user: "1000:1000"
   env_files: [mnt/app.env]
   environment: {MODE: prod}
@@ -199,10 +198,10 @@ files:
   - {path: teardown.sh, place: teardown.sh, mode: "0644"}
 networks:
   - {name: apps, subnet: 172.29.0.0/24}
+start: manual
 container:
   dir: /srv/docker/job
   compose: compose.yaml
-  oneshot: true
   setup: setup.sh
   teardown: teardown.sh
 `), 0o600)
@@ -214,7 +213,8 @@ container:
 		t.Errorf("compose.yaml is not the service's own:\n%s", got)
 	}
 	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	install := string(ctl)[strings.Index(string(ctl), "install)"):strings.Index(string(ctl), "up)")]
+	_, install, _ := strings.Cut(string(ctl), "\ninstall)")
+	install, _, _ = strings.Cut(install, ";;\n")
 	for _, want := range []string{
 		"network_create 'apps' '172.29.0.0/24'\n",
 		"place 'run' '/srv/docker/job/run' 0700",

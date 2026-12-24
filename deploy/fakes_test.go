@@ -1,0 +1,116 @@
+package deploy
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+)
+
+// fakeLaunchctl is a launchd whose jobs are files under $HOME, which has to be
+// one testHome made: no test reaches the service manager of the machine it runs
+// on, or its login items. A file "job" there is what it prints of a loaded job,
+// which runs without one.
+const fakeLaunchctl = `#!/bin/sh
+state="$HOME/.fake-launchd"
+label=${2##*/}
+if [ ! -d "$state" ]; then [ "$1" = print ] && exit 1; echo "launchctl $1 outside a test home" >&2; exit 99; fi
+case $1 in print | print-disabled) ;; bootstrap) echo "$1 ${3##*/}" >>"$HOME/calls" ;; *) echo "$1 $label" >>"$HOME/calls" ;; esac
+case $1 in
+print)
+	[ -f "$state/$label.loaded" ] || exit 1
+	if [ -f "$HOME/job" ]; then cat "$HOME/job"; else printf '\tstate = running\n\tpid = 1\n'; fi ;;
+print-disabled) for f in "$state"/*.disabled; do [ ! -e "$f" ] || printf '\t"%s" => disabled\n' "$(basename "$f" .disabled)"; done ;;
+bootstrap)
+	[ -f "$3" ] || exit 5
+	label=$(basename "$3" .plist)
+	[ ! -e "$state/$label.disabled" ] && [ ! -e "$state/$label.loaded" ] || exit 5
+	cp "$3" "$state/$label.loaded" ;;
+# The real one may call it an error that the program is still stopping.
+bootout) rm "$state/$label.loaded"; [ ! -f "$HOME/slow" ] || exit 36 ;;
+enable) rm -f "$state/$label.disabled" ;;
+disable) : >"$state/$label.disabled" ;;
+*) exit 99 ;;
+esac
+`
+
+// dockerRuns begins a fake docker: a container ctl asks about runs, and has not
+// started again.
+const dockerRuns = `#!/bin/sh
+case "$*" in *State.Status*) echo running 0 0/1; exit ;; esac
+`
+
+// fakeStat answers the BSD form of stat that a launchd ctl uses, where the
+// machine has another.
+const fakeStat = `#!/bin/sh
+for real in /usr/bin/stat /bin/stat; do [ ! -x "$real" ] || break; done
+[ "$1" = -f ] || exec "$real" "$@"
+exec "$real" -c '%u:%g:%a' "$3"
+`
+
+// The tests install launchd bundles for darwin/arm64 on any machine, so a
+// launchctl of their own stands first on PATH, and elsewhere a sysctl that tells
+// of such a Mac. sleep takes no time: ctl watches what it starts.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "rhumb-fakes-")
+	if err != nil {
+		panic(err)
+	}
+	fakes := map[string]string{"launchctl": fakeLaunchctl, "sleep": "#!/bin/sh\n"}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		fakes["sysctl"] = "#!/bin/sh\necho 1\n"
+	}
+	if runtime.GOOS != "darwin" {
+		fakes["stat"] = fakeStat
+	}
+	for name, body := range fakes {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			panic(err)
+		}
+	}
+	if err := os.Setenv("PATH", dir+":"+os.Getenv("PATH")); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+var testHomes sync.Map
+
+// testHome is the home directory of whoever runs ctl in t, always the same one.
+func testHome(t *testing.T) string {
+	t.Helper()
+	if home, ok := testHomes.Load(t); ok {
+		return home.(string)
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(home, ".fake-launchd"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	testHomes.Store(t, home)
+	t.Cleanup(func() { testHomes.Delete(t) })
+	return home
+}
+
+// ctlIn runs verbs of dst's ctl for whoever has home, approving host changes.
+func ctlIn(t *testing.T, dst, home string) func(verb string, wantOK bool) {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".fake-launchd"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func(verb string, wantOK bool) {
+		t.Helper()
+		if out, err := ctlRun(t, dst, []string{"HOME=" + home}, verb, "--yes"); (err == nil) != wantOK {
+			t.Fatalf("%s: %v\n%s", verb, err, out)
+		}
+	}
+}
