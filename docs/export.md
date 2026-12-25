@@ -1805,11 +1805,13 @@ not running. launchd has no hooks, so `ctl launch` stays beside the program ther
 passes on the signal to stop. When launchd kills it, because the program took longer
 than `stop_timeout` to end, the stop hook does not run.
 
-On Linux, run the commands that change the service as root, through `sudo` or `doas`, with a
-trusted, root-owned bundle. Keep the control directory and executables
-root-owned and inaccessible for writing by the service. Run foreground
-commands as the service user. Lifecycle changes require intact registration
-records and matching installed files.
+On Linux, run the commands that change the service as root, through `sudo` or `doas`. The
+unpacked bundle belongs to root or to the user who runs them that way, no other user can
+write to it, and it holds no symbolic link; `ctl` refuses any other and says what to do.
+`sudo` or `doas` decides who may become root, so `ctl` asks for no group. `install` makes
+the control directory and the executables root's, so that the service cannot write to
+them: keep them so. Run foreground commands as the service user. Lifecycle changes
+require intact registration records and matching installed files.
 
 
 #### A bundle that changes path

@@ -615,16 +615,45 @@ MARK="# {{.Tool}}-bundle: $DIR"
 
 {{template "unit_words" .}}
 
+# unsafe_in OWNER FIND-ARGUMENTS prints what belongs to neither root nor the user with
+# the number OWNER, or can be written by others.
+unsafe_in() {
+	allowed=$1
+	shift
+	find "$@" \( ! -user root ! -user "$allowed" -o -perm /022 -o -type l \) -print
+}
+# check_unpacked refuses a bundle that somebody other than root or CALLER could have
+# changed. CALLER chose to have this ctl run as root, so files of CALLER are as good as
+# root's. The ctl and the programs installed in DIR belong to root alone.
+check_unpacked() {
+	[ "$HERE" != "$DIR" ] || return 0
+	unsafe=$(unsafe_in "${CALLER_UID:-0}" "$HERE" "$@") || fail_file "$HERE"
+	[ -n "$unsafe" ] || return 0
+	file=$(printf '%s\n' "$unsafe" | head -n 1)
+	if [ -L "$file" ]; then
+		echo "Refusing to run this bundle as root: $file is a symbolic link, and a bundle has none. Export it again." >&2
+		exit 1
+	fi
+	case $(stat -c %u "$file") in
+	0 | "${CALLER_UID:-0}") why='can be written by users other than its owner' fix='chmod -R go-w' ;;
+	*) why="belongs to $(stat -c %U "$file"), and not to root${CALLER:+ or $CALLER}" fix="chown -R ${CALLER:-root}" ;;
+	esac
+	# The command is there to be pasted, whatever is in the path.
+	path=$(printf '%s.' "$HERE" | sed "s/'/'\\\\''/g")
+	printf "Refusing to run this bundle as root: %s %s.\nLook at what is in it, then, as root:\nRUN  %s '%s'\n" "$file" "$why" "$fix" "${path%.}" >&2
+	exit 1
+}
 as_root() {
-	[ "$(id -u)" = 0 ] || { echo "Run a trusted root-owned bundle explicitly as root, through sudo or doas." >&2; exit 1; }
+	[ "$(id -u)" = 0 ] || { echo "Run this as root, through sudo or doas." >&2; exit 1; }
 	[ "$(id -u "$OWNER")" != 0 ] || {
 		echo "Nothing says which user the service runs as, and it does not run as root. Run this through sudo or doas as that user, or write account in the instance's deploy. Nothing was changed." >&2
 		exit 1
 	}
 	check_parent "$ROOT/var/data"
-	for target in "$HERE/ctl" "$HERE" "$DIR" "$DIR/ctl" "$DIR/{{.Managed}}" "$ROOT" "$ROOT/bin"; do
+	check_unpacked "$HERE/ctl" -maxdepth 0
+	for target in "$DIR" "$DIR/ctl" "$DIR/{{.Managed}}" "$ROOT" "$ROOT/bin"; do
 		[ -e "$target" ] || continue
-		unsafe=$(find "$target" -maxdepth 0 \( ! -user root -o -perm /022 \) -print) || fail_file "$target"
+		unsafe=$(unsafe_in 0 "$target" -maxdepth 0) || fail_file "$target"
 		[ -z "$unsafe" ] || fail_file "$target"
 	done
 }

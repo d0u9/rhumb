@@ -351,6 +351,7 @@ row names where it names them. A missing guard is not permission.
 | Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.Check` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
 | Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
 | Know in ctl who runs it, or run something as another user | `CALLER` and `become` in `caller_ctl.go` | `SUDO_USER`, or calling `sudo` |
+| Know whose files ctl may run and install as root | `check_unpacked` for the unpacked bundle, `unsafe_in` for what is installed, both in `systemd.go` | a `find` of your own |
 | Know the numbers of a node's account | `Account.PrimaryGroup`; for a process of the machine, `Node.HostAccount` | defaults of your own |
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |

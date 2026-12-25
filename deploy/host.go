@@ -613,10 +613,7 @@ check_files() {
 	list={{.Managed}}
 	[ -f "$HERE/$list" ] && [ ! -L "$HERE/$list" ] || fail_file "$HERE/$list"
 	[ ! -L "$DIR/$list" ] || fail_file "$DIR/$list"
-{{if .SystemOwner}}	if [ "$HERE" != "$DIR" ]; then
-		unsafe=$(find "$HERE" \( ! -user root -o -perm /022 -o -type l \) -print) || fail_file "$HERE"
-		[ -z "$unsafe" ] || fail_file "$HERE"
-	fi
+{{if .SystemOwner}}	check_unpacked
 {{end}}
 	[ ! -L "$ROOT" ] && [ ! -L "$ROOT/bin" ] && [ ! -L "$ROOT/var" ] || fail_file "$ROOT"
 	while IFS= read -r f; do
