@@ -218,7 +218,7 @@ func containerRun(t *testing.T, mode, state string) (dir string, run func(args .
 	dir = filepath.Join(root, "app")
 	b := buildChangesBundle(t, dir, "", mode)
 	bin := t.TempDir()
-	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in\n*State.Status*) echo "+state+" ;;\nnetwork*) echo 172.29.0.0/24 ;;\nesac\n"), 0o755)
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in\n*State.Status*) echo "+state+" ;;\n*Config.User*) echo 1000 ;;\nnetwork*) echo 172.29.0.0/24 ;;\nesac\n"), 0o755)
 	compose := filepath.Join(bin, "compose")
 	writeGoldenInput(t, compose, []byte("#!/bin/sh\nshift 4\n[ \"$1\" = ps ] || echo \"$*\" >>'"+root+"/calls'\ncase $1 in\nps) [ ! -f '"+root+"/up' ] || echo id ;;\nup) : >'"+root+"/up' ;;\nstop | down) rm -f '"+root+"/up' ;;\nesac\n"), 0o755)
 	return dir, func(args ...string) (string, string, error) {

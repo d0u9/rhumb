@@ -42,9 +42,9 @@ esac
 `
 
 // dockerRuns begins a fake docker: a container ctl asks about runs, and has not
-// started again.
+// started again, and an image runs its program as an ordinary user, or as IMAGE_USER.
 const dockerRuns = `#!/bin/sh
-case "$*" in *State.Status*) echo running 0 0/1; exit ;; esac
+case "$*" in *State.Status*) echo running 0 0/1; exit ;; *Config.User*) echo "${IMAGE_USER-1000}"; exit ;; esac
 `
 
 // fakeStat answers the BSD form of stat that a launchd ctl uses, where the

@@ -141,7 +141,7 @@ func TestCompose_BindOptionsAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(check), "security_opt:\n      - label=disable\n    volumes") || strings.Contains(string(check), "read_only: true\n    security") {
+	if !strings.Contains(string(check), "security_opt:\n      - label=disable\n      - no-new-privileges:true\n    volumes") || strings.Contains(string(check), "read_only: true\n    security") {
 		t.Errorf("the check is not confined as the container\n%s", check)
 	}
 }

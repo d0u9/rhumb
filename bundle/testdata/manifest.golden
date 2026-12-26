@@ -197,6 +197,7 @@ container:
       - /run
     security_opt:
       - seccomp=unconfined
+  superuser: it changes its user
   reload:
     - kill
     - -HUP

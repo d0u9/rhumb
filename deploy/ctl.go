@@ -663,7 +663,24 @@ ensure_image() {
 	elif [ "$1" = install ] && want_pull "$image"; then
 		image_pull "$image"
 	fi
+{{- if not (or .C.User .C.Superuser)}}
+	check_image_user "$image"
+{{- end}}
 }
+{{- if not (or .C.User .C.Superuser)}}
+# check_image_user stops when the image runs its program as the superuser, which nothing
+# says it needs to be. A user is empty, a name or a number, and may have a group after it.
+check_image_user() {
+	user=$(image_user "$1") || { echo "Cannot tell whom the image $1 runs its program as. The instance was not changed." >&2; exit 1; }
+	case ${user%%:*} in
+	root) ;;
+	*[!0]*) return 0 ;;
+	esac
+	! users_mapped || return 0
+	echo "The image $1 runs its program as the superuser. Write account in the instance's deploy, or why the program needs it as container.superuser in the service's deploy.yaml, and build the bundle again. The instance was not changed." >&2
+	exit 1
+}
+{{- end}}
 {{- end}}
 
 # SCHEDULED is there while a service manager starts what is in DIR on a schedule.

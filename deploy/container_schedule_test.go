@@ -77,6 +77,7 @@ cd '`+root+`'
 case "$*" in
 *State.Status*) if [ -e runs ]; then echo running 0 0/1; else echo exited "$(cat code 2>/dev/null || echo 0)" 0/1; fi; exit ;;
 version*) [ ! -e down ]; exit ;;
+*Config.User*) echo 1000 ;;
 "container start"*) echo "$*" >>calls ;;
 "container ls -q"*) [ ! -e once ] || echo once ;;
 "container stop"*) echo "$*" >>calls; rm -f once runs ;;
@@ -446,7 +447,7 @@ func TestMovedContainer_SaysWhereItsDataIs(t *testing.T) {
 	for home, want := range map[string]string{"/srv/old/app": "It was started from /srv/old/app, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to ", "": ""} {
 		dir, bin := filepath.Join(t.TempDir(), "app"), t.TempDir()
 		b := buildChangesBundle(t, dir, "", "")
-		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in *working_dir*) echo '"+home+"' ;; 'container ls -a'*) echo srv.app ;; *SecurityOptions*) echo name=seccomp ;; esac\n"), 0o755)
+		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in *working_dir*) echo '"+home+"' ;; 'container ls -a'*) echo srv.app ;; *SecurityOptions*) echo name=seccomp ;; *Config.User*) echo 1000 ;; esac\n"), 0o755)
 		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "install", "--yes")
 		if err == nil || !strings.Contains(out, "starts empty") || !strings.Contains(out, want) || strings.Contains(out, "It was started from") != (want != "") || exists(dir) {
 			t.Errorf("%q: %v\n%s", home, err, out)

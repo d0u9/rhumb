@@ -366,6 +366,7 @@ func TestCtl_CheckNeverDeletesVolumes(t *testing.T) {
 	bin := t.TempDir()
 	os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
+"image inspect") echo 1000 ;;
 "volume ls") cat '`+vols+`' ;;
 "volume inspect") eval "v=\${$#}"; echo "${v#*_}" ;;
 "volume rm") grep -vx "$3" '`+vols+`' > '`+vols+`.new'; mv '`+vols+`.new' '`+vols+`' ;;
@@ -413,7 +414,8 @@ func TestCtl_ReportsExistingAnonymousVolumeBeforeInstall(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
-"image inspect" | "info --format") ;;
+"image inspect") case "$*" in *Config.User*) echo 1000 ;; esac ;;
+"info --format") ;;
 "container ls") echo srv.app ;;
 "container inspect") echo "volume /volumes/unknown /cache" ;;
 *) exit 1 ;;
@@ -439,7 +441,7 @@ func TestCtl_CheckPullsAMissingImage(t *testing.T) {
 	bin, pulls := t.TempDir(), filepath.Join(root, "pulls")
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$1 $2" in
-"image inspect") [ -f "$PULLS" ] ;;
+"image inspect") [ -f "$PULLS" ] && echo 1000 ;;
 "pull "*) echo "$2" >>"$PULLS" ;;
 esac
 `), 0o755); err != nil {

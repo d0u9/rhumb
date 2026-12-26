@@ -23,7 +23,7 @@ func TestComposeFieldsGolden(t *testing.T) {
 	node.Accounts = map[string]inventory.Account{
 		"example-default": {UID: 1001}, "example-override": {UID: 1002, GID: new(1003)},
 	}
-	docker := confgen.Container{Defaults: map[string]any{"image": "registry.example.com/example:default"}}
+	docker := confgen.Container{Defaults: map[string]any{"image": "registry.example.com/example:default"}, Superuser: "it changes its user"}
 	expected := map[string][]byte{}
 	for _, tc := range []struct {
 		name   string

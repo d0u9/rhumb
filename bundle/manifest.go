@@ -174,8 +174,11 @@ type Container struct {
 	// Volumes are named volumes, by name, to the container path.
 	Volumes    map[string]string    `yaml:"volumes,omitempty"`
 	Privileges *privilege.Container `yaml:"privileges,omitempty"`
-	Reload     []string             `yaml:"reload,omitempty"`
-	RestartOn  []string             `yaml:"restart_on,omitempty"`
+	// Superuser is why the program may be the container's superuser, or gain
+	// rights as it runs. Empty, it may do neither.
+	Superuser string   `yaml:"superuser,omitempty" json:"Superuser,omitempty"`
+	Reload    []string `yaml:"reload,omitempty"`
+	RestartOn []string `yaml:"restart_on,omitempty"`
 	// Check runs in a throwaway container before install replaces files.
 	Check []string `yaml:"check,omitempty"`
 	Setup string   `yaml:"setup,omitempty"`
@@ -203,6 +206,12 @@ func (c *Container) UnmarshalYAML(decode func(any) error) error {
 		return fmt.Errorf("command cannot appear beside compose")
 	}
 	return nil
+}
+
+// NoNewPrivileges reports whether m's program may not gain rights as it runs: what the service
+// writes, and in a container also when nothing says why it may be the superuser.
+func (m Manifest) NoNewPrivileges() bool {
+	return m.Fixed() || m.Container != nil && m.Container.Superuser == ""
 }
 
 // ComposeStorage is what a service declares about the storage of its own
@@ -300,7 +309,7 @@ func (m Manifest) Check() error {
 		return err
 	}
 	if c := m.Container; c != nil {
-		if err := c.Privileges.Check(); err != nil {
+		if err := cmp.Or(c.Privileges.Check(), privilege.CheckSuperuser(c.Superuser, m.Privileges)); err != nil {
 			return err
 		}
 		if err := m.Schedule.CheckContainer(c.Compose, c.Run, c.Setup); err != nil {

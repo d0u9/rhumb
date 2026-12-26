@@ -61,7 +61,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Volumes:    map[string]string{"example-data": "/data"},
 			Privileges: &privilege.Container{Devices: []string{"/dev/example"}, Sysctls: map[string]string{"net.example": "1"}, ReadOnly: true, Tmpfs: []string{"/run"}, SecurityOpt: []string{"seccomp=unconfined"}},
 			Command:    new(argv.List{"example", "run"}),
-			Reload:     []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh",
+			Reload:     []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh", Superuser: "it changes its user",
 			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
 			Compose:        "custom.yaml", Run: "run.sh", Teardown: "teardown.sh",
 		},

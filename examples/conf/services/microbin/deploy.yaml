@@ -13,7 +13,12 @@ ports:
 # installed 0600: it holds every password, and only the runtime reads it.
 env_files: [server.env]
 
+# The image runs it as the container's superuser: without any of that one's rights.
+drop_capabilities: all
+new_privileges: false
+
 container:
+  superuser: the image has no other user, and its volume belongs to that one
   # What MicroBin keeps between runs: pastes and uploads. A named volume, so
   # reinstalling replaces the container and leaves this alone.
   state:

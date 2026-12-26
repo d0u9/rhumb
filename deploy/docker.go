@@ -153,10 +153,28 @@ func (containerRuntime) describe(m bundle.Manifest, opt Options) Description {
 	default:
 		d.Plan = []string{"Starts now and with the container runtime"}
 	}
-	if user := m.Container.User; len(m.Capabilities) > 0 && user != "" && !strings.HasPrefix(user, "0:") {
-		d.Plan = append(d.Plan, "Runs as "+user+", which has "+strings.Join(m.Capabilities, ", ")+" only when the image passes that on")
-	}
+	d.Plan = append(d.Plan, identityPlan(m)...)
 	return d
+}
+
+// identityPlan is what a reader of m's plan has to know of whom its program runs as.
+func identityPlan(m bundle.Manifest) []string {
+	c, rights := m.Container, strings.Join(m.Capabilities, ", ")
+	var plan []string
+	if c.Superuser != "" {
+		plan = append(plan, "May run as the container's superuser: "+c.Superuser)
+	}
+	switch {
+	case c.Compose != "":
+	case c.User == "" && c.Superuser == "":
+		plan = append(plan, "Runs as the user of its image; ctl refuses one that is the superuser")
+	case c.User == "" || rights == "":
+	case m.NoNewPrivileges():
+		plan = append(plan, "Runs as "+c.User+", which gets none of "+rights)
+	default:
+		plan = append(plan, "Runs as "+c.User+", which has "+rights+" only when the image passes that on")
+	}
+	return plan
 }
 
 // Compose is the compose file of a containerised instance: one project, one
@@ -410,7 +428,7 @@ func composePrivileges(m bundle.Manifest) map[string]any {
 	}
 	own := cmp.Or(m.Container.Privileges, &privilege.Container{})
 	security := slices.Clone(own.SecurityOpt)
-	if m.Fixed() {
+	if m.NoNewPrivileges() {
 		security = append(security, "no-new-privileges:true")
 	}
 	if len(security) > 0 {

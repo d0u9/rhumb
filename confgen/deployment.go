@@ -146,6 +146,9 @@ type Container struct {
 	Environment map[string]string `yaml:"environment"`
 	// Privileges are what only a container can be given.
 	Privileges *privilege.Container `yaml:"privileges"`
+	// Superuser is why the program may be the container's superuser, or gain
+	// rights as it runs. Empty, it may do neither.
+	Superuser string `yaml:"superuser"`
 	// Reload is run in the container after it is started, for a program
 	// that does not reread its configuration on its own.
 	Reload []string `yaml:"reload"`
@@ -349,12 +352,27 @@ func rejectEmptyPlatforms(data []byte) error {
 	return nil
 }
 
+// rejectNoReason refuses a superuser that holds no text: decoded, an empty one
+// reads as one that is not written, and true as a reason.
+func rejectNoReason(data []byte) error {
+	var file struct {
+		Container map[string]yaml.Node `yaml:"container"`
+	}
+	if yaml.Unmarshal(data, &file) != nil {
+		return nil // decoding the file says what is wrong.
+	}
+	if n, written := file.Container["superuser"]; written && (n.ShortTag() != "!!str" || n.Value == "") {
+		return errors.New("container: " + privilege.NoReason)
+	}
+	return nil
+}
+
 func loadDeployment(path string) (*Deployment, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if err := cmp.Or(rejectEmptySections(data), rejectOldHost(data), rejectEmptyPlatforms(data)); err != nil {
+	if err := cmp.Or(rejectEmptySections(data), rejectOldHost(data), rejectEmptyPlatforms(data), rejectNoReason(data)); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	var file deployFile
@@ -541,7 +559,7 @@ func (d Container) check(shared bool) error {
 	if err := d.checkState(); err != nil {
 		return err
 	}
-	if err := d.Privileges.Check(); err != nil {
+	if err := cmp.Or(d.Privileges.Check(), privilege.CheckSuperuser(d.Superuser, d.Shared.Privileges)); err != nil {
 		return err
 	}
 	for i, volume := range d.Volumes {
@@ -651,7 +669,7 @@ func (d Container) checkCompose(shared bool) error {
 		"assets": len(d.Assets) > 0 && !shared, "ports": len(d.Ports) > 0 && !shared, "env_files": len(d.EnvFiles) > 0 && !shared,
 		"start": d.Start != "" && !d.Manual() && !shared && d.Schedule == nil, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared && d.Schedule == nil, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
-		"privileges": d.Privileges != nil, "reload": len(d.Reload) > 0,
+		"privileges": d.Privileges != nil, "superuser": d.Superuser != "", "reload": len(d.Reload) > 0,
 		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
 	} {
 		if on {

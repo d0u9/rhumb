@@ -94,7 +94,7 @@ func (m Renderer) containerFor(instance string, inst inventory.Program, node inv
 	if !path.IsAbs(dir) {
 		return settings.fail("dir %q is not absolute", dir)
 	}
-	c := bundle.Container{Dir: dir, Assets: declared.Assets}
+	c := bundle.Container{Dir: dir, Assets: declared.Assets, Superuser: declared.Superuser}
 	if err := settings.checkRuntimeRoots(declared, man.Files); err != nil {
 		return err
 	}

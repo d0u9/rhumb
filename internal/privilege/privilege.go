@@ -127,6 +127,24 @@ func (p Privileges) Check() error {
 	return nil
 }
 
+// NoReason is what is wrong with a superuser that does not say why.
+const NoReason = "superuser: write in one line why the program needs it"
+
+// CheckSuperuser returns what is wrong with a container whose program may be the
+// superuser, or gain rights as it runs, for reason, beside its rights p; or nil. An
+// empty reason is one that is not written.
+func CheckSuperuser(reason string, p Privileges) error {
+	switch {
+	case reason == "":
+		return nil
+	case strings.TrimSpace(reason) == "" || strings.ContainsAny(reason, "\r\n"):
+		return errors.New(NoReason)
+	case !p.Drop.All():
+		return errors.New("superuser: write drop_capabilities: all beside it, and under capabilities each one the program needs")
+	}
+	return nil
+}
+
 // Container is what a container can be given that no other program can, in the
 // terms of the Compose Specification.
 type Container struct {

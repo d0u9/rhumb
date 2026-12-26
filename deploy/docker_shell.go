@@ -81,6 +81,12 @@ image_pull() { docker pull "$1"; }
 image_volumes() {
 	docker image inspect --format '{{"{{range $path, $_ := .Config.Volumes}}{{println $path}}{{end}}"}}' "$1"
 }
+# image_user IMAGE prints the user the image runs its program as.
+image_user() { docker image inspect --format '{{"{{.Config.User}}"}}' "$1"; }
+# users_mapped says whether a container's superuser is another user of the machine.
+users_mapped() {
+	case $(runtime_security) in *name=rootless* | *name=userns*) ;; *) return 1 ;; esac
+}
 # container_home NAME prints the directory of the instance a container was started from.
 container_home() { docker container inspect --format '{{"{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"}}' "$1" 2>/dev/null; }
 container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }

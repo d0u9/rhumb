@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,19 +154,76 @@ tmpfs:
 		t.Error("the manifest was changed")
 	}
 	m.Privileges, m.Container.Privileges = privilege.Privileges{Drop: privilege.Drop{"CAP_CHOWN"}}, nil
-	if got := keys(); got != "cap_drop:\n    - CHOWN\n" {
+	// Without a reason to be the superuser, no container gains rights.
+	if got := keys(); got != "cap_drop:\n    - CHOWN\nsecurity_opt:\n    - no-new-privileges:true\n" {
+		t.Errorf("got:\n%s", got)
+	}
+	m.Privileges, m.Container.Superuser = privilege.Privileges{Drop: privilege.Drop{privilege.All}}, "it changes its user"
+	if got := keys(); got != "cap_drop:\n    - ALL\n" {
 		t.Errorf("got:\n%s", got)
 	}
 }
 
-// A capability does not reach a program of another user by itself, and the plan says so.
-func TestDescribe_CapabilityOfAUser(t *testing.T) {
-	for user, want := range map[string]bool{"1000:1000": true, "0:0": false, "": false} {
+// The plan says whom the program runs as where a reader would not expect it: a
+// capability does not reach a program of another user by itself.
+func TestDescribe_Identity(t *testing.T) {
+	const reason, image = "May run as the container's superuser: it changes its user", "Runs as the user of its image; ctl refuses one that is the superuser"
+	for _, tc := range []struct {
+		user, superuser string
+		capabilities    []string
+		want            []string
+	}{
+		{"1000:1000", "", nil, nil},
+		{"1000:1000", "", []string{"CAP_NET_ADMIN"}, []string{"Runs as 1000:1000, which gets none of CAP_NET_ADMIN"}},
+		{"1000:1000", "it changes its user", []string{"CAP_NET_ADMIN"}, []string{reason, "Runs as 1000:1000, which has CAP_NET_ADMIN only when the image passes that on"}},
+		{"", "it changes its user", []string{"CAP_NET_ADMIN"}, []string{reason}},
+		{"", "", nil, []string{image}},
+	} {
 		m, _ := bundle.Read(writeDockerExport(t))
-		m.Capabilities, m.Container.User = []string{"CAP_NET_ADMIN"}, user
-		d := Describe(m, Options{})
-		if got := strings.Contains(strings.Join(d.Plan, "\n"), "has CAP_NET_ADMIN only when the image passes that on"); d.Err != nil || got != want {
-			t.Errorf("%q: %+v", user, d)
+		m.Drop, m.Capabilities = privilege.Drop{privilege.All}, tc.capabilities
+		m.Container.User, m.Container.Superuser = tc.user, tc.superuser
+		if d := Describe(m, Options{}); d.Err != nil || !slices.Equal(d.Plan[1:], tc.want) {
+			t.Errorf("%+v: %+v", tc, d)
+		}
+	}
+}
+
+// ctl runs an image that starts its program as the superuser only for a service that
+// says why, or where that is another user of the machine, and else changes nothing.
+func TestCtl_ImageUser(t *testing.T) {
+	const superuser, unknown = "runs its program as the superuser", "Cannot tell whom the image"
+	for _, tc := range []struct{ user, security, more, want string }{
+		{"", "", "", superuser}, {"root", "", "", superuser}, {"0", "", "", superuser}, {"0:0", "", "", superuser},
+		{"root:staff", "", "", superuser}, {"00", "", "", superuser}, {":1000", "", "", superuser}, {"", "unknown", "", superuser},
+		{"unknown", "", "", unknown},
+		{"1000", "", "", ""}, {"100", "", "", ""}, {"node", "", "", ""}, {"10001:0", "", "", ""},
+		{"", "name=rootless", "", ""}, {"root", "name=userns", "", ""},
+		{"root", "", "  user: \"1000:1000\"\n", ""}, {"root", "", "  superuser: it changes its user\n", ""},
+	} {
+		root, bin := t.TempDir(), t.TempDir()
+		dir := filepath.Join(root, "app")
+		src, b := t.TempDir(), filepath.Join(t.TempDir(), "b")
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte("schema: 1\nnode: node-1\ninstance: app-01\nservice: app\nruntime: docker\ndrop_capabilities: all\ncontainer:\n  dir: "+dir+"\n  name: srv.app\n  hostname: srv.app\n  image: example:1\n"+tc.more), 0o600)
+		if err := Build(src, b, Options{}); err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$*" in
+*Config.User*) [ "$IMAGE_USER" != unknown ] || exit 1; echo "$IMAGE_USER" ;;
+*SecurityOptions*) [ "$SECURITY" != unknown ] || exit 1; echo "$SECURITY" ;;
+*State.Status*) echo running 0 0/1 ;;
+esac
+`), 0o755)
+		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "IMAGE_USER=" + tc.user, "SECURITY=" + tc.security}
+		verbs := []string{"install"}
+		if tc.want != "" {
+			verbs = []string{"install", "start", "restart"}
+		}
+		for _, verb := range verbs {
+			out, err := ctlRun(t, b, env, verb, "--yes")
+			if tc.want == "" && (err != nil || !exists(dir)) || tc.want != "" && (err == nil || !strings.Contains(out, tc.want) || exists(dir) || exists(filepath.Join(root, "calls"))) {
+				t.Errorf("%s %+v: %v\n%s", verb, tc, err, out)
+			}
 		}
 	}
 }

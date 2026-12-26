@@ -350,6 +350,7 @@ row names where it names them. A missing guard is not permission.
 | Know why no platform could run a program as a manifest says: how it runs, its rights, its account | `Manifest.Check` | checking a section of it alone |
 | Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.Check` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |
 | Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
+| Know whether a container's program may be the superuser or gain rights | `Manifest.NoNewPrivileges`; what is wrong with the reason, `privilege.CheckSuperuser`; in ctl, `check_image_user` | `Container.Superuser`, or `new_privileges` alone |
 | Know in ctl who runs it, or run something as another user | `CALLER` and `become` in `caller_ctl.go` | `SUDO_USER`, or calling `sudo` |
 | Know whose files ctl may run and install as root | `check_unpacked` for the unpacked bundle, `unsafe_in` for what is installed, both in `systemd.go` | a `find` of your own |
 | Know the numbers of a node's account | `Account.PrimaryGroup`; for a process of the machine, `Node.HostAccount` | defaults of your own |

@@ -60,6 +60,24 @@ func TestPrivileges(t *testing.T) {
 	}
 }
 
+func TestCheckSuperuser(t *testing.T) {
+	all := Privileges{Drop: Drop{All}}
+	for _, tc := range []struct {
+		reason string
+		rights Privileges
+		want   string
+	}{
+		{"", Privileges{}, ""},
+		{"it changes its user", all, ""},
+		{" ", all, NoReason},
+		{"one\ntwo", all, NoReason},
+		{"it changes its user", Privileges{}, "write drop_capabilities: all"},
+		{"it changes its user", Privileges{Drop: Drop{"CAP_CHOWN"}}, "write drop_capabilities: all"},
+	} {
+		checkError(t, tc.reason, CheckSuperuser(tc.reason, tc.rights), tc.want)
+	}
+}
+
 func TestContainer(t *testing.T) {
 	for _, tc := range []struct{ written, want string }{
 		{`{devices: [/dev/net/tun, "/dev/a:/dev/b:rw", vendor.example.com/gpu=all], sysctls: {net.ipv4.ip_forward: 1}, read_only: true, tmpfs: ["/run:size=1m"], security_opt: [seccomp=unconfined, "label:disable"]}`, ""},

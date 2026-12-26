@@ -22,6 +22,7 @@
   ],
   "Volumes": null,
   "Privileges": null,
+  "Superuser": "it changes its user",
   "Reload": null,
   "RestartOn": null,
   "Check": null,

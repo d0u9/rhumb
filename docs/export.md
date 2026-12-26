@@ -725,7 +725,7 @@ differs, so each of the three is about that:
 | Every program gets | none | no such thing | what the container runtime gives |
 | `capabilities` | given, and no others can be | refused, but for `CAP_NET_BIND_SERVICE` | given |
 | `drop_capabilities` | nothing to take away | nothing to take away, but for low ports, which stay | taken away, and then `capabilities` given |
-| `new_privileges` left out | none can be gained | not restricted | not restricted: many images change their user as they start |
+| `new_privileges` left out | none can be gained | not restricted | none can be gained, unless the service says why it may be [the superuser](#a-container-that-runs-as-the-superuser) |
 | `new_privileges: false` | the same | refused: nothing there enforces it | none can be gained |
 
 - macOS lets the programs of every user listen below 1024 on all addresses together, and
@@ -735,11 +735,45 @@ differs, so each of the three is about that:
 - A systemd or a kernel older than a capability has no such thing, and systemd starts the
   program without it. `ctl install` asks first and stops, or says that this systemd
   cannot tell.
-- In a container, a capability given beyond the usual ones reaches a program that runs as
-  its root. With an `account`, or an image that runs as another user, the program has it
-  only when the image itself passes it on; the plan of a build says so for an `account`.
+- In a container, a capability reaches a program that runs as its superuser. One that
+  runs as an `account`, or as another user of the image, gets none, or, where it may gain
+  rights, only what the image itself passes on; the plan of a build says so for an
+  `account`.
 - The names are those of `capabilities(7)`; any other is an error.
 - They belong to the service. A service that writes its own compose file says them there.
+
+#### A container that runs as the superuser
+
+No host program runs as the superuser. A container does not either, unless its service
+says why it has to, in one line:
+
+```yaml
+# services/sftp/deploy.yaml
+drop_capabilities: all
+capabilities: [CAP_SETGID, CAP_SETUID]
+new_privileges: false
+container:
+  superuser: sshd changes to the user who logs in
+```
+
+- Without `superuser`, the program cannot gain rights as it runs, and an instance needs
+  an `account`, or an image that runs as another user. `ctl install`, `start`,
+  `restart` and `check` read that from the image once it is on the machine, and stop when
+  it is the superuser or cannot be read. The instance's files and container stay as they
+  are; an image that was just pulled stays too.
+- With it, the program may be the container's superuser, and may gain rights as it runs
+  unless `new_privileges: false` is written too. `drop_capabilities: all` has to be
+  written, and `capabilities` then names each right the program needs. It
+  is needed as well for a program that runs as another user and gains a capability from
+  its own file.
+- The reason is for a reader: the plan of a build shows it. It belongs to the service. An
+  instance with an `account` runs as that one all the same.
+- A rootless runtime, and one that maps its containers' users, makes the superuser of
+  a container another user of the machine. There `ctl` does not ask.
+- An image says whom it runs as by a name or a number. `ctl` takes any name but `root`
+  for an ordinary user, also one the image itself gives the uid 0.
+- The throwaway container of a [`check`](#checking-before-install) gains no rights either,
+  under the same condition.
 
 #### Whom a program runs as
 
@@ -841,6 +875,7 @@ container:
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
 | `privileges` | What only a container can be given, in the terms of the Compose Specification: `devices`, a list of `SOURCE[:TARGET[:rwm]]`; `sysctls`, a mapping; `read_only`, `true` for a filesystem of its own it cannot write; `tmpfs`, a list of `PATH[:OPTIONS]`; `security_opt`, a list of `NAME=VALUE`. What holds for a program anywhere is [at the top level](#what-a-program-may-do). |
+| `superuser` | Why the program may be the container's superuser, in one line. Left out, it may not: see [a container that runs as the superuser](#a-container-that-runs-as-the-superuser). |
 | `reload` | Run by `ctl install` in a container that goes on running, for a program that does not reread its configuration. One that install starts or replaces has read it. |
 | `restart_on` | The outputs whose change restarts an existing container after `ctl install`, for a program that reads them only at start: an output path, or a directory ending in `/` for every output below it, each naming a rendered output or a path or directory covered by an `each` pattern. A file install removes from a mount counts as changed. An absent container reads the files when created and needs no extra restart. Excludes `reload`. A program that rewrites a file in a writable mount makes it differ on every install, so each install restarts it. |
 | `command` | An optional list of literal arguments. They reach the container as written. An empty list clears the image command. This setting belongs to the service and cannot appear beside `compose`. |
@@ -1053,7 +1088,7 @@ Without a `schedule` there is no `run`: install then brings the project up, or, 
 rhumb still owns the rest: it creates the networks the instance joins, the
 instance's directory (`deploy.dir`, which with `start: manual`, a `schedule` and that
 schedule's `start` and `stop_timeout` is all its `deploy` then takes), places the files and runs `setup`. Everything the compose file says is the
-service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `reload`,
+service's, so `mounts`, `state`, `volumes`, `environment`, `privileges`, `superuser`, `reload`,
 `restart_on`, a file's `target`, and any default but `dir` are refused beside
 `compose`: they would be ignored. So are `ports`, `env_files`, `assets`, `restart`,
 `capabilities`, `drop_capabilities`, `new_privileges`,
@@ -1462,7 +1497,7 @@ container `name` and `hostname`, `image`, `logging`, `user`, `dns`,
 `env_files`, `environment`, every bind mount with its absolute `source` (and
 `create` and any `owner` for the ones inside `dir` that installing makes, and
 `state` for the ones that keep the program's state), named `volumes`,
-`privileges`, `reload`, `restart_on` and `setup`, with no expression
+`privileges`, `superuser`, `reload`, `restart_on` and `setup`, with no expression
 left in any of them. `logging` is omitted when no layer declares it; otherwise
 it contains the selected driver and optional string-valued options. Each port
 gains its `transport`, and each file its

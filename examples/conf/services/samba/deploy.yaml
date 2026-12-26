@@ -7,7 +7,14 @@
 ports:
   smb: tcp
 
+# The rights the entrypoint needs to create the accounts, and smbd to work on the
+# files of each connection as the user it is for.
+drop_capabilities: all
+capabilities: [CAP_CHOWN, CAP_DAC_OVERRIDE, CAP_FOWNER, CAP_NET_BIND_SERVICE, CAP_SETGID, CAP_SETUID]
+new_privileges: false
+
 container:
+  superuser: it creates its accounts, and changes to the user of each connection
   # The container starts empty of accounts: groups.txt and users.txt say which
   # POSIX users and which group its entrypoint creates before smbd starts.
   files:

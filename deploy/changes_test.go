@@ -210,6 +210,7 @@ case "$*" in
 *State*)
 	if [ -f '`+up+`' ]; then echo '`+tc.after+`'; elif [ -n '`+tc.before+`' ]; then echo '`+tc.before+`'; else exit 1; fi ;;
 *SecurityOptions*) echo name=seccomp ;;
+*Config.User*) echo 1000 ;;
 esac
 `), 0o755)
 		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "install", "--yes")
