@@ -38,8 +38,11 @@ var pureFuncs = map[string]any{
 	// The NT hash of a password, so an account file for a protocol
 	// that proves knowledge of it can be rendered without putting a
 	// plaintext credential in a deployed file.
-	"nthash":  ntlm.NTHash,
-	"replace": func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
+	"nthash": ntlm.NTHash,
+	// A file only its passphrase opens, so credentials can be deployed to a
+	// machine that cannot read them.
+	"ageEncrypt": ageEncryptFunc,
+	"replace":    func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
 }
 
 // funcs builds the template.FuncMap: the function set
