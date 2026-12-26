@@ -637,7 +637,7 @@ image_storage() {
 	}
 	printf '%s\n' "$targets" | while IFS= read -r target; do
 		case "$target" in
-		""{{range .C.Mounts}}|{{q .Target}}{{end}}{{range .C.Volumes}}|{{q .}}{{end}}) ;;
+		""{{range .C.Mounts}}|{{q .Target}}{{end}}{{range .C.Volumes}}|{{q .}}{{end}}{{range .C.Privileges.TmpfsPaths}}|{{q .}}{{end}}) ;;
 		*) printf 'Anonymous image volume: container path %s is kept by the container runtime, outside host directory %s\n' "$target" "$DIR/{{.RuntimeDir}}" ;;
 		esac
 	done
@@ -843,10 +843,11 @@ inspect_storage() {
 		echo "Cannot verify existing mounts for $1."
 		return
 	}
-	# A container path is absolute, so " /" ends a source holding spaces.
+	# A container path is absolute, so " /" ends a source holding spaces. What
+	# is in memory is no data to move.
 	printf '%s\n' "$mounts" | while IFS= read -r mount; do
 		case "$mount" in
-		""|"bind $DIR/{{.RuntimeDir}}/"*) ;;
+		"" | "tmpfs "* | "bind $DIR/{{.RuntimeDir}}/"*) ;;
 {{- range .C.Mounts}}{{if .External}}
 		"bind "{{q .Source}}" /"*) ;;
 {{- end}}{{end}}

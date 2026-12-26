@@ -154,6 +154,31 @@ esac
 	}
 }
 
+// A path the container keeps in memory needs no volume of the image, whatever
+// options it is written with; any other one is still reported, by the side it is on.
+func TestCtl_ImageVolumeInMemory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	b := storageBundle(t, root, dir, func(man string) string {
+		return strings.Replace(man, "container:\n", "container:\n  privileges: {tmpfs: [\"/run/app/:size=1m\", /cache]}\n", 1)
+	})
+	bin := t.TempDir()
+	writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(dockerRuns+`case "$1 $2" in
+"image inspect") printf '%s\n' "$IMAGE" ;;
+"container ls") ;;
+esac
+`), 0755)
+	env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH")}
+	log, err := ctlRun(t, b, append(env, "IMAGE=/cache\n/run/app/child"), "install")
+	want := "Anonymous image volume: container path /run/app/child is kept by the container runtime, outside host directory " + dir + "/mnt\n"
+	if err == nil || !strings.Contains(log, want) || strings.Count(log, "Anonymous image volume") != 1 {
+		t.Fatalf("want only %q: %v\n%s", want, err, log)
+	}
+	if log, err := ctlRun(t, b, append(env, "IMAGE=/cache\n/run/app"), "install"); err != nil || strings.Contains(log, "WARNING") {
+		t.Fatalf("a path in memory warned: %v\n%s", err, log)
+	}
+}
+
 func storageBundle(t *testing.T, root, dir string, edits ...func(string) string) string {
 	t.Helper()
 	src, b := t.TempDir(), filepath.Join(root, "bundle")
@@ -237,6 +262,7 @@ esac
 			[]string{"host path /srv/www/news/old -> container path /old\n", "host path /srv/www/newer -> container path /newer\n"}},
 		{"a source that goes on after a space", "  compose_storage: {external: [/srv/www/news]}\n", "bind /srv/www/news old /old", []string{"host path /srv/www/news old -> container path /old\n"}},
 		{"named volume", "  compose_storage: {external: [/srv/www/news]}\n", "volume /srv/www/news /data", []string{"Existing volume mount outside host directory DIR/mnt: container runtime's path /srv/www/news -> container path /data\n"}},
+		{"in memory", "  compose_storage: {external: []}\n", "tmpfs  /cache", nil},
 	} {
 		root := t.TempDir()
 		dir, src, dst := filepath.Join(root, "app"), t.TempDir(), filepath.Join(root, "bundle")

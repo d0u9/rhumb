@@ -228,6 +228,19 @@ func (c *Container) Check() error {
 	return nil
 }
 
+// TmpfsPaths are the container paths of c's Tmpfs, without their options.
+func (c *Container) TmpfsPaths() []string {
+	if c == nil {
+		return nil
+	}
+	var paths []string
+	for _, t := range c.Tmpfs {
+		target, _, _ := strings.Cut(t, ":")
+		paths = append(paths, path.Clean(target))
+	}
+	return paths
+}
+
 // Labels are those of c's SecurityOpt that say how SELinux treats the container.
 func (c *Container) Labels() []string {
 	if c == nil {

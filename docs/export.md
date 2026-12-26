@@ -1124,7 +1124,7 @@ container:
 ```
 
 The fixed warning is then gone, and the check of live mounts still reports every
-other one outside `mnt/`, named volumes included. A path stands for a bind mount
+other one outside `mnt/`, named volumes included, but none kept in memory. A path stands for a bind mount
 of exactly that path, not for what is below it. It may hold an expression, and
 one that renders empty is dropped; it must be absolute and outside `mnt/`.
 `compose_storage` is refused without `compose`: a volume there takes
@@ -1721,7 +1721,8 @@ move with the instance's directory.
 `ctl install`, `ctl start` and `ctl uninstall` check live container
 mounts, except binds marked `external: true` or listed in `compose_storage`.
 Generated Compose also checks the local image for anonymous volumes before
-startup.
+startup, except at a path `tmpfs` keeps in memory. A volume an older container
+left at such a path is still reported until that container is removed.
 Reports say whether a path is a host path or a container path. That of a volume
 is the container runtime's: a host path, or one inside the virtual machine the
 runtime runs in.
