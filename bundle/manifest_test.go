@@ -94,6 +94,14 @@ func TestManifestContract_AllFields(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Parse = %#v, want %#v", got, want)
 	}
+	clone := got.Clone()
+	if !reflect.DeepEqual(clone, want) {
+		t.Fatalf("Clone = %#v, want %#v", clone, want)
+	}
+	clone.Container.Superuser, clone.Container.Mounts[0].Source, clone.Files[0].Path = "", "", ""
+	if !reflect.DeepEqual(got, want) {
+		t.Error("a change to the clone reached the manifest")
+	}
 }
 
 func assertManifestFieldsSet(t *testing.T, v reflect.Value) {

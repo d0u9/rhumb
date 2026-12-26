@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/deepcopy"
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
@@ -85,6 +86,9 @@ type Manifest struct {
 	// service's deploy.yaml has a container section.
 	Container *Container `yaml:"container,omitempty"`
 }
+
+// Clone is one deep copy of m, for a stage that needs a modified manifest.
+func (m Manifest) Clone() Manifest { return deepcopy.Of(m) }
 
 // File describes one rendered configuration or executable file.
 type File struct {

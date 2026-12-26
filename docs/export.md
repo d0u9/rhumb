@@ -772,8 +772,9 @@ container:
   a container another user of the machine. There `ctl` does not ask.
 - An image says whom it runs as by a name or a number. `ctl` takes any name but `root`
   for an ordinary user, also one the image itself gives the uid 0.
-- The throwaway container of a [`check`](#checking-before-install) gains no rights either,
-  under the same condition.
+- The throwaway container of a [`check`](#checking-before-install) gains no rights as
+  it runs, also when the service writes `superuser`: see
+  [what a check may do](#what-a-check-may-do).
 
 #### Whom a program runs as
 
@@ -999,7 +1000,8 @@ and runs the check in a throwaway container of the image from
 the same image and pull policy, user and environment, the bundle's mounts
 and env files read
 from the stage, every other mount and named volume read-only except the state
-left out below, no network, no port, no privilege. When the check fails install stops: nothing is placed,
+left out below, no network, no port, and no rights
+beyond [those of a check](#what-a-check-may-do). When the check fails install stops: nothing is placed,
 removed or restarted, and the stage is deleted. It runs on first install and when install would
 change the generated Compose file, replace a configuration file, or remove
 a file it placed before. An install
@@ -1020,6 +1022,20 @@ Targets are compared as declared: when the image links one path to another, name
 both mounts by the same path, or the check fails to start.
 
 Checks never delete Docker volumes. A volume created during a check may remain.
+
+#### What a check may do
+
+The throwaway container of a check has no capability that its program does not have, so
+a check does not pass where the program then lacks a right. Nor has it one beyond what
+the container runtime gives every container, so it cannot undo its read-only mounts:
+
+- `drop_capabilities` holds for the check too.
+- With `drop_capabilities: all`, those of `capabilities` that every container gets are
+  given back, such as `CAP_SETUID`. Any other, such as `CAP_SYS_ADMIN`, is not.
+- It gains no rights as it runs, and gets none of the `privileges` but the SELinux
+  labels in `security_opt`.
+
+A checker that needs more cannot be a check.
 
 #### An owned mount
 

@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/argv"
+	"github.com/d0u9/rhumb/internal/privilege"
 )
 
 const checkManifest = `schema: 1
@@ -115,6 +118,53 @@ func TestBuild_CheckCompose(t *testing.T) {
 	}
 	if b := buildRestartBundle(t, "/srv/docker/dns", false); exists(filepath.Join(b, "compose.check.yaml")) || strings.Contains(readString(t, filepath.Join(b, "ctl")), "run_check") {
 		t.Error("a bundle without check carries one")
+	}
+}
+
+// A check has no capability its program lacks and none beyond what every container
+// gets, and gains none as it runs, also when the service writes superuser.
+func TestCheckCompose_Rights(t *testing.T) {
+	all := privilege.Drop{privilege.All}
+	for _, tc := range []struct {
+		superuser string
+		rights    privilege.Privileges
+		add, drop []string
+	}{
+		{"", privilege.Privileges{}, nil, nil},
+		{"", privilege.Privileges{Capabilities: []string{"CAP_SYS_ADMIN"}}, nil, nil},
+		{"", privilege.Privileges{Drop: privilege.Drop{"CAP_CHOWN"}}, nil, []string{"CHOWN"}},
+		{"", privilege.Privileges{Drop: all}, nil, []string{"ALL"}},
+		{"it changes its user", privilege.Privileges{Drop: all}, nil, []string{"ALL"}},
+		{"it changes its user", privilege.Privileges{Drop: all, Capabilities: []string{"CAP_SYS_ADMIN", "CAP_SETUID"}}, []string{"SETUID"}, []string{"ALL"}},
+	} {
+		m, err := bundle.Parse([]byte(checkManifest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Privileges, m.Container.Superuser = tc.rights, tc.superuser
+		before := m.Clone()
+		data, err := CheckCompose(m, "/srv/example/.stage")
+		if err != nil {
+			t.Errorf("%+v: %v", tc, err)
+			continue
+		}
+		if !reflect.DeepEqual(m, before) {
+			t.Errorf("%+v: the manifest was changed", tc)
+		}
+		var doc struct {
+			Services map[string]struct {
+				Add      []string `yaml:"cap_add"`
+				Drop     []string `yaml:"cap_drop"`
+				Security []string `yaml:"security_opt"`
+			}
+		}
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		svc := doc.Services[CheckService]
+		if !slices.Equal(svc.Add, tc.add) || !slices.Equal(svc.Drop, tc.drop) || !slices.Contains(svc.Security, "no-new-privileges:true") {
+			t.Errorf("%+v: the check has %+v", tc, svc)
+		}
 	}
 }
 

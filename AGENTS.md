@@ -289,6 +289,7 @@ row names where it names them. A missing guard is not permission.
 | --- | --- | --- | --- |
 | `diag` | `Problem`, the one record of a problem; `FileProblem`, `TemplateProblem` and `OutputProblem`, the ways it names its file; `ReadFailure` | none | review |
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
+| `internal/deepcopy` | Copying a value with everything it reaches | none | `TestDeepcopyHasNoRhumbDependencies` |
 | `internal/envfile` | The format of a program's environment file: its parser, and the form every reader takes alike | none | `TestEnvfileHasNoRhumbDependencies` |
 | `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/platform`, `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
@@ -301,7 +302,7 @@ row names where it names them. A missing guard is not permission.
 | `internal/releaseasset` | The release asset declaration and its static checks | `internal/relpath` | `TestReleaseAssetHasOnlyPathDependency` |
 | `publish` | Writing a file atomically and verified | none | review |
 | `ntlm` | The NT hash | none | review |
-| `inventory` | Reading and normalising the inventory files | `diag`, `internal/limits`, `internal/logging`, `internal/platform` | review |
+| `inventory` | Reading and normalising the inventory files | `diag`, `internal/deepcopy`, `internal/limits`, `internal/logging`, `internal/platform` | review |
 | `confgen` | Service manifests, a hop's `identity` policy, a dial's `credential`, and a service's `partials/` and `deploy.yaml` | `diag` and the `internal/` primitives | review |
 | `bundle` | The export-to-deploy manifest schema, defined once | the `internal/` primitives | review |
 | `resolve` | Indexing nodes and instances, building each process from its members, and checking references once, before derivation | `inventory`, `diag` | `resolve/resolve_test.go` |
@@ -337,7 +338,7 @@ row names where it names them. A missing guard is not permission.
 | --- | --- | --- |
 | Report a problem | `diag.Problem`; load problems are in `Root.Problems` | a record of your own, or an error that repeats the path |
 | Know which table files exist or will not parse | `inventory.TableFiles`, `Root.Unreadable` | another list of files |
-| Copy an inventory | `Root.Clone` | copying parts by hand |
+| Copy an inventory, or a manifest | `Root.Clone`, `Manifest.Clone`, both over `deepcopy.Of` | copying parts by hand |
 | Declare, resolve, validate or rename a reference | its kind in `resolve/refs.go`; `validate/references.go` resolves each target kind | parsing the field again |
 | Find a container network's local instance and address | `Graph.ContainerRouter`, `Graph.ContainerRouterProblems` | a second lookup |
 | Know what a program may use | `confgen.Manifest.LimitsFor` with what the program writes; in `deploy`, the manifest's `limits`, final | merging a service's limits again |
@@ -346,6 +347,7 @@ row names where it names them. A missing guard is not permission.
 | Know what runs an instance: its process, or itself | `Graph.Runner` | comparing `RunsAs` again |
 | Know how a service is deployed | `Loaded.Deployments`; in `validate`, `checkContext.container`; in `deploy`, the manifest's `host` or `container` | reading `deploy.yaml` again |
 | Know how a program is kept running | `runmode.Mode`; `Shared.RunOf` lays an instance over its service; in `deploy`, the manifest's, which `composeRestart` and each manager's `check` translate or refuse | reading `deploy` again, or a manager's own words |
+| Know what a check may do | `checkPrivileges` | the rights of its program |
 | Know when a program on a schedule runs | `schedule.Schedule`; `Shared.RunOf` lets an instance replace its service's; in `deploy`, the manifest's, whose `Times` each manager writes in its own words | a manager's expression, or a timer of your own |
 | Know why no platform could run a program as a manifest says: how it runs, its rights, its account | `Manifest.Check` | checking a section of it alone |
 | Know what cannot go together in how a program runs | `Deployment.CheckRunOf` before rendering and `Manifest.Check` after, both over `Mode.CheckScheduled`, `Program.CheckScheduled` and `Schedule.CheckContainer`; what a manager cannot keep, its `checkRun` | comparing the fields again |

@@ -224,8 +224,8 @@ const CheckService = "check"
 // CheckCompose is the compose file a check runs from: the instance's
 // container as Compose writes it, with every file of the bundle read from
 // stage — a directory laid out as the instance's — and nothing writable:
-// each mount and named volume read-only, no network, no port, no
-// privilege, and the check command as what it runs. It joins the
+// each mount and named volume read-only, no network, no port, none
+// but the capabilities of checkPrivileges, and the check command as what it runs. It joins the
 // instance's compose project, so a named volume is the instance's own.
 //
 // State another mount lies inside is left out. The inner mount needs a mount
@@ -258,7 +258,8 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 		return false
 	}
 	unchecked := uncheckedState(c)
-	cc := *c
+	cm := m.Clone()
+	cc := cm.Container
 	cc.Dir = stage
 	cc.Mounts = nil
 	for _, mt := range c.Mounts {
@@ -271,12 +272,10 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 		mt.Propagation = ""
 		cc.Mounts = append(cc.Mounts, mt)
 	}
-	cc.Volumes = maps.Clone(c.Volumes)
 	maps.DeleteFunc(cc.Volumes, func(_, target string) bool { return slices.Contains(unchecked, target) })
+	cc.Superuser = "" // A check gains no rights as it runs.
 	cc.Privileges = &privilege.Container{SecurityOpt: c.Privileges.Labels()}
-	cm := m
-	cm.Container = &cc
-	cm.Privileges = privilege.Privileges{}
+	cm.Privileges = checkPrivileges(m.Privileges)
 	cm.Ports = nil
 	cm.Networks, cm.Memberships = nil, nil
 	doc, err := composeDoc(cm)
@@ -307,6 +306,28 @@ func CheckCompose(m bundle.Manifest, stage string) ([]byte, error) {
 	}
 	services[CheckService] = svc
 	return encodeCompose(m, doc)
+}
+
+// defaultCapabilities are those Docker gives a container that asks for none, as
+// its documentation of docker run lists them, by the kernel's names.
+var defaultCapabilities = []string{
+	"CAP_AUDIT_WRITE", "CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_MKNOD",
+	"CAP_NET_BIND_SERVICE", "CAP_NET_RAW", "CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT",
+}
+
+// checkPrivileges is what the check of a program with p may do: no more than the
+// program, so that it does not pass where the program fails, and no more than
+// any container, so that it cannot undo its read-only mounts.
+func checkPrivileges(p privilege.Privileges) privilege.Privileges {
+	out := privilege.Privileges{Drop: p.Drop}
+	if p.Drop.All() {
+		for _, name := range p.Capabilities {
+			if slices.Contains(defaultCapabilities, name) {
+				out.Capabilities = append(out.Capabilities, name)
+			}
+		}
+	}
+	return out
 }
 
 // uncheckedState lists the container paths of the state a check leaves out:
