@@ -95,7 +95,7 @@ func TestExternalFileIsUpdatedAgainAndAgain(t *testing.T) {
 	kept := filepath.Join(dir, ".rhumb-backup", ".rhumb-external", host)
 	for _, text := range []string{"v1", "v2", "v3", "v4"} {
 		log := installOver(t, b, host, text)
-		if want := "replacing " + host + "; a copy is in " + kept; !strings.Contains(log, want) {
+		if want := "replacing host path " + host + "; a copy is in host path " + kept; !strings.Contains(log, want) {
 			t.Errorf("not reported: %s\n%s", want, log)
 		}
 	}
@@ -136,7 +136,7 @@ func TestUntrackedExternalFileIsStillRefused(t *testing.T) {
 		dir, host := t.TempDir(), filepath.Join(t.TempDir(), name)
 		writeGoldenInput(t, host, []byte("mine"), 0600)
 		log, err := ctlRun(t, buildPlaced(t, dir, []string{host}), installEnv(t), "install", "--accept-external-storage")
-		if err == nil || !strings.Contains(log, "untracked path "+host) || readString(t, host) != "mine" {
+		if err == nil || !strings.Contains(log, "untracked host path "+host) || readString(t, host) != "mine" {
 			t.Error(name, err, log)
 		}
 	}
@@ -170,7 +170,7 @@ func TestBlockedBackupOfAnObsoleteFileStopsBeforeAnyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	log, err := ctlRun(t, buildPlaced(t, dir, []string{"new"}), installEnv(t), "install", "--accept-external-storage")
-	if err == nil || !strings.Contains(log, "cannot keep a backup of "+filepath.Join(dir, "b/c")) {
+	if err == nil || !strings.Contains(log, "cannot keep a backup of host path "+filepath.Join(dir, "b/c")) {
 		t.Error(err, log)
 	}
 	if !exists(filepath.Join(dir, "a")) || !exists(filepath.Join(dir, "b/c")) || exists(filepath.Join(dir, "new")) {
@@ -190,7 +190,7 @@ func TestUnreadableFileStopsBeforeAnyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	log, err := ctlRun(t, b, installEnv(t), "install", "--accept-external-storage")
-	if err == nil || !strings.Contains(log, "cannot keep a backup of "+host) || readString(t, filepath.Join(dir, "a")) != "edited" {
+	if err == nil || !strings.Contains(log, "cannot keep a backup of host path "+host) || readString(t, filepath.Join(dir, "a")) != "edited" {
 		t.Error("partly installed", err, log)
 	}
 }

@@ -20,7 +20,7 @@ func TestStorageWarningsSeparateDependenciesFromData(t *testing.T) {
 		},
 	}, Files: []bundle.File{{Place: "/shared/file"}, {Place: "/shared/page", External: true}}}
 	got := strings.Join(StorageWarnings(m), "\n")
-	for _, want := range []string{"Named volume: records", "Writable external mount: /srv/app/mnt-other", "Read-only external dependency: /shared/rules", "External file: /shared/file"} {
+	for _, want := range []string{"Named volume: records -> container path /", "Writable external mount: host path /srv/app/mnt-other", "Read-only external dependency: host path /shared/rules", "External file: host path /shared/file"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
 		}
@@ -189,7 +189,7 @@ esac
 		t.Fatalf("external bind warned: %v %s", err, log)
 	}
 	log, err := ctlRun(t, b, append(env, "LIVE=bind /shared/media /media\nbind /other /o\nbind /shared/media old /old"), "start")
-	if err == nil || !strings.Contains(log, "outside mnt: bind /other /o") || !strings.Contains(log, "outside mnt: bind /shared/media old /old") || strings.Contains(log, "/shared/media /media") {
+	if err == nil || !strings.Contains(log, "mnt: host path /other -> container path /o\n") || !strings.Contains(log, "mnt: host path /shared/media old -> container path /old\n") || strings.Contains(log, "container path /media") {
 		t.Fatalf("other bind not reported alone: %v %s", err, log)
 	}
 }
@@ -209,7 +209,7 @@ func TestCtl_ReportsOnlyUnmarkedExternalFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctl := readString(t, filepath.Join(dst, "ctl"))
-	if !strings.Contains(ctl, "External file: /srv/www/plain") || strings.Contains(ctl, "External file: /srv/www/marked") {
+	if !strings.Contains(ctl, "External file: host path /srv/www/plain") || strings.Contains(ctl, "External file: host path /srv/www/marked") {
 		t.Fatal("ctl does not report the unmarked file alone")
 	}
 }
@@ -223,20 +223,20 @@ func TestCtl_ReviewedComposeStorage(t *testing.T) {
 "container inspect") printf '%s\n' "$LIVE" ;;
 esac
 `), 0755)
-	const listed = "bind /srv/www/news /www"
+	const listed, shown = "bind /srv/www/news /www", "Existing bind mount outside host directory DIR/mnt: host path /srv/www/news -> container path /www\n"
 	for _, tc := range []struct {
 		name, declared, live string
 		want                 []string
 	}{
 		{"not declared", "", "", []string{unread}},
-		{"not declared, live mount", "", listed, []string{unread, "outside mnt: " + listed}},
+		{"not declared, live mount", "", listed, []string{unread, shown}},
 		{"empty", "  compose_storage: {external: []}\n", "", nil},
-		{"empty, live mount", "  compose_storage: {external: []}\n", listed, []string{"outside mnt: " + listed}},
+		{"empty, live mount", "  compose_storage: {external: []}\n", listed, []string{shown}},
 		{"listed", "  compose_storage: {external: [/srv/www/news]}\n", listed, nil},
 		{"below and beside a listed path", "  compose_storage: {external: [/srv/www/news]}\n", listed + "\nbind /srv/www/news/old /old\nbind /srv/www/newer /newer",
-			[]string{"outside mnt: bind /srv/www/news/old", "outside mnt: bind /srv/www/newer"}},
-		{"a source that goes on after a space", "  compose_storage: {external: [/srv/www/news]}\n", "bind /srv/www/news old /old", []string{"outside mnt: bind /srv/www/news old"}},
-		{"named volume", "  compose_storage: {external: [/srv/www/news]}\n", "volume /srv/www/news /data", []string{"outside mnt: volume /srv/www/news"}},
+			[]string{"host path /srv/www/news/old -> container path /old\n", "host path /srv/www/newer -> container path /newer\n"}},
+		{"a source that goes on after a space", "  compose_storage: {external: [/srv/www/news]}\n", "bind /srv/www/news old /old", []string{"host path /srv/www/news old -> container path /old\n"}},
+		{"named volume", "  compose_storage: {external: [/srv/www/news]}\n", "volume /srv/www/news /data", []string{"Existing volume mount outside host directory DIR/mnt: container runtime's path /srv/www/news -> container path /data\n"}},
 	} {
 		root := t.TempDir()
 		dir, src, dst := filepath.Join(root, "app"), t.TempDir(), filepath.Join(root, "bundle")
@@ -253,10 +253,11 @@ esac
 			writeGoldenInput(t, name, nil, 0600)
 		}
 		log, err := ctlRun(t, dst, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + os.Getenv("PATH"), "LIVE=" + tc.live}, "uninstall")
-		if (err != nil) != (len(tc.want) > 0) || strings.Count(log, "outside mnt: ")+strings.Count(log, unread) != len(tc.want) {
+		if (err != nil) != (len(tc.want) > 0) || strings.Count(log, " mount outside host directory ")+strings.Count(log, unread) != len(tc.want) {
 			t.Errorf("%s: %v\n%s", tc.name, err, log)
 		}
 		for _, want := range tc.want {
+			want = strings.ReplaceAll(want, "DIR", dir)
 			if !strings.Contains(log, want) {
 				t.Errorf("%s: missing %q in\n%s", tc.name, want, log)
 			}

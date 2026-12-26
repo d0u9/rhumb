@@ -1721,7 +1721,11 @@ move with the instance's directory.
 `ctl install`, `ctl start` and `ctl uninstall` check live container
 mounts, except binds marked `external: true` or listed in `compose_storage`.
 Generated Compose also checks the local image for anonymous volumes before
-startup. `ctl install`, `ctl start` and `ctl check` first pull an image that is
+startup.
+Reports say whether a path is a host path or a container path. That of a volume
+is the container runtime's: a host path, or one inside the virtual machine the
+runtime runs in.
+`ctl install`, `ctl start` and `ctl check` first pull an image that is
 not on the machine, so the check reads the image that runs. `ctl install` keeps an image
 already there unless `--pull` is given or the user answers yes to its prompt;
 with `--yes` or without a terminal it keeps it. The compose file sets `pull_policy: never`,

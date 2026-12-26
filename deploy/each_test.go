@@ -148,7 +148,7 @@ func TestBundleEachDoesNotTreatAnUntrackedHardLinkAsAPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildEachBundle(t, root, dst, "{nested: {beta: new}}")
-	if out, err := ctlRun(t, dst, env, "install"); err == nil || !strings.Contains(out, "untracked path") {
+	if out, err := ctlRun(t, dst, env, "install"); err == nil || !strings.Contains(out, "untracked host path") {
 		t.Fatalf("install = %v, %s", err, out)
 	}
 	if got := readString(t, untracked); got != "old\n" {

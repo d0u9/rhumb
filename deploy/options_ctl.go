@@ -48,7 +48,7 @@ review_takeover() {
 	[ "$holder" != '{{.M.Node}}/{{.M.Instance}}' ] || return 0
 	printf 'Install takes over the directory of another instance: %s\n' "$holder" >&2
 	if registered "$(sed -n 's/^LABEL=//p' "$DIR/ctl" | head -n 1)"; then
-		printf 'It is still registered here. Run %s/ctl uninstall first; it keeps the data.\n' "$DIR" >&2
+		printf 'It is still registered here. Run ./ctl uninstall in host directory %s first; it keeps the data.\n' "$DIR" >&2
 		exit 1
 	fi
 	accept_loss --accept-takeover "$TAKEOVER"

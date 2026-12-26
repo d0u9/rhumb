@@ -190,7 +190,7 @@ place() {
 	if ! cmp -s "$ASSET_STAGE/files/$1" "$2"; then
 		if [ -f "$2" ]; then
 			backup "$2"
-			case $2 in "$DIR"/*) ;; *) echo "replacing $2; a copy is in $b" ;; esac
+			case $2 in "$DIR"/*) ;; *) echo "replacing host path $2; a copy is in host path $b" ;; esac
 		fi
 		echo "changed $1"
 		changed "$1"
@@ -214,7 +214,7 @@ in_place() { [ "$HERE" -ef "$DIR" ]; }
 # and install would start a new, empty instance.
 check_home() {
 	if ! in_place && [ -e "$HERE/.{{.Tool}}-placed" ]; then
-		printf 'This instance belongs in %s but is in %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
+		printf 'This instance belongs in host directory %s but is in host directory %s.\nMove it back, or set its dir to the new path and rebuild the bundle there.\n' "$DIR" "$HERE" >&2
 		exit 1
 	fi
 }
@@ -298,7 +298,7 @@ EOF
 }
 
 refuse_path() {
-	printf 'cannot install over untracked path %s\n' "$1" >&2
+	printf 'cannot install over untracked host path %s\n' "$1" >&2
 	return 1
 }
 
@@ -399,7 +399,7 @@ obsolete() {
 # backup, or a directory there that cannot be written.
 check_backup() {
 	if [ ! -r "$1" ]; then
-		printf 'cannot keep a backup of %s: it cannot be read. No file was replaced.\n' "$1" >&2
+		printf 'cannot keep a backup of host path %s: it cannot be read. No file was replaced.\n' "$1" >&2
 		return 1
 	fi
 	b=$(backup_path "$1")
@@ -407,7 +407,7 @@ check_backup() {
 		holder=$(dirname "$copy")
 		while [ ! -d "$holder" ] && [ "$holder" != / ]; do holder=$(dirname "$holder"); done
 		if ! safe_path "$copy" 2>/dev/null || [ ! -w "$holder" ] || [ ! -x "$holder" ]; then
-			printf 'cannot keep a backup of %s: %s is reached through a link or cannot be written. No file was replaced.\n' "$1" "$copy" >&2
+			printf 'cannot keep a backup of host path %s: host path %s is reached through a link or cannot be written. No file was replaced.\n' "$1" "$copy" >&2
 			return 1
 		fi
 	done
@@ -450,13 +450,13 @@ forget_stale() {
 		"$DIR"/*)
 			backup "$p"
 			rm -f -- "$p"
-			echo "removed ${p#"$DIR"/}; a copy is in $BACKUP"
+			echo "removed ${p#"$DIR"/}; a copy is in host directory $BACKUP"
 			changed "$(output_of "${p#"$DIR"/}")"
 			d=$(dirname "$p")
 			while [ "$d" != "$DIR" ]{{if .PreservedDirs}} && removable_dir "$d"{{end}} && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
 			;;
 		*)
-			echo "Retained external file outside this instance: $p" >&2
+			echo "Retained external file outside this instance: host path $p" >&2
 			;;
 		esac
 	done <<EOF
@@ -528,9 +528,9 @@ EOF
 # container of the image that can write nothing and reach no network.
 run_check() {
 	stage
-	echo 'checking the new files:' {{q .CheckLine}}
+	echo 'checking the new files inside a container:' {{q .CheckLine}}
 {{- range .UncheckedState}}
-	printf 'the check cannot read the state at %s: another mount lies inside it\n' {{q .}}
+	printf 'the check cannot read the state at container path %s: another mount lies inside it\n' {{q .}}
 {{- end}}
 	ok=0
 	compose_with "{{if .Schedule}}$STAGE{{else}}$ASSET_STAGE{{end}}/compose.check.yaml" run --rm --no-deps -T check || ok=$?
@@ -638,7 +638,7 @@ image_storage() {
 	printf '%s\n' "$targets" | while IFS= read -r target; do
 		case "$target" in
 		""{{range .C.Mounts}}|{{q .Target}}{{end}}{{range .C.Volumes}}|{{q .}}{{end}}) ;;
-		*) printf 'Anonymous image volume outside {{.RuntimeDir}}: %s\n' "$target" ;;
+		*) printf 'Anonymous image volume: container path %s is kept by the container runtime, outside host directory %s\n' "$target" "$DIR/{{.RuntimeDir}}" ;;
 		esac
 	done
 {{- end}}
@@ -708,7 +708,7 @@ check_runtime() {
 	above=$(dirname "$DIR")
 	while [ ! -d "$above" ] && [ "$above" != / ]; do above=$(dirname "$above"); done
 	if ! as_user test -x "$above"; then
-		echo "$OWNER, as whom the schedule starts the container, cannot enter $above. Nothing was changed." >&2
+		echo "$OWNER, as whom the schedule starts the container, cannot enter host directory $above. Nothing was changed." >&2
 		exit 1
 	fi
 }
@@ -756,7 +756,7 @@ launch() {
 # schedule of an earlier one would go on starting it.
 review_schedule() {
 	[ -e "$SCHEDULED" ] || return 0
-	echo "$DIR runs on a schedule, and this bundle keeps it running. Run the uninstall of the ctl that installed it first; it keeps the data. Nothing was changed." >&2
+	echo "The instance in host directory $DIR runs on a schedule, and this bundle keeps it running. Run the uninstall of the ctl that installed it first; it keeps the data. Nothing was changed." >&2
 	exit 1
 }
 {{- end}}
@@ -853,7 +853,14 @@ inspect_storage() {
 {{- with .C.ComposeStorage}}{{range .External}}
 		"bind "{{q .}}" /"*) ;;
 {{- end}}{{end}}
-		*) printf 'Existing mount outside {{.RuntimeDir}}: %s\n' "$mount" ;;
+		*)
+			# The runtime may run in a virtual machine, whose paths those of its
+			# volumes are.
+			case $mount in "volume "*) side="container runtime's" ;; *) side=host ;; esac
+			paths=${mount#* }
+			printf 'Existing %s mount outside host directory %s: %s path %s -> container path /%s\n' \
+				"${mount%% *}" "$DIR/{{.RuntimeDir}}" "$side" "${paths% /*}" "${paths##* /}"
+			;;
 		esac
 	done
 }
@@ -864,11 +871,11 @@ review_instance() {
 	if [ ! -f "$PLACED" ]; then
 {{- with .C.Name}}
 		if container_names 2>/dev/null | grep -Fxq -- {{q .}}; then
-			printf 'Container %s exists, but %s holds no installed instance and starts empty. Is its disk mounted?\n' {{q .}} "$DIR" >&2
+			printf 'Container %s exists, but host directory %s holds no installed instance and starts empty. Is its disk mounted?\n' {{q .}} "$DIR" >&2
 			former=$(container_home {{q .}}) || former=
 			case $former in
 			'' | "$DIR") ;;
-			*) printf 'It was started from %s, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to %s, and install again.\n' "$former" "$DIR" >&2 ;;
+			*) printf 'It was started from host directory %s, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to host directory %s, and install again.\n' "$former" "$DIR" >&2 ;;
 			esac
 			accept_loss --accept-empty-data "$EMPTY"
 		fi
@@ -879,7 +886,7 @@ review_instance() {
 	missing=
 {{- range .C.Mounts}}
 {{- if and .Create (not .ReadOnly)}}
-	[ -e {{q .Source}} ] || { missing=yes; printf 'Data directory is missing and starts empty: %s\n' {{q .Source}} >&2; }
+	[ -e {{q .Source}} ] || { missing=yes; printf 'Data directory is missing and starts empty: host path %s\n' {{q .Source}} >&2; }
 {{- end}}
 {{- end}}
 	[ -z "$missing" ] || accept_loss --accept-empty-data "$EMPTY"
@@ -1005,15 +1012,15 @@ install)
 	: >"$SCHEDULED"
 	give "$SCHEDULED"
 	job_install
-	echo "installed into $DIR"
+	echo "installed into host directory $DIR"
 	say_status
 {{- else if .C.Compose}}
-	echo "installed into $DIR{{if .Manual}}; ./ctl start brings it up{{end}}"
+	echo "installed into host directory $DIR{{if .Manual}}; ./ctl start brings it up{{end}}"
 {{- else if .Manual}}
-	if [ -n "$runs" ]; then watch_start; else echo "installed into $DIR; ./ctl start runs it"; fi
+	if [ -n "$runs" ]; then watch_start; else echo "installed into host directory $DIR; ./ctl start runs it"; fi
 {{- else}}
 	watch_start
-	echo "{{.C.Name}} started from $DIR"
+	echo "{{.C.Name}} started from host directory $DIR"
 {{- end}}
 	;;
 {{- with .C.Setup}}
@@ -1081,7 +1088,7 @@ uninstall)
 	stop_run
 {{- end}}
 	compose down
-	echo "stopped; $DIR and what the container kept in it are left in place"
+	echo "stopped; host directory $DIR and what the container kept in it are left in place"
 	;;
 *)
 	awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" >&2

@@ -135,7 +135,7 @@ func TestCtl_RefusesUnmanagedCollision(t *testing.T) {
 	}
 	b := buildPlaced(t, dir, []string{"mnt/app.conf"})
 	out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}, "install", "--accept-external-storage")
-	if err == nil || !strings.Contains(out, "untracked path") || readString(t, target) != "mine" {
+	if err == nil || !strings.Contains(out, "untracked host path") || readString(t, target) != "mine" {
 		t.Fatalf("install: %v %s", err, out)
 	}
 }

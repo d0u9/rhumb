@@ -306,7 +306,7 @@ func TestCtl_CheckNamesUnreadState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if got := strings.Contains(string(out), "the check cannot read the state at "+target+": another mount lies inside it"); got != want {
+		if got := strings.Contains(string(out), "the check cannot read the state at container path "+target+": another mount lies inside it"); got != want {
 			t.Errorf("state at %s named %v, want %v:\n%s", target, got, want, out)
 		}
 		if !want && strings.Contains(string(out), "cannot read the state") {

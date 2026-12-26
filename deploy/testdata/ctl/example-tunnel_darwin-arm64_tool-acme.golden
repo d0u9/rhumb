@@ -57,7 +57,7 @@ review_takeover() {
 	[ "$holder" != 'node-1/example-tunnel-01' ] || return 0
 	printf 'Install takes over the directory of another instance: %s\n' "$holder" >&2
 	if registered "$(sed -n 's/^LABEL=//p' "$DIR/ctl" | head -n 1)"; then
-		printf 'It is still registered here. Run %s/ctl uninstall first; it keeps the data.\n' "$DIR" >&2
+		printf 'It is still registered here. Run ./ctl uninstall in host directory %s first; it keeps the data.\n' "$DIR" >&2
 		exit 1
 	fi
 	accept_loss --accept-takeover "$TAKEOVER"
@@ -124,10 +124,10 @@ confirm_storage() (
  fi
  [ -n "$warnings$extra$links" ] || exit 0
  {
-    echo 'WARNING: Copying the runtime directory may omit data or dependencies.'
+    printf 'WARNING: Copying host directory %s may omit data or dependencies.\n' "$root"
     [ -z "$warnings" ] || printf '%s\n' "$warnings"
     [ -z "$extra" ] || printf '%s\n' "$extra"
-    [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
+    [ -z "$links" ] || printf 'Verify the targets of these symbolic links on the host before migration:\n%s\n' "$links"
     if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
     if [ ! -t 0 ]; then
         echo 'Without a terminal, approve this with --accept-external-storage or --yes.' >&2

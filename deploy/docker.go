@@ -65,13 +65,13 @@ func checkContainerMounts(m bundle.Manifest) error {
 	virtual := goos != "" && goos != "linux"
 	for _, mount := range m.Container.Mounts {
 		if err := privilege.CheckPropagation(mount.Propagation); err != nil {
-			return fmt.Errorf("mount %s: %w", mount.Target, err)
+			return fmt.Errorf("mount at container path %s: %w", mount.Target, err)
 		}
 		if virtual && mount.Propagation != "" {
-			return fmt.Errorf("mount %s: propagation works on a Linux machine only, and this node is %s; leave it out", mount.Target, m.Platform)
+			return fmt.Errorf("mount at container path %s: propagation works on a Linux machine only, and this node is %s; leave it out", mount.Target, m.Platform)
 		}
 		if virtual && mount.Owner != "" {
-			return fmt.Errorf("mount %s: a container on %s sees no owner of the machine's files; leave owner out", mount.Target, m.Platform)
+			return fmt.Errorf("mount at container path %s: a container on %s sees no owner of the machine's files; leave owner out", mount.Target, m.Platform)
 		}
 	}
 	return nil

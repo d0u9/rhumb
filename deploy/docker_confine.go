@@ -41,13 +41,13 @@ func confinementOf(m bundle.Manifest) confinement {
 	}
 	for _, mount := range c.Mounts {
 		if mount.Owner != "" {
-			out.Machine = append(out.Machine, "owner of mount "+mount.Target)
+			out.Machine = append(out.Machine, "owner of the mount at container path "+mount.Target)
 		}
 		if mount.Propagation != "" {
-			out.Machine = append(out.Machine, "propagation of mount "+mount.Target)
+			out.Machine = append(out.Machine, "propagation of the mount at container path "+mount.Target)
 		}
 		if mount.Owner != "" {
-			out.Users = append(out.Users, "owner of mount "+mount.Target+" ("+mount.Owner+")")
+			out.Users = append(out.Users, "owner of the mount at container path "+mount.Target+" ("+mount.Owner+")")
 		}
 		switch {
 		case !c.InRuntime(mount.Source):
@@ -96,7 +96,7 @@ check_mount() {
 	! selinux_check_access "$container" "$label" "$what" "$2" 2>/dev/null || return 0
 	pattern=$(printf '%s' "$1" | sed 's/[].[*^$+?(){}|\\]/\\&/g')
 	cat >&2 <<EOF
-SELinux keeps containers from this mount ($2, label $label): $1
+SELinux keeps containers from this mount ($2, label $label): host path $1
 Nothing was changed. If it is there for containers to use, label it once, then run this again:
 
   sudo semanage fcontext -a -t $(container_label file | cut -d: -f3) '$pattern(/.*)?'
@@ -159,7 +159,7 @@ confine_preflight() {
 # place by now, so a failure is told and the container still started, which labels them.
 label_placed() {
 	[ "$(stat -c %C "$1")" != "$(stat -c %C "$2")" ] || return 0
-	chcon --reference="$1" "$2" || echo "SELinux: $2 has no label for containers yet; one that runs already may not read it until ./ctl restart" >&2
+	chcon --reference="$1" "$2" || echo "SELinux: host path $2 has no label for containers yet; one that runs already may not read it until ./ctl restart" >&2
 }
 {{- end}}
 confine_files() {

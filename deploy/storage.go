@@ -24,11 +24,11 @@ func StorageWarnings(m bundle.Manifest) []string {
 		warnings = append(warnings, "Custom Compose file: verify all storage manually")
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {
-		warnings = append(warnings, fmt.Sprintf("Named volume: %s -> %s", name, c.Volumes[name]))
+		warnings = append(warnings, fmt.Sprintf("Named volume: %s -> container path %s", name, c.Volumes[name]))
 	}
 	for _, file := range m.Files {
 		if !file.External && path.IsAbs(file.Place) && !c.InRuntime(file.Place) {
-			warnings = append(warnings, "External file: "+file.Place)
+			warnings = append(warnings, "External file: host path "+file.Place)
 		}
 	}
 	for _, mount := range c.Mounts {
@@ -51,7 +51,7 @@ func DeclaredExternal(m bundle.Manifest) []string {
 	var declared []string
 	for _, file := range m.Files {
 		if file.External {
-			declared = append(declared, "External file: "+file.Place)
+			declared = append(declared, "External file: host path "+file.Place)
 		}
 	}
 	for _, mount := range c.Mounts {
@@ -61,7 +61,7 @@ func DeclaredExternal(m bundle.Manifest) []string {
 	}
 	if c.ComposeStorage != nil {
 		for _, source := range c.ComposeStorage.External {
-			declared = append(declared, "Mounted by the custom Compose file: "+source)
+			declared = append(declared, "Mounted by the custom Compose file: host path "+source)
 		}
 	}
 	return declared
@@ -72,7 +72,7 @@ func describeExternalMount(mount bundle.Mount) string {
 	if mount.ReadOnly {
 		kind = "Read-only external dependency"
 	}
-	return fmt.Sprintf("%s: %s -> %s", kind, mount.Source, mount.Target)
+	return fmt.Sprintf("%s: host path %s -> container path %s", kind, mount.Source, mount.Target)
 }
 
 func storageScript(m bundle.Manifest) string {
@@ -105,10 +105,10 @@ confirm_storage() (
  fi
  [ -n "$warnings$extra$links" ] || exit 0
  {
-    echo 'WARNING: Copying the runtime directory may omit data or dependencies.'
+    printf 'WARNING: Copying host directory %s may omit data or dependencies.\n' "$root"
     [ -z "$warnings" ] || printf '%s\n' "$warnings"
     [ -z "$extra" ] || printf '%s\n' "$extra"
-    [ -z "$links" ] || printf 'Verify symbolic link targets before migration:\n%s\n' "$links"
+    [ -z "$links" ] || printf 'Verify the targets of these symbolic links on the host before migration:\n%s\n' "$links"
     if [ "${3:-}" = --accept-external-storage ]; then exit 0; fi
     if [ ! -t 0 ]; then
         echo 'Without a terminal, approve this with --accept-external-storage or --yes.' >&2
@@ -133,7 +133,7 @@ func runtimeLinkWarnings(dst string) []string {
 			return err
 		}
 		if entry.Type()&fs.ModeSymlink != 0 && !leadsInside(home, name) {
-			warnings = append(warnings, "Verify symbolic link target: "+name)
+			warnings = append(warnings, "Verify symbolic link target: host path "+name)
 		}
 		return nil
 	})

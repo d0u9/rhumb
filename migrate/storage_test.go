@@ -56,9 +56,9 @@ func TestStorageReviewListsDeclaredExternalApart(t *testing.T) {
 	}
 	got := review(generated)
 	for _, want := range []string{note,
-		"Before `sample`: `External file: /srv/www/page`",
-		"Before `sample`: `Writable external mount: /shared/media -> /media`",
-		"Before `sample`: `Read-only external dependency: /shared/rules -> /rules`"} {
+		"Before `sample`: `External file: host path /srv/www/page`",
+		"Before `sample`: `Writable external mount: host path /shared/media -> container path /media`",
+		"Before `sample`: `Read-only external dependency: host path /shared/rules -> container path /rules`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -67,7 +67,7 @@ func TestStorageReviewListsDeclaredExternalApart(t *testing.T) {
 		t.Errorf("declared storage is reported as a warning:\n%s", got)
 	}
 	own := &bundle.Container{Dir: "/srv/sample", Compose: "own.yaml", ComposeStorage: &bundle.ComposeStorage{External: []string{"/srv/news"}}}
-	if got := review(bundle.Manifest{Container: own}); !strings.Contains(got, "`Mounted by the custom Compose file: /srv/news`") || strings.Contains(got, warning) {
+	if got := review(bundle.Manifest{Container: own}); !strings.Contains(got, "`Mounted by the custom Compose file: host path /srv/news`") || strings.Contains(got, warning) {
 		t.Errorf("compose_storage is not listed alone:\n%s", got)
 	}
 	generated.Files[0].External = false

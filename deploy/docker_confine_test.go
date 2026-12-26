@@ -27,7 +27,7 @@ func TestConfinePreflight(t *testing.T) {
 		{"a plain runtime", "name=seccomp,profile=builtin", "  user: \"1001:1001\"\n" + outside, "", ""},
 		{"a network", "name=rootless", member, "", "is rootless, and cannot put a container on a network of the machine: home."},
 		{"mounts it may use", "name=selinux", outside, "read write", ""},
-		{"a mount it may only read", "name=selinux", outside, "read", "SELinux keeps containers from this mount (write, label u:r:var_t:s0): "},
+		{"a mount it may only read", "name=selinux", outside, "read", "SELinux keeps containers from this mount (write, label u:r:var_t:s0): host path "},
 		{"the service says it itself", "name=selinux", outside + "  privileges: {security_opt: [label=disable]}\n", "", ""},
 	} {
 		dir, bin, outsideDir := filepath.Join(t.TempDir(), "app"), t.TempDir(), filepath.Join(t.TempDir(), "a.b+c")
@@ -100,8 +100,8 @@ func confineShellOf(t *testing.T, ctl string) string {
 // refused there, though the node does not say what its machine is.
 func TestConfinePreflight_VirtualMachine(t *testing.T) {
 	for extra, want := range map[string]string{
-		", propagation: rshared": "propagation of mount /etc/app",
-		", owner: \"1883:1883\"": "owner of mount /etc/app",
+		", propagation: rshared": "propagation of the mount at container path /etc/app",
+		", owner: \"1883:1883\"": "owner of the mount at container path /etc/app",
 		"":                       "",
 	} {
 		m, err := bundle.Parse([]byte(changesManifest("/srv/app", extra)))
@@ -210,7 +210,7 @@ func TestConfineFiles(t *testing.T) {
 	}
 	for name, tc := range map[string]struct{ stat, want string }{
 		"one label for all of a filesystem": {"echo same", "STARTED\n"},
-		"a file that takes no label":        {"echo $3", "SELinux: " + dir + "/mnt/conf/a.conf has no label for containers yet"},
+		"a file that takes no label":        {"echo $3", "SELinux: host path " + dir + "/mnt/conf/a.conf has no label for containers yet"},
 	} {
 		out, err := runShell(t, "set -eu\nchcon() { return 1; }\nstat() { "+tc.stat+"; }\ndocker() { echo name=selinux; }\n"+confineShellOf(t, string(ctl))+"\nconfine_preflight\nconfine_files\necho STARTED\n", nil)
 		if err != nil || !strings.HasPrefix(out, tc.want) || !strings.HasSuffix(out, "STARTED\n") {

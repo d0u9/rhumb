@@ -14,7 +14,7 @@ func TestReportBundleAssetsOmitsMigrationWarnings(t *testing.T) {
 		Destination: "bundle",
 		Plan:        []string{"register service"},
 		Assets:      []deploy.ResolvedAsset{{GitHub: "example/rules", Tag: "v1"}},
-		Warnings:    []string{"Writable external mount: /shared/data"},
+		Warnings:    []string{"Writable external mount: host path /shared/data"},
 	}})
 	got := out.String()
 	if strings.Contains(got, "WARNING") || strings.Contains(got, "external mount") {

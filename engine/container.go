@@ -66,7 +66,7 @@ func (v deployView) hostPlace(c *bundle.Container, output string, spec confgen.C
 // instance's own mnt/.
 func checkExternal(c *bundle.Container, name string) error {
 	if c.InRuntime(name) {
-		return fmt.Errorf("external path %s is inside %s", name, path.Join(c.Dir, bundle.RuntimeDir))
+		return fmt.Errorf("external host path %s is inside host directory %s", name, path.Join(c.Dir, bundle.RuntimeDir))
 	}
 	return nil
 }
@@ -522,7 +522,7 @@ func composeStorage(declared *confgen.ComposeStorage, c *bundle.Container, view 
 			continue
 		}
 		if !path.IsAbs(source) {
-			return nil, fmt.Errorf("external[%d]: %q is not absolute", i, source)
+			return nil, fmt.Errorf("external[%d]: host path %q is not absolute", i, source)
 		}
 		if err := checkExternal(c, source); err != nil {
 			return nil, fmt.Errorf("external[%d]: %w", i, err)

@@ -76,7 +76,7 @@ func (m Manifest) CheckContainerAssets() error {
 				continue
 			}
 			if relpath.PathEncloses(mt.Source, dest) || relpath.PathEncloses(dest, mt.Source) || relpath.PathEncloses(path.Clean(mount.Target), path.Clean(mt.Target)) {
-				return fmt.Errorf("asset %q overlaps mount %q", a.ArchiveName(), mt.Source)
+				return fmt.Errorf("asset %q overlaps the mount of host path %q", a.ArchiveName(), mt.Source)
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(c.Volumes)) {

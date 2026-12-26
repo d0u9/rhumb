@@ -231,7 +231,7 @@ func TestHostInstallAsksBeforeTakingOverAnotherInstance(t *testing.T) {
 	}
 	second, before := build("second"), readString(t, installed)
 	// One launchd still has would go on running from the new one's files.
-	if log, err := ctlRun(t, second, env, "install", "--accept-takeover"); err == nil || !strings.Contains(log, "still registered here. Run "+dir+"/ctl uninstall first") {
+	if log, err := ctlRun(t, second, env, "install", "--accept-takeover"); err == nil || !strings.Contains(log, "still registered here. Run ./ctl uninstall in host directory "+dir+" first") {
 		t.Fatalf("took over a registered instance: %v %s", err, log)
 	}
 	if log, err := ctlRun(t, dir, env, "uninstall", "--yes"); err != nil {
