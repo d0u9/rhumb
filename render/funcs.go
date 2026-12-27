@@ -39,6 +39,9 @@ var pureFuncs = map[string]any{
 	// that proves knowledge of it can be rendered without putting a
 	// plaintext credential in a deployed file.
 	"nthash": ntlm.NTHash,
+	// The bcrypt hash of a password, for a program that checks one
+	// without holding it.
+	"bcrypt": bcryptFunc,
 	// A file only its passphrase opens, so credentials can be deployed to a
 	// machine that cannot read them.
 	"ageEncrypt": ageEncryptFunc,
