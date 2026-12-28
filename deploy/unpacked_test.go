@@ -24,6 +24,11 @@ func TestSystemdUnpackedBundle(t *testing.T) {
 	if !found {
 		t.Fatal("ctl has no check of the unpacked bundle")
 	}
+	_, rest, _ = strings.Cut(ctl, "\nquoted() {")
+	quoted, _, found := strings.Cut(rest, "\n}\n")
+	if !found {
+		t.Fatal("ctl does not quote what it prints to be pasted")
+	}
 	if runtime.GOOS == "darwin" {
 		// Its find writes "any of these bits" another way.
 		check = strings.ReplaceAll(check, "-perm /022", "-perm +022")
@@ -63,7 +68,7 @@ func TestSystemdUnpackedBundle(t *testing.T) {
 		if dir == "" {
 			dir = here
 		}
-		cmd := exec.Command("/bin/sh", "-c", start+check+"\ncheck_unpacked\n")
+		cmd := exec.Command("/bin/sh", "-c", "quoted() {"+quoted+"\n}\n"+start+check+"\ncheck_unpacked\n")
 		cmd.Env = append(os.Environ(), "HERE="+here, "DIR="+dir, "CALLER="+caller, "CALLER_UID="+tc.uid)
 		out, err := cmd.CombinedOutput()
 		if tc.want == "" {

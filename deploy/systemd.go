@@ -641,8 +641,7 @@ check_unpacked() {
 	*) why="belongs to $(stat -c %U "$file"), and not to root${CALLER:+ or $CALLER}" fix="chown -R ${CALLER:-root}" ;;
 	esac
 	# The command is there to be pasted, whatever is in the path.
-	path=$(printf '%s.' "$HERE" | sed "s/'/'\\\\''/g")
-	printf "Refusing to run this bundle as root: %s %s.\nLook at what is in it, then, as root:\nRUN  %s '%s'\n" "$file" "$why" "$fix" "${path%.}" >&2
+	printf "Refusing to run this bundle as root: %s %s.\nLook at what is in it, then, as root:\nRUN  %s %s\n" "$file" "$why" "$fix" "$(quoted "$HERE")" >&2
 	exit 1
 }
 as_root() {

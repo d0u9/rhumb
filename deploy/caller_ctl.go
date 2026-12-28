@@ -18,6 +18,11 @@ if [ "$(id -u)" = 0 ]; then
 	fi
 	if [ "$CALLER_UID" = 0 ]; then CALLER= CALLER_UID= CALLER_GID=; fi
 fi
+# quoted TEXT prints TEXT as one word of a shell, whatever is in it.
+quoted() {
+	text=$(printf '%s.' "$1" | sed "s/'/'\\\\''/g")
+	printf "'%s'" "${text%.}"
+}
 # become USER COMMAND [ARGS] has root run it as USER, with that user's home.
 become() {
 	person=$1
@@ -28,10 +33,7 @@ become() {
 	fi
 	# su hands one string to a shell, so each word is quoted.
 	words=
-	for word; do
-		word=$(printf '%s.' "$word" | sed "s/'/'\\\\''/g")
-		words="$words '${word%.}'"
-	done
+	for word; do words="$words $(quoted "$word")"; done
 	su -s /bin/sh "$person" -c "$words"
 }
 {{end}}{{define "account"}}# refuse_account stops an install before anything changes when the user the service is

@@ -354,6 +354,7 @@ row names where it names them. A missing guard is not permission.
 | Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
 | Know whether a container's program may be the superuser or gain rights | `Manifest.NoNewPrivileges`; what is wrong with the reason, `privilege.CheckSuperuser`; in ctl, `check_image_user` | `Container.Superuser`, or `new_privileges` alone |
 | Know in ctl who runs it, or run something as another user | `CALLER` and `become` in `caller_ctl.go` | `SUDO_USER`, or calling `sudo` |
+| Write a path or a word in ctl for a shell to read | `quoted` in `caller_ctl.go`; what the template knows, `shQuote` | a `sed` of your own |
 | Know whose files ctl may run and install as root | `check_unpacked` for the unpacked bundle, `unsafe_in` for what is installed, both in `systemd.go` | a `find` of your own |
 | Know the numbers of a node's account | `Account.PrimaryGroup`; for a process of the machine, `Node.HostAccount` | defaults of your own |
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
