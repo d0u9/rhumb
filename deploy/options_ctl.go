@@ -14,17 +14,39 @@ const askShell = `ask() {
 // data, which have an option each. It chooses nothing, so deleting data still
 // takes --purge and a newer image still takes --pull.
 // Each variable starts empty, so the environment cannot approve anything.
-const optionShell = `{{define "options"}}ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
+// Anything else after the verb is refused before ctl does a thing: a misspelt
+// option, or one the verb has no use for, would otherwise let the command run as if
+// it had been heeded. Before this, each ctl says what its verbs take:
+//
+//	takes VERB OPTION  succeeds for an option other than --yes that VERB heeds
+//	OWN_ARGUMENTS      the verbs that read every argument themselves, --help too
+//
+// What follows logs, which every ctl has, log_options reads.
+const optionShell = `{{define "options"}}# print_help prints the first lines of this file, up to the second empty comment.
+print_help() { sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//'; }
+# own_arguments VERB says whether VERB reads its arguments itself.
+own_arguments() { case " $OWN_ARGUMENTS " in *" $1 "*) ;; *) return 1 ;; esac; }
+ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
 for arg in "$@"; do
+	if [ "$arg" = "$1" ] || own_arguments "$1"; then continue; fi
+	case $arg in
+	-h | --help) print_help; exit 0 ;;
+	--yes | -y) YES=$arg ACCEPT=--accept-external-storage; continue ;;
+	esac
+	[ "$1" != logs ] || continue
+	if ! takes "$1" "$arg"; then
+		printf 'ctl %s does not take %s. Nothing was changed. ./ctl --help says what there is.\n' "$1" "$arg" >&2
+		exit 2
+	fi
 	case $arg in
 	--accept-external-storage) ACCEPT=$arg ;;
 	--accept-empty-data) EMPTY=$arg ;;
 	--accept-takeover) TAKEOVER=$arg ;;
 	--pull) PULL=$arg ;;
 	--purge) PURGE=$arg ;;
-	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
+case ${1:-} in -h | --help) print_help; exit 0 ;; esac
 ` + removedShell + askShell + lossShell + `{{end}}`
 
 // lossShell stops what can lose data, which --yes does not approve.

@@ -359,6 +359,7 @@ row names where it names them. A missing guard is not permission.
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Start a container in ctl that keeps running, or have one that went on read its new files | `bring_up` in `ctl.go` | `compose up -d`, a restart or a reload of your own |
+| Say which options a verb of ctl heeds | `takes`, in `ctl.go` for a container and `host_takes` in `host.go` | an option read and passed over |
 | Know in a container's ctl whether an install stopped halfway | `unfinished` in `ctl.go` | looking for `PLACING` |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
@@ -430,7 +431,7 @@ How the shared rules on facts and kinds apply here.
 | `caller_ctl.go` | Who has ctl run as root, how ctl runs something as a person again, and the check of the account a host program runs as |
 | `asset_ctl.go` | `asset_preflight` |
 | `run_ctl.go` | What every ctl says and checks about a running program, over three functions of each adapter, and a fourth on a schedule; the commands that have another name now |
-| `options_ctl.go` | The options every ctl shares, `--yes` among them; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |
+| `options_ctl.go` | The options every ctl shares, `--yes` and `--help` among them, and the refusal of any other argument; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |
 | `ctl_bin.sh`, `ctl_bin.go` | Downloading, recording and choosing a program ctl fetches on the machine; its variables. Names no service manager |
 | `systemd.go` | systemd refusals, ctl template, units and timers, in parts that the ctl of a container on a schedule uses too |
 | `launchd.go` | launchd refusals, ctl template and plist, in parts that the ctl of a container on a schedule uses too, and bootout of its leftover entries |
@@ -487,7 +488,7 @@ Besides those in the package table:
 | `derive/access_test.go` | Every access source is registered; only the grant function creates an access |
 | `engine/secret_source_test.go` | The engine reads secrets only through `SecretSource` |
 | `migrate/yamlkeys_test.go` | Edited YAML keys come from the inventory's tags |
-| `deploy/boundary_test.go` | Strings and scripts outside the adapters name no manager, system or container runtime; every service manager a node may write has an adapter; only `caller_ctl.go` reads who ran `sudo` or `doas` and runs something as another user, and only `docker_shell.go` calls the container runtime |
+| `deploy/boundary_test.go` | Strings and scripts outside the adapters name no manager, system or container runtime; every service manager a node may write has an adapter; only `caller_ctl.go` reads who ran `sudo` or `doas` and runs something as another user, and only `docker_shell.go` calls the container runtime; no ctl defines a shell function twice |
 | `cli/flags_declared_test.go` | Flags read are declared, and declared ones read |
 | `cli/consumer_boundary_test.go` | Nothing names a tool that embeds rhumb |
 | `internal/shape/kinds_test.go`, `internal/shape/tablefiles_test.go` | No code tells an instance's kind by whether `Service` is empty; `TableFiles` lists every table file |

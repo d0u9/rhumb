@@ -155,7 +155,7 @@ registered_elsewhere() {
 	esac
 	cat >&2 <<EOF
 $LABEL is installed in $other, and this bundle installs it in $DIR, where it would start without its data. Nothing was changed.
-To move it, run ./ctl uninstall in the old directory, without --purge. {{if .Job}}Move that whole directory to the new place{{else}}Move what it keeps in mnt/var/ to the new one{{end}}, and install again.
+To move it, run ./ctl uninstall in the old directory{{if not .Job}}, without --purge{{end}}. {{if .Job}}Move that whole directory to the new place{{else}}Move what it keeps in mnt/var/ to the new one{{end}}, and install again.
 EOF
 	exit 1
 }

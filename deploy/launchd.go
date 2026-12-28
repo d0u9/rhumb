@@ -444,6 +444,8 @@ const ctlDarwin = `#!/bin/sh
 # copies it there and keeps {{.RuntimeDir}}/var/; without, it stays where it is.
 set -eu
 
+OWN_ARGUMENTS='{{if .BinModule}}bin{{end}}'
+{{template "host_takes" .}}
 {{template "options" .}}
 {{template "check_manager" .}}HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
@@ -619,7 +621,7 @@ unlink) plan_unlink_shims; approve_changes; unlink_shims ;;
 {{if .OpenFiles}}	echo "The limits do not apply to a run in the foreground." >&2
 {{end}}	launch ;;
 {{if .Launch}}launch) launch_with_hooks ;;
-{{end}}*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+{{end}}*) print_help >&2; exit 2 ;;
 esac
 `
 

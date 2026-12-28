@@ -97,6 +97,20 @@ func TestCtlEffectsHaveOneOwner(t *testing.T) {
 	}
 }
 
+// The shell of a ctl comes from several files, and a function defined again replaces
+// the first one everywhere.
+func TestCtlFunctionsAreDefinedOnce(t *testing.T) {
+	for name, ctl := range oneCtlOfEach(t) {
+		defined := map[string]bool{}
+		for _, m := range regexp.MustCompile(`(?m)^([a-z_]+)\(\)`).FindAllStringSubmatch(ctl, -1) {
+			if defined[m[1]] {
+				t.Errorf("%s: %s is defined twice", name, m[1])
+			}
+			defined[m[1]] = true
+		}
+	}
+}
+
 // Every name a node may write has its adapter, and no adapter lacks a name.
 func TestEveryServiceManagerHasAnAdapter(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(hostManagers)); !slices.Equal(got, platform.ServiceManagers()) {

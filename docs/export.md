@@ -1662,6 +1662,22 @@ chooses nothing: `uninstall` deletes `mnt/var/` only with `--purge`, and
 `install` keeps an image already there unless `--pull` is given. Review the
 plan before scripting it.
 
+An argument a command has no use for is refused before anything happens, so neither
+a misspelt option nor one of another command is passed over in silence. Every
+command takes `--yes`, and `--help`, or `-h`, which only prints the commands. The
+others belong to these:
+
+| Option | Container bundle | Host bundle |
+| --- | --- | --- |
+| `--pull` | `install` | |
+| `--purge` | | `uninstall` |
+| `--accept-external-storage` | `install`, `start`, `restart`, `uninstall` | `install` |
+| `--accept-empty-data` | `install`, `start`, `restart`, but not with a `compose` file of the service's own | |
+| `--accept-takeover` | `install`, `start`, `restart` | `install` |
+
+`setup` and `bin` read their arguments themselves, `--help` included, so
+`./ctl setup --help` runs the setup script.
+
 `--yes` does not approve what can lose data. In a container bundle, `install`
 and `start` stop in these cases. Each is approved by its own option, or by
 answering on a terminal when `--yes` is not given:

@@ -318,6 +318,9 @@ func TestReplacedCommands(t *testing.T) {
 			t.Errorf("%s: %v %q\n%s", verb, err, calls, out)
 		}
 	}
+	if out, calls, err := container("logs", "--help"); err != nil || calls != "" || !strings.Contains(out, "./ctl install") {
+		t.Errorf("logs --help: %v %q\n%s", err, calls, out)
+	}
 	for _, args := range [][]string{{"-n"}, {"-n", "x"}, {"--since", "1h"}} {
 		if out, calls, err := container(append([]string{"logs"}, args...)...); err == nil || calls != "" || !strings.Contains(out, "usage: ./ctl logs") {
 			t.Errorf("logs %v: %v %q\n%s", args, err, calls, out)

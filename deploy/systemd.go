@@ -563,6 +563,8 @@ const ctlLinux = `#!/bin/sh
 # as {{with .Account}}{{.}}{{else}}the user who runs install through sudo or doas{{end}}, with DIR/{{.RuntimeDir}}/var as its working directory.
 set -eu
 
+OWN_ARGUMENTS='{{if .BinModule}}bin{{end}}{{if or .HookStart .HookStop}} hook{{end}}'
+{{template "host_takes" .}}
 {{template "options" .}}
 {{template "check_manager" .}}HERE=$(cd "$(dirname "$0")" && pwd -P)
 DIR={{.Dir}}
@@ -834,7 +836,7 @@ run)
 	;;
 {{if .EnvFiles}}launch) launch ;;
 {{end}}{{if or .HookStart .HookStop}}hook) run_hook "${2:-}" ;;
-{{end}}*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+{{end}}*) print_help >&2; exit 2 ;;
 esac
 `
 

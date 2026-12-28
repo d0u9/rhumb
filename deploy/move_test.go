@@ -60,7 +60,7 @@ func TestContainerMovedElsewhereIsRefusedUntilRebuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, verb := range []string{"install", "stop"} {
-		if log, err := ctlRun(t, moved, installEnv(t), verb, "--accept-external-storage"); err == nil || !strings.Contains(log, "Move it back") || exists(dir) {
+		if log, err := ctlRun(t, moved, installEnv(t), verb, "--yes"); err == nil || !strings.Contains(log, "Move it back") || exists(dir) {
 			t.Fatal(verb, err, log)
 		}
 	}

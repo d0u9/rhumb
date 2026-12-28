@@ -16,17 +16,38 @@
 # as the user who runs install through sudo or doas, with DIR/mnt/var as its working directory.
 set -eu
 
+OWN_ARGUMENTS=''
+takes() {
+	case "$1 $2" in
+	'install --accept-external-storage' | 'install --accept-takeover' | 'uninstall --purge') ;;
+	*) return 1 ;;
+	esac
+}
+# print_help prints the first lines of this file, up to the second empty comment.
+print_help() { sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//'; }
+# own_arguments VERB says whether VERB reads its arguments itself.
+own_arguments() { case " $OWN_ARGUMENTS " in *" $1 "*) ;; *) return 1 ;; esac; }
 ACCEPT= EMPTY= TAKEOVER= PULL= PURGE= YES=
 for arg in "$@"; do
+	if [ "$arg" = "$1" ] || own_arguments "$1"; then continue; fi
+	case $arg in
+	-h | --help) print_help; exit 0 ;;
+	--yes | -y) YES=$arg ACCEPT=--accept-external-storage; continue ;;
+	esac
+	[ "$1" != logs ] || continue
+	if ! takes "$1" "$arg"; then
+		printf 'ctl %s does not take %s. Nothing was changed. ./ctl --help says what there is.\n' "$1" "$arg" >&2
+		exit 2
+	fi
 	case $arg in
 	--accept-external-storage) ACCEPT=$arg ;;
 	--accept-empty-data) EMPTY=$arg ;;
 	--accept-takeover) TAKEOVER=$arg ;;
 	--pull) PULL=$arg ;;
 	--purge) PURGE=$arg ;;
-	--yes | -y) YES=$arg ACCEPT=--accept-external-storage ;;
 	esac
 done
+case ${1:-} in -h | --help) print_help; exit 0 ;; esac
 replaced() { echo "ctl $1 is no longer a command: $2" >&2; exit 2; }
 case ${1:-} in
 up) replaced up 'use ./ctl start' ;;
@@ -1213,5 +1234,5 @@ run)
 	[ "$(id -u)" != 0 ] || fail_file "run requires a non-root user"
 	launch
 	;;
-*) sed -n '2p; 3,/^#$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) print_help >&2; exit 2 ;;
 esac

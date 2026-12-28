@@ -85,7 +85,11 @@ esac
 		{"uninstall", "", "volume /volumes/random /records", "/records"},
 		{"uninstall", "", "volume /volumes/random /records", "/records"},
 	} {
-		log, e := ctlRun(t, b, append(env, "IMAGE="+tc.image, "LIVE="+tc.live), tc.verb, "--accept-empty-data")
+		args := []string{tc.verb}
+		if tc.verb != "uninstall" {
+			args = append(args, "--accept-empty-data")
+		}
+		log, e := ctlRun(t, b, append(env, "IMAGE="+tc.image, "LIVE="+tc.live), args...)
 		if e == nil || !strings.Contains(log, tc.want) || !strings.Contains(log, "--accept-external-storage") || exists(dir) || exists(filepath.Join(root, "calls")) {
 			t.Fatalf("%s changed state or missed warning: %v %s", tc.verb, e, log)
 		}
@@ -120,7 +124,7 @@ esac
 		{"missing image", "", "install", "", "example:1\n"},
 		{"missing image on start", "", "start", "", "example:1\n"},
 		{"present image kept", "yes", "install", "", ""},
-		{"present image on start", "yes", "start", "--pull", ""},
+		{"present image on start", "yes", "start", "", ""},
 		{"present image kept with --yes", "yes", "install", "--yes", ""},
 		{"present image pulled", "yes", "install", "--pull", "example:1\n"},
 	} {

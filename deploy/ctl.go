@@ -20,18 +20,16 @@ const ctlDocker = `#!/bin/sh
 {{- if .C.Setup}}
 #   ./ctl setup [ARGS]  run the setup script again, with ARGS
 {{- end}}
-{{- if .Owners}}
-#
-# install requires explicit root invocation: some mounts belong to the
-# program's user in the container. What it writes elsewhere stays the
-# invoking user's.
-{{- end}}
 #   ./ctl uninstall    stop and remove the container; {{.C.Dir}} is kept
-#
 # --yes, or -y, after a command approves what it would ask about, for scripts,
 # except what can lose data: starting with a data directory missing takes
 # --accept-empty-data, installing over another instance --accept-takeover. A
 # newer image is a choice, not an approval: --yes keeps the one here.
+{{- if .Owners}}
+# install requires explicit root invocation: some mounts belong to the
+# program's user in the container. What it writes elsewhere stays the
+# invoking user's.
+{{- end}}
 #
 # install copies this bundle into {{.C.Dir}}, so the directory holds
 # everything that manages the instance and can be moved as one. The bundle it
@@ -49,7 +47,14 @@ umask 077
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 LABEL={{.Label}}
 DIR={{q .C.Dir}}
-{{template "caller" .}}{{template "runtime" .}}{{template "options" .}}
+{{template "caller" .}}{{template "runtime" .}}OWN_ARGUMENTS='{{if .C.Setup}}setup{{end}}'
+takes() {
+	case $1 in install | start | restart)
+		case $2 in --accept-external-storage | --accept-takeover{{if .C.Name}} | --accept-empty-data{{end}}) return 0 ;; esac ;;
+	esac
+	case "$1 $2" in 'install --pull' | 'uninstall --accept-external-storage') ;; *) return 1 ;; esac
+}
+{{template "options" .}}
 {{template "limits_preflight" .}}
 {{template "confine" .}}
 # A container network is created with its range; one already there is
@@ -912,7 +917,7 @@ review_instance() {
 			former=$(container_home {{q .}}) || former=
 			case $former in
 			'' | "$DIR") ;;
-			*) printf 'It was started from host directory %s, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to host directory %s, and install again.\n' "$former" "$DIR" >&2 ;;
+			*) printf 'It was started from host directory %s, whose data stays there. To move the instance, run ./ctl uninstall there, move that whole directory to host directory %s, and install again.\n' "$former" "$DIR" >&2 ;;
 			esac
 			accept_loss --accept-empty-data "$EMPTY"
 		fi
@@ -1107,7 +1112,7 @@ uninstall)
 	echo "stopped; host directory $DIR and what the container kept in it are left in place"
 	;;
 *)
-	awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" >&2
+	print_help >&2
 	exit 2
 	;;
 esac

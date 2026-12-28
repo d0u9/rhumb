@@ -444,7 +444,7 @@ func TestMovedInstance_NamesItsData(t *testing.T) {
 
 // A container started from another directory says where its data is.
 func TestMovedContainer_SaysWhereItsDataIs(t *testing.T) {
-	for home, want := range map[string]string{"/srv/old/app": "It was started from host directory /srv/old/app, whose data stays there. To move the instance, run ./ctl uninstall there, without --purge, move that whole directory to host directory ", "": ""} {
+	for home, want := range map[string]string{"/srv/old/app": "It was started from host directory /srv/old/app, whose data stays there. To move the instance, run ./ctl uninstall there, move that whole directory to host directory ", "": ""} {
 		dir, bin := filepath.Join(t.TempDir(), "app"), t.TempDir()
 		b := buildChangesBundle(t, dir, "", "")
 		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncase \"$*\" in *working_dir*) echo '"+home+"' ;; 'container ls -a'*) echo srv.app ;; *SecurityOptions*) echo name=seccomp ;; *Config.User*) echo 1000 ;; esac\n"), 0o755)

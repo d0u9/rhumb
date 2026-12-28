@@ -554,6 +554,12 @@ run_path() {
 	installed_path=$(registered_path)
 	if [ -n "$installed_path" ]; then SERVICE_PATH=$installed_path; else requires; fi
 }{{end}}
+{{define "host_takes"}}takes() {
+	case "$1 $2" in
+	'install --accept-external-storage' | 'install --accept-takeover' | 'uninstall --purge') ;;
+	*) return 1 ;;
+	esac
+}{{end}}
 {{define "notice"}}notice() {
 	set -- {{.Notice}}
 	[ $# -gt 0 ] && [ -x "$1" ] || return 0
