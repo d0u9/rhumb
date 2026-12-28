@@ -169,6 +169,9 @@ func (c *Container) InRuntime(source string) bool {
 // with no expression left in it.
 type Container struct {
 	Assets []releaseasset.ReleaseAsset `yaml:"assets,omitempty" json:"Assets,omitempty"`
+	// Entrypoint is nil to inherit the image's program. With one, the image
+	// command is not inherited either.
+	Entrypoint argv.Program `yaml:"entrypoint,omitempty" json:"Entrypoint,omitempty"`
 	// Command is nil to inherit the image command. An empty list clears it.
 	Command *argv.List `yaml:"command,omitempty" json:"Command,omitempty"`
 	// Dir is the instance's directory on the machine, and the compose
@@ -205,17 +208,17 @@ type Container struct {
 	Teardown string `yaml:"teardown,omitempty"`
 }
 
-// UnmarshalYAML enforces the same command rules on a standalone manifest.
+// UnmarshalYAML enforces the same entrypoint and command rules on a standalone manifest.
 func (c *Container) UnmarshalYAML(decode func(any) error) error {
 	type fields Container
 	if err := decode((*fields)(c)); err != nil {
 		return err
 	}
-	if c.Command == nil {
-		return argv.RejectNull(decode)
+	if err := argv.RejectNull(decode, "entrypoint", "command"); err != nil {
+		return err
 	}
-	if c.Compose != "" {
-		return fmt.Errorf("command cannot appear beside compose")
+	if c.Compose != "" && (c.Entrypoint != nil || c.Command != nil) {
+		return errors.New("entrypoint and command cannot appear beside compose")
 	}
 	return nil
 }

@@ -60,6 +60,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 			Mounts:     []Mount{{Source: "/srv/example/conf", Target: "/etc/example", ReadOnly: true, Propagation: "rslave", Create: true, AllowEmpty: true, State: true, External: true, Mode: "0700", FileMode: "0600", Owner: "1001:1002"}},
 			Volumes:    map[string]string{"example-data": "/data"},
 			Privileges: &privilege.Container{Devices: []string{"/dev/example"}, Sysctls: map[string]string{"net.example": "1"}, ReadOnly: true, Tmpfs: []string{"/run"}, SecurityOpt: []string{"seccomp=unconfined"}},
+			Entrypoint: argv.Program{"/bin/example-start"},
 			Command:    new(argv.List{"example", "run"}),
 			Reload:     []string{"kill", "-HUP", "1"}, RestartOn: []string{"run.sh"}, Check: []string{"example", "check"}, Setup: "setup.sh", Superuser: "it changes its user",
 			ComposeStorage: &ComposeStorage{External: []string{"/srv/www"}},
@@ -179,7 +180,8 @@ func TestReadAndLooseParse(t *testing.T) {
 
 func TestParseRejectsInvalidCommands(t *testing.T) {
 	const base = "schema: 1\nnode: node-a\ninstance: app\nservice: example\ncontainer:\n"
-	for _, body := range []string{"  command: [run, 4]\n", "  command: null\n", "  command: [run, null]\n", "  command: [run]\n  compose: app.yaml\n", `  command: ["bad\0arg"]` + "\n"} {
+	for _, body := range []string{"  command: [run, 4]\n", "  command: null\n", "  command: [run, null]\n", "  command: [run]\n  compose: app.yaml\n",
+		"  entrypoint: null\n", "  entrypoint: []\n", "  entrypoint: ['']\n", "  entrypoint: [run, 4]\n", "  entrypoint: [run]\n  compose: app.yaml\n", `  command: ["bad\0arg"]` + "\n"} {
 		if _, err := Parse([]byte(base + body)); err == nil {
 			t.Errorf("accepted invalid command %q", body)
 		}

@@ -402,6 +402,9 @@ func composeService(c *bundle.Container) map[string]any {
 		// ctl pulls before it reviews the image's storage; compose never does.
 		"pull_policy": "never",
 	}
+	if c.Entrypoint != nil {
+		svc["entrypoint"] = c.Entrypoint
+	}
 	if c.Command != nil {
 		svc["command"] = *c.Command
 	}

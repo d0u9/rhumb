@@ -123,6 +123,9 @@ func (d Shared) Transports(port, protocol string) []string {
 type Container struct {
 	// Shared is the file's own top level, filled as it is loaded.
 	Shared `yaml:"-"`
+	// Entrypoint replaces the program the image starts, and with it the image's
+	// default arguments.
+	Entrypoint argv.Program `yaml:"entrypoint"`
 	// Command replaces the image's default arguments.
 	Command argv.List `yaml:"command"`
 	// Files says where each rendered file goes, by output name. A file not
@@ -263,8 +266,8 @@ func (s *ContainerState) UnmarshalYAML(n *yaml.Node) error {
 	return n.Decode((*plain)(s))
 }
 
-// UnmarshalYAML distinguishes an omitted command or compose_storage from a
-// YAML null.
+// UnmarshalYAML distinguishes an omitted entrypoint, command or compose_storage
+// from a YAML null.
 func (d *Container) UnmarshalYAML(decode func(any) error) error {
 	type fields Container
 	if err := decode((*fields)(d)); err != nil {
@@ -279,10 +282,7 @@ func (d *Container) UnmarshalYAML(decode func(any) error) error {
 			return errComposeStorage
 		}
 	}
-	if d.Command == nil {
-		return argv.RejectNull(decode)
-	}
-	return nil
+	return argv.RejectNull(decode, "entrypoint", "command")
 }
 
 var errComposeStorage = errors.New("compose_storage: external is required; write external: [] when all storage is inside the instance")
@@ -670,7 +670,7 @@ func (d Container) checkCompose(shared bool) error {
 		"start": d.Start != "" && !d.Manual() && !shared && d.Schedule == nil, "restart": d.Restart != "" && !shared, "stop_timeout": d.StopTimeout != "" && !shared && d.Schedule == nil, "mounts": len(d.Mounts) > 0, "state": len(d.State) > 0,
 		"volumes": len(d.Volumes) > 0, "environment": len(d.Environment) > 0,
 		"privileges": d.Privileges != nil, "superuser": d.Superuser != "", "reload": len(d.Reload) > 0,
-		"command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
+		"entrypoint": d.Entrypoint != nil, "command": d.Command != nil, "restart_on": len(d.RestartOn) > 0, "check": len(d.Check) > 0,
 	} {
 		if on {
 			set = append(set, key)

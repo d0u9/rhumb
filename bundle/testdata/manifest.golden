@@ -155,6 +155,8 @@ container:
         settings.json: run.sh
       required:
         - settings.json
+  entrypoint:
+    - /bin/example-start
   command:
     - example
     - run

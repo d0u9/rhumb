@@ -419,6 +419,7 @@ func (s composeSettings) composeLifecycle(c *bundle.Container, declared confgen.
 		}
 	}
 	c.RestartOn = declared.RestartOn
+	c.Entrypoint = slices.Clone(declared.Entrypoint)
 	if declared.Command != nil {
 		args := slices.Clone(declared.Command)
 		c.Command = &args

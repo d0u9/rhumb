@@ -446,6 +446,22 @@ exit 0
 	}
 }
 
+func TestCompose_ReplacesTheProgramButNotInTheCheck(t *testing.T) {
+	m := bundle.Manifest{Container: &bundle.Container{Name: "example", Dir: "/srv/example", Image: "example:1", Entrypoint: argv.Program{"/bin/sh", "-c", `exec app "$HOME"`}, Check: []string{"validate"}}}
+	run, err := Compose(m)
+	if err != nil || !strings.Contains(string(run), "entrypoint:") || !strings.Contains(string(run), `exec app "$$HOME"`) || strings.Contains(string(run), "command:") {
+		t.Fatalf("compose = %s, err = %v", run, err)
+	}
+	check, err := CheckCompose(m, "/srv/example/stage")
+	if err != nil || strings.Contains(string(check), "exec app") || !strings.Contains(string(check), "validate") {
+		t.Fatalf("check compose = %s, err = %v", check, err)
+	}
+	m.Container.Entrypoint = nil
+	if run, err = Compose(m); err != nil || strings.Contains(string(run), "entrypoint:") {
+		t.Fatalf("compose without an entrypoint = %s, err = %v", run, err)
+	}
+}
+
 func TestCommandIsIndependentOfCheck(t *testing.T) {
 	args := argv.List{"run", "two words", "$ARG", ""}
 	m := bundle.Manifest{Container: &bundle.Container{Name: "example", Dir: "/srv/example", Image: "example:1", Command: &args, Check: []string{"validate"}}}

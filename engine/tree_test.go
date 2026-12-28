@@ -153,23 +153,36 @@ func TestRenderAll_CarriesContainerCommand(t *testing.T) {
 		{"[run, 'two words', '']", []string{"run", "two words", ""}},
 		{"[]", []string{}},
 	} {
-		r := treeRoot(t, treeContainer+"  command: "+tc.yaml+"\n")
-		files, err := r.RenderAll([]string{"srv/app-01"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		i := slices.IndexFunc(files, func(f File) bool { return filepath.Base(f.Path) == bundle.ManifestFile })
-		if i < 0 {
-			t.Fatal("missing manifest")
-		}
-		m, err := bundle.Parse(files[i].Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m.Container.Command == nil || !slices.Equal([]string(*m.Container.Command), tc.want) {
-			t.Fatalf("command %s did not round-trip: %v", tc.yaml, m.Container.Command)
+		c := renderedContainer(t, "  command: "+tc.yaml+"\n")
+		if c.Command == nil || !slices.Equal([]string(*c.Command), tc.want) {
+			t.Fatalf("command %s did not round-trip: %v", tc.yaml, c.Command)
 		}
 	}
+}
+
+func TestRenderAll_CarriesContainerEntrypoint(t *testing.T) {
+	c := renderedContainer(t, "  entrypoint: [/bin/sh, -c, 'exec app $1', '']\n")
+	if want := []string{"/bin/sh", "-c", "exec app $1", ""}; !slices.Equal([]string(c.Entrypoint), want) || c.Command != nil {
+		t.Fatalf("entrypoint = %q, command = %v", c.Entrypoint, c.Command)
+	}
+}
+
+// renderedContainer is the container of the manifest rendered with more in its section.
+func renderedContainer(t *testing.T, more string) *bundle.Container {
+	t.Helper()
+	files, err := treeRoot(t, treeContainer+more).RenderAll([]string{"srv/app-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f File) bool { return filepath.Base(f.Path) == bundle.ManifestFile })
+	if i < 0 {
+		t.Fatal("missing manifest")
+	}
+	m, err := bundle.Parse(files[i].Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Container
 }
 
 func TestRenderAll_RefusesAnOutputUnderTheRuntimeDirectory(t *testing.T) {
