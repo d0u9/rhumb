@@ -805,9 +805,32 @@ run_when() {
 show_logs() { {{if and .Schedule .C.Compose}}job_logs{{else}}compose logs --tail "$LINES" ${FOLLOW:+-f}{{end}}; }
 {{template "run" .}}
 {{- if not .Schedule}}
-# begin brings the project up, and finishes the setup an install left to do.
-begin() {
+# bring_up starts the project{{if or .Reload .RestartOn}}, and has a container that went on as it was read its files
+# anew. One started here has read them, and may be at work or not take commands yet{{end}}.
+bring_up() {
+{{- if .RestartOn}}
+	before=
+	if [ -f "$DIR/.{{.Tool}}-restart-pending" ]; then before=$(run_state); fi
+{{- else if .Reload}}
+	before=$(run_state)
+{{- end}}
 	compose up -d
+{{- if .RestartOn}}
+	case $before in running* | restarting)
+		after=$(run_state)
+		if [ "$after" = "$before" ]; then compose restart {{q .C.Name}}; fi ;;
+	esac
+	rm -f "$DIR/.{{.Tool}}-restart-pending"
+{{- else if .Reload}}
+	case $before in running*)
+		after=$(run_state)
+		if [ "$after" = "$before" ]; then compose exec {{q .C.Name}} {{.Reload}}; fi ;;
+	esac
+{{- end}}
+}
+# begin brings the project up, and finishes what an install left to do.
+begin() {
+	bring_up
 {{- with .C.Setup}}
 	if [ -f "$CHANGED_LIST" ]; then run_setup; fi
 {{- end}}
@@ -961,16 +984,6 @@ install)
 	networks
 	install_files
 	confine_files
-{{- if .Reload}}
-	started=$(container_state {{q .C.Name}} 2>/dev/null) || started=
-{{- end}}
-{{- if .RestartOn}}
-	# Only an absent container is guaranteed to read the files on first start.
-	container=
-	if [ -f "$DIR/.{{.Tool}}-restart-pending" ]; then
-		container=$(compose ps -a -q {{q .C.Name}})
-	fi
-{{- end}}
 {{- if .C.Compose}}
 	if [ -n "$pull_images" ]; then compose pull; fi
 {{- end}}
@@ -985,21 +998,9 @@ install)
 {{- else if .Manual}}
 	# Nothing starts, and what runs goes on with the new files.
 	runs=
-	if is_running; then runs=yes; {{if not .C.Compose}}compose up -d; {{end}}fi
+	if is_running; then runs=yes; {{if not .C.Compose}}bring_up; {{end}}fi
 {{- else}}
-	compose up -d
-{{- end}}
-{{- if .RestartOn}}
-	if [ -n "$container" ]{{if .Manual}} && [ -n "$runs" ]{{end}}; then
-		compose restart {{q .C.Name}}
-	fi
-	rm -f "$DIR/.{{.Tool}}-restart-pending"
-{{- end}}
-{{- if .Reload}}
-	# One that was started just now has read the files, and may not take commands yet.
-	case $started in running*)
-		if [ "$(container_state {{q .C.Name}})" = "$started" ]; then compose exec {{q .C.Name}} {{.Reload}}; fi ;;
-	esac
+	bring_up
 {{- end}}
 {{- if .C.Setup}}
 {{- if and .Manual (not .C.Compose) (not .Schedule)}}

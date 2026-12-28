@@ -201,24 +201,40 @@ func TestCtl_ReloadsOnlyWhatWentOnRunning(t *testing.T) {
 		{"replaced", "running 0 a", "running 0 b", false},
 		{"was stopped", "exited 1 a", "running 0 b", false},
 		{"absent", "", "running 0 b", false},
+		{"unknown", "?", "running 0 b", false},
 	} {
 		dir, bin := filepath.Join(t.TempDir(), "app"), t.TempDir()
 		b := buildChangesBundle(t, dir, "", "  reload: [app, reload]\n")
-		up := filepath.Join(filepath.Dir(dir), "container")
+		if tc.before != "" {
+			writeGoldenInput(t, filepath.Join(filepath.Dir(dir), "container"), nil, 0o644)
+		}
+		calls := filepath.Join(filepath.Dir(dir), "calls")
 		writeGoldenInput(t, filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$*" in
 *State*)
-	if [ -f '`+up+`' ]; then echo '`+tc.after+`'; elif [ -n '`+tc.before+`' ]; then echo '`+tc.before+`'; else exit 1; fi ;;
+	if grep -q '^up' '`+calls+`'; then echo '`+tc.after+`'; elif [ '`+tc.before+`' != '?' ]; then echo '`+tc.before+`'; else exit 1; fi ;;
 *SecurityOptions*) echo name=seccomp ;;
 *Config.User*) echo 1000 ;;
 esac
 `), 0o755)
 		out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "install", "--yes")
-		if err != nil {
+		// A state the runtime does not tell fails the install: it may need the reload.
+		if (err != nil) != (tc.before == "?") {
 			t.Fatalf("%s: %v\n%s", tc.name, err, out)
 		}
-		if got := strings.Contains(readString(t, filepath.Join(filepath.Dir(dir), "calls")), "exec srv.app app reload"); got != tc.want {
+		if got := strings.Contains(readString(t, calls), "exec srv.app app reload"); got != tc.want {
 			t.Errorf("%s: reloaded %v, want %v", tc.name, got, tc.want)
+		}
+		if !tc.want {
+			continue
+		}
+		// An install that failed before the reload leaves it to start.
+		writeGoldenInput(t, calls, nil, 0o644)
+		if out, err := ctlRun(t, b, []string{"COMPOSE=" + fakeCompose(t, filepath.Dir(dir)), "PATH=" + bin + ":" + os.Getenv("PATH")}, "start", "--yes"); err != nil {
+			t.Fatalf("start: %v\n%s", err, out)
+		}
+		if !strings.Contains(readString(t, calls), "exec srv.app app reload") {
+			t.Error("start leaves a running container with its old files")
 		}
 	}
 }

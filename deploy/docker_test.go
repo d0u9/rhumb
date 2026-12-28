@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -387,11 +388,11 @@ func restartOn(restart bool) string {
 	return "  restart_on: [dns.conf]\n"
 }
 
-func buildRestartBundle(t *testing.T, dir string, restart bool) string {
+func buildRestartBundle(t *testing.T, dir string, restart bool, extra ...string) string {
 	t.Helper()
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "dns.conf"), []byte("zone a\n"), 0o600)
-	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(restartManifest(dir, restart)), 0o600)
+	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(restartManifest(dir, restart)+strings.Join(extra, "")), 0o600)
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(src, dst, Options{}); err != nil {
 		t.Fatal(err)
@@ -420,6 +421,10 @@ func TestCtl_RestartsOnlyWhenAFileChanged(t *testing.T) {
 		removeCompose bool
 		stopped       bool
 		absent        bool
+		recreated     bool   // up replaces the container, as for a new image
+		crashing      bool   // the runtime waits before it starts it again
+		manual        bool   // only start starts it
+		by            string // the command that finishes a failed install, when not install
 		fail          string
 	}{
 		{name: "unchanged", unchanged: true},
@@ -427,13 +432,24 @@ func TestCtl_RestartsOnlyWhenAFileChanged(t *testing.T) {
 		{name: "compose missing", removeCompose: true},
 		{name: "stopped", stopped: true},
 		{name: "container removed", absent: true},
+		{name: "container recreated", recreated: true},
+		{name: "retry failed up that recreates", recreated: true, fail: "up"},
+		{name: "crashing", crashing: true},
+		{name: "start after failed up", fail: "up", by: "start"},
+		{name: "restart after failed up", fail: "up", by: "restart"},
+		{name: "manual", manual: true},
+		{name: "manual and stopped", manual: true, stopped: true, by: "start"},
 		{name: "retry failed restart", fail: "restart"},
 		{name: "retry failed up", fail: "up"},
 		{name: "retry failed state query", fail: "ps"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "dns")
-			b := buildRestartBundle(t, dir, true)
+			extra := ""
+			if tc.manual {
+				extra = "start: manual\nrestart: on-failure\n"
+			}
+			b := buildRestartBundle(t, dir, true, extra)
 			fake := filepath.Join(t.TempDir(), "compose")
 			write := func(path, body string, mode os.FileMode) {
 				t.Helper()
@@ -456,29 +472,54 @@ shift 4
 echo "$*" >> "$dir/calls"
 [ ! -f "$dir/fail-$1" ] || exit 1
 case $1 in
-ps) if [ -f "$dir/container" ]; then echo container-id; fi ;;
+ps) if [ -f "$dir/container" ]; then cat "$dir/container"; fi ;;
 up)
+	if [ -f "$dir/recreate" ]; then
+		rm "$dir/recreate" "$dir/running"
+		echo new-id > "$dir/container"
+	fi
 	if [ ! -f "$dir/running" ]; then
 		cp "$dir/conf/dns.conf" "$dir/active.conf"
-		touch "$dir/container" "$dir/running"
+		[ -f "$dir/container" ] || echo container-id > "$dir/container"
+		echo start >> "$dir/starts"
+		echo $(wc -l < "$dir/starts") > "$dir/running"
 	fi
 	;;
-restart) cp "$dir/conf/dns.conf" "$dir/active.conf" ;;
+stop) rm -f "$dir/running" ;;
+restart)
+	rm -f "$dir/crashing"
+	cp "$dir/conf/dns.conf" "$dir/active.conf"
+	echo start >> "$dir/starts"
+	echo $(wc -l < "$dir/starts") > "$dir/running"
+	;;
 *) exit 2 ;;
 esac
 `, 0o755)
-			install := func(wantFailure bool) string {
+			bin := t.TempDir()
+			write(filepath.Join(bin, "docker"), `#!/bin/sh
+case "$*" in *State.Status*)
+	if [ -f '`+dir+`/crashing' ]; then echo restarting 1 1/0
+	elif [ -f '`+dir+`/running' ]; then echo running 0 0/$(cat '`+dir+`/running'); else echo exited 1 0/0; fi
+	exit ;;
+esac
+exec '`+fakeDocker(t)+`/docker' "$@"
+`, 0o755)
+			run := func(command string, wantFailure bool) string {
 				t.Helper()
 				os.Remove(filepath.Join(dir, "calls"))
-				cmd := exec.Command("sh", filepath.Join(b, "ctl"), "install")
-				cmd.Env = append(os.Environ(), "COMPOSE="+fake, "PATH="+fakeDocker(t)+":"+os.Getenv("PATH"))
+				cmd := exec.Command("sh", filepath.Join(b, "ctl"), command)
+				cmd.Env = append(os.Environ(), "COMPOSE="+fake, "PATH="+bin+":"+os.Getenv("PATH"))
 				out, err := cmd.CombinedOutput()
 				if (err != nil) != wantFailure {
-					t.Fatalf("install: %v (want failure %t)\n%s", err, wantFailure, out)
+					t.Fatalf("%s: %v (want failure %t)\n%s", command, err, wantFailure, out)
 				}
 				return read(filepath.Join(dir, "calls"))
 			}
-			if got := install(false); !strings.Contains(got, "up -d") || strings.Contains(got, "restart") {
+			install := func(wantFailure bool) string { t.Helper(); return run("install", wantFailure) }
+			if tc.manual {
+				install(false)
+				run("start", false)
+			} else if got := install(false); !strings.Contains(got, "up -d") || strings.Contains(got, "restart") {
 				t.Fatalf("first install: %s", got)
 			}
 			want := "zone a\n"
@@ -497,6 +538,12 @@ esac
 					}
 				}
 			}
+			if tc.crashing {
+				write(filepath.Join(dir, "crashing"), "", 0o600)
+			}
+			if tc.recreated {
+				write(filepath.Join(dir, "recreate"), "", 0o600)
+			}
 			if tc.fail != "" {
 				flag := filepath.Join(dir, "fail-"+tc.fail)
 				write(flag, "", 0o600)
@@ -505,8 +552,13 @@ esac
 					t.Fatal(err)
 				}
 			}
-			got := install(false)
-			wantRestart := !tc.unchanged && !tc.absent
+			if tc.manual && tc.stopped {
+				if got := install(false); strings.Contains(got, "up -d") {
+					t.Errorf("install starts what only start may: %s", got)
+				}
+			}
+			got := run(cmp.Or(tc.by, "install"), false)
+			wantRestart := !tc.unchanged && !tc.absent && !tc.recreated && !tc.stopped && tc.by != "restart"
 			if strings.Contains(got, "restart srv.example-dns") != wantRestart {
 				t.Errorf("want restart %t, calls:\n%s", wantRestart, got)
 			}
