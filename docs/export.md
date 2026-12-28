@@ -960,9 +960,10 @@ obsolete internal files before removal and removes empty parents up to
 the mount boundary. It reports obsolete external files and leaves them
 in place. When a backup cannot be kept, because the file cannot be read, or the
 backup's place cannot be written or is reached through a link, install stops
-before replacing or removing any file. While install places files it
-lists them in `.<tool>-placing`, which lets a retry replace what an interrupted
-install left. When an installed instance lacks a declared data directory,
+before replacing or removing any file. From before the first file it changes until
+the last one, install keeps `.<tool>-placing`, which lists the files placed so far.
+It lets a retry replace what an interrupted install left, and tells `ctl start` that
+the install did not finish. When an installed instance lacks a declared data directory,
 install reports that it starts empty and stops until that is approved with
 `--accept-empty-data` or on a terminal.
 Before placing files, install checks for a file where it needs a directory
@@ -986,8 +987,13 @@ retried even when the files already match. Container state, rather than the
 presence of an installed compose file, determines whether an extra restart is
 needed: a container that `compose up -d` created, replaced or started has read
 the new files and is not restarted. With `start: manual`, install leaves a
-stopped container and its marker to `ctl start`. `ctl start` and `ctl restart` finish
-a restart that a failed install left to do. With `setup`, every change is appended to `.<tool>-changed`, which setup
+stopped container and its marker to `ctl start`.
+
+`ctl start` finishes a restart or a `reload` that a failed install left to do. When
+the install stopped before every file was in place, it says so and leaves a running
+container as it is, since only some of the files are new: run `ctl install` again.
+
+With `setup`, every change is appended to `.<tool>-changed`, which setup
 reads as `CHANGED` and install removes only once setup has succeeded: a setup
 that fails sees the same changes, and any made since, on the next install.
 The restart marker and the list are consumed separately, so a restart that

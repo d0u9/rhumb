@@ -359,6 +359,7 @@ row names where it names them. A missing guard is not permission.
 | Have a service manager start something that is no host program | its `job`, described at `newJobCtl` | registering in `ctl.go` |
 | Say in ctl whether a program runs, or watch it start | `say_status` and `watch_start` in `run_ctl.go`, over each adapter's `run_state`, `run_when` and `show_logs` | a status of your own |
 | Start a container in ctl that keeps running, or have one that went on read its new files | `bring_up` in `ctl.go` | `compose up -d`, a restart or a reload of your own |
+| Know in a container's ctl whether an install stopped halfway | `unfinished` in `ctl.go` | looking for `PLACING` |
 | Run something with a service's environment in ctl | `service_environment`, `launch` and `run_hook` in `host.go` | the manager's own environment file or hook |
 | Read or write a file of `env_files` | `envfile.Parse`, `envfile.Encode`; in ctl, `load_env` | sourcing it, or a parser of your own |
 | Know what a host program is on a platform | `hostprogram.Section.For`; every one it can be, `Section.Programs`; in `deploy`, the manifest's `host` | reading `platforms` |

@@ -227,16 +227,20 @@ load_placed() {
 	placed_paths=
 	if [ -f "$PLACED" ]; then placed_paths=$(read_record "$PLACED"); fi
 }
-# PLACING lists the paths an unfinished install has placed so far.
+# PLACING lists the paths an unfinished install has placed so far. It is there from
+# before the first file changes until the last one has.
 PLACING="$DIR/.{{.Tool}}-placing"
+# unfinished says that an install stopped on the way, so that only some of the files
+# are new.
+unfinished() { [ -f "$PLACING" ]; }
 # adopt_interrupted lets a retry replace what the interrupted install placed.
 adopt_interrupted() {
-	[ -f "$PLACING" ] || return 0
+	unfinished || return 0
 	ledger=$(mktemp "$DIR/.{{.Tool}}-placed.XXXXXXXX")
 	{ [ ! -f "$PLACED" ] || cat "$PLACED"; cat "$PLACING"; } | sort -u >"$ledger"
 	mv -f "$ledger" "$PLACED"
 	give "$PLACED"
-	rm -f "$PLACING"
+	: >"$PLACING"
 	load_placed
 }
 
@@ -449,9 +453,9 @@ forget_stale() {
 		case $p in
 		"$DIR"/*)
 			backup "$p"
+			changed "$(output_of "${p#"$DIR"/}")"
 			rm -f -- "$p"
 			echo "removed ${p#"$DIR"/}; a copy is in host directory $BACKUP"
-			changed "$(output_of "${p#"$DIR"/}")"
 			d=$(dirname "$p")
 			while [ "$d" != "$DIR" ]{{if .PreservedDirs}} && removable_dir "$d"{{end}} && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
 			;;
@@ -477,7 +481,6 @@ record_placed() {
 	printf '%s\n' {{.RecordList}} >"$ledger"
 	mv -f "$ledger" "$PLACED"
 	give "$PLACED"
-	rm -f "$PLACING"
 }
 {{- if .C.Check}}
 # STAGE is the bundle's files laid out as the instance's directory, for the
@@ -605,6 +608,10 @@ create_dirs() {
 }
 
 install_files() {
+	if [ -f "$PLACED" ]; then
+		: >>"$PLACING"
+		give "$PLACING"
+	fi
 	forget_stale
 	create_dirs
 {{- range .AssetDirs}}
@@ -805,14 +812,19 @@ run_when() {
 show_logs() { {{if and .Schedule .C.Compose}}job_logs{{else}}compose logs --tail "$LINES" ${FOLLOW:+-f}{{end}}; }
 {{template "run" .}}
 {{- if not .Schedule}}
-# bring_up starts the project{{if or .Reload .RestartOn}}, and has a container that went on as it was read its files
-# anew. One started here has read them, and may be at work or not take commands yet{{end}}.
+# bring_up starts the project.
+{{- if or .Reload .RestartOn}} A container that went on as it was then reads its
+# files anew. One started here has read them, and may be at work or not take commands
+# yet. While an install is unfinished only some of the files are new, so one that runs
+# is left as it is.
+{{- end}}
 bring_up() {
 {{- if .RestartOn}}
 	before=
-	if [ -f "$DIR/.{{.Tool}}-restart-pending" ]; then before=$(run_state); fi
+	if [ -f "$DIR/.{{.Tool}}-restart-pending" ] && ! unfinished; then before=$(run_state); fi
 {{- else if .Reload}}
-	before=$(run_state)
+	before=
+	if ! unfinished; then before=$(run_state); fi
 {{- end}}
 	compose up -d
 {{- if .RestartOn}}
@@ -820,7 +832,7 @@ bring_up() {
 		after=$(run_state)
 		if [ "$after" = "$before" ]; then compose restart {{q .C.Name}}; fi ;;
 	esac
-	rm -f "$DIR/.{{.Tool}}-restart-pending"
+	unfinished || rm -f "$DIR/.{{.Tool}}-restart-pending"
 {{- else if .Reload}}
 	case $before in running*)
 		after=$(run_state)
@@ -830,6 +842,7 @@ bring_up() {
 }
 # begin brings the project up, and finishes what an install left to do.
 begin() {
+	! unfinished || echo "An install into host directory $DIR did not finish, so some of its files are new and some are not. Run ./ctl install again." >&2
 	bring_up
 {{- with .C.Setup}}
 	if [ -f "$CHANGED_LIST" ]; then run_setup; fi
@@ -984,6 +997,7 @@ install)
 	networks
 	install_files
 	confine_files
+	rm -f "$PLACING"
 {{- if .C.Compose}}
 	if [ -n "$pull_images" ]; then compose pull; fi
 {{- end}}

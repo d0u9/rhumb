@@ -238,3 +238,104 @@ esac
 		}
 	}
 }
+
+// While an install is unfinished only some files are new, so start leaves a running
+// container as it is, and the next install has it read them.
+func TestCtl_StartLeavesHalfInstalledFilesAlone(t *testing.T) {
+	for extra, reread := range map[string]string{
+		"  reload: [app, reload]\n":     "exec srv.app app reload",
+		"  restart_on: [conf/a.conf]\n": "restart srv.app",
+	} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "app")
+		b := buildChangesBundle(t, dir, "", extra)
+		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + fakeDocker(t) + ":" + os.Getenv("PATH")}
+		run := func(verb string) (string, string) {
+			t.Helper()
+			writeGoldenInput(t, filepath.Join(root, "calls"), nil, 0o644)
+			out, err := ctlRun(t, b, env, verb, "--yes")
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", verb, err, out)
+			}
+			return out, readString(t, filepath.Join(root, "calls"))
+		}
+		run("install")
+		marker := filepath.Join(dir, ".rhumb-restart-pending")
+		writeGoldenInput(t, filepath.Join(dir, ".rhumb-placing"), []byte("conf/a.conf\n"), 0o600)
+		writeGoldenInput(t, marker, nil, 0o600)
+		if out, calls := run("start"); strings.Contains(calls, reread) || !strings.Contains(out, "did not finish") || !exists(marker) {
+			t.Errorf("%s: start: marker %t, calls %s\n%s", reread, exists(marker), calls, out)
+		}
+		if out, calls := run("install"); !strings.Contains(calls, reread) || strings.Contains(out, "did not finish") {
+			t.Errorf("%s: install: calls %s\n%s", reread, calls, out)
+		}
+	}
+}
+
+// An install that stops anywhere between the first file it changes and the last one
+// says so, and has recorded a removal before it removes the file.
+func TestCtl_UnfinishedInstallIsRecorded(t *testing.T) {
+	for _, tc := range []struct{ name, program, arg string }{
+		{"removing a file", "rm", "conf/b.conf"},
+		{"copying the bundle", "cp", "compose.yaml"},
+	} {
+		root := t.TempDir()
+		dir, bin, src := filepath.Join(root, "app"), t.TempDir(), t.TempDir()
+		env := []string{"COMPOSE=" + fakeCompose(t, root), "PATH=" + bin + ":" + fakeDocker(t) + ":" + os.Getenv("PATH")}
+		extra := "  restart_on: [conf/]\n"
+		if out, err := ctlRun(t, buildChangesBundle(t, dir, "", extra), env, "install", "--yes"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		// The next bundle no longer has b.conf.
+		if err := os.MkdirAll(filepath.Join(src, "conf"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(src, "conf/a.conf"), []byte("a1\n"), 0o600)
+		writeGoldenInput(t, filepath.Join(src, "setup.sh"), []byte(changesSetup), 0o600)
+		var man []string
+		for _, line := range strings.SplitAfter(changesManifest(dir, "")+extra, "\n") {
+			if !strings.Contains(line, "b.conf") {
+				man = append(man, line)
+			}
+		}
+		writeGoldenInput(t, filepath.Join(src, bundle.ManifestFile), []byte(strings.Join(man, "")), 0o600)
+		b := filepath.Join(t.TempDir(), "b")
+		if err := Build(src, b, Options{}); err != nil {
+			t.Fatal(err)
+		}
+		real, err := exec.LookPath(tc.program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(bin, tc.program), []byte("#!/bin/sh\ncase \"$*\" in *"+tc.arg+"*) exit 1 ;; esac\nexec "+real+" \"$@\"\n"), 0o755)
+		placing, marker := filepath.Join(dir, ".rhumb-placing"), filepath.Join(dir, ".rhumb-restart-pending")
+		if out, err := ctlRun(t, b, env, "install", "--yes"); err == nil || !exists(placing) || !exists(marker) {
+			t.Errorf("%s: %v, unfinished %t, restart pending %t\n%s", tc.name, err, exists(placing), exists(marker), out)
+		}
+		if err := os.Remove(filepath.Join(bin, tc.program)); err != nil {
+			t.Fatal(err)
+		}
+		// A retry refused before it changes anything leaves the install unfinished.
+		placed, aside := filepath.Join(dir, "conf/a.conf"), filepath.Join(root, "a.conf")
+		if err := os.Rename(placed, aside); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(placed, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(placed, "mine"), nil, 0o600)
+		if out, err := ctlRun(t, b, env, "install", "--yes"); err == nil || !strings.Contains(out, "cannot install over") || !exists(placing) {
+			t.Errorf("%s: refused retry: %v, unfinished %t\n%s", tc.name, err, exists(placing), out)
+		}
+		if err := os.RemoveAll(placed); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(aside, placed); err != nil {
+			t.Fatal(err)
+		}
+		writeGoldenInput(t, filepath.Join(root, "calls"), nil, 0o644)
+		if out, err := ctlRun(t, b, env, "install", "--yes"); err != nil || exists(placing) || exists(marker) || !strings.Contains(readString(t, filepath.Join(root, "calls")), "restart srv.app") {
+			t.Errorf("%s: retry: %v, unfinished %t, restart pending %t\n%s", tc.name, err, exists(placing), exists(marker), out)
+		}
+	}
+}
