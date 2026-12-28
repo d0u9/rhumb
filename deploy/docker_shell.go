@@ -87,6 +87,9 @@ image_user() { docker image inspect --format '{{"{{.Config.User}}"}}' "$1"; }
 users_mapped() {
 	case $(runtime_security) in *name=rootless* | *name=userns*) ;; *) return 1 ;; esac
 }
+# own_kernel says whether containers run under the machine's own kernel, which judges a
+# file by the machine's user numbers, and not in a virtual machine.
+own_kernel() { [ "$(uname -s)" = Linux ]; }
 # container_home NAME prints the directory of the instance a container was started from.
 container_home() { docker container inspect --format '{{"{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"}}' "$1" 2>/dev/null; }
 container_names() { docker container ls -a --format '{{"{{.Names}}"}}'; }

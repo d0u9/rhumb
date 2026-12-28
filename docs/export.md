@@ -871,8 +871,8 @@ container:
 | --- | --- |
 | `files` | Where a rendered file goes, by output path: `target` mounts it alone at that container path; `host` copies it to that machine directory, under its output path, and mounts nothing; `external: true` beside `host` says the file is outside the instance by design, so storage checks do not report it, and is refused without `host` or for a place inside `mnt/`. A file named nowhere is installed into the instance's directory at its output path. `mode` is its permission bits, `0644` unless written, `0600` for an env file; an executable file gets an execute bit wherever its mode has a read bit, so `0644` is `0755` and `0600` is `0700`. A file inside a mount takes neither `target` nor `host`, and is not one of `env_files`. A path covered by an `each` pattern may be absent on an instance. Its placement settings apply only when it renders. |
 | `runtime` | Logical output directories placed beneath `mnt/`, including files used by setup scripts and custom Compose. File modes still come from `files`. Management scripts stay at the instance root. A directory no output is in is refused. |
-| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own — and makes install run as root; see [an owned mount](#an-owned-mount). Not [on every machine](#how-a-machine-keeps-containers-apart). |
-| `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone. |
+| `mounts` | Directories of the instance's directory, by their path there, mounted at `target`; each holds every output below it. An empty mount is allowed when an `each` output pattern declares files below that directory. A mount inside another mount or a `state` directory is an error. Read-only unless `writable`. `mode` applies to its files, and a directory whose files only their owner reads is itself `0700`, and any other at least `0755`; install sees to that each time. Install preserves untracked files even in a read-only mount. `owner`, a numeric `uid` or `uid:gid`, gives the directory and its files to that user — the program's user inside the image, for a program that refuses files it does not own, or that runs as an `account` and writes into a `writable` mount — and makes install run as root; see [an owned mount](#an-owned-mount). Not [on every machine](#how-a-machine-keeps-containers-apart). |
+| `state` | What the program keeps between runs, by name: a container path, kept in `mnt/<name>` of the instance's directory, or `{target, named: true}` for a named volume. Reinstalling leaves it alone, its owner and mode included; who owns a new one is under [an account and its files](#an-account-and-its-files). |
 | `volumes` | Machine paths every instance mounts, in the shape of an instance's `deploy.volumes`, which are added after them. |
 | `environment` | Set in the container as written. A `$` reaches it unchanged, as in every value of a generated Compose file. So does one in a file of `env_files`. |
 | `privileges` | What only a container can be given, in the terms of the Compose Specification: `devices`, a list of `SOURCE[:TARGET[:rwm]]`; `sysctls`, a mapping; `read_only`, `true` for a filesystem of its own it cannot write; `tmpfs`, a list of `PATH[:OPTIONS]`; `security_opt`, a list of `NAME=VALUE`. What holds for a program anywhere is [at the top level](#what-a-program-may-do). |
@@ -1054,6 +1054,34 @@ there. It leaves existing application data alone. Control scripts, placement
 records and parent directories must stay under trusted administrative control.
 Stop concurrent writers during installation. Path checks cannot protect a
 script that an attacker can replace or a directory swapped during a write.
+
+#### An account and its files
+
+What install writes belongs to whoever runs it, while the program of an instance with an
+`account` runs as that one. When the two differ, `ctl install` and `ctl check` compare the owners and
+modes install would leave with the account, before they pull an image or change anything,
+and stop when the program could not
+
+- read a file of `mounts`, or one with a `target`. Write its `mode` as `0644`, which
+  leaves it to the mode `0700` of `mnt/` to keep the machine's other users out, or give
+  the mount an [`owner`](#an-owned-mount);
+- write into a `writable` mount. It needs an `owner`, unless its directory is there and
+  lets the account write;
+- write its `state`. Data that is there keeps its owner, and ctl prints the commands that
+  give it to the account. A directory that is still to be made needs one install as root,
+  which gives it to the account; later installs need no root.
+
+Install stops too when a mount without an `owner` has a directory of another user, which
+it could not manage.
+
+It goes by owner, group and mode alone, and sees neither an access list nor a further
+group the container is given. Of `state` it looks at the directory, not at what is in it.
+It compares nothing for a program without an `account`, whose user only the image knows,
+for a superuser that may pass over modes, in a named volume, or where containers run in a
+virtual machine.
+
+At its end install warns when other users of the machine can get into `mnt/`, and leaves
+its mode as it is.
 
 #### How a machine keeps containers apart
 

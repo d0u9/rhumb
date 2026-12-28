@@ -271,7 +271,7 @@ func TestBuild_DockerBundle(t *testing.T) {
 		"network_create 'dmz' '172.31.0.0/24' '172.31.0.1'",
 		"member_network_create 'home' '10.0.0.0/24' '10.0.0.254' 'lan0'",
 		"! member_network_fits 'home' '10.0.0.0/24' '10.0.0.254' 'lan0'",
-		"make_parents '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tchmod 0700 '/srv/docker/app/conf'",
+		"make_parents '/srv/docker/app/conf'\n\tgive_dirs '/srv/docker/app/conf'\n\tset_dir_mode 0700 '/srv/docker/app/conf'",
 		"place 'app.conf' '/srv/docker/app/conf/app.conf' 0600",
 		"compose exec 'srv.app' 'app' 'reload'",
 		"CONTAINER='srv.app' sh ./'setup.sh'",

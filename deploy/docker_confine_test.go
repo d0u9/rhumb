@@ -86,7 +86,7 @@ func TestConfinePreflight(t *testing.T) {
 // confineShellOf is the part of a ctl that asks how containers are kept apart.
 func confineShellOf(t *testing.T, ctl string) string {
 	t.Helper()
-	questions := regexp.MustCompile(`(?m)^runtime_security\(\).*$`).FindString(ctl)
+	questions := strings.Join(regexp.MustCompile(`(?m)^(runtime_security|own_kernel)\(\).*$`).FindAllString(ctl, -1), "\n")
 	_, rest, ok := strings.Cut(ctl, "limits_preflight() {")
 	_, rest, _ = strings.Cut(rest, "\n}\n")
 	shell, _, end := strings.Cut(rest, "\n# A container network")

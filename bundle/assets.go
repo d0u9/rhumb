@@ -85,10 +85,7 @@ func (m Manifest) CheckContainerAssets() error {
 			}
 		}
 		for _, f := range m.Files {
-			place := f.Place
-			if place != "" && !path.IsAbs(place) {
-				place = path.Join(c.Dir, place)
-			}
+			place := c.PlaceOf(f)
 			if place != "" && (relpath.PathEncloses(place, dest) || relpath.PathEncloses(dest, place)) {
 				return fmt.Errorf("asset %q overlaps placement %q", a.ArchiveName(), f.Path)
 			}

@@ -148,6 +148,14 @@ const RuntimeDir = "mnt"
 // RuntimePath maps a logical output to a slash-separated instance path.
 func RuntimePath(name string) string { return path.Join(RuntimeDir, name) }
 
+// PlaceOf is the machine path f is installed at, or empty when it is not installed.
+func (c *Container) PlaceOf(f File) string {
+	if f.Place == "" || path.IsAbs(f.Place) {
+		return f.Place
+	}
+	return path.Join(c.Dir, f.Place)
+}
+
 // InRuntime reports whether source lies in the container's runtime
 // directory, <dir>/mnt, or is that directory.
 func (c *Container) InRuntime(source string) bool {

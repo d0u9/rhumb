@@ -354,6 +354,7 @@ row names where it names them. A missing guard is not permission.
 | Know what a program may do | `privilege.Privileges`, in `deploy` the manifest's; `composePrivileges` and each manager's `check` and unit translate or refuse it | a platform's own words |
 | Know whether a container's program may be the superuser or gain rights | `Manifest.NoNewPrivileges`; what is wrong with the reason, `privilege.CheckSuperuser`; in ctl, `check_image_user` | `Container.Superuser`, or `new_privileges` alone |
 | Know in ctl who runs it, or run something as another user | `CALLER` and `become` in `caller_ctl.go` | `SUDO_USER`, or calling `sudo` |
+| Know in a container's ctl whether its account can read or write something, or a path's owner and mode | `access_preflight` and `owner_of` in `access_ctl.go` | `ls` or `stat` of your own |
 | Write a path or a word in ctl for a shell to read | `quoted` in `caller_ctl.go`; what the template knows, `shQuote` | a `sed` of your own |
 | Know whose files ctl may run and install as root | `check_unpacked` for the unpacked bundle, `unsafe_in` for what is installed, both in `systemd.go` | a `find` of your own |
 | Know the numbers of a node's account | `Account.PrimaryGroup`; for a process of the machine, `Node.HostAccount` | defaults of your own |
@@ -368,6 +369,8 @@ row names where it names them. A missing guard is not permission.
 | Say which programs ctl needs on the machine | `machineTools`, which asks the source; the utilities of every ctl, `check_base_tools`; what the service needs is its `requires` | a check halfway through an install |
 | Know what is wrong with a host program | `hostprogram.Service.Check` | a check of your own |
 | Know where an instance is installed | `Node.HostDir`; for a container, `confgen.Container.WrittenDir` over `Node.InstallDir`, then its expression rendered by `engine`; in `deploy`, the manifest's `dir` | reading `deploy.dir` and the defaults, or a directory in code |
+| Know where a container's file is installed | `Container.PlaceOf` in `bundle` | joining `dir` and `place` |
+| Know in ctl whether containers run under the machine's own kernel | `own_kernel` in `docker_shell.go` | `uname` |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
 | Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
@@ -431,6 +434,7 @@ How the shared rules on facts and kinds apply here.
 | `protected.go` | `protected`, which guards every file registered outside the instance |
 | `caller_ctl.go` | Who has ctl run as root, how ctl runs something as a person again, and the check of the account a host program runs as |
 | `asset_ctl.go` | `asset_preflight` |
+| `access_ctl.go` | Whether the account of a container can read its configuration and write its data once install is done, and the modes and owners install gives directories |
 | `run_ctl.go` | What every ctl says and checks about a running program, over three functions of each adapter, and a fourth on a schedule; the commands that have another name now |
 | `options_ctl.go` | The options every ctl shares, `--yes` and `--help` among them, and the refusal of any other argument; `accept_loss`, which `--yes` does not answer, and `review_takeover`, which asks each manager's `registered` |
 | `ctl_bin.sh`, `ctl_bin.go` | Downloading, recording and choosing a program ctl fetches on the machine; its variables. Names no service manager |

@@ -630,7 +630,7 @@ func buildDocker(m bundle.Manifest, src string, staged *stagedBundle, prefix, to
 	return os.WriteFile(filepath.Join(dst, "ctl"), ctl, 0o755)
 }
 
-var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript, "join": func(items []string) string { return strings.Join(items, ", ") }}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + dockerConfineShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + baseToolShell + ctlDocker))
+var dockerCtlTemplate = template.Must(template.New("ctl").Funcs(template.FuncMap{"q": shQuote, "storage": storageScript, "join": func(items []string) string { return strings.Join(items, ", ") }}).Parse(callerShell + runStateShell + optionShell + systemPathShell + dockerShell + dockerConfineShell + accessShell + openFilesShell + dockerLimitShell + checksumShell + assetShell + baseToolShell + ctlDocker))
 
 func renderDockerCtl(m bundle.Manifest, prefix, tool string) ([]byte, error) {
 	return renderDockerCtlWithAssets(m, prefix, tool, containerAssetPlan{})
@@ -640,21 +640,23 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 	type place struct{ From, To, Mode string }
 	var places []place
 	for _, f := range m.Files {
-		if f.Place == "" {
-			continue
+		if to := m.Container.PlaceOf(f); to != "" {
+			places = append(places, place{From: f.Path, To: to, Mode: f.Mode})
 		}
-		to := f.Place
-		if !path.IsAbs(to) {
-			to = path.Join(m.Container.Dir, to)
-		}
-		places = append(places, place{From: f.Path, To: to, Mode: f.Mode})
 	}
-	type create struct{ Dir, Mode string }
+	type create struct {
+		Dir, Mode string
+		State     bool
+	}
 	var creates []create
 	var stagedDirs, preservedDirs []string
 	for _, mt := range m.Container.Mounts {
 		if mt.Create {
-			creates = append(creates, create{Dir: mt.Source, Mode: mt.Mode})
+			made := create{Dir: mt.Source, State: mt.State}
+			if !mt.State {
+				made.Mode = configDirMode(mt)
+			}
+			creates = append(creates, made)
 		}
 		if mt.AllowEmpty {
 			stagedDirs = append(stagedDirs, strings.TrimPrefix(mt.Source, m.Container.Dir+"/"))
@@ -703,7 +705,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Job": string(job), "Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
 		"Manual": m.Manual(), "Restart": restartOf(m), "Settle": settleSeconds,
-		"Reload": reload, "Confine": confinementOf(m), "Digest": m.Schedule != nil || assets.indexDigest != "",
+		"Reload": reload, "Confine": confinementOf(m), "Access": accessOf(m), "Digest": m.Schedule != nil || assets.indexDigest != "",
 		"Limits": dockerLimits(m.Limits), "MilliCPU": limits.MilliCPU,
 		"CheckLine": strings.Join(m.Container.Check, " "), "UncheckedState": uncheckedState(m.Container),
 	})

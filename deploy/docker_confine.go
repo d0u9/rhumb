@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"path"
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
@@ -54,10 +53,7 @@ func confinementOf(m bundle.Manifest) confinement {
 			out.Outside = append(out.Outside, mount)
 		case mount.Create && !mount.State:
 			for _, f := range m.Files {
-				file := f.Place
-				if !path.IsAbs(file) {
-					file = path.Join(c.Dir, file)
-				}
+				file := c.PlaceOf(f)
 				if strings.HasPrefix(file, mount.Source+"/") {
 					out.Placed = append(out.Placed, placedFile{mount.Source, file})
 				}
@@ -110,7 +106,7 @@ EOF
 {{- end}}
 confine_preflight() {
 {{- if .Machine}}
-	[ "$(uname -s)" = Linux ] || {
+	own_kernel || {
 		echo "containers here run in a virtual machine, which does not pass on these: "{{q (join .Machine)}}". Leave them out. Nothing was changed." >&2
 		exit 1
 	}

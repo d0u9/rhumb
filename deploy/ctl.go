@@ -57,7 +57,7 @@ takes() {
 {{template "options" .}}
 {{template "limits_preflight" .}}
 {{template "confine" .}}
-# A container network is created with its range; one already there is
+{{template "access" .}}# A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
 networks() {
 {{- range .M.Networks}}
@@ -604,10 +604,17 @@ create_dirs() {
 	mkdir -p "$DIR"
 	give "$DIR"
 {{- range .Creates}}
+{{- if .State}}
+	# What is there already belongs to whom the program left it.
+	if [ ! -e {{q .Dir}} ]; then
+		make_parents {{q .Dir}}
+		give_dirs {{q .Dir}}
+		give_state {{q .Dir}}
+	fi
+{{- else}}
 	make_parents {{q .Dir}}
 	give_dirs {{q .Dir}}
-{{- if .Mode}}
-	chmod {{.Mode}} {{q .Dir}}
+	set_dir_mode {{.Mode}} {{q .Dir}}
 {{- end}}
 {{- end}}
 }
@@ -977,6 +984,7 @@ install)
 	runtime_preflight
 	limits_preflight
 	confine_preflight
+	access_preflight
 {{- if .C.Compose}}
 	# Asked before anything changes, so an interrupted prompt changes nothing.
 	pull_images=
@@ -1043,6 +1051,7 @@ install)
 	watch_start
 	echo "{{.C.Name}} started from host directory $DIR"
 {{- end}}
+	warn_open
 	;;
 {{- with .C.Setup}}
 setup)
@@ -1057,6 +1066,7 @@ check)
 {{- end}}
 	limits_preflight
 	confine_preflight
+	access_preflight
 {{- if not .C.Compose}}
 	ensure_image check
 {{- end}}
