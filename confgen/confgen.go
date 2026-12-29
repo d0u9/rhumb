@@ -430,11 +430,11 @@ func (d SelfDecls) Names() []string {
 	return slices.Sorted(maps.Keys(d))
 }
 
-// FieldNames is the fields of one name, sorted, or nil when the name is a
-// single value.
+// FieldNames is the files one name is made of, sorted: its fields, or those
+// its kind makes. It is empty when the name is a single value.
 func (d SelfDecl) FieldNames() []string {
 	if len(d.Fields) == 0 {
-		return []string{}
+		return slices.Sorted(slices.Values(d.Files()))
 	}
 	return slices.Sorted(maps.Keys(d.Fields))
 }

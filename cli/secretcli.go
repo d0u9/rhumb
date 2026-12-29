@@ -43,7 +43,10 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 		return err
 	}
 
-	generated := reportSecretSync(out, l, res)
+	generated, err := reportSecretSync(out, l, res)
+	if err != nil {
+		return err
+	}
 
 	if len(generated) == 0 {
 		return nil
@@ -66,7 +69,7 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 		}
 	}
 
-	if err := engine.GenerateSecrets(secretsDir, generated, l.Resolved, l.Manifests); err != nil {
+	if err := engine.GenerateSecrets(secretsDir, generated, l.Derived, l.Manifests); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "generated %s\n", plural(len(generated), "path"))
@@ -74,8 +77,9 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 }
 
 // reportSecretSync lists the paths that need attention and returns the paths
-// that the command can generate.
-func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []secretstore.Path {
+// that the command can generate. It refuses when one cannot be made again
+// without the rest of its credential.
+func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) ([]secretstore.Path, error) {
 	// An orphan is reported whether or not anything is generated, since it
 	// is the half a person has to act on: sync will not act on it ever.
 	if len(res.Orphaned) > 0 {
@@ -91,13 +95,13 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []
 
 	if len(res.Missing) == 0 {
 		fmt.Fprintln(out, "nothing to generate: every path the inventory implies is on disk")
-		return nil
+		return nil, nil
 	}
 
 	// A path whose shape is opaque — a private key, a vendor's keyfile — is
 	// one rhumb never invents. It stays missing, which is the report someone
 	// acts on, so it is named apart from what is about to be written.
-	generated, opaque := engine.GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
+	generated, opaque, blocked := engine.GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
 
 	if len(opaque) > 0 {
 		fmt.Fprintf(out, "%s nothing generates, still missing:\n", plural(len(opaque), "path"))
@@ -106,7 +110,14 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) []
 		}
 		fmt.Fprintln(out)
 	}
-	return generated
+	if len(blocked) > 0 {
+		fmt.Fprintf(out, "%s missing whose credential is partly there:\n", plural(len(blocked), "path"))
+		for _, p := range blocked {
+			fmt.Fprintf(out, "  %s\n", p)
+		}
+		return nil, fmt.Errorf("nothing generated: what was made from %s is still there; write the file yourself, or delete the rest of that credential", blocked[0])
+	}
+	return generated, nil
 }
 
 // secretMv moves one secret path to another, the explicit answer to a

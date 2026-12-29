@@ -122,7 +122,7 @@ data.
 | Limits keys | `memory`, `swap`, `cpus`, `pids`, `open_files` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
 | Export manifest keys | `template`, `defaults`, `output`, `upstream` |
-| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: printable`, `base64`, `uuid`, `opaque`; `upstream: shared`; `unlimited`, for any limit |
+| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: printable`, `base64`, `uuid`, `certificate`, `opaque`; `upstream: shared`; `unlimited`, for any limit |
 | Reserved words | `self`, as a port name and as a secrets path segment |
 | Defaulted names | `default`, the credential a person has when they declare none and a device uses when it names none |
 | Secrets path segments | `self`, and the `.previous` suffix |
@@ -2758,11 +2758,57 @@ each of that name's `fields`:
 | `printable`, or omitted | The number of characters; 32 when omitted | A random string of letters and digits |
 | `base64` | Required: the length before encoding | Random bytes in base64 |
 | `uuid` | Not accepted | A random UUID, version 4 |
+| `certificate` | Not accepted | A private key and its self-signed certificate: see [a self-signed certificate](#a-self-signed-certificate) |
 | `opaque` | Not accepted | None: rhumb never generates it, and `secret sync` reports it missing until someone writes it |
 
 Any other `kind`, and `bytes` where the table does not accept it, is an error when
 the manifest loads. A changed shape applies to values generated from then on:
 `secret sync` never replaces a file.
+
+#### A self-signed certificate
+
+A service whose clients hold its certificate, rather than trust an authority,
+declares `kind: certificate` on a name under `self`. It is one credential of two
+files, both PEM, and it takes no `fields`. With `set: true` only the instances
+that name a key get one:
+
+```yaml
+# services/example-server/confgen.yaml
+self:
+  tls: {kind: certificate, set: true}
+```
+
+```yaml
+# in the node file
+  - id: app-01
+    service: example-server
+    self:
+      tls: [main]
+```
+
+```text
+node-1/app-01/self/tls/main/key
+node-1/app-01/self/tls/main/cert
+```
+
+A template reads one as `{{ secret "tls" "main" "cert" }}`. The key is ECDSA
+P-256. The certificate is valid for 3650 days, for a server only, and is no
+authority. Its names are every name the instance's ports are published at, or the
+instance's own name when there is none. No address is among them.
+
+`secret sync` makes what is missing of the pair:
+
+| On disk | `secret sync` |
+| --- | --- |
+| Neither | Makes both |
+| The key alone | Signs a new certificate with that key |
+| The certificate alone | Refuses, and generates nothing at all: a new key would not match it |
+| Both | Leaves both |
+
+So a certificate is replaced by deleting `cert` and running `secret sync`: its
+fingerprint changes, and that of its public key does not. Deleting both files
+changes both. An existing key is read as PKCS #8, a `PRIVATE KEY` block. A
+certificate from an authority is `kind: opaque`.
 
 ### What a service needs from its upstream
 
@@ -3113,9 +3159,10 @@ files on disk. Two things imply a path: a `per-principal` service implies one pe
 imply, per instance, one path per name — per key for a `set` name, per field
 for a name with `fields`, and one per key and field for a name with both. A
 `kind: opaque` name is never generated: it is reported as missing until someone
-writes it. A name whose keys and fields are only partly on disk is reported as
-incomplete rather than completed, since the values that are there may have been
-written by hand and the ones that are not may be on their way. Missing paths are generated. Paths on disk
+writes it. A name whose keys and fields are only partly on disk is completed: each is
+a value of its own. The two files of a
+[certificate](#a-self-signed-certificate) are not, and what is generated depends
+on which is there. Missing paths are generated. Paths on disk
 that the inventory no longer implies are **reported and never deleted**,
 because sync cannot tell a rename from a removal, and the failure mode of
 guessing wrong is silent: a new random value on one side and the old one still

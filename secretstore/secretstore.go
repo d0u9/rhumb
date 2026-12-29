@@ -2,7 +2,8 @@
 // <instance>/<port>/<group>/<name> for accounts and <instance>/self/<name>
 // (optionally followed by set keys and fields) for an instance's own values.
 // Sync compares caller-supplied paths with files and never deletes files.
-// Generate accepts value shapes from its caller and refuses to overwrite files.
+// Generate takes from its caller each value's shape and the names its instance is
+// reached at, and refuses to overwrite files.
 // What is implied is the caller's; see engine.ImpliedSecrets.
 package secretstore
 

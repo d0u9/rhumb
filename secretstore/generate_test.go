@@ -2,7 +2,9 @@ package secretstore
 
 import (
 	"encoding/base64"
+	"errors"
 	"regexp"
+	"strings"
 	"testing"
 	"uuid"
 
@@ -23,7 +25,16 @@ func TestEveryGeneratedKindHasAGenerator(t *testing.T) {
 	}
 }
 
-func TestGenerateValue_Shapes(t *testing.T) {
+func generateOne(shape confgen.Secret) (string, error) {
+	generate, ok := generators[shape.KindName()]
+	if !ok {
+		return "", errors.New("no generator")
+	}
+	values, err := generate(generation{Request: Request{Shape: shape}})
+	return values[""], err
+}
+
+func TestGenerate_Shapes(t *testing.T) {
 	printable := func(length string) func(string) bool {
 		return regexp.MustCompile(`^[A-Za-z0-9]{` + length + `}$`).MatchString
 	}
@@ -46,24 +57,27 @@ func TestGenerateValue_Shapes(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			first, err := generateValue(tc.shape)
+			first, err := generateOne(tc.shape)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !tc.valid(first) {
 				t.Errorf("value %q does not have the shape %+v", first, tc.shape)
 			}
-			if second, err := generateValue(tc.shape); err != nil || second == first {
+			if second, err := generateOne(tc.shape); err != nil || second == first {
 				t.Errorf("a second value = %q, %v; want a different one", second, err)
 			}
 		})
 	}
 }
 
-func TestGenerateValue_RefusesAKindNothingGenerates(t *testing.T) {
-	for _, kind := range []string{confgen.KindOpaque, "example"} {
-		if value, err := generateValue(confgen.Secret{Kind: kind}); err == nil {
-			t.Errorf("kind %q gave %q, want an error", kind, value)
-		}
+func TestGenerate_RefusesAKindNothingGenerates(t *testing.T) {
+	root := t.TempDir()
+	p := Path{Instance: "node-1/app", Port: SelfPort, Name: "token"}
+	err := Generate(root, []Path{p}, func(Path) (Request, bool) {
+		return Request{Shape: confgen.Secret{Kind: "example"}}, true
+	})
+	if err == nil || !strings.Contains(err.Error(), `nothing generates a secret of kind "example"`) {
+		t.Errorf("Generate = %v, want the kind refused", err)
 	}
 }

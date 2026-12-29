@@ -23,13 +23,13 @@ func TestSecretsGolden(t *testing.T) {
 			continue
 		}
 		paths := ImpliedSecrets(l.Derived)
-		generated, _ := GeneratedSecrets(l.Resolved, l.Manifests, paths)
+		generated, _, _ := GeneratedSecrets(l.Resolved, l.Manifests, paths)
 		writable := map[secretstore.Path]bool{}
 		for _, p := range generated {
 			writable[p] = true
 		}
 		dir := t.TempDir()
-		if err := GenerateSecrets(dir, paths, l.Resolved, l.Manifests); err != nil {
+		if err := GenerateSecrets(dir, paths, l.Derived, l.Manifests); err != nil {
 			t.Fatal(err)
 		}
 		var rows strings.Builder

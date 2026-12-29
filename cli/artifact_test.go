@@ -244,7 +244,7 @@ func TestArtifactIncludesOnlySelectedExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.GenerateSecrets(store, res.Missing, l.Resolved, l.Manifests); err != nil {
+	if err := engine.GenerateSecrets(store, res.Missing, l.Derived, l.Manifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(store); err != nil {

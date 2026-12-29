@@ -244,6 +244,23 @@ func (m *Model) PublicNames(instance, port string) []string {
 	return names
 }
 
+// CertificateNames is the names an instance's own certificate is made for:
+// every name one of its ports is reached at, sorted, or the instance's own
+// name when it has none.
+func (m *Model) CertificateNames(instance string) []string {
+	var names []string
+	if inst, _, ok := m.Resolved().Program(instance, resolve.SkipBroken); ok {
+		for port := range inst.Ports {
+			names = append(names, m.PublicNames(instance, port)...)
+		}
+	}
+	if len(names) == 0 {
+		return []string{inventory.LocalName(instance)}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // RoutesEntering reports the routes that enter this port.
 func (m *Model) RoutesEntering(instance, port string) iter.Seq[string] {
 	return func(yield func(string) bool) {

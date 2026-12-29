@@ -190,11 +190,11 @@ func TestGenerate_OpaqueIsNeverGenerated(t *testing.T) {
 		"tls_key": {Secret: confgen.Secret{Kind: confgen.KindOpaque}},
 	}
 	manifests["ssserver"] = ss
-	implied := ImpliedSecrets(mustDerive(t, inv, manifests))
+	model := mustDerive(t, inv, manifests)
+	implied := ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "srv", "ss-srv", "self", "psk")); err != nil {

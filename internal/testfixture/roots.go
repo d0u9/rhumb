@@ -251,7 +251,7 @@ universal: internet
 		t.Fatalf("derive.Derive: %v", err)
 	}
 	implied := engine.ImpliedSecrets(model)
-	if err := engine.GenerateSecrets(secretsDir, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(secretsDir, implied, model, manifests); err != nil {
 		t.Fatalf("secretstore.Generate: %v", err)
 	}
 

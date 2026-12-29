@@ -32,6 +32,7 @@ type SecretsView struct {
 	Err        error
 	Generated  []secretstore.Path
 	Opaque     []secretstore.Path
+	Blocked    []secretstore.Path
 	Orphaned   []secretstore.Path
 	RenameHint bool
 }
@@ -87,12 +88,15 @@ func ruleSecretStore(c *checkContext) {
 	for _, p := range c.secrets.Opaque {
 		c.add("secret missing: %s — an opaque value, which nothing generates: write the file yourself", p.String())
 	}
+	for _, p := range c.secrets.Blocked {
+		c.add("secret missing: %s — what was made from it is still there: write the file yourself, or delete the rest of that credential and run secret sync", p.String())
+	}
 	for _, p := range c.secrets.Orphaned {
 		c.add("secret orphaned: %s — nothing implies it; sync never deletes", p.String())
 	}
 	if c.secrets.RenameHint {
 		c.add("%s missing and %s orphaned: this may be a rename, which is secret mv rather than a generate",
-			pathCount(len(c.secrets.Generated)+len(c.secrets.Opaque)), pathCount(len(c.secrets.Orphaned)))
+			pathCount(len(c.secrets.Generated)+len(c.secrets.Opaque)+len(c.secrets.Blocked)), pathCount(len(c.secrets.Orphaned)))
 	}
 }
 

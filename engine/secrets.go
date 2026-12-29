@@ -102,25 +102,40 @@ func SelfSecrets(manifest confgen.Manifest, id string, inst inventory.Program) [
 	return out
 }
 
-// GeneratedSecrets splits missing into paths GenerateSecrets would write
-// and paths it would leave alone: a confgen.KindOpaque shape is a private
-// key or a vendor's keyfile, which nothing here can invent. Both are returned in the
-// order given, so a caller can say what it is about to write before writing
-// it, and name the rest as still missing.
-func GeneratedSecrets(g *resolve.Graph, manifests map[string]confgen.Manifest, missing []secretstore.Path) (generated, opaque []secretstore.Path) {
+// GeneratedSecrets splits missing, every missing path, into those
+// GenerateSecrets would write and two it would not. An opaque path has the
+// confgen.KindOpaque shape, a private key or a vendor's keyfile, which nothing
+// here can invent. A blocked one is a file that others of its credential were
+// made from, as a certificate is from its key, and one of those is still there:
+// a new file would not match it, so GenerateSecrets refuses. All are returned
+// in the order given, so a caller can say what it is about to write before
+// writing it, and name the rest as still missing.
+func GeneratedSecrets(g *resolve.Graph, manifests map[string]confgen.Manifest, missing []secretstore.Path) (generated, opaque, blocked []secretstore.Path) {
 	for _, p := range missing {
-		if _, ok := SecretShape(g, manifests, p); ok {
-			generated = append(generated, p)
-		} else {
+		shape, ok := SecretShape(g, manifests, p)
+		switch {
+		case !ok:
 			opaque = append(opaque, p)
+		case slices.ContainsFunc(shape.MadeFrom(p.Field), func(file string) bool {
+			made := p
+			made.Field = file
+			return !slices.Contains(missing, made)
+		}):
+			blocked = append(blocked, p)
+		default:
+			generated = append(generated, p)
 		}
 	}
-	return generated, opaque
+	return generated, opaque, blocked
 }
 
 // GenerateSecrets writes every generated path in missing under root.
-func GenerateSecrets(root string, missing []secretstore.Path, g *resolve.Graph, manifests map[string]confgen.Manifest) error {
-	return secretstore.Generate(root, missing, func(p secretstore.Path) (confgen.Secret, bool) {
-		return SecretShape(g, manifests, p)
+func GenerateSecrets(root string, missing []secretstore.Path, model *derive.Model, manifests map[string]confgen.Manifest) error {
+	return secretstore.Generate(root, missing, func(p secretstore.Path) (secretstore.Request, bool) {
+		shape, generated := SecretShape(model.Resolved(), manifests, p)
+		return secretstore.Request{
+			Shape: shape,
+			Names: func() []string { return model.CertificateNames(p.Instance) },
+		}, generated
 	})
 }

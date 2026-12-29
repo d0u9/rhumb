@@ -71,8 +71,7 @@ func TestSync_MissingAndGenerate(t *testing.T) {
 		t.Fatalf("Sync = %+v, want one missing, none orphaned", res)
 	}
 
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, res.Missing, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, res.Missing, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
@@ -96,7 +95,7 @@ func TestSync_MissingAndGenerate(t *testing.T) {
 	}
 
 	wantErr := "secretstore: " + full + " already exists, refusing to overwrite"
-	if err := engine.GenerateSecrets(root, res.Missing, graph, manifests); err == nil || err.Error() != wantErr {
+	if err := engine.GenerateSecrets(root, res.Missing, model, manifests); err == nil || err.Error() != wantErr {
 		t.Fatalf("Generate error = %v, want %q", err, wantErr)
 	}
 	if got, err := os.ReadFile(full); err != nil || !bytes.Equal(data, got) {
@@ -123,8 +122,7 @@ func TestSync_RenameProducesTheHint(t *testing.T) {
 	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	oldValue, err := os.ReadFile(filepath.Join(root, "srv", "ss-srv", "main", "dana", "default"))
@@ -201,8 +199,7 @@ func TestSync_OwnGeneratedAndNotOrphaned(t *testing.T) {
 		t.Fatalf("Sync.Missing = %+v, want ss-srv/self/psk among them", res.Missing)
 	}
 
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, res.Missing, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, res.Missing, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
@@ -229,8 +226,7 @@ func TestSync_OwnDroppedFromListIsOrphaned(t *testing.T) {
 	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
@@ -261,8 +257,7 @@ func TestSync_UnlistedOwnPathIsOrphaned(t *testing.T) {
 	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	ownPath := filepath.Join(root, "srv", "ss-srv", secretstore.SelfPort, "auth_password")
@@ -288,8 +283,7 @@ func TestSync_PreviousFilesAreNeverOrphaned(t *testing.T) {
 	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	prev := filepath.Join(root, "srv", "ss-srv", "main", "dana", "default"+secretstore.PreviousSuffix)
@@ -313,8 +307,7 @@ func TestReadPrevious(t *testing.T) {
 	p := implied[0]
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
@@ -341,8 +334,7 @@ func TestPreviousModTimes(t *testing.T) {
 	p := implied[0]
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 
@@ -378,8 +370,7 @@ func TestSync_NonCredentialFilesAreNotOrphans(t *testing.T) {
 	implied := engine.ImpliedSecrets(model)
 
 	root := t.TempDir()
-	graph := resolve.Resolve(inv)
-	if err := engine.GenerateSecrets(root, implied, graph, manifests); err != nil {
+	if err := engine.GenerateSecrets(root, implied, model, manifests); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	write := func(parts ...string) {
