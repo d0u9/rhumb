@@ -19,6 +19,9 @@ type confinement struct {
 	Networks []string
 	// NodeNetwork is set when the container uses the machine's own network.
 	NodeNetwork bool
+	// NodeGateway is where the container dials a program on the machine's own
+	// network, or empty.
+	NodeGateway string
 	// Outside are the mounts of what is not the instance's own.
 	Outside []bundle.Mount
 	// Placed is each file install places in a directory a container mounts.
@@ -32,7 +35,7 @@ type placedFile struct{ Dir, File string }
 
 // Any reports whether the instance depends on what the runtime answers.
 func (c confinement) Any() bool {
-	return len(c.Users) > 0 || len(c.Networks) > 0 || c.NodeNetwork || len(c.Placed) > 0 || len(c.Outside) > 0 && !c.Labelled
+	return len(c.Users) > 0 || len(c.Networks) > 0 || c.NodeNetwork || c.NodeGateway != "" || len(c.Placed) > 0 || len(c.Outside) > 0 && !c.Labelled
 }
 
 func confinementOf(m bundle.Manifest) confinement {
@@ -69,6 +72,9 @@ func confinementOf(m bundle.Manifest) confinement {
 	if m.NetworkOf == platform.NodeNetwork {
 		out.NodeNetwork = true
 		out.Machine = append(out.Machine, "network_of: "+m.NetworkOf)
+	}
+	if out.NodeGateway = m.NodeGateway; out.NodeGateway != "" {
+		out.Machine = append(out.Machine, "dialling a program of the machine at "+out.NodeGateway)
 	}
 	out.Labelled = len(c.Privileges.Labels()) > 0
 	return out
@@ -144,6 +150,14 @@ confine_preflight() {
 	case $security in
 	*name=rootless*)
 		echo "the container runtime here is rootless, and cannot give a container the machine's own network. Nothing was changed." >&2
+		exit 1
+		;;
+	esac
+{{- end}}
+{{- if .NodeGateway}}
+	case $security in
+	*name=rootless*)
+		echo "the container runtime here is rootless, so this container does not reach the machine's own programs at "{{q .NodeGateway}}". Nothing was changed." >&2
 		exit 1
 		;;
 	esac

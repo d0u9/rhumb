@@ -291,7 +291,7 @@ row names where it names them. A missing guard is not permission.
 | `internal/argv` | Decoding literal command arguments | none | `TestArgvHasNoRhumbDependencies` |
 | `internal/deepcopy` | Copying a value with everything it reaches | none | `TestDeepcopyHasNoRhumbDependencies` |
 | `internal/envfile` | The format of a program's environment file: its parser, and the form every reader takes alike | none | `TestEnvfileHasNoRhumbDependencies` |
-| `internal/platform` | The words a node describes its machine in: platforms, service managers and runtimes; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
+| `internal/platform` | The words a node describes its machine in: platforms, service managers, runtimes and whose network a container uses; on which platforms containers share the machine's kernel; which managers run a bundle from where it is unpacked | none | `TestPlatformHasNoRhumbDependencies` |
 | `internal/hostprogram` | How a program runs as a process of its machine: the `host` section of `deploy.yaml` and what a manifest carries of it, and how one is wrong | `internal/platform`, `internal/relpath`, `internal/releaseasset` | `TestHostProgramDependencies` |
 | `internal/limits` | What a program may use at most: the written value, its parser and how one lies over another | none | `TestLimitsHasNoRhumbDependencies` |
 | `internal/logging` | The container logging value of a definition and its parser | none | `TestLoggingHasNoRhumbDependencies` |
@@ -372,6 +372,8 @@ row names where it names them. A missing guard is not permission.
 | Know where a container's file is installed | `Container.PlaceOf` in `bundle` | joining `dir` and `place` |
 | Know in ctl whether containers run under the machine's own kernel | `own_kernel` in `docker_shell.go` | `uname` |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
+| Know whose network a program uses, or where a container reaches its node | `Program.OnNodeNetwork`; `Node.HostGateway`, `Node.GatewaysAt`; `Model.NodeGateway` for whether one does | the runtime, or comparing a gateway |
+| Know which addresses of its node a port takes | `Model.Holds` | reading `bind` or a mapping |
 | Know where a program itself listens, or where its callers on the node reach it | `Model.Listens`, `Model.CallerAddresses` | reading `bind`, or comparing the runtime |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
 | Know published names and where they receive connections | `derive.Entrances` | reading routes |

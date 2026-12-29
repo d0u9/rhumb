@@ -121,6 +121,15 @@ func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, na
 // networks, then the node's networks. Unlike Mappings it leaves out who may come
 // from outside.
 func (m *Model) CallerAddresses(instance, port string) []string {
+	if proc, _, ok := m.g.Process(instance, resolve.SkipBroken); ok {
+		// Its members' port names are distinct.
+		for _, member := range proc.Members {
+			if addresses := m.CallerAddresses(member, port); len(addresses) > 0 {
+				return addresses
+			}
+		}
+		return nil
+	}
 	inst, node, ok := m.g.Program(instance, resolve.SkipBroken)
 	if !ok {
 		return nil
@@ -148,10 +157,7 @@ func (m *Model) BindMisses(instance, port string) []string {
 		if err != nil || ip == bind {
 			return true
 		}
-		held := ip.IsLoopback() || slices.ContainsFunc(node.Containers, func(c inventory.ContainerNetwork) bool {
-			gateway, err := netip.ParseAddr(c.Gateway)
-			return err == nil && gateway.Unmap() == ip
-		})
+		held := ip.IsLoopback() || len(node.GatewaysAt(address)) > 0
 		return !held && !bind.IsLoopback()
 	})
 }
@@ -206,10 +212,8 @@ func (m *Model) callerAddresses(inst inventory.Program, node inventory.Node, nam
 	if local[PublishLoopback] {
 		addresses = append(addresses, PublishLoopback)
 	}
-	for _, c := range node.Containers {
-		if local[c.Gateway] {
-			addresses = append(addresses, c.Gateway)
-		}
+	for _, c := range node.GatewaysAt(slices.Collect(maps.Keys(local))...) {
+		addresses = append(addresses, c.Gateway)
 	}
 	for _, network := range networkOrder(m.g.Inventory()) {
 		if networks[network] {
@@ -249,16 +253,40 @@ func (m *Model) GatewayNetworks(instance string) []inventory.ContainerNetwork {
 	if !ok || !program.OnNodeNetwork() {
 		return nil
 	}
-	held := map[string]bool{}
+	var addresses []string
 	for _, mapping := range m.Mappings(instance) {
-		for _, address := range mapping.Addresses {
-			held[address] = true
+		addresses = append(addresses, mapping.Addresses...)
+	}
+	return node.GatewaysAt(addresses...)
+}
+
+// NodeGateway is the gateway at which program, a container with a network of its
+// own, reaches a program on its node's network, on a route or by a dial, its
+// members' included; empty when it reaches none.
+func (m *Model) NodeGateway(program string) string {
+	container, node, ok := m.g.Program(program, resolve.SkipBroken)
+	if !ok || container.OnNodeNetwork() {
+		return ""
+	}
+	reaches := func(from, to string) bool {
+		runner, _, ok := m.g.Runner(from, resolve.SkipBroken)
+		if !ok || runner.ID != program {
+			return false
+		}
+		target, at, ok := m.g.Program(to, resolve.SkipBroken)
+		return ok && at.ID == node.ID && target.OnNodeNetwork()
+	}
+	found := slices.ContainsFunc(m.edges, func(e Edge) bool { return reaches(e.DialerOr(), e.To.Instance) })
+	for from, dials := range m.dials {
+		for _, hop := range dials {
+			found = found || reaches(from, hop.Instance)
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(node.Containers), func(c inventory.ContainerNetwork) bool {
-		gateway := collapse([]string{c.Gateway})
-		return c.Gateway == "" || !held[gateway[0]]
-	})
+	if !found {
+		return ""
+	}
+	gateway, _ := node.HostGateway(*container) // without one, the address is reported as an error.
+	return gateway
 }
 
 // Listens is the addresses instance itself listens at on port, or nil for a port
@@ -386,4 +414,24 @@ func (m *Model) entranceScopes(instance, port string) (map[string]bool, bool) {
 		}
 	}
 	return scopes, len(scopes) > 0
+}
+
+// Holds is the addresses of its node that port of instance takes for itself, so
+// that no other program can listen there. "" stands for a bind that is not written,
+// whose default is the service's to say; a program known to be dialled at an address
+// takes that one too.
+func (m *Model) Holds(instance, port string) []string {
+	program, _, ok := m.g.Program(instance, resolve.SkipBroken)
+	switch {
+	case !ok:
+		return nil
+	case !program.OnNodeNetwork():
+		return m.Mappings(instance)[port].Addresses
+	case program.Bind != "":
+		return []string{program.Bind}
+	case program.Containerised():
+		return append([]string{""}, m.Listens(instance, port)...)
+	default:
+		return append([]string{""}, m.CallerAddresses(instance, port)...)
+	}
 }

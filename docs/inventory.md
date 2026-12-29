@@ -1430,8 +1430,9 @@ other container networks too, unless its firewall says otherwise.
 
 It takes Linux, where containers share the machine's kernel, and a runtime that is not
 rootless: elsewhere a container network's gateway and the "machine's" network are
-those of a virtual machine or of the runtime. A bundle for another platform is refused,
-and `ctl` refuses a rootless runtime. A host process that listens at a gateway starts
+those of a virtual machine or of the runtime. Either is an error for another platform.
+On a rootless runtime `ctl` refuses such a container, and one that dials a program on
+its node's network. A host process that listens at a gateway starts
 only once that container network exists; a container's `ctl` creates it.
 
 ### A container on a network
@@ -3496,7 +3497,8 @@ deploy build` reads an export, not the root, and checks only that.
     or a wildcard and a specific address of the same IP family on that port and
     protocol. Explicit IPs are normalized before comparison; empty binds keep
     their existing service-default semantics, and no cross-family dual-stack
-    socket behavior is inferred.
+    socket behavior is inferred. One without a bind also holds the addresses its
+    callers dial it at.
     A container with a network of its own binds in its own network namespace,
     so what it holds on the node is the host mapping derived for it, and a
     port published on no host address holds nothing. A port its service's

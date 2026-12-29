@@ -50,7 +50,7 @@ func (m Renderer) manifestFor(instance string, t targetRef, files []artefact) (*
 	man.Memberships = m.memberships(*inst, node)
 
 	if inst.Containerised() {
-		man.NetworkOf = inst.NetworkOf
+		man.NetworkOf, man.NodeGateway = inst.NetworkOf, m.Data.Derived.NodeGateway(inst.ID)
 		for _, c := range m.Data.Derived.GatewayNetworks(inst.ID) {
 			man.Gateways = append(man.Gateways, bundle.Network{Name: c.Name, Subnet: c.Subnet, Gateway: c.Gateway})
 		}

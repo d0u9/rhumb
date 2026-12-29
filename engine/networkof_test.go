@@ -31,7 +31,7 @@ dirs: {container: /srv/docker}
 containers: [{name: apps, subnet: 10.0.0.0/24, gateway: 10.0.0.1}]
 instances:
   - {id: app-01, service: app, ` + tc.network + `, ports: {web: 8443}}
-  - {id: app-02, service: app, deploy: {dir: /srv/docker/other}, dials: {app: "app-01:web"}}
+  - {id: app-02, service: app, ports: {web: 8444}, deploy: {dir: /srv/docker/other}, dials: {app: "app-01:web"}}
 `,
 			} {
 				if err := os.WriteFile(filepath.Join(m.RootPath, name), []byte(body), 0o600); err != nil {
@@ -43,6 +43,19 @@ instances:
 				t.Fatal(err, l.Problems)
 			}
 			m.Data = l
+			caller, err := m.RenderAll([]string{"srv/app-02"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range caller {
+				if filepath.Base(f.Path) != bundle.ManifestFile {
+					continue
+				}
+				man, err := bundle.Parse(f.Bytes)
+				if err != nil || (man.NodeGateway == "10.0.0.1") != (tc.listens == "10.0.0.1") {
+					t.Errorf("the caller reaches its node at %q, %v", man.NodeGateway, err)
+				}
+			}
 			files, err := m.RenderAll([]string{"srv/app-01"})
 			if err != nil {
 				t.Fatal(err)

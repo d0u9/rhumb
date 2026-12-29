@@ -1109,7 +1109,9 @@ an instance with an `account` or a mount with an `owner`. A mapping runtime also
 the container's root a user who may not write the instance's directories, which `ctl`
 does not check. A rootless runtime cannot put a container on
 [a network of the machine](inventory.md#a-container-on-a-network) or on
-[the machine's own](inventory.md#a-container-on-its-nodes-network) either.
+[the machine's own](inventory.md#a-container-on-its-nodes-network) either, and the
+gateway where a container dials a program of the machine is not the machine's there: `ctl`
+refuses both.
 
 **Machines that are not Linux** run containers in a virtual machine. It passes files
 through, but not their owner, nor what is mounted among them later, so building refuses
@@ -1218,7 +1220,7 @@ loopback first, so a rendered file does not change because a network was
 added above another — and `0.0.0.0` among them takes the whole port, since it
 already covers every interface and a second bind on one of them would fail.
 
-**On its node's network a program has no mapping.** For a host process and for a
+**On its node's network nothing is published for a program.** For a host process and for a
 container with [`network_of: node`](inventory.md#a-container-on-its-nodes-network) the
 same addresses are where the program itself has to listen, which its template reads
 with `listen`. A container beside it dials the gateway of a container network, so that
@@ -1522,6 +1524,7 @@ networks:                 # container networks joined, with a fixed address
 network_of: node          # instead of networks, for a container on its node's network
 gateways:                 # container networks at whose gateway that one listens
   - {name: apps, subnet: 172.29.0.0/24, gateway: 172.29.0.1}
+node_gateway: 172.29.0.1  # where a container on networks of its own dials a program on its node's
 memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts for a container, or the one a process runs as

@@ -37,6 +37,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Networks:    []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
 		NetworkOf:   platform.NodeNetwork,
 		Gateways:    []Network{{Name: "apps", Subnet: "10.2.0.0/24", Gateway: "10.2.0.1", Address: "10.2.0.3"}},
+		NodeGateway: "10.0.0.1",
 		Memberships: []Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},
 		Account:     "alice",

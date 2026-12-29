@@ -61,6 +61,9 @@ type Manifest struct {
 	// Gateways is the container networks at whose gateway a container on its
 	// node's network listens. It joins none, and each has to be there first.
 	Gateways []Network `yaml:"gateways,omitempty"`
+	// NodeGateway is the address at which a container with a network of its own
+	// dials a program on its node's: the gateway of a container network it joins.
+	NodeGateway string `yaml:"node_gateway,omitempty"`
 	// Memberships is the networks outside the node this container is itself
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`

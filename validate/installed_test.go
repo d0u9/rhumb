@@ -166,9 +166,9 @@ func publishing(pairs ...string) confgen.Container {
 	return confgen.Container{Shared: confgen.Shared{Ports: ports}}
 }
 
-func installedContext(t *testing.T, node inventory.Node, deployments map[string]confgen.Deployment) *checkContext {
+func installedContext(t *testing.T, node inventory.Node, deployments map[string]confgen.Deployment, networks ...string) *checkContext {
 	t.Helper()
-	g := resolve.Resolve(&inventory.Root{Nodes: []inventory.Node{node}})
+	g := resolve.Resolve(&inventory.Root{Nodes: []inventory.Node{node}, Networks: networks})
 	manifests := map[string]confgen.Manifest{}
 	model, err := derive.Derive(g, manifests)
 	if err != nil {

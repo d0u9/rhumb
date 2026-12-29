@@ -1,6 +1,9 @@
 package inventory
 
-import "net/netip"
+import (
+	"net/netip"
+	"slices"
+)
 
 // containerAddress is a fixed address checked against the container
 // network it is held on.
@@ -29,4 +32,20 @@ func (a containerAddress) Outside() bool {
 // Usable reports a fixed host address within the declared subnet.
 func (a containerAddress) Usable() bool {
 	return a.IP.IsValid() && a.Subnet.IsValid() && !a.Outside() && !a.Gateway
+}
+
+// GatewaysAt is the container networks of n, in its order, whose gateway is one of
+// addresses, however either spells it: where a container there reaches n itself.
+func (n Node) GatewaysAt(addresses ...string) []ContainerNetwork {
+	var out []ContainerNetwork
+	for _, c := range n.Containers {
+		gateway, err := netip.ParseAddr(c.Gateway)
+		if err == nil && slices.ContainsFunc(addresses, func(address string) bool {
+			ip, err := netip.ParseAddr(address)
+			return err == nil && ip.Unmap() == gateway.Unmap()
+		}) {
+			out = append(out, c)
+		}
+	}
+	return out
 }

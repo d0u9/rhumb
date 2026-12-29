@@ -310,6 +310,12 @@ func TestDerive_ContainerDialsTheNodesNetworkAtTheGateway(t *testing.T) {
 		if got := m.GatewayNetworks("bin-sea01"); len(got) != 1 || got[0].Name != "web" {
 			t.Errorf("runtime %q: gateway networks = %v", runtime, got)
 		}
+		if got := m.NodeGateway("caddy-sea01"); got != "172.20.0.1" {
+			t.Errorf("runtime %q: the proxy reaches its node at %q", runtime, got)
+		}
+		if got := m.NodeGateway("bin-sea01"); got != "" {
+			t.Errorf("runtime %q: the backend reaches its node at %q, and dials nothing", runtime, got)
+		}
 		if got := m.Listens("caddy-sea01", "https"); !slices.Equal(got, []string{inventory.ContainerBind}) {
 			t.Errorf("a container with a network of its own listens at %v", got)
 		}
@@ -454,5 +460,27 @@ func TestContainerNames_AProxiedNameAnswersAtTheProxysFixedAddress(t *testing.T)
 	}
 	if other, _ := model.ContainerNames("hel1"); len(other) != 0 {
 		t.Fatalf("ContainerNames on another node = %+v, want none", other)
+	}
+}
+
+// TestCallerAddresses_OfAProcess: a process is dialled where its members are, and
+// what a member dials, the process does.
+func TestCallerAddresses_OfAProcess(t *testing.T) {
+	inv := &inventory.Root{Nodes: []inventory.Node{{ID: "h",
+		Containers:   []inventory.ContainerNetwork{{Name: "web", Subnet: "172.20.0.0/24", Gateway: "172.20.0.1"}},
+		ProcessDecls: map[string]inventory.ProcessDecl{"p": {Service: "s"}, "q": {Service: "s"}},
+		Instances: []inventory.Instance{
+			{ID: "h/m", Name: "m", Process: "p", Ports: inventory.PortsOf(map[string]int{"main": 9100})},
+			{ID: "h/c", Name: "c", Process: "q", Runtime: platform.Docker, Containers: map[string]string{"web": ""}, Dials: map[string]string{"x": "h/m:main"}},
+		}}}}
+	m, err := deriveInventory(inv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.CallerAddresses("h/p", "main"); !slices.Equal(got, []string{"172.20.0.1"}) {
+		t.Errorf("the process is dialled at %v", got)
+	}
+	if got := m.NodeGateway("h/q"); got != "172.20.0.1" {
+		t.Errorf("the dialling process reaches its node at %q", got)
 	}
 }

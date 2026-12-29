@@ -47,3 +47,34 @@ func TestNetworkOf(t *testing.T) {
 		}
 	}
 }
+
+// Rule 14, for programs on one node's network that write no bind: they share
+// it whatever runs them, and are told of it once.
+func TestBindConflicts_OnTheNodesNetwork(t *testing.T) {
+	ports := inventory.PortsOf(map[string]int{"main": 9100})
+	container := inventory.Instance{ID: "host-a/a", Name: "a", Service: "s", Runtime: platform.Docker, NetworkOf: platform.NodeNetwork, Ports: ports}
+	process := inventory.Instance{ID: "host-a/b", Name: "b", Service: "s", Ports: ports}
+	second := container
+	second.ID, second.Name = "host-a/b", "b"
+	bound := process
+	bound.Bind = "192.0.2.1"
+	published := inventory.Instance{ID: "host-a/b", Name: "b", Service: "s", Runtime: platform.Docker, Containers: map[string]string{"apps": ""}, Ports: ports}
+	for _, tc := range []struct {
+		name   string
+		other  inventory.Instance
+		issues int
+	}{
+		{"a host process", process, 1},
+		{"another container", second, 1},
+		{"a port published there", published, 1},
+		{"a host process bound elsewhere", bound, 0},
+	} {
+		c := installedContext(t, inventory.Node{ID: "host-a", Networks: inventory.Networks{"lan": "10.0.0.2"},
+			Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24"}},
+			Instances:  []inventory.Instance{container, tc.other}}, nil, "lan")
+		ruleBindConflicts(c)
+		if got := messages(c.issues); len(got) != tc.issues {
+			t.Errorf("%s: got %q, want %d", tc.name, got, tc.issues)
+		}
+	}
+}

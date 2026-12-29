@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/confgen"
-	"github.com/d0u9/rhumb/derive"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -153,21 +152,8 @@ func ruleBindConflicts(c *checkContext) {
 	for _, nodeID := range c.nodeIDsInOrder {
 		seen := map[bound][]string{}
 		for _, inst := range c.nodeByID[nodeID].Instances {
-			// A container with a network of its own binds inside its own
-			// network namespace, where nothing else listens: what it holds
-			// on the node is the host mapping derived for it.
-			var mappings map[string]derive.Mapping
-			if !inst.OnNodeNetwork() {
-				mappings = c.model.Mappings(inst.ID)
-			}
 			for portName, port := range inst.Ports {
-				binds := []string{inst.Bind}
-				if mappings != nil {
-					binds = mappings[portName].Addresses
-				} else if inst.Containerised() && inst.Bind == "" {
-					binds = c.model.Listens(inst.ID, portName)
-				}
-				for _, bind := range binds {
+				for _, bind := range c.model.Holds(inst.ID, portName) {
 					for _, protocol := range c.protocols(inst.ID, portName, port) {
 						b := bound{bind: canonicalAddress(bind), port: port.Number, protocol: protocol}
 						seen[b] = append(seen[b], fmt.Sprintf("%s:%s", inst.ID, portName))
@@ -178,10 +164,18 @@ func ruleBindConflicts(c *checkContext) {
 		bounds := slices.SortedFunc(maps.Keys(seen), func(a, b bound) int {
 			return cmp.Or(cmp.Compare(a.bind, b.bind), cmp.Compare(a.port, b.port), cmp.Compare(a.protocol, b.protocol))
 		})
+		// Two that meet at an address are not told again of the binds neither writes.
+		meet := func(unwritten bound) bool {
+			return slices.ContainsFunc(bounds, func(b bound) bool {
+				return b.bind != "" && b.port == unwritten.port && b.protocol == unwritten.protocol && slices.Equal(seen[b], seen[unwritten])
+			})
+		}
+		for _, names := range seen {
+			slices.Sort(names)
+		}
 		for _, b := range bounds {
 			names := seen[b]
-			slices.Sort(names)
-			if len(names) > 1 {
+			if len(names) > 1 && (b.bind != "" || !meet(b)) {
 				c.add("node %q: %s bind the same address, port and protocol (%s:%d/%s)", nodeID, strings.Join(names, ", "), b.bind, b.port, b.protocol)
 			}
 			// Empty binds keep service defaults. Only compare explicit addresses
