@@ -306,6 +306,10 @@ type InstanceContext struct {
 	// PublishedNames is every name each port is published at, for a proxy
 	// answering to its own sites; read with publishedNames "<port>".
 	PublishedNames map[string][]string
+	// Listen is the addresses the program itself listens at, by port, read with
+	// listen "<port>". Where a container runtime publishes a port is Input's
+	// Mapping.
+	Listen map[string][]string
 	// Dials is this instance's `dials`, resolved, by the caller's name for
 	// each. A template reads one with dial "<name>".
 	Dials map[string]Reach

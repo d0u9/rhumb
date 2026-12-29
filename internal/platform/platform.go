@@ -55,6 +55,11 @@ var (
 		"ppc64le", "riscv64", "s390x", "wasm"}
 )
 
+// SharesKernel reports whether containers on platform run under the machine's own
+// kernel, and so on its own network, and not in a virtual machine. One that is not
+// written is taken to: what installs the program asks the machine.
+func SharesKernel(platform string) bool { return platform == "" || OS(platform) == "linux" }
+
 // OS is the GOOS of a GOOS/GOARCH.
 func OS(platform string) string {
 	goos, _, _ := strings.Cut(platform, "/")

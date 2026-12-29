@@ -59,18 +59,11 @@ func TestRuleInstalledPrograms(t *testing.T) {
 			[]string{`instance "host-a/a": port "main" is tcp, and service "udp" listens on it as udp in deploy.yaml: write protocol: udp on the port`}},
 		{"protocol agrees", []inventory.Instance{with(container("a", "udp"), port("udp"))}, nil, nil},
 		{"both", []inventory.Instance{with(container("a", "both"), port(""))}, nil, nil},
-		{"dials its own node", []inventory.Instance{
-			with(container("a", "expression"), func(i *inventory.Instance) { i.Dials = map[string]string{"dns": "host-a/b:main"} }),
-			with(container("b", "both"), port(""))}, nil,
-			[]string{`instance "host-a/a" dials host-a/b:main at loopback, and its generated container has a network of its own: list a container network in the node's containers`}},
 		{"dials over a container network", []inventory.Instance{
 			with(container("a", "expression"), func(i *inventory.Instance) {
 				i.Dials, i.Containers = map[string]string{"dns": "host-a/b:main"}, map[string]string{"apps": ""}
 			}),
 			with(container("b", "both"), func(i *inventory.Instance) { port("")(i); i.Containers = map[string]string{"apps": ""} })}, network, nil},
-		{"own compose may share the node's network", []inventory.Instance{
-			with(container("a", "own"), func(i *inventory.Instance) { i.Dials = map[string]string{"dns": "host-a/b:main"} }),
-			with(container("b", "both"), port(""))}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := installedContext(t, inventory.Node{ID: "host-a", Dirs: inventory.Dirs{Host: "/srv/apps", Container: "/srv/docker"}, Containers: tc.nets, Instances: tc.insts}, deployments)
@@ -187,10 +180,10 @@ func installedContext(t *testing.T, node inventory.Node, deployments map[string]
 }
 
 // One process is one program: the transports of its members' ports are its
-// service's, and what a member dials it dials.
+// service's.
 func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
 	c := installedContext(t, inventory.Node{ID: "host-a", Dirs: inventory.Dirs{Container: "/srv/docker"}, ProcessDecls: map[string]inventory.ProcessDecl{"p": {Service: "both"}}, Instances: []inventory.Instance{
-		{ID: "host-a/x", Name: "x", Process: "p", Runtime: "docker", Ports: inventory.Ports{"a": {Number: 53}}, Dials: map[string]string{"web": "host-a/z:web"}},
+		{ID: "host-a/x", Name: "x", Process: "p", Runtime: "docker", Ports: inventory.Ports{"a": {Number: 53}}},
 		{ID: "host-a/y", Name: "y", Process: "p", Runtime: "docker", Ports: inventory.Ports{"b": {Number: 53, Protocol: "udp"}}},
 		{ID: "host-a/z", Name: "z", Service: "other", Ports: inventory.Ports{"web": {Number: 80}}},
 	}}, containers(map[string]confgen.Container{"both": publishing("a", "both", "b", "udp")}))
@@ -199,7 +192,6 @@ func TestInstalledProcessSpeaksForItsMembers(t *testing.T) {
 	ruleInstalledPrograms(c)
 	want := []string{
 		`process "host-a/p": host-a/x:a and host-a/y:b both listen on 53/udp`,
-		`instance "host-a/p" dials host-a/z:web at loopback, and its generated container has a network of its own: list a container network in the node's containers`,
 	}
 	if got := messages(c.issues); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)

@@ -60,7 +60,7 @@ takes() {
 {{template "access" .}}# A container network is created with its range; one already there is
 # checked, never removed: other containers may be on it.
 networks() {
-{{- range .M.Networks}}
+{{- range .Needed}}
 	if ! network_exists {{q .Name}}; then
 		network_create {{q .Name}} {{q .Subnet}}{{with .Gateway}} {{q .}}{{end}}
 	elif ! network_fits {{q .Name}} {{q .Subnet}}; then

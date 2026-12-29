@@ -43,7 +43,7 @@ var plainData = map[string]bool{
 	"ProcessDecl.Deploy": true, "ProcessDecl.Limits": true, "ProcessDecl.Self": true, "ProcessDecl.Values": true,
 	"Profile.Bind": true, "Profile.Deploy": true, "Profile.Limits": true, "Profile.Ports": true, "Profile.Values": true,
 	"Program.Bind": true, "Program.Deploy": true, "Program.ID": true, "Program.Limits": true,
-	"Program.Name": true, "Program.Path": true, "Program.Ports": true, "Program.Runtime": true,
+	"Program.Name": true, "Program.NetworkOf": true, "Program.Path": true, "Program.Ports": true, "Program.Runtime": true,
 	"Program.Self": true, "Program.Values": true,
 	"Root.Problems": true, "Root.Hosts": true, "Root.Devices": true, "Root.Naming": true, "Root.Links": true, "Root.NetworkInfo": true,
 	"Root.Networks": true, "Root.Nodes": true, "Root.Routes": true, "Root.Users": true,

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/inventory"
 	"github.com/d0u9/rhumb/resolve"
 )
@@ -81,9 +82,9 @@ func TestLocalIngressBridge(t *testing.T) {
 	inv := ingressFixture()
 	n := &inv.Nodes[1]
 	n.Containers = []inventory.ContainerNetwork{{Name: "bridge", Subnet: "10.0.0.0/24"}}
-	n.Instances[0].Containers = map[string]string{"bridge": ""}
+	n.Instances[0].Runtime, n.Instances[0].Containers = platform.Docker, map[string]string{"bridge": ""}
 	n.Instances = append(n.Instances, inventory.Instance{BackendFor: "a/app", Program: inventory.Program{
-		ID: "b/worker", Service: "app", Ports: inventory.Ports{"web": {Number: 8020}}, Containers: map[string]string{"bridge": ""},
+		ID: "b/worker", Service: "app", Runtime: platform.Docker, Ports: inventory.Ports{"web": {Number: 8020}}, Containers: map[string]string{"bridge": ""},
 	}})
 	m, err := ingressModel(inv)
 	if err != nil {

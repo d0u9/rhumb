@@ -69,7 +69,7 @@ it reports.
 | Variant | Change | Expected |
 | --- | --- | --- |
 | `shared-container` | Both home instances in containers on `apps` | `diff.yaml`: address `ss-home`, nothing published on home |
-| `no-shared-network` | Agent in a container, exit a host process on loopback | Rule 41 error |
+| `no-shared-network` | Agent in a container, exit a host process, and no gateway written | Rule 41 error |
 | `second-agent` | A second agent linked to the same relay port | Rule 40 error naming `relay-nce`, `home` and both links |
 | `agent-originates` | The agent listens, and a route starts at it toward the relay | Error; pending the open question on which end may start a flow |
 | `no-links` | `links.yaml` removed | Rule 10 error, as today |

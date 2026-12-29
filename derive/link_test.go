@@ -105,7 +105,7 @@ func TestDerive_LinkFarEndSharesAContainerNetwork(t *testing.T) {
 
 func TestDerive_LinkErrors(t *testing.T) {
 	for variant, want := range map[string]string{
-		"no-shared-network": "loopback inside it is the container itself",
+		"no-shared-network": "writes a gateway",
 		"second-agent":      "home-nce, home-nce-2",
 		"no-links":          "",
 	} {

@@ -2,7 +2,7 @@ package derive
 
 import (
 	"slices"
-
+	"strings"
 	"testing"
 
 	"github.com/d0u9/rhumb/confgen"
@@ -27,7 +27,7 @@ func mappingInventory(address string) *inventory.Root {
 				ID:       "sea1",
 				Networks: inventory.Networks{"internet": address},
 				Instances: []inventory.Instance{
-					{ID: "caddy-sea01", Service: "caddy", Runtime: platform.Docker,
+					{ID: "caddy-sea01", Service: "caddy", Runtime: platform.Docker, NetworkOf: inventory.NetworkOfNode,
 						Ports: inventory.PortsOf(map[string]int{"https": 443})},
 					{ID: "bin-sea01", Service: "microbin", Runtime: platform.Docker,
 						Ports: inventory.PortsOf(map[string]int{"web": 8080})},
@@ -225,6 +225,7 @@ func TestMappings_ARouteStartingAtAProxiedPortStillPublishesOnThisNodesAddress(t
 func containerInventory() *inventory.Root {
 	inv := mappingInventory("203.0.113.10")
 	inv.Nodes[0].Containers = []inventory.ContainerNetwork{{Name: "web", Subnet: "172.20.0.0/24"}}
+	inv.Nodes[0].Instances[0].NetworkOf = ""
 	inv.Nodes[0].Instances[0].Containers = map[string]string{"web": ""}
 	inv.Nodes[0].Instances[1].Containers = map[string]string{"web": ""}
 	return inv
@@ -268,15 +269,110 @@ func TestDerive_EdgeInsideAContainerNetworkDialsByName(t *testing.T) {
 	t.Fatal("no edge out of caddy-sea01 on route paste")
 }
 
-// TestDerive_ContainerDialingItsHostIsAnError: loopback inside a container on
-// a container network is the container itself, so an edge from it to a host
-// process on the same node has no address this model can give.
-func TestDerive_ContainerDialingItsHostIsAnError(t *testing.T) {
+// nodeNetworkInventory is containerInventory with the backend on the node's
+// network, as a container or, with an empty runtime, as a host process.
+func nodeNetworkInventory(runtime, gateway string) *inventory.Root {
 	inv := containerInventory()
-	inv.Nodes[0].Instances[1].Runtime = ""
-	inv.Nodes[0].Instances[1].Containers = nil
-	if _, err := deriveInventory(inv, mappingManifests()); err == nil {
-		t.Fatal("Derive succeeded, want an error for a container dialling a host process beside it")
+	inv.Nodes[0].Containers[0].Gateway = gateway
+	backend := &inv.Nodes[0].Instances[1]
+	backend.Runtime, backend.Containers = runtime, nil
+	if runtime != "" {
+		backend.NetworkOf = inventory.NetworkOfNode
+	}
+	return inv
+}
+
+// TestDerive_ContainerDialsTheNodesNetworkAtTheGateway: whatever runs the
+// backend, the container beside it dials the gateway, and the backend listens
+// there and needs that network to exist.
+func TestDerive_ContainerDialsTheNodesNetworkAtTheGateway(t *testing.T) {
+	for _, runtime := range []string{"", platform.Docker} {
+		m, err := deriveInventory(nodeNetworkInventory(runtime, "172.20.0.1"), mappingManifests())
+		if err != nil {
+			t.Fatalf("runtime %q: %v", runtime, err)
+		}
+		found := false
+		for _, e := range m.edges {
+			if e.To.Instance == "bin-sea01" {
+				found = true
+				if e.Address != "172.20.0.1" || e.Container != "" || e.Network != "" {
+					t.Errorf("runtime %q: edge = %+v, want the gateway", runtime, e)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("runtime %q: no edge into bin-sea01", runtime)
+		}
+		wantMapping(t, m.Mappings("bin-sea01"), "web", 8080, "172.20.0.1")
+		if got := m.Listens("bin-sea01", "web"); !slices.Equal(got, []string{"172.20.0.1"}) {
+			t.Errorf("runtime %q: listens at %v", runtime, got)
+		}
+		if got := m.GatewayNetworks("bin-sea01"); len(got) != 1 || got[0].Name != "web" {
+			t.Errorf("runtime %q: gateway networks = %v", runtime, got)
+		}
+		if got := m.Listens("caddy-sea01", "https"); !slices.Equal(got, []string{inventory.ContainerBind}) {
+			t.Errorf("a container with a network of its own listens at %v", got)
+		}
+	}
+}
+
+// TestDerive_ContainerWithoutAWayToTheNodeIsAnError: no gateway is written, or
+// containers on this platform are not on the machine's own kernel.
+func TestDerive_ContainerWithoutAWayToTheNodeIsAnError(t *testing.T) {
+	for _, tc := range []struct{ gateway, platform, want string }{
+		{"", "", "writes a gateway"},
+		{"172.20.0.1", "darwin/arm64", "run in a virtual machine"},
+	} {
+		inv := nodeNetworkInventory(platform.Docker, tc.gateway)
+		inv.Nodes[0].Platform = tc.platform
+		if _, err := deriveInventory(inv, mappingManifests()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: got %v", tc, err)
+		}
+	}
+}
+
+// TestListens_AWrittenBindWins: the program listens where it says, though the
+// port is reached elsewhere too.
+func TestListens_AWrittenBindWins(t *testing.T) {
+	inv := nodeNetworkInventory(platform.Docker, "172.20.0.1")
+	inv.Nodes[0].Instances[1].Bind = "0.0.0.0"
+	m, err := deriveInventory(inv, mappingManifests())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Listens("bin-sea01", "web"); !slices.Equal(got, []string{"0.0.0.0"}) {
+		t.Errorf("listens at %v", got)
+	}
+}
+
+// TestMappings_ADialSaysWhereAPortIsReached: a port that only a dial enters is
+// published where the dial goes, and not on the node's networks.
+func TestMappings_ADialSaysWhereAPortIsReached(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*inventory.Node)
+		want []string
+	}{
+		{"no dial", func(n *inventory.Node) { n.Instances[0].Dials = nil }, []string{"10.0.0.2"}},
+		{"on a container network they share", func(*inventory.Node) {}, nil},
+		{"from the node's network", func(n *inventory.Node) {
+			n.Instances[0].Containers, n.Instances[0].NetworkOf = nil, inventory.NetworkOfNode
+		}, []string{"127.0.0.1"}},
+		{"to the node's network", func(n *inventory.Node) {
+			n.Containers[0].Gateway = "172.20.0.1"
+			n.Instances[1].Containers, n.Instances[1].NetworkOf = nil, inventory.NetworkOfNode
+		}, []string{"172.20.0.1"}},
+	} {
+		inv := dialInventory()
+		inv.Nodes[0].Instances[0].Dials = map[string]string{"rss": "home/rss:web"}
+		tc.edit(&inv.Nodes[0])
+		m, err := deriveInventory(inv, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := m.Mappings("home/rss")["web"].Addresses; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

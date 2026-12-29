@@ -44,8 +44,11 @@ func checkContainer(m bundle.Manifest, opt Options) error {
 	if m.Runtime != platform.Docker {
 		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, platform.Docker)
 	}
+	if m.NetworkOf == bundle.NetworkOfNode && !platform.SharesKernel(m.Platform) {
+		return fmt.Errorf("network_of: %s: a container uses its node's network on a Linux machine only, and this node is %s", m.NetworkOf, m.Platform)
+	}
 	for _, n := range m.Memberships {
-		if goos := platform.OS(m.Platform); goos != "" && goos != "linux" {
+		if !platform.SharesKernel(m.Platform) {
 			return fmt.Errorf("network %s: a container is a member of a network on a Linux machine only, and this node is %s", n.Network, m.Platform)
 		}
 		if !deviceName.MatchString(n.Parent) {
@@ -61,8 +64,7 @@ func checkContainer(m bundle.Manifest, opt Options) error {
 // virtual machine, which passes the files through and neither their owner nor what
 // is mounted among them later.
 func checkContainerMounts(m bundle.Manifest) error {
-	goos := platform.OS(m.Platform)
-	virtual := goos != "" && goos != "linux"
+	virtual := !platform.SharesKernel(m.Platform)
 	for _, mount := range m.Container.Mounts {
 		if err := privilege.CheckPropagation(mount.Propagation); err != nil {
 			return fmt.Errorf("mount at container path %s: %w", mount.Target, err)
@@ -366,16 +368,9 @@ func composeDoc(m bundle.Manifest) (map[string]any, error) {
 	if volumes := composeVolumes(c); len(volumes) > 0 {
 		svc["volumes"] = volumes
 	}
-	ports, err := composePorts(m)
+	networks, err := composeReach(m, svc)
 	if err != nil {
 		return nil, err
-	}
-	if len(ports) > 0 {
-		svc["ports"] = ports
-	}
-	joins, networks := composeNetworks(m)
-	if len(joins) > 0 {
-		svc["networks"] = joins
 	}
 
 	maps.Copy(svc, composePrivileges(m))
@@ -496,6 +491,28 @@ func composeVolumes(c *bundle.Container) []any {
 		volumes = append(volumes, map[string]any{"type": "volume", "source": name, "target": c.Volumes[name]})
 	}
 	return volumes
+}
+
+// composeReach writes into svc how the container is reached: on the machine's
+// network, or on networks of its own with what is published of it. It returns the
+// networks the file names.
+func composeReach(m bundle.Manifest, svc map[string]any) (map[string]any, error) {
+	if m.NetworkOf == bundle.NetworkOfNode {
+		svc["network_mode"] = "host"
+		return nil, nil
+	}
+	ports, err := composePorts(m)
+	if err != nil {
+		return nil, err
+	}
+	if len(ports) > 0 {
+		svc["ports"] = ports
+	}
+	joins, networks := composeNetworks(m)
+	if len(joins) > 0 {
+		svc["networks"] = joins
+	}
+	return networks, nil
 }
 
 func composePorts(m bundle.Manifest) ([]string, error) {
@@ -704,7 +721,7 @@ func renderDockerCtlWithAssets(m bundle.Manifest, prefix, tool string, assets co
 		"PreservedDirs": strings.Join(preservedDirs, "|"),
 		"Tool":          tool, "Writer": toolWriter(tool), "RuntimeDir": bundle.RuntimeDir,
 		"MinDocker": minDocker, "MinCompose": minCompose,
-		"M": m, "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
+		"M": m, "Needed": slices.Concat(m.Networks, m.Gateways), "C": m.Container, "Label": Label(m, prefix), "Places": places, "Creates": creates,
 		"Kept": keptPattern(kept), "RecordList": strings.Join(record, " "), "LayerList": strings.Join(containerLayer, " "), "RawRuntime": rawRuntime,
 		"Job": string(job), "Schedule": m.Schedule != nil, "ScheduleText": scheduleText(m),
 		"Manual": m.Manual(), "Restart": restartOf(m), "Settle": settleSeconds,

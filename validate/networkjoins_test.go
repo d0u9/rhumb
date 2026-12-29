@@ -40,6 +40,9 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		{"no uplink", func(r *inventory.Root) { r.Nodes[0].Uplinks = nil }, "writes no uplink for it"},
 		{"host process", func(r *inventory.Root) { r.Nodes[0].Instances[0].Runtime = platform.Host }, "only a container is a member of its own"},
 		{"no container network", func(r *inventory.Root) { r.Nodes[0].Instances[0].Containers = nil }, "is on no container network"},
+		{"node's network", func(r *inventory.Root) {
+			r.Nodes[0].Instances[0].Containers, r.Nodes[0].Instances[0].NetworkOf = nil, inventory.NetworkOfNode
+		}, "uses its node's network and writes networks"},
 		{"two networks", func(r *inventory.Root) {
 			r.Nodes[0].Instances[0].Networks["internet"] = inventory.NetworkJoin{IP: "203.0.113.21", MAC: mac}
 		}, "one default route"},

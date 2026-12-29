@@ -1,1 +1,1 @@
-error: derive: route "home-exit": home/agent-home is on container networks apps and home/xs-home shares none of them, so loopback inside it is the container itself: put both on one of home's containers
+error: derive: route "home-exit": home/agent-home is a container and home/xs-home is on its node's network: no container network it joins on node home writes a gateway, the address of the node there

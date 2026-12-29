@@ -62,7 +62,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	38: `^derive: link .* share no reachable network`,
 	39: `is a link's to port; a port is a route's or a link's, never both`,
 	40: `ends links .* whose other end runs on .* an edge from it there would ride one chosen by nothing`,
-	41: `^derive: route .* is on container networks .* shares none of them`,
+	41: `^derive: route .* is a container and .* is on its node's network: .* writes a gateway`,
 	42: `^process .*: service .* renders nothing`,
 	43: `^process .*: no instance names it`,
 	44: `^node .*: (platform|service_manager) `,

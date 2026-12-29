@@ -15,8 +15,7 @@ import (
 )
 
 // ruleInstalledPrograms reports a program whose deployment would contradict
-// the model: a container that dials a loopback it does not have, a port whose
-// transport is written two ways, and two programs in one directory.
+// the model: a port whose transport is written two ways, and two programs in one directory.
 func ruleInstalledPrograms(c *checkContext) {
 	held := map[[2]string]string{}
 	for _, id := range c.realIDs {
@@ -44,7 +43,6 @@ func ruleInstalledPrograms(c *checkContext) {
 			if dir == "" {
 				c.add("instance %q: nothing says where it is installed: write dirs.container on node %q, or dir in its deploy", id, node.ID)
 			}
-			c.checkGeneratedContainer(*program, section)
 		}
 		c.holdDir(held, node.ID, dir, "instance "+strconv.Quote(id))
 	}
@@ -94,17 +92,6 @@ func (c *checkContext) holdDir(held map[[2]string]string, node, dir, program str
 		return
 	}
 	held[key] = program
-}
-
-func (c *checkContext) checkGeneratedContainer(program inventory.Program, section confgen.Container) {
-	if section.Compose != "" {
-		return // the service's own file says both.
-	}
-	if len(program.Containers) == 0 {
-		for _, to := range c.model.LoopbackTargets(program.ID) {
-			c.add("instance %q dials %s:%s at loopback, and its generated container has a network of its own: list a container network in the node's containers", program.ID, to.Instance, to.Port)
-		}
-	}
 }
 
 // checkTransports compares each port's protocol with the transport its

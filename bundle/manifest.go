@@ -55,6 +55,12 @@ type Manifest struct {
 	Files    []File    `yaml:"files"`
 	Ports    []Port    `yaml:"ports,omitempty"`
 	Networks []Network `yaml:"networks,omitempty"`
+	// NetworkOf is whose network a container uses: "" for its own, or the
+	// node's, on which it joins no other and publishes nothing.
+	NetworkOf string `yaml:"network_of,omitempty"`
+	// Gateways is the container networks at whose gateway a container on its
+	// node's network listens. It joins none, and each has to be there first.
+	Gateways []Network `yaml:"gateways,omitempty"`
 	// Memberships is the networks outside the node this container is itself
 	// a member of.
 	Memberships []Membership       `yaml:"memberships,omitempty"`
@@ -103,6 +109,9 @@ type File struct {
 	// design. Storage checks skip it; placing the file is unchanged.
 	External bool `yaml:"external,omitempty"`
 }
+
+// NetworkOfNode is Manifest.NetworkOf of a container on its node's network.
+const NetworkOfNode = "node"
 
 // Port is a listener and its derived host publication.
 type Port struct {

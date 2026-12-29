@@ -68,9 +68,9 @@ func checkProcessMembers(c *checkContext) {
 			}
 			numbers := map[bound]string{}
 			for _, mb := range members {
-				if mb.RuntimeOr() != first.RuntimeOr() || canonicalAddress(mb.Bind) != canonicalAddress(first.Bind) ||
+				if mb.RuntimeOr() != first.RuntimeOr() || mb.NetworkOf != first.NetworkOf || canonicalAddress(mb.Bind) != canonicalAddress(first.Bind) ||
 					strings.Join(mb.ContainerNames(), ",") != strings.Join(first.ContainerNames(), ",") {
-					c.add("process %q: %s and %s differ in runtime, bind or container networks, which one program shares", id, first.ID, mb.ID)
+					c.add("process %q: %s and %s differ in runtime, network_of, bind or container networks, which one program shares", id, first.ID, mb.ID)
 				} else if !maps.EqualFunc(mb.Containers, first.Containers, func(a, b string) bool {
 					return canonicalAddress(a) == canonicalAddress(b)
 				}) {

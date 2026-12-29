@@ -51,6 +51,7 @@ func processOf(node inventory.Node, name string) Process {
 		}
 		if len(proc.Members) == 0 {
 			proc.Runtime, proc.Containers, proc.Networks, proc.Bind = inst.Runtime, inst.Containers, inst.Networks, inst.Bind
+			proc.NetworkOf = inst.NetworkOf
 		}
 		proc.Members = append(proc.Members, inst.ID)
 		for port, p := range inst.Ports {

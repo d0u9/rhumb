@@ -253,6 +253,38 @@ func TestDescribe_ContainerMounts(t *testing.T) {
 	}
 }
 
+// A container on its node's network joins none and publishes nothing, and ctl
+// creates the container networks at whose gateway it listens.
+func TestCompose_NodeNetwork(t *testing.T) {
+	m, err := bundle.Read(writeDockerExport(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Memberships, m.Networks, m.NetworkOf = nil, nil, bundle.NetworkOfNode
+	m.Gateways = []bundle.Network{{Name: "apps", Subnet: "172.29.0.0/24", Gateway: "172.29.0.1"}}
+	doc, err := composeDoc(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := doc["services"].(map[string]any)[m.Container.Name].(map[string]any)
+	if svc["network_mode"] != "host" || svc["ports"] != nil || svc["networks"] != nil || doc["networks"] != nil {
+		t.Errorf("compose = %v", doc)
+	}
+	ctl, err := renderDockerCtl(m, "rhumb", "rhumb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"network_create 'apps' '172.29.0.0/24' '172.29.0.1'", "cannot give a container the machine's own network"} {
+		if !strings.Contains(string(ctl), want) {
+			t.Errorf("ctl does not hold %q", want)
+		}
+	}
+	m.Platform = "darwin/arm64"
+	if err := Describe(m, Options{}).Err; err == nil || !strings.Contains(err.Error(), "on a Linux machine only") {
+		t.Errorf("another platform: %v", err)
+	}
+}
+
 func TestBuild_DockerBundle(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "b")
 	if err := Build(writeDockerExport(t), dst, Options{}); err != nil {

@@ -153,17 +153,19 @@ func ruleBindConflicts(c *checkContext) {
 	for _, nodeID := range c.nodeIDsInOrder {
 		seen := map[bound][]string{}
 		for _, inst := range c.nodeByID[nodeID].Instances {
-			// A container on a container network binds inside its own
+			// A container with a network of its own binds inside its own
 			// network namespace, where nothing else listens: what it holds
 			// on the node is the host mapping derived for it.
 			var mappings map[string]derive.Mapping
-			if inst.Containerised() && len(inst.Containers) > 0 {
+			if !inst.OnNodeNetwork() {
 				mappings = c.model.Mappings(inst.ID)
 			}
 			for portName, port := range inst.Ports {
 				binds := []string{inst.Bind}
 				if mappings != nil {
 					binds = mappings[portName].Addresses
+				} else if inst.Containerised() && inst.Bind == "" {
+					binds = c.model.Listens(inst.ID, portName)
 				}
 				for _, bind := range binds {
 					for _, protocol := range c.protocols(inst.ID, portName, port) {

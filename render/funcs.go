@@ -98,6 +98,13 @@ func funcs(defaults map[string]any, in Input) map[string]any {
 			return in.PublishedNames[port]
 		},
 		"mapping": func(port string) Mapping { return in.Mapping[port] },
+		"listen": func(port string) ([]string, error) {
+			addresses, ok := in.Listen[port]
+			if !ok {
+				return nil, fmt.Errorf("listen %q: the instance has no such port", port)
+			}
+			return addresses, nil
+		},
 		"dial": func(name string) (Reach, error) {
 			d, ok := in.Dials[name]
 			if !ok {

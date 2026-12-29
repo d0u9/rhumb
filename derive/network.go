@@ -23,13 +23,13 @@ func programAddress(inv *inventory.Root, from inventory.Program, fromNode invent
 // resolveEndpoint is the address one instance dials another at: the other
 // end's address in the innermost scope the two share. Two instances sharing a
 // container network dial by the instance's name there, and container is the
-// first they share in the node's order. Otherwise one node is loopback, and two nodes are resolveAddress.
+// first they share in the node's order. Two nodes are resolveAddress.
 //
-// A container on a container network reaching anything on its own node off
-// that network is the one pairing with no answer: loopback inside it is the
-// container itself, and reaching the host takes a gateway this model does
-// not carry. A container on no container network shares the host's, and
-// dials loopback like a host process.
+// Otherwise it is one node, and whose network each uses decides. From the
+// node's own network everything is at loopback. A container with a network of
+// its own reaches a program on the node's at the gateway of a container network
+// it joins. Two containers that share no network have no answer: keeping them
+// apart is what the networks are for.
 func resolveEndpoint(from inventory.Program, fromNode inventory.Node, to inventory.Program, toNode inventory.Node, networkPref []string, universal string) (address, network, container string, err error) {
 	if fromNode.ID != toNode.ID {
 		address, network, err = resolveAddress(fromNode, toNode, networkPref, universal)
@@ -38,11 +38,22 @@ func resolveEndpoint(from inventory.Program, fromNode inventory.Node, to invento
 	if shared := toNode.SharedContainer(from, to); shared != "" {
 		return inventory.LocalName(to.ID), "", shared, nil
 	}
-	if len(from.Containers) > 0 {
+	switch {
+	case from.OnNodeNetwork():
+		return PublishLoopback, "", "", nil
+	case to.OnNodeNetwork():
+		gateway, err := fromNode.HostGateway(from)
+		if err != nil {
+			return "", "", "", fmt.Errorf("%s is a container and %s is on its node's network: %w", from.ID, to.ID, err)
+		}
+		return gateway, "", "", nil
+	case len(from.Containers) == 0:
+		return "", "", "", fmt.Errorf("%s is a container on no container network, so loopback inside it is the container itself: put it and %s on one of %s's containers",
+			from.ID, to.ID, fromNode.ID)
+	default:
 		return "", "", "", fmt.Errorf("%s is on container networks %s and %s shares none of them, so loopback inside it is the container itself: put both on one of %s's containers",
 			from.ID, strings.Join(from.ContainerNames(), ", "), to.ID, fromNode.ID)
 	}
-	return "127.0.0.1", "", "", nil
 }
 
 // Name is a backend-neutral DNS record. Source identifies its authored origin.

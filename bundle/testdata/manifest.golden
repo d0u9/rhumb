@@ -29,6 +29,12 @@ networks:
     subnet: 10.0.0.0/24
     gateway: 10.0.0.1
     address: 10.0.0.2
+network_of: node
+gateways:
+  - name: apps
+    subnet: 10.2.0.0/24
+    gateway: 10.2.0.1
+    address: 10.2.0.3
 memberships:
   - network: home
     subnet: 10.1.0.0/24

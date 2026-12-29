@@ -40,6 +40,7 @@ func (m Renderer) instanceContext(id string, spec renderSpec, view contextView, 
 		Name: inventory.LocalName(id), Service: spec.serviceName,
 		Instance:  m.instanceData(id, spec, view),
 		Published: m.publishedFor(id), PublishedNames: m.publishedNamesFor(id),
+		Listen: m.listensFor(spec.program),
 	}
 	if view.downstreams {
 		context.Downstreams = m.downstreamsFor(id, spec.fansOut)
@@ -75,6 +76,18 @@ func (m Renderer) instanceContext(id string, spec renderSpec, view contextView, 
 	return context, nil
 }
 
+// listensFor is where program itself listens, by port; none for a derived file.
+func (m Renderer) listensFor(program *inventory.Program) map[string][]string {
+	if program == nil || len(program.Ports) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(program.Ports))
+	for port := range program.Ports {
+		out[port] = m.Data.Derived.Listens(program.ID, port)
+	}
+	return out
+}
+
 func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map[string]any {
 	var name, bind string
 	var ports inventory.Ports
@@ -86,6 +99,9 @@ func (m Renderer) instanceData(id string, spec renderSpec, view contextView) map
 	if inst := spec.program; inst != nil {
 		name, bind, ports, values = inventory.LocalName(inst.ID), inst.Bind, inst.Ports, inst.Values
 		data["service"] = inst.Service
+		if inst.NetworkOf != "" {
+			data["network_of"] = inst.NetworkOf
+		}
 		joined := spec.node.JoinedContainers(*inst)
 		if len(joined) > 0 {
 			containers := make([]any, 0, len(joined))

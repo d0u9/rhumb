@@ -57,9 +57,13 @@ type Mapping struct {
 // nothing in the inventory says from where. An address that is a name, and
 // a node written at no address at all, publish on PublishEverywhere.
 //
-// It answers for every instance, containerised or not. What runs the
-// process decides whether a container is started; where its ports
-// are reached is the same question either way.
+// A dial counts as an edge does, at the address it resolves to. A program on its
+// node's network that a container beside it enters is reached at the gateway of
+// that container's network.
+//
+// It answers for every instance, whatever runs it. With a network of its own,
+// what runs it publishes the port at these addresses; on its node's network, the
+// program listens at them itself: see Listens.
 func (m *Model) Mappings(instance string) map[string]Mapping {
 	g := m.g
 	if proc, _, ok := g.Process(instance, resolve.SkipBroken); ok {
@@ -77,15 +81,7 @@ func (m *Model) Mappings(instance string) map[string]Mapping {
 		return nil
 	}
 
-	// Which node each edge leaves from: the hop's own instance for an edge
-	// between two hops, and the device for one out of a file written for a
-	// person. A file a person carries has no node at all, and is another
-	// machine by definition.
-	nodeOf := map[string]string{}
-	for _, ci := range m.exportInstances {
-		nodeOf[ci.ID] = ci.Node
-	}
-
+	nodeOf := m.exportNodes()
 	out := make(map[string]Mapping, len(inst.Ports))
 	for name, port := range inst.Ports {
 		out[name] = Mapping{Addresses: m.mappingAddresses(*inst, node, name, nodeOf), Number: port.Number}
@@ -93,18 +89,58 @@ func (m *Model) Mappings(instance string) map[string]Mapping {
 	return out
 }
 
+// exportNodes is which node an edge out of a file written for a person leaves
+// from: the device. An edge between two hops leaves from the hop's own instance. A
+// file a person carries has no node at all, and is another machine by definition.
+func (m *Model) exportNodes() map[string]string {
+	out := map[string]string{}
+	for _, ci := range m.exportInstances {
+		out[ci.ID] = ci.Node
+	}
+	return out
+}
+
 func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, name string, nodeOf map[string]string) []string {
-	inv := m.g.Inventory()
-	instance := inst.ID
-	// Which networks this port is entered over, and whether anything
-	// on its own node enters it. The two are independent: a port a
-	// local proxy dials and another machine dials is reached at
-	// loopback and at this node's address, and publishing only one of
-	// them leaves the other end dialling a number nothing published.
-	local, entered := false, false
-	networks := map[string]bool{}
+	addresses, entered := m.callerAddresses(inst, node, name, nodeOf)
+	// A route starting at this port is entered from outside, whatever
+	// else enters it: a web interface behind a proxy beside it, kept
+	// reachable directly as well, is dialled at loopback by the proxy
+	// and at this node's address by a browser the route leaves
+	// unmodelled. A port nothing enters is reached from outside as well,
+	// except on a container that is a member of a network: outside reaches
+	// that one at its own address.
+	scopes, entrance := m.entranceScopes(inst.ID, name)
+	if entrance || !entered && len(inst.Networks) == 0 {
+		addresses = append(addresses, outsideAddresses(m.g.Inventory(), inst, node, scopes)...)
+	}
+	return collapse(addresses)
+}
+
+// CallerAddresses is every address of its own node at which the callers the
+// inventory knows reach a port of instance: loopback, the gateways of container
+// networks, then the node's networks. Unlike Mappings it leaves out who may come
+// from outside.
+func (m *Model) CallerAddresses(instance, port string) []string {
+	inst, node, ok := m.g.Program(instance, resolve.SkipBroken)
+	if !ok {
+		return nil
+	}
+	addresses, _ := m.callerAddresses(*inst, node, port, m.exportNodes())
+	return collapse(addresses)
+}
+
+// callerAddresses is CallerAddresses before they are collapsed, and whether
+// anything enters the port at all: a caller on a container network they share
+// does, and asks for no address.
+func (m *Model) callerAddresses(inst inventory.Program, node inventory.Node, name string, nodeOf map[string]string) ([]string, bool) {
+	entered := false
+	// Where callers on its own node dial, and over which networks others do.
+	// The two are independent: a port a local proxy dials and another machine
+	// dials is reached at loopback and at this node's address, and publishing
+	// only one of them leaves the other end dialling a number nothing published.
+	local, networks := map[string]bool{}, map[string]bool{}
 	for _, e := range m.edges {
-		if e.To.Instance != instance || e.To.Port != name {
+		if e.To.Instance != inst.ID || e.To.Port != name {
 			continue
 		}
 		entered = true
@@ -122,7 +158,7 @@ func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, na
 			at = n.ID
 		}
 		if at == node.ID {
-			local = true
+			local[e.Address] = true
 			continue
 		}
 		networks[e.Network] = true
@@ -130,33 +166,94 @@ func (m *Model) mappingAddresses(inst inventory.Program, node inventory.Node, na
 	// A link's to port is entered from the other node, over the network
 	// the link resolved on, as a route's entrance is.
 	for _, l := range m.links {
-		if l.To.Instance == instance && l.To.Port == name {
+		if l.To.Instance == inst.ID && l.To.Port == name {
 			entered = true
 			networks[l.Network] = true
 		}
 	}
+	if m.dialledAt(inst, node, name, local) {
+		entered = true
+	}
 
 	var addresses []string
-	if local {
+	if local[PublishLoopback] {
 		addresses = append(addresses, PublishLoopback)
 	}
-	for _, network := range networkOrder(inv) {
+	for _, c := range node.Containers {
+		if local[c.Gateway] {
+			addresses = append(addresses, c.Gateway)
+		}
+	}
+	for _, network := range networkOrder(m.g.Inventory()) {
 		if networks[network] {
 			addresses = append(addresses, bindable(node.Networks[network]))
 		}
 	}
-	// A route starting at this port is entered from outside, whatever
-	// else enters it: a web interface behind a proxy beside it, kept
-	// reachable directly as well, is dialled at loopback by the proxy
-	// and at this node's address by a browser the route leaves
-	// unmodelled. A port nothing enters is reached from outside as well,
-	// except on a container that is a member of a network: outside reaches
-	// that one at its own address.
-	scopes, entrance := m.entranceScopes(instance, name)
-	if entrance || !entered && len(inst.Networks) == 0 {
-		addresses = append(addresses, outsideAddresses(inv, inst, node, scopes)...)
+	return addresses, entered
+}
+
+// dialledAt adds to local each address at which a program of its own node dials
+// a port of inst off any route, and reports whether one does.
+func (m *Model) dialledAt(inst inventory.Program, node inventory.Node, name string, local map[string]bool) bool {
+	want := resolve.Hop{Instance: inst.ID, Port: name}
+	dialled := false
+	for caller, dials := range m.dials {
+		if !slices.Contains(slices.Collect(maps.Values(dials)), want) {
+			continue
+		}
+		from, fromNode, ok := m.g.Program(caller, resolve.SkipBroken)
+		if !ok || fromNode.ID != node.ID {
+			continue // validation reports a dial to another node.
+		}
+		dialled = true
+		address, _, container, err := resolveEndpoint(*from, node, inst, node, nil, "")
+		if err == nil && container == "" {
+			local[address] = true
+		}
 	}
-	return collapse(addresses)
+	return dialled
+}
+
+// GatewayNetworks is the container networks of its node at whose gateway a port
+// of instance is reached: it joins none of them, and each has to be there
+// before it can listen.
+func (m *Model) GatewayNetworks(instance string) []inventory.ContainerNetwork {
+	program, node, ok := m.g.Program(instance, resolve.SkipBroken)
+	if !ok || !program.OnNodeNetwork() {
+		return nil
+	}
+	held := map[string]bool{}
+	for _, mapping := range m.Mappings(instance) {
+		for _, address := range mapping.Addresses {
+			held[address] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(node.Containers), func(c inventory.ContainerNetwork) bool {
+		gateway := collapse([]string{c.Gateway})
+		return c.Gateway == "" || !held[gateway[0]]
+	})
+}
+
+// Listens is the addresses instance itself listens at on port, or nil for a port
+// it does not have. With a network of its own that is every interface: whatever
+// runs it publishes Mappings. On its node's network it is the bind it writes, or
+// else the addresses the port is reached at.
+func (m *Model) Listens(instance, port string) []string {
+	program, _, ok := m.g.Program(instance, resolve.SkipBroken)
+	if !ok {
+		return nil
+	}
+	if _, ok := program.Ports[port]; !ok {
+		return nil
+	}
+	switch {
+	case !program.OnNodeNetwork():
+		return []string{inventory.ContainerBind}
+	case program.Bind != "":
+		return []string{program.Bind}
+	default:
+		return m.Mappings(instance)[port].Addresses
+	}
 }
 
 func outsideAddresses(inv *inventory.Root, inst inventory.Program, node inventory.Node, scopes map[string]bool) []string {

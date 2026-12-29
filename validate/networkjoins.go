@@ -54,8 +54,12 @@ func (c *checkContext) checkNetworkJoins(inst *inventory.Instance, node inventor
 		c.add("instance %q runs as a %s process and writes networks: only a container is a member of its own", inst.ID, platform.Host)
 		return
 	}
+	if inst.OnNodeNetwork() {
+		c.add("instance %q uses its node's network and writes networks: only a container with a network of its own is a member of one", inst.ID)
+		return
+	}
 	if len(inst.Containers) == 0 {
-		c.add("instance %q is on no container network, so it shares its node's network and cannot be a member of its own", inst.ID)
+		c.add("instance %q is on no container network, and writes networks: programs on its node reach it on one", inst.ID)
 	}
 	if len(inst.Networks) > 1 {
 		c.add("instance %q writes %d networks: a container has one default route, so it is a member of one", inst.ID, len(inst.Networks))

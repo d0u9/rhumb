@@ -3,6 +3,7 @@ package validate
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -56,6 +57,45 @@ func checkContainerDeclarations(c *checkContext) {
 	}
 }
 
+// checkNetworkOf reports whose network an instance says it uses, when that is not
+// one it can, and a bind that leaves out an address a caller dials.
+func (c *checkContext) checkNetworkOf(inst inventory.Instance, node inventory.Node) {
+	switch {
+	case inst.NetworkOf == "":
+	case inst.NetworkOf != inventory.NetworkOfNode:
+		c.add("instance %q: network_of %q is not %s, the one value it takes", inst.ID, inst.NetworkOf, inventory.NetworkOfNode)
+	case !inst.Containerised():
+		c.add("instance %q runs as a %s process and writes network_of: it is on its node's network already", inst.ID, platform.Host)
+	case len(inst.Containers) > 0:
+		c.add("instance %q uses its node's network and names container networks %s: it can join none",
+			inst.ID, strings.Join(inst.ContainerNames(), ", "))
+	}
+	if inst.OnNodeNetwork() {
+		c.checkBindReached(inst, node)
+	}
+}
+
+// checkBindReached reports a program on its node's network whose bind leaves out
+// an address a caller the inventory knows dials. A node's address on a network may
+// be one its machine does not hold, behind a translation, so of those only a
+// loopback bind is told.
+func (c *checkContext) checkBindReached(inst inventory.Instance, node inventory.Node) {
+	bind, err := netip.ParseAddr(inst.Bind)
+	if err != nil || bind.IsUnspecified() {
+		return
+	}
+	bind = bind.Unmap()
+	for _, port := range slices.Sorted(maps.Keys(inst.Ports)) {
+		for _, address := range c.model.CallerAddresses(inst.ID, port) {
+			ip, err := netip.ParseAddr(address)
+			own := ip.IsLoopback() || slices.ContainsFunc(node.Containers, func(n inventory.ContainerNetwork) bool { return n.Gateway == address })
+			if err == nil && ip != bind && (own || bind.IsLoopback()) {
+				c.add("instance %q binds %s, and its port %q is dialled at %s: leave bind out, or write one that covers it", inst.ID, inst.Bind, port, address)
+			}
+		}
+	}
+}
+
 func checkContainerMembership(c *checkContext) {
 	c.reportUnresolved(resolve.TargetContainerNetwork, func(r resolve.Ref) string {
 		return fmt.Sprintf("%s joins container network %q, which node %q does not list in `containers`", r.Owner, r.Value, r.Scope)
@@ -65,6 +105,10 @@ func checkContainerMembership(c *checkContext) {
 		inst, instanceNode, ok := c.g.Instance(id, resolve.SkipBroken)
 		if !ok {
 			continue // A process copies its members' container facts.
+		}
+		c.checkNetworkOf(*inst, instanceNode)
+		if inst.Containerised() && inst.OnNodeNetwork() {
+			continue
 		}
 		if !inst.Containerised() {
 			if len(inst.Containers) > 0 {

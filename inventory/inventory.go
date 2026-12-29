@@ -155,6 +155,11 @@ type Program struct {
 	// ContainersDefaulted says Load filled Containers with the node's first
 	// network because the instance wrote none: no file holds that entry.
 	ContainersDefaulted bool `yaml:"-"`
+	// NetworkOf says whose network this container uses: "" for its own, or
+	// NetworkOfNode for its node's, where it listens and dials as a host process
+	// does and joins no network. See
+	// docs/inventory.md#a-container-on-its-nodes-network.
+	NetworkOf string `yaml:"network_of"`
 	// Networks is the network of networks.yaml this container is itself a
 	// member of, beside its container networks, and what it holds there. Its
 	// node's Uplinks says how it gets on. See
@@ -296,6 +301,30 @@ func (i Program) ContainerNames() []string {
 // whether `bind` is a host's interfaces or a container's, and so what the
 // graph badges and what a deploy.yaml describes.
 func (i Program) Containerised() bool { return i.RuntimeOr() != platform.Host }
+
+// NetworkOfNode is the one written value of Program.NetworkOf.
+const NetworkOfNode = "node"
+
+// OnNodeNetwork reports whether this program listens and dials on its node's own
+// network: a host process, or a container that says so. Every other one has a
+// network of its own. It is a question apart from what runs the program, which
+// Containerised answers.
+func (i Program) OnNodeNetwork() bool { return !i.Containerised() || i.NetworkOf == NetworkOfNode }
+
+// HostGateway is the address at which p, a container on container networks of n,
+// reaches the programs on n's own network: the gateway of the first of its
+// networks, in n's order, that writes one.
+func (n Node) HostGateway(p Program) (string, error) {
+	if !platform.SharesKernel(n.Platform) {
+		return "", fmt.Errorf("containers on %s run in a virtual machine, whose container networks do not lead to node %s", n.Platform, n.ID)
+	}
+	for _, c := range n.JoinedContainers(p) {
+		if c.Gateway != "" {
+			return c.Gateway, nil
+		}
+	}
+	return "", fmt.Errorf("no container network it joins on node %s writes a gateway, the address of the node there", n.ID)
+}
 
 // IsUser reports whether a name is a user key, which is how a node group
 // tells a person's devices from whoever hosts the machines.
@@ -1383,8 +1412,8 @@ func unpinned(inst Instance) []string {
 		"Program.Upstream": inst.Upstream != nil,
 		"Instance.Process": inst.Process != "", "Program.Dials": len(inst.Dials) > 0,
 		"Program.Runtime": inst.Runtime != "", "Program.Containers": len(inst.Containers) > 0,
-		"Program.Networks": len(inst.Networks) > 0,
-		"Program.Self":     inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
+		"Program.Networks": len(inst.Networks) > 0, "Program.NetworkOf": inst.NetworkOf != "",
+		"Program.Self": inst.Self != nil, "Program.Deploy": len(inst.Deploy) > 0,
 		"Program.Limits": inst.Limits != nil,
 	} {
 		if set {
@@ -1427,8 +1456,8 @@ func FlatID(id string) string {
 	return strings.ReplaceAll(id, QualifiedSep, "-")
 }
 
-// ContainerBind is the only bind a containerised instance has: inside the
-// container every interface is the container's own, and what reaches it from
+// ContainerBind is the only bind a container with a network of its own has: inside
+// it every interface is the container's own, and what reaches it from
 // the host is the mapping, not the bind.
 const ContainerBind = "0.0.0.0"
 
@@ -1449,7 +1478,7 @@ func qualifyInstances(node *Node) {
 		if inst.Runtime == "" {
 			inst.Runtime = node.Runtime
 		}
-		if inst.Containerised() {
+		if !inst.OnNodeNetwork() {
 			if len(inst.Containers) == 0 && len(node.Containers) > 0 {
 				inst.Containers = map[string]string{node.Containers[0].Name: ""}
 				inst.ContainersDefaulted = true

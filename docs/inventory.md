@@ -109,7 +109,7 @@ data.
 | Network membership keys | `ip`, `mac`, per entry of an instance's `networks` |
 | Profile keys | `export`, `values`, `access`, `runs`, `bind`, `ports`, `limits`, `deploy` |
 | Process keys | `service`, `values`, `deploy`, `limits`, per entry of a node's `processes` |
-| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `networks`, `self`, `values`, `deploy`, `limits`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
+| Instance keys | `id`, `service`, `ports`, `process`, `runtime`, `bind`, `containers`, `network_of`, `networks`, `self`, `values`, `deploy`, `limits`, `dials`, `active_ingress`, `ingress_source`, `backend_for` |
 | Port keys | `port`, `protocol`, `self`, `published` (a string or a list), when a port is written as a mapping rather than a bare number |
 | User keys | `username`, `devices`, `export`, `credentials`, `access` |
 | Credential keys | `note`, `access`, `reaches` |
@@ -475,8 +475,9 @@ the [container networks](#container-networks) on that node.
 | The two ends | The address used |
 | --- | --- |
 | Two instances sharing a container network | The downstream instance's name on the first they share, and the downstream port |
-| The same node, the upstream on no container network | `127.0.0.1` and the downstream port |
-| The same node, the upstream on container networks the downstream shares none of | An error: loopback inside the container is the container itself |
+| The same node, the upstream on [the node's network](#a-container-on-its-nodes-network) | `127.0.0.1` and the downstream port |
+| The same node, the upstream a container with a network of its own, the downstream on the node's network | The `gateway` of the first container network the upstream joins that writes one, and the downstream port. An error when none does |
+| The same node, two containers sharing no container network | An error: loopback inside the container is the container itself |
 | The downstream has an address on a network the upstream reaches | That address, on the first such network in preference order |
 | The upstream ends a link whose other end is on the downstream's node | The downstream's address as the link's far end dials it, by the same-node rows |
 | Neither | An error naming both nodes and what each one reaches |
@@ -1050,15 +1051,16 @@ and its `Published` name when it has one:
 {{ with dial "rss" }}http://{{ .Instance }}:{{ .Number }}{{ end }}
 ```
 
-A container on the same bridge network as its target dials the instance
-identifier, which the target's deployment registers as a network alias; the
-loopback address chosen for two ends on one node is the caller's own
-container there. A host process dials `Address`. Which of the two is the
-template's choice, as it is for a proxy.
+`Address` is right for whichever of the two is a container: see
+[choosing an address](#choosing-an-address).
 
-A dial is not an edge. It adds no host mapping to the target's ports and
-plays no part in rule 8, and no route ever rides it. The one
-thing a dial can carry is the caller's own account, when the port it dials
+A dial is not an edge. It plays no part in rule 8, and no route ever rides it. It
+does say where the target has to be reached, as an edge does: the target's port is
+[published](export.md#where-a-containers-ports-are-published) at the address the
+dial resolves to, and nowhere on the node for a caller on a container network they
+share. A port that only dials enter is not reached from outside, so one that
+devices the inventory does not hold dial as well needs a route that starts at it. The
+one thing a dial can carry is the caller's own account, when the port it dials
 asks for one: see [below](#dialling-a-port-that-authenticates).
 
 `dial` of a name the instance does not declare is a render error, not an
@@ -1218,7 +1220,7 @@ service_manager: systemd
 reach it, and `install` on the machine, the default. A builder's own choice
 overrides it.
 
-**A containerised instance binds `0.0.0.0`, and it is not written.** Inside a
+**A container with a network of its own binds `0.0.0.0`, and it is not written.** Inside such a
 container every interface is the container's own, so no other bind is
 reachable, and what may actually arrive is decided by the host mapping, which
 is [derived](export.md#where-a-containers-ports-are-published). Writing another bind on
@@ -1332,7 +1334,9 @@ network with no range picks a free one, and picks differently on every machine
 that creates it, and after every time it is removed and created again. An
 address fixed on the network is only fixed if its range is, so `subnet` is
 required. `gateway` is optional; written, it lies inside the subnet, and no
-instance holds it. Two of a node's container networks may not overlap.
+instance holds it. It is the node's own address on that network, where a container
+there reaches [what listens on the node's network](#a-container-on-its-nodes-network).
+Two of a node's container networks may not overlap.
 Host-interface subnets are not compared with container subnets: a host interface
 may be the gateway interface of that same container bridge. The inventory does
 not identify that relationship, so overlapping prefixes alone cannot establish
@@ -1371,10 +1375,8 @@ something outside the model dials the container by address — a router
 forwarding into the network, or a record naming it — and leave it to the
 runtime otherwise, since every dial the model makes is by name. Every network
 named is one the node lists. A host process joins none. A container on no
-network — a node listing none — shares the host's network, and dials loopback
-like a host process. That is the service's own compose file to arrange: a
-generated one gives the container a network of its own, so such a container may
-publish ports but dials nothing on its node ([rule 50](#validation)).
+network — a node listing none — still has a network of its own: it may publish
+ports, and dials nothing on its node.
 
 **A container network is a scope inside the node.** Two instances sharing one
 dial each other by instance name, which the compose file gives the
@@ -1385,13 +1387,52 @@ no port at all, and only the proxy's entry does. Two instances sharing
 several dial over the first of them in the node's order, the way two nodes
 sharing several networks use the first in `networks.yaml`.
 
-A container on a network reaching a host process on its own node is an error.
-Loopback inside it is the container itself, and reaching the host takes a
-gateway the model does not carry.
-
 Another network on the same node is another scope: two instances sharing no
 container network of one node share no scope below the node, and neither can
 dial the other.
+
+### A container on its node's network
+
+What runs a program and whose network it uses are two facts. A host process is on
+its node's network, and a container has one of its own unless it says otherwise:
+
+```yaml
+containers:
+  - {name: apps, subnet: 172.29.0.0/24, gateway: 172.29.0.1}
+instances:
+  - id: meter-01
+    service: example-meter
+    runtime: docker
+    network_of: node
+    ports: {metrics: 9100}
+```
+
+A program that measures the machine's interfaces needs this, since a network of its
+own shows it nothing else. `node` is the one value. Such a container joins no
+container network and writes no `networks`; it may write a `bind`, as a host process
+may, and nothing is published for it.
+
+It listens and dials as a host process does. From it, everything on its node is at
+loopback. A container beside it, on `apps` above, reaches it at the network's
+`gateway`, 172.29.0.1, as it reaches a host process; without a `gateway` written
+that is an error. Loopback inside that container is the container itself.
+
+**Where it listens is derived.** No runtime publishes its ports, so the program
+itself has to listen at the addresses its callers dial. A template reads them as
+`listen "metrics"`, a list: the `bind` the instance writes, or else every address
+its port [is reached at](export.md#where-a-containers-ports-are-published). For a
+container with a network of its own the same call gives `0.0.0.0`, so one template
+serves both. A machine whose address on a network is translated in front of it does
+not hold that address: write `bind` there.
+
+A gateway is where a caller dials, not a barrier: the machine answers at it from
+other container networks too, unless its firewall says otherwise.
+
+It takes Linux, where containers share the machine's kernel, and a runtime that is not
+rootless: elsewhere a container network's gateway and the "machine's" network are
+those of a virtual machine or of the runtime. A bundle for another platform is refused,
+and `ctl` refuses a rootless runtime. A host process that listens at a gateway starts
+only once that container network exists; a container's `ctl` creates it.
 
 ### A container on a network
 
@@ -1518,7 +1559,7 @@ have different readers — `values` configures the program, `deploy` starts it �
 and a key that reached both would be one more place a rename has to be chased.
 
 **Ports are not in it.** The mapping a container publishes is derived from
-`ports` and from the edges the model already resolves: a port its own node
+`ports` and from the edges and dials the model already resolves: a port its own node
 enters publishes on loopback, and one entered from elsewhere publishes on this
 node's address on the network that edge resolved. Both at once is an ordinary
 port, and so is a node on two networks, so a port publishes on as many
@@ -3273,7 +3314,8 @@ node:        the node this instance runs on: id, alias when its host declares
 instance:    id, service, ports (each with its number — the transport is the
              model's, not a template's — the name it is published at, when it
              has one, and the self values it hands out, in the order written),
-             bind, the container networks it joins in its node's order —
+             bind — where it listens is listen "<port>" — network_of when written,
+             the container networks it joins in its node's order —
              each with name, subnet, gateway when written and address when
              fixed — and the instance's own values. published maps port keys
              to entries with name and scopes, one per published name
@@ -3455,7 +3497,7 @@ deploy build` reads an export, not the root, and checks only that.
     protocol. Explicit IPs are normalized before comparison; empty binds keep
     their existing service-default semantics, and no cross-family dual-stack
     socket behavior is inferred.
-    A container on a container network binds in its own network namespace,
+    A container with a network of its own binds in its own network namespace,
     so what it holds on the node is the host mapping derived for it, and a
     port published on no host address holds nothing. A port its service's
     `deploy.yaml` publishes as `both` takes the number on TCP and on UDP, here
@@ -3532,7 +3574,10 @@ deploy build` reads an export, not the root, and checks only that.
 31. Every `dials` value names an existing instance and an existing port on
     it, not the dialling instance itself, on the dialling instance's own node, and
     the two ends resolve an address as rule 10 requires of an edge.
-32. A containerised instance binds `0.0.0.0` or writes no bind, and every
+32. A container with a network of its own binds `0.0.0.0` or writes no bind. An
+    instance's `network_of` is `node`, on a container that names no container
+    network. A program on its node's network that binds an address binds one its
+    callers on that node dial, and not loopback when another node dials it. Every
     network in its `containers` is one its node lists. A host process names
     none. A node names each container network exactly once; each has a subnet that is
     a CIDR prefix and overlaps no other container network of the node's.
@@ -3569,7 +3614,7 @@ deploy build` reads an export, not the root, and checks only that.
 42. An instance's `process` names one of its node's `processes`; every process
     names a service that renders, has at least one member, and does not
     share a name with an instance on its node.
-43. A process's members share a runtime, a bind and container networks, including
+43. A process's members share a runtime, a `network_of`, a bind and container networks, including
     the same fixed addresses or runtime allocation on each network, and the
     same `networks`. IP spellings
     are normalized for equality. Their port names and their numbers on each
@@ -3612,10 +3657,7 @@ deploy build` reads an export, not the root, and checks only that.
     compared, nor is a program that nothing gives a directory, which a container
     and a process under systemd have to have. A service that is written
     differently for some platforms runs, as a process, only on a node that
-    writes its `platform`. A container on no
-    container network, whose compose file rhumb generates, dials nothing on its
-    own node: the model gives it loopback there, and the generated container has
-    a network of its own. Each port has the `protocol` its service's
+    writes its `platform`. Each port has the `protocol` its service's
     `deploy.yaml` gives it, unless that is `both`, and is named there when the
     service gives any port a transport and its compose file is not its own.
 51. What an instance's `deploy`, or that of a device profile that `runs` a program,

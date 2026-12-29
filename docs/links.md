@@ -147,8 +147,9 @@ the far end as the caller:
 | Far end and `To` | Address, and what `To` publishes for this edge |
 | --- | --- |
 | Containers sharing a network | `To`'s container name; no host mapping |
-| The far end on the host network, `To` in a container | Loopback; `To` needs a loopback host mapping |
-| The far end in a container sharing no network with `To` | An error, as today: its loopback is not `To`'s |
+| The far end on the node's network, `To` in a container | Loopback; `To` needs a loopback host mapping |
+| The far end in a container, `To` on the node's network | The gateway of a container network the far end joins, where `To` listens |
+| Two containers sharing no network | An error, as today: its loopback is not `To`'s |
 
 The far end may be `To` itself. The edge keeps its logical `From` — grants and
 route reasoning read it — and records the far end separately as the instance

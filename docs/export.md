@@ -1108,11 +1108,12 @@ container numbers of its own: 1001 in it is not 1001 on the machine. There `ctl`
 an instance with an `account` or a mount with an `owner`. A mapping runtime also makes
 the container's root a user who may not write the instance's directories, which `ctl`
 does not check. A rootless runtime cannot put a container on
-[a network of the machine](inventory.md#a-container-on-a-network) either.
+[a network of the machine](inventory.md#a-container-on-a-network) or on
+[the machine's own](inventory.md#a-container-on-its-nodes-network) either.
 
 **Machines that are not Linux** run containers in a virtual machine. It passes files
 through, but not their owner, nor what is mounted among them later, so building refuses
-an `owner` and a volume's `propagation` for such a node. When the node does not write its
+an `owner`, a volume's `propagation` and `network_of` for such a node. When the node does not write its
 `platform`, `ctl` asks the machine and refuses them there.
 
 A service that writes its own compose file sees to all of this there.
@@ -1179,12 +1180,12 @@ The addresses the container runtime binds a port at are derived, never
 written, and the manifest carries them. An expression in `deploy.yaml` reads
 them as `mapping "<port>"`:
 
-- An edge between two instances sharing a
+- An edge or a dial between two instances sharing a
   [container network](inventory.md#container-networks) asks for nothing: it
   never reaches the host. A backend behind a proxy on a shared container
   network, entered by nothing else, publishes nowhere, and its mapping is
   empty.
-- A port entered by hops from its own node, from outside its container
+- A port entered by hops or dials from its own node, from outside its container
   network, publishes on `127.0.0.1`. A
   reverse proxy's backend is this case, and a backend published on every
   interface because someone typed it is what the derivation removes.
@@ -1192,7 +1193,7 @@ them as `mapping "<port>"`:
   network that edge resolved, when that address is a literal one, and on
   `0.0.0.0` when it is a name — a container runtime binds addresses, and a
   node writing `internet: example.net` has not given it one.
-- A port no edge enters — one reached from a browser, or by a resolver's
+- A port neither an edge nor a dial enters — one reached from a browser, or by a resolver's
   clients, which this inventory does not model — publishes the same way as
   the second case, on every network this node answers on: it is reached from
   outside, and nothing here says from where. A node with no address anywhere
@@ -1216,6 +1217,12 @@ inventory's [preference order](inventory.md#networks-and-how-an-address-is-chose
 loopback first, so a rendered file does not change because a network was
 added above another — and `0.0.0.0` among them takes the whole port, since it
 already covers every interface and a second bind on one of them would fail.
+
+**On its node's network a program has no mapping.** For a host process and for a
+container with [`network_of: node`](inventory.md#a-container-on-its-nodes-network) the
+same addresses are where the program itself has to listen, which its template reads
+with `listen`. A container beside it dials the gateway of a container network, so that
+address is among them, after loopback.
 
 The number is the port's number on both sides of the mapping. There is no other
 number to choose from: the program's own configuration is rendered from the same
@@ -1378,6 +1385,7 @@ they are flat:
 | `secret` | The instance's own secret of a given name, narrowed by further arguments: a key for a `set` name, a field for a name with `fields`, both for a name with both. Given fewer arguments than the name has levels, it returns the map of what is under it. |
 
 | `mapping` | Where a container runtime publishes one of this instance's ports on the machine it runs on: `.Addresses`, one per network it is reached over, and `.Number`. Both are derived, and it is read only in a [`deploy.yaml` expression](#where-a-containers-ports-are-published) — every other render is handed none. |
+| `listen` | The addresses the program itself listens at on one of its ports, by port name, as a list: `0.0.0.0` in a container with a network of its own; [on its node's network](inventory.md#a-container-on-its-nodes-network) the `bind` it writes, or else every address the port is reached at. A port the instance does not have is an error. |
 | `upstreams` | Every upstream of a program that is one process over several routes — a device profile that `runs` it — each resolved as `upstream` is, with `route` and `service` (what it authenticates against) beside. With one route, `upstream` is that one too; with more, `upstream` fails naming them, so a program that takes one says so where it is rendered. |
 | `replace` | Every occurrence of a string replaced, for a value two programs write differently — a port range `first-last` in the inventory is `first:last` to sing-box. |
 | `names` | Network DNS records: `.Name`, `.Type`, `.Value`, `.Source`; includes CNAMEs. See [names on a network](inventory.md#names-on-a-network). |
@@ -1511,6 +1519,9 @@ ports:                    # by name; bind is the derived host mapping
   - {name: https, port: 443, bind: [10.0.30.10], published: server.example.com}
 networks:                 # container networks joined, with a fixed address
   - {name: tailnet, subnet: 172.29.250.0/24, address: 172.29.250.10}
+network_of: node          # instead of networks, for a container on its node's network
+gateways:                 # container networks at whose gateway that one listens
+  - {name: apps, subnet: 172.29.0.0/24, gateway: 172.29.0.1}
 memberships:              # networks its container is itself a member of
   - {network: home, subnet: 10.0.0.0/24, gateway: 10.0.0.1, parent: lan0, ip: 10.0.0.21, mac: "02:00:00:00:00:21", ipv6: true}
 accounts: {}              # the node's accounts for a container, or the one a process runs as
@@ -1522,6 +1533,10 @@ limits: {memory: 1g}      # what it may use at most; see how limits are enforced
 host: {}                  # a host instance's program, from deploy.yaml
 container: {}             # a containerised instance's container, resolved
 ```
+
+`gateways` is with `network_of` alone. `ctl install` creates those networks when they
+are missing, as it does `networks`, because the program cannot listen at a gateway
+that is not there; the container joins none of them.
 
 `memberships` is what an instance's
 [`networks`](inventory.md#a-container-on-a-network) becomes: a macvlan network
