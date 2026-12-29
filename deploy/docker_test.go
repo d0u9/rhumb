@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/privilege"
 )
 
@@ -260,7 +261,7 @@ func TestCompose_NodeNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Memberships, m.Networks, m.NetworkOf = nil, nil, bundle.NetworkOfNode
+	m.Memberships, m.Networks, m.NetworkOf = nil, nil, platform.NodeNetwork
 	m.Gateways = []bundle.Network{{Name: "apps", Subnet: "172.29.0.0/24", Gateway: "172.29.0.1"}}
 	doc, err := composeDoc(m)
 	if err != nil {

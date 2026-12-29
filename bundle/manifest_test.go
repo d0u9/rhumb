@@ -12,6 +12,7 @@ import (
 	"github.com/d0u9/rhumb/internal/hostprogram"
 	"github.com/d0u9/rhumb/internal/limits"
 	"github.com/d0u9/rhumb/internal/logging"
+	"github.com/d0u9/rhumb/internal/platform"
 	"github.com/d0u9/rhumb/internal/privilege"
 	"github.com/d0u9/rhumb/internal/releaseasset"
 	"github.com/d0u9/rhumb/internal/runmode"
@@ -34,7 +35,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 		Files:       []File{{Path: "run.sh", Executable: true, Place: "tools/run.sh", Mode: "0700", External: true}},
 		Ports:       []Port{{Name: "web", Port: 8443, Bind: []string{"192.0.2.10"}, HostPort: 9443, Published: "web.example.com", Transport: "tcp"}},
 		Networks:    []Network{{Name: "example-net", Subnet: "10.0.0.0/24", Gateway: "10.0.0.1", Address: "10.0.0.2"}},
-		NetworkOf:   NetworkOfNode,
+		NetworkOf:   platform.NodeNetwork,
 		Gateways:    []Network{{Name: "apps", Subnet: "10.2.0.0/24", Gateway: "10.2.0.1", Address: "10.2.0.3"}},
 		Memberships: []Membership{{Network: "home", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Parent: "lan0", IP: "10.1.0.21", MAC: "02:00:00:00:00:21", IPv6: true}},
 		Accounts:    map[string]Account{"alice": {UID: 1001, GID: 1002, Group: "example"}},

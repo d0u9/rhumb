@@ -372,7 +372,7 @@ row names where it names them. A missing guard is not permission.
 | Know where a container's file is installed | `Container.PlaceOf` in `bundle` | joining `dir` and `place` |
 | Know in ctl whether containers run under the machine's own kernel | `own_kernel` in `docker_shell.go` | `uname` |
 | Know the transports a port listens on | `confgen.Container.Transports`; in `validate`, `checkContext.protocols` | `Port.ProtocolOr` where `both` matters |
-| Know what a program dials at its node's loopback | `Model.LoopbackTargets` | resolving its dials again |
+| Know where a program itself listens, or where its callers on the node reach it | `Model.Listens`, `Model.CallerAddresses` | reading `bind`, or comparing the runtime |
 | Ask the derived model something | a method of `derive.Model`: `UpstreamAccess`, `DialAccess`, `PublishedOn` | scanning its collections |
 | Know published names and where they receive connections | `derive.Entrances` | reading routes |
 | Answer from resolved hops when a root does not derive | `derive.Successors`, `derive.ExportServices` | deriving part of a root |

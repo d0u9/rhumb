@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/d0u9/rhumb/bundle"
+	"github.com/d0u9/rhumb/internal/platform"
 )
 
 // confinement is what of a container depends on how the runtime of its machine
@@ -65,7 +66,7 @@ func confinementOf(m bundle.Manifest) confinement {
 	for _, n := range m.Memberships {
 		out.Networks = append(out.Networks, n.Network)
 	}
-	if m.NetworkOf == bundle.NetworkOfNode {
+	if m.NetworkOf == platform.NodeNetwork {
 		out.NodeNetwork = true
 		out.Machine = append(out.Machine, "network_of: "+m.NetworkOf)
 	}

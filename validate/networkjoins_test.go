@@ -41,7 +41,7 @@ func TestValidate_NetworkJoins(t *testing.T) {
 		{"host process", func(r *inventory.Root) { r.Nodes[0].Instances[0].Runtime = platform.Host }, "only a container is a member of its own"},
 		{"no container network", func(r *inventory.Root) { r.Nodes[0].Instances[0].Containers = nil }, "is on no container network"},
 		{"node's network", func(r *inventory.Root) {
-			r.Nodes[0].Instances[0].Containers, r.Nodes[0].Instances[0].NetworkOf = nil, inventory.NetworkOfNode
+			r.Nodes[0].Instances[0].Containers, r.Nodes[0].Instances[0].NetworkOf = nil, platform.NodeNetwork
 		}, "uses its node's network and writes networks"},
 		{"two networks", func(r *inventory.Root) {
 			r.Nodes[0].Instances[0].Networks["internet"] = inventory.NetworkJoin{IP: "203.0.113.21", MAC: mac}

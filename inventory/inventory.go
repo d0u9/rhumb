@@ -156,7 +156,7 @@ type Program struct {
 	// network because the instance wrote none: no file holds that entry.
 	ContainersDefaulted bool `yaml:"-"`
 	// NetworkOf says whose network this container uses: "" for its own, or
-	// NetworkOfNode for its node's, where it listens and dials as a host process
+	// platform.NodeNetwork for its node's, where it listens and dials as a host process
 	// does and joins no network. See
 	// docs/inventory.md#a-container-on-its-nodes-network.
 	NetworkOf string `yaml:"network_of"`
@@ -302,14 +302,13 @@ func (i Program) ContainerNames() []string {
 // graph badges and what a deploy.yaml describes.
 func (i Program) Containerised() bool { return i.RuntimeOr() != platform.Host }
 
-// NetworkOfNode is the one written value of Program.NetworkOf.
-const NetworkOfNode = "node"
-
 // OnNodeNetwork reports whether this program listens and dials on its node's own
 // network: a host process, or a container that says so. Every other one has a
 // network of its own. It is a question apart from what runs the program, which
 // Containerised answers.
-func (i Program) OnNodeNetwork() bool { return !i.Containerised() || i.NetworkOf == NetworkOfNode }
+func (i Program) OnNodeNetwork() bool {
+	return !i.Containerised() || i.NetworkOf == platform.NodeNetwork
+}
 
 // HostGateway is the address at which p, a container on container networks of n,
 // reaches the programs on n's own network: the gateway of the first of its

@@ -14,7 +14,7 @@ import (
 func nodeNetworkContext(t *testing.T, edit func(meter *inventory.Instance)) *checkContext {
 	t.Helper()
 	meter := inventory.Instance{ID: "host-a/meter", Name: "meter", Service: "meter", Runtime: platform.Docker,
-		NetworkOf: inventory.NetworkOfNode, Ports: inventory.PortsOf(map[string]int{"metrics": 9100})}
+		NetworkOf: platform.NodeNetwork, Ports: inventory.PortsOf(map[string]int{"metrics": 9100})}
 	edit(&meter)
 	return installedContext(t, inventory.Node{ID: "host-a",
 		Containers: []inventory.ContainerNetwork{{Name: "apps", Subnet: "172.29.0.0/24", Gateway: "172.29.0.1"}},

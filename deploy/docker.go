@@ -44,7 +44,7 @@ func checkContainer(m bundle.Manifest, opt Options) error {
 	if m.Runtime != platform.Docker {
 		return fmt.Errorf("runtime %s: a container bundle runs on %s only; start the exported files yourself", m.Runtime, platform.Docker)
 	}
-	if m.NetworkOf == bundle.NetworkOfNode && !platform.SharesKernel(m.Platform) {
+	if m.NetworkOf == platform.NodeNetwork && !platform.SharesKernel(m.Platform) {
 		return fmt.Errorf("network_of: %s: a container uses its node's network on a Linux machine only, and this node is %s", m.NetworkOf, m.Platform)
 	}
 	for _, n := range m.Memberships {
@@ -497,7 +497,7 @@ func composeVolumes(c *bundle.Container) []any {
 // network, or on networks of its own with what is published of it. It returns the
 // networks the file names.
 func composeReach(m bundle.Manifest, svc map[string]any) (map[string]any, error) {
-	if m.NetworkOf == bundle.NetworkOfNode {
+	if m.NetworkOf == platform.NodeNetwork {
 		svc["network_mode"] = "host"
 		return nil, nil
 	}

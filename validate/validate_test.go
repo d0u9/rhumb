@@ -1334,7 +1334,13 @@ func TestValidate_ProcessRules(t *testing.T) {
 		"clean":      {func(*inventory.Node) {}, ""},
 		"undeclared": {func(n *inventory.Node) { n.Instances[0].Process = "other" }, `process "other" is not one of`},
 		"runtime":    {func(n *inventory.Node) { n.Instances[0].Runtime = platform.Docker }, "differ in runtime"},
-		"number":     {func(n *inventory.Node) { n.Instances[1].Ports = inventory.PortsOf(map[string]int{"sea": 40000}) }, "both listen on 40000/tcp"},
+		"network_of": {func(n *inventory.Node) {
+			for i := range n.Instances {
+				n.Instances[i].Runtime = platform.Docker
+			}
+			n.Instances[0].NetworkOf = platform.NodeNetwork
+		}, "differ in runtime, network_of"},
+		"number": {func(n *inventory.Node) { n.Instances[1].Ports = inventory.PortsOf(map[string]int{"sea": 40000}) }, "both listen on 40000/tcp"},
 		"no service": {func(n *inventory.Node) {
 			for name, decl := range n.ProcessDecls {
 				decl.Service = ""

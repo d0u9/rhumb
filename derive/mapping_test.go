@@ -27,7 +27,7 @@ func mappingInventory(address string) *inventory.Root {
 				ID:       "sea1",
 				Networks: inventory.Networks{"internet": address},
 				Instances: []inventory.Instance{
-					{ID: "caddy-sea01", Service: "caddy", Runtime: platform.Docker, NetworkOf: inventory.NetworkOfNode,
+					{ID: "caddy-sea01", Service: "caddy", Runtime: platform.Docker, NetworkOf: platform.NodeNetwork,
 						Ports: inventory.PortsOf(map[string]int{"https": 443})},
 					{ID: "bin-sea01", Service: "microbin", Runtime: platform.Docker,
 						Ports: inventory.PortsOf(map[string]int{"web": 8080})},
@@ -277,7 +277,7 @@ func nodeNetworkInventory(runtime, gateway string) *inventory.Root {
 	backend := &inv.Nodes[0].Instances[1]
 	backend.Runtime, backend.Containers = runtime, nil
 	if runtime != "" {
-		backend.NetworkOf = inventory.NetworkOfNode
+		backend.NetworkOf = platform.NodeNetwork
 	}
 	return inv
 }
@@ -356,11 +356,11 @@ func TestMappings_ADialSaysWhereAPortIsReached(t *testing.T) {
 		{"no dial", func(n *inventory.Node) { n.Instances[0].Dials = nil }, []string{"10.0.0.2"}},
 		{"on a container network they share", func(*inventory.Node) {}, nil},
 		{"from the node's network", func(n *inventory.Node) {
-			n.Instances[0].Containers, n.Instances[0].NetworkOf = nil, inventory.NetworkOfNode
+			n.Instances[0].Containers, n.Instances[0].NetworkOf = nil, platform.NodeNetwork
 		}, []string{"127.0.0.1"}},
 		{"to the node's network", func(n *inventory.Node) {
 			n.Containers[0].Gateway = "172.20.0.1"
-			n.Instances[1].Containers, n.Instances[1].NetworkOf = nil, inventory.NetworkOfNode
+			n.Instances[1].Containers, n.Instances[1].NetworkOf = nil, platform.NodeNetwork
 		}, []string{"172.20.0.1"}},
 	} {
 		inv := dialInventory()

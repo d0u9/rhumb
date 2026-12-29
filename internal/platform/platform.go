@@ -20,6 +20,11 @@ const (
 	Podman = "podman"
 )
 
+// NodeNetwork is the one written value of `network_of`: the container uses its
+// node's network and has none of its own. See
+// docs/inventory.md#a-container-on-its-nodes-network.
+const NodeNetwork = "node"
+
 // Runtimes is every runtime that may be written.
 func Runtimes() []string { return []string{Host, Docker, Podman} }
 

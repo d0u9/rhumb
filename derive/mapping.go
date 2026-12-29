@@ -129,6 +129,33 @@ func (m *Model) CallerAddresses(instance, port string) []string {
 	return collapse(addresses)
 }
 
+// BindMisses is the CallerAddresses of a port of instance that the bind it writes
+// leaves out: none without a bind, on every interface, or in a container with a
+// network of its own. A node's address on a network may be one its machine does not
+// hold, behind a translation, so of those only a loopback bind is known to miss.
+func (m *Model) BindMisses(instance, port string) []string {
+	program, node, ok := m.g.Program(instance, resolve.SkipBroken)
+	if !ok || !program.OnNodeNetwork() {
+		return nil
+	}
+	bind, err := netip.ParseAddr(program.Bind)
+	if err != nil || bind.IsUnspecified() {
+		return nil
+	}
+	bind = bind.Unmap()
+	return slices.DeleteFunc(m.CallerAddresses(instance, port), func(address string) bool {
+		ip, err := netip.ParseAddr(address)
+		if err != nil || ip == bind {
+			return true
+		}
+		held := ip.IsLoopback() || slices.ContainsFunc(node.Containers, func(c inventory.ContainerNetwork) bool {
+			gateway, err := netip.ParseAddr(c.Gateway)
+			return err == nil && gateway.Unmap() == ip
+		})
+		return !held && !bind.IsLoopback()
+	})
+}
+
 // callerAddresses is CallerAddresses before they are collapsed, and whether
 // anything enters the port at all: a caller on a container network they share
 // does, and asks for no address.

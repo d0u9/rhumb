@@ -26,6 +26,8 @@ func TestConfinePreflight(t *testing.T) {
 		{"no numbers", "name=rootless", "", "", ""},
 		{"a plain runtime", "name=seccomp,profile=builtin", "  user: \"1001:1001\"\n" + outside, "", ""},
 		{"a network", "name=rootless", member, "", "is rootless, and cannot put a container on a network of the machine: home."},
+		{"the machine's network", "name=rootless", "network_of: node\n", "", "is rootless, and cannot give a container the machine's own network."},
+		{"the machine's network on a plain runtime", "name=seccomp,profile=builtin", "network_of: node\n", "", ""},
 		{"mounts it may use", "name=selinux", outside, "read write", ""},
 		{"a mount it may only read", "name=selinux", outside, "read", "SELinux keeps containers from this mount (write, label u:r:var_t:s0): host path "},
 		{"the service says it itself", "name=selinux", outside + "  privileges: {security_opt: [label=disable]}\n", "", ""},
