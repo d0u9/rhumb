@@ -448,9 +448,6 @@ publish_binary() {
 	mv -f "$PUBLISH_TMP" "$TARGET"
 	PUBLISH_TMP=
 }
-self_signed() {
-	:
-}
 # CALLER is the user who had a program such as sudo or doas run ctl as root, with
 # CALLER_UID and CALLER_GID. All are empty when nobody did, it does not say, or that
 # user is root too.
@@ -1070,7 +1067,7 @@ EOF
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+install) as_root "$@"; limits_preflight; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

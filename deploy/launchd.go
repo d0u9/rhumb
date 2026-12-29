@@ -466,7 +466,6 @@ BIN={{.BinDir}}
 {{template "host_asset_preflight" .}}{{end}}
 OWNER=$(id -un)
 GROUP=$(id -gn)
-{{template "self_signed" .}}
 {{template "machine_tools" .}}DOMAIN="gui/$(id -u)"
 SHIM_HOME=$HOME
 SHIMS={{.Commands}}
@@ -562,7 +561,7 @@ install)
 	was=$(is_running && echo 1 || :)
 {{- end}}
 	approve_changes
-	prepare_binary; {{if .Schedule}}pause_schedule; {{end}}stage_binary; copy_in; publish_binary; self_signed
+	prepare_binary; {{if .Schedule}}pause_schedule; {{end}}stage_binary; copy_in; publish_binary
 {{- if not .Schedule}}
 	# Everything is in place, so what ran is down only for the change itself.
 	unload

@@ -434,7 +434,7 @@ How the shared rules on facts and kinds apply here.
 
 | File in `deploy/` | Owns |
 | --- | --- |
-| `host.go` | The manager interface, `managerFor`, `hostCtl` data and the shared shell blocks: `requires` with the program's `PATH`, `notice`, `environment`, `install_binary`, `prepare_binary`, `self_signed`, `command_line`, `copy_in`, `unlink_shims`, `link` |
+| `host.go` | The manager interface, `managerFor`, `hostCtl` data and the shared shell blocks: `requires` with the program's `PATH`, `notice`, `environment`, `install_binary`, `prepare_binary`, `command_line`, `copy_in`, `unlink_shims`, `link` |
 | `protected.go` | `protected`, which guards every file registered outside the instance |
 | `caller_ctl.go` | Who has ctl run as root, how ctl runs something as a person again, and the check of the account a host program runs as |
 | `asset_ctl.go` | `asset_preflight` |

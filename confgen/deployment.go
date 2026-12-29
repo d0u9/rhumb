@@ -345,7 +345,7 @@ func rejectEmptyPlatforms(data []byte) error {
 		for _, field := range slices.Sorted(maps.Keys(fields)) {
 			n := fields[field]
 			if n.Tag == "!!null" || (field == "hooks" || field == "binary") && len(n.Content) == 0 {
-				return fmt.Errorf("host.platforms.%s.%s: is empty; to have none there write [] for a list, {} for packages or self_signed, and {start: []} for hooks", name, field)
+				return fmt.Errorf("host.platforms.%s.%s: is empty; to have none there write [] for a list, {} for packages, and {start: []} for hooks", name, field)
 			}
 		}
 	}

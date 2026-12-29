@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,7 +23,6 @@ func TestMachineTools(t *testing.T) {
 		{"an unpacker of its own", release, "bin_have() { return 1; }\ntar() { echo 'tar (GNU tar) 1.35'; }", []string{"curl", "tar"}, "not on $PATH: xz. Nothing"},
 		{"a tar that unpacks alone", release, "bin_have() { return 1; }\ntar() { echo 'bsdtar 3.5'; }", []string{"curl", "tar"}, ""},
 		{"the program is there", release, "bin_have() { return 0; }\ntar() { echo 'tar (GNU tar) 1.35'; }", nil, ""},
-		{"a certificate to make", "binary: {name: app, path: /opt/app}\ncommand: [/opt/app]\nself_signed: {cert: a.pem, key: a.key}\n", "", nil, "not on $PATH: openssl. Nothing"},
 	} {
 		defs, src := t.TempDir(), writeExport(t)
 		writeGoldenInput(t, filepath.Join(defs, "example-client.yaml"), []byte(tc.definition), 0o600)
@@ -33,13 +31,8 @@ func TestMachineTools(t *testing.T) {
 			t.Fatal(tc.name, err)
 		}
 		shell := regexp.MustCompile(`(?ms)^check_tools\(\) \{.*?^\}\n`).FindString(readString(t, filepath.Join(dst, "ctl")))
-		here := t.TempDir()
-		if err := os.Mkdir(filepath.Join(here, "mnt"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		writeGoldenInput(t, filepath.Join(here, "mnt/config.json"), []byte("cert: "+here+"/var/a.pem\n"), 0o600)
 		present := " " + strings.Join(tc.present, " ") + " "
-		script := "set -eu\nHERE=" + shQuote(here) + " ROOT=" + shQuote(here) + "\n" + tc.before +
+		script := "set -eu\n" + tc.before +
 			"\ncommand() { case " + shQuote(present) + " in *\" $2 \"*) return 0 ;; esac; return 1; }\n" + shell + "check_tools\necho WENT ON\n"
 		out, err := runShell(t, script, nil)
 		if (err == nil) != (tc.want == "") || !strings.Contains(out, tc.want) || tc.want == "" && out != "WENT ON\n" {

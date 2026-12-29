@@ -51,10 +51,6 @@ type Program struct {
 	// which install checks for.
 	Requires []string `yaml:"requires,omitempty"`
 	Expose   []string `yaml:"expose,omitempty"`
-	// SelfSigned is a certificate ctl install makes on the machine, in var/,
-	// when it is missing and the rendered configuration names it: for a
-	// server whose clients pin or skip verification rather than trust a CA.
-	SelfSigned *SelfSigned `yaml:"self_signed,omitempty"`
 	// Hooks are commands run as the service user around the program, such as
 	// a firewall rule its port range needs: start before it starts, and stop
 	// after it ends. A hook whose program is
@@ -68,13 +64,6 @@ type Program struct {
 	// the user something only the running program knows, such as the address
 	// of its web panel. Its failure is ignored: a notice never fails ctl.
 	Notice []string `yaml:"notice,omitempty"`
-}
-
-// SelfSigned names the pair's files, relative to var/. The certificate is
-// for the instance's published names, valid ten years, and never replaced.
-type SelfSigned struct {
-	Cert string `yaml:"cert"`
-	Key  string `yaml:"key"`
 }
 
 // Binary names an executable and its single source.
@@ -251,12 +240,6 @@ func (s Program) CheckWritten() error { return s.check(holdsExpression) }
 func (s Program) check(open func(string) bool) error {
 	if s.Binary.Name == "" || len(s.Command) == 0 {
 		return errors.New("binary.name and command are required")
-	}
-	if c := s.SelfSigned; c != nil {
-		pair := slices.DeleteFunc([]string{c.Cert, c.Key}, open)
-		if relpath.CheckFilePaths(slices.Values(pair), relpath.CheckPath) != nil {
-			return errors.New("self_signed needs cert and key, both relative to var/")
-		}
 	}
 	if err := cmp.Or(s.checkCommands(open), s.checkExpose(open)); err != nil {
 		return err

@@ -45,10 +45,6 @@ func lay(p *Program, over Program) {
 			to.Field(i).Set(from.Field(i))
 		}
 	}
-	// It has no list to be empty: {} is what takes it away.
-	if c := over.SelfSigned; c != nil && *c == (SelfSigned{}) {
-		p.SelfSigned = nil
-	}
 }
 
 // Variant is the program a section is on one platform, a GOOS or GOOS/GOARCH. The one

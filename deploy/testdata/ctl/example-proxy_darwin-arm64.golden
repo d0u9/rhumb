@@ -617,9 +617,6 @@ publish_binary() {
 }
 OWNER=$(id -un)
 GROUP=$(id -gn)
-self_signed() {
-	:
-}
 # check_tools stops an install that would come to need a program this machine lacks.
 check_tools() {
 	missing=
@@ -1017,7 +1014,7 @@ install)
 	if loaded; then check_loaded; fi
 	was=$(is_running && echo 1 || :)
 	approve_changes
-	prepare_binary; stage_binary; copy_in; publish_binary; self_signed
+	prepare_binary; stage_binary; copy_in; publish_binary
 	# Everything is in place, so what ran is down only for the change itself.
 	unload
 	write_plist

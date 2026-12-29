@@ -371,7 +371,7 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 	if len(svc.Expose) > 0 {
 		dirMode, programMode = "0711", "0755"
 	}
-	tools, hasPackages := machineTools(m, svc, source), len(packageIDs(svc, source)) > 0
+	tools, hasPackages := source.machineTools(svc), len(packageIDs(svc, source)) > 0
 	if hasPackages {
 		tools = append(tools, machineTool{"cmp", "true"})
 	}
@@ -398,7 +398,7 @@ func newHostCtl(m bundle.Manifest, svc hostprogram.Service, label string, source
 		"MachineTools": tools, "HasPackages": hasPackages, "Digest": true,
 		"DirMode": dirMode, "ProgramMode": programMode,
 		"Commands": commandsWord(m), "SharedCommands": path.IsAbs(m.Commands),
-		"Dir": dir, "SelfSigned": selfSigned(m, svc), "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
+		"Dir": dir, "BinDir": source.binDir(svc), "InstallBinary": source.install(svc, platform),
 		"BinaryName": shQuote(svc.Binary.Name), "BinaryTarget": source.target(svc),
 	})
 	return h
@@ -440,55 +440,6 @@ func newJobCtl(m bundle.Manifest, label, tool string, mgr manager) hostCtl {
 	h := newRunCtl(m, label, tool, mgr)
 	h["Job"], h["JobStopSeconds"] = true, m.StopSeconds()+jobStopMargin
 	return h
-}
-
-// selfSigned is the body of ctl's self_signed: what makes the service's
-// self-signed pair when the configuration names it and it is missing.
-func selfSigned(m bundle.Manifest, svc hostprogram.Service) string {
-	c := svc.SelfSigned
-	if c == nil {
-		return ":"
-	}
-	var names []string
-	seen := map[string]bool{}
-	for _, p := range m.Ports {
-		if p.Published != "" && !seen[p.Published] {
-			seen[p.Published] = true
-			names = append(names, p.Published)
-		}
-	}
-	if len(names) == 0 {
-		names = []string{m.Instance}
-	}
-	san := make([]string, len(names))
-	for i, n := range names {
-		san[i] = "DNS:" + n
-	}
-	var configs []string
-	for _, f := range m.Files {
-		configs = append(configs, `"$DIR/"`+shQuote(bundle.RuntimePath(f.Path)))
-	}
-	if len(configs) == 0 {
-		return ":"
-	}
-	cert, key := `"$ROOT/var/"`+shQuote(c.Cert), `"$ROOT/var/"`+shQuote(c.Key)
-	return strings.Join([]string{
-		`check_parent ` + cert + `; check_parent ` + key,
-		`cert=` + cert + `; key=` + key,
-		`[ ! -L "$cert" ] && [ ! -L "$key" ] || fail_file "$cert or $key"`,
-		`if [ -f "$cert" ] && [ -f "$key" ]; then return 0; fi`,
-		`[ ! -e "$cert" ] && [ ! -e "$key" ] || fail_file "incomplete certificate pair"`,
-		`grep -qF "$ROOT/var/"` + shQuote(c.Cert) + " " + strings.Join(configs, " ") + " || return 0",
-		`command -v openssl >/dev/null 2>&1 || { echo "making the self-signed certificate needs openssl" >&2; exit 1; }`,
-		`mkdir -p "$(dirname ` + cert + `)" "$(dirname ` + key + `)"`,
-		`(umask 077; pair=$(mktemp -d "$ROOT/var/.pair.XXXXXXXX"); trap 'rm -rf "$pair"' EXIT`,
-		`openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj ` + shQuote("/CN="+names[0]) + ` -addext ` + shQuote("subjectAltName="+strings.Join(san, ",")) + ` -keyout "$pair/key" -out "$pair/cert" 2>/dev/null`,
-		`chmod 600 "$pair/key" "$pair/cert"`,
-		`if [ "$(id -u)" = 0 ]; then chown "$OWNER:$GROUP" "$pair/key" "$pair/cert"; fi`,
-		`ln "$pair/key" "$key" && ln "$pair/cert" "$cert" || exit 1)`,
-		`echo "made a self-signed certificate for ` + strings.Join(names, ", ") + `; its pin:"`,
-		`openssl x509 -in ` + cert + ` -noout -fingerprint -sha256 | cut -d= -f2`,
-	}, "\n\t")
 }
 
 const hostShell = callerShell + runStateShell + optionShell + protectedShell + assetShell + hostAssetShell + machineToolShell + baseToolShell + `{{define "check_manager"}}# check_manager stops a command that acts on the machine when another service
@@ -762,9 +713,6 @@ publish_binary() {
 {{if .BinModule}}	bin_finish
 {{if .SystemOwner}}	label_programs
 {{end}}{{end}}}{{end}}
-{{define "self_signed"}}self_signed() {
-	{{.SelfSigned}}
-}{{end}}
 {{define "environment"}}# env_files prints the environment files, one a line.
 env_files() { set -- {{.EnvFiles}}; for a; do printf '%s\n' "$a"; done; }
 # load_env FILE exports the variables of a file of env_files as a service

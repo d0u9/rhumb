@@ -630,28 +630,10 @@ publish_binary() {
 	bin_finish
 	label_programs
 }
-self_signed() {
-	check_parent "$ROOT/var/"'tls/fullchain.pem'; check_parent "$ROOT/var/"'tls/privkey.pem'
-	cert="$ROOT/var/"'tls/fullchain.pem'; key="$ROOT/var/"'tls/privkey.pem'
-	[ ! -L "$cert" ] && [ ! -L "$key" ] || fail_file "$cert or $key"
-	if [ -f "$cert" ] && [ -f "$key" ]; then return 0; fi
-	[ ! -e "$cert" ] && [ ! -e "$key" ] || fail_file "incomplete certificate pair"
-	grep -qF "$ROOT/var/"'tls/fullchain.pem' "$DIR/"'mnt/config.json' "$DIR/"'mnt/run.sh' || return 0
-	command -v openssl >/dev/null 2>&1 || { echo "making the self-signed certificate needs openssl" >&2; exit 1; }
-	mkdir -p "$(dirname "$ROOT/var/"'tls/fullchain.pem')" "$(dirname "$ROOT/var/"'tls/privkey.pem')"
-	(umask 077; pair=$(mktemp -d "$ROOT/var/.pair.XXXXXXXX"); trap 'rm -rf "$pair"' EXIT
-	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj '/CN=web.example.com' -addext 'subjectAltName=DNS:web.example.com' -keyout "$pair/key" -out "$pair/cert" 2>/dev/null
-	chmod 600 "$pair/key" "$pair/cert"
-	if [ "$(id -u)" = 0 ]; then chown "$OWNER:$GROUP" "$pair/key" "$pair/cert"; fi
-	ln "$pair/key" "$key" && ln "$pair/cert" "$cert" || exit 1)
-	echo "made a self-signed certificate for web.example.com; its pin:"
-	openssl x509 -in "$ROOT/var/"'tls/fullchain.pem' -noout -fingerprint -sha256 | cut -d= -f2
-}
 # check_tools stops an install that would come to need a program this machine lacks.
 check_tools() {
 	missing=
 	if ! bin_have; then command -v curl >/dev/null 2>&1 || missing="$missing curl"; fi
-	if [ ! -f "$ROOT/var/"'tls/fullchain.pem' ] && grep -qF "$ROOT/var/"'tls/fullchain.pem' "$HERE/"'mnt/config.json' "$HERE/"'mnt/run.sh'; then command -v openssl >/dev/null 2>&1 || missing="$missing openssl"; fi
 	[ -z "$missing" ] || {
 		echo "installing this needs programs that are not on \$PATH:$missing. Nothing was changed." >&2
 		exit 1
@@ -1304,7 +1286,7 @@ EOF
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; check_capabilities; limits_preflight; check_tools; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+install) as_root "$@"; check_capabilities; limits_preflight; check_tools; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

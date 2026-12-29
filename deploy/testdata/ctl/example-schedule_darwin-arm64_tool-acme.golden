@@ -437,9 +437,6 @@ publish_binary() {
 }
 OWNER=$(id -un)
 GROUP=$(id -gn)
-self_signed() {
-	:
-}
 DOMAIN="gui/$(id -u)"
 SHIM_HOME=$HOME
 SHIMS="$SHIM_HOME/"'.local/bin'
@@ -856,7 +853,7 @@ install)
 	check_idle
 	was=$(loaded && echo 1 || :)
 	approve_changes
-	prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; self_signed
+	prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary
 	write_plist
 	guard_restore "$FORMER"
 	begin

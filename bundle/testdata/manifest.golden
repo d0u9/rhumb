@@ -115,9 +115,6 @@ host:
     - curl
   expose:
     - example
-  self_signed:
-    cert: tls/cert.pem
-    key: tls/key.pem
   hooks:
     start:
       - '{bin}/up'

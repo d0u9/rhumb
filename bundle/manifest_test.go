@@ -45,7 +45,7 @@ func TestManifestContract_AllFields(t *testing.T) {
 				Binary:   hostprogram.Binary{Name: "example", Sources: allSources},
 				Tools:    []hostprogram.Binary{{Name: "helper", Sources: allSources}}, Command: []string{"{bin}/example"},
 				Requires: []string{"curl"}, Expose: []string{"example"},
-				SelfSigned: &hostprogram.SelfSigned{Cert: "tls/cert.pem", Key: "tls/key.pem"}, Notice: []string{"{bin}/notice"},
+				Notice: []string{"{bin}/notice"},
 			},
 			Assets: assets, EnvFiles: []string{"example.env"}, Ships: []string{"notice"}, Platform: "linux/amd64",
 		},

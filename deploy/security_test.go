@@ -60,46 +60,6 @@ func TestComposePrivateAndBackupPreserved(t *testing.T) {
 	}
 }
 
-func TestCertificateBoundaries(t *testing.T) {
-	defs := t.TempDir()
-	def := filepath.Join(defs, "example-client.yaml")
-	for _, key := range []string{"../outside", "/outside", "tls/full.pem", "tls/key.pem"} {
-		writeGoldenInput(t, def, []byte("binary: {name: app, path: /bin/sh}\ncommand: [/bin/sh]\nself_signed: {cert: tls/full.pem, key: "+key+"}\n"), 0600)
-		e := definition(t, "example-client", defs).Check()
-		if (e == nil) != (key == "tls/key.pem") {
-			t.Fatalf("%s: %v", key, e)
-		}
-	}
-	for _, link := range []bool{true, false} {
-		dst := filepath.Join(t.TempDir(), "bundle")
-		if e := Build(defined(t, writeExport(t), defs), dst, Options{Platform: "darwin/arm64"}); e != nil {
-			t.Fatal(e)
-		}
-		tls := filepath.Join(dst, "mnt/var/tls")
-		if e := os.MkdirAll(filepath.Dir(tls), 0700); e != nil {
-			t.Fatal(e)
-		}
-		if link {
-			outside := t.TempDir()
-			if e := os.Symlink(outside, tls); e != nil {
-				t.Fatal(e)
-			}
-			tls = outside
-		} else if e := os.Mkdir(tls, 0700); e != nil {
-			t.Fatal(e)
-		}
-		key := filepath.Join(tls, "key.pem")
-		writeGoldenInput(t, key, []byte("keep"), 0600)
-		log, e := ctlRun(t, dst, nil, "install", "--yes")
-		if e == nil || !strings.Contains(log, "tls") && !strings.Contains(log, "incomplete certificate pair") {
-			t.Fatal(e, log)
-		}
-		if readString(t, key) != "keep" || lexists(filepath.Join(tls, "full.pem")) {
-			t.Fatal("modified pair")
-		}
-	}
-}
-
 func TestOwnershipOnlyTouchesDeclaredPaths(t *testing.T) {
 	dir, bin := t.TempDir(), t.TempDir()
 	b := buildChangesBundle(t, dir, ", owner: \"1883:1883\"", "")

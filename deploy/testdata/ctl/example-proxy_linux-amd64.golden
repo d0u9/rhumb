@@ -630,9 +630,6 @@ publish_binary() {
 	bin_finish
 	label_programs
 }
-self_signed() {
-	:
-}
 # check_tools stops an install that would come to need a program this machine lacks.
 check_tools() {
 	missing=
@@ -1277,7 +1274,7 @@ EOF
 
 check_home
 case "${1:-}" in
-install) as_root "$@"; check_capabilities; limits_preflight; check_tools; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+install) as_root "$@"; check_capabilities; limits_preflight; check_tools; check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; plan_systemd "$@"; install_packages; requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

@@ -3,7 +3,6 @@ package deploy
 import (
 	"strings"
 
-	"github.com/d0u9/rhumb/bundle"
 	"github.com/d0u9/rhumb/internal/hostprogram"
 )
 
@@ -12,23 +11,6 @@ type machineTool struct {
 	Name string
 	// When is the shell condition under which this install needs it.
 	When string
-}
-
-// machineTools is every one a bundle of m may need. What the service itself needs is
-// its requires.
-func machineTools(m bundle.Manifest, svc hostprogram.Service, source binarySource) []machineTool {
-	tools := source.machineTools(svc)
-	if c := svc.SelfSigned; c != nil {
-		cert := `"$ROOT/var/"` + shQuote(c.Cert)
-		var configs []string
-		for _, f := range m.Files {
-			configs = append(configs, `"$HERE/"`+shQuote(bundle.RuntimePath(f.Path)))
-		}
-		if len(configs) > 0 {
-			tools = append(tools, machineTool{"openssl", `[ ! -f ` + cert + ` ] && grep -qF ` + cert + ` ` + strings.Join(configs, " ")})
-		}
-	}
-	return tools
 }
 
 // toolsPlan is the line of a plan that names tools, or nothing.

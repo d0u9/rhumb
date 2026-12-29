@@ -585,7 +585,6 @@ BIN={{.BinDir}}
 {{template "install_binary" .}}
 {{template "prepare_binary" .}}{{if .AssetDigest}}
 {{template "host_asset_preflight" .}}{{end}}
-{{template "self_signed" .}}
 {{template "machine_tools" .}}{{template "caller" .}}{{if .Account}}# The user the service runs as, whoever runs ctl.
 OWNER={{.Owner}}
 GROUP={{.OwnerGroup}}
@@ -800,7 +799,7 @@ case "${1:-}" in
 {{if .Schedule}}install)
 	as_root "$@"{{if .Account}}; check_account{{end}}{{if .Capabilities}}; check_capabilities{{end}}
 	limits_preflight
-	{{if and .MachineTools (not .HasPackages)}}check_tools; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; {{if and .MachineTools .HasPackages}}check_tools; {{end}}requires; prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; label_programs; self_signed
+	{{if and .MachineTools (not .HasPackages)}}check_tools; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; {{if and .MachineTools .HasPackages}}check_tools; {{end}}requires; prepare_binary; pause_schedule; stage_binary; copy_in; publish_binary; label_programs
 	# A resident service of the same label is replaced: stop it and drop its
 	# boot link before the oneshot unit takes its name. With a timer it is a run in
 	# progress, which goes on.
@@ -819,7 +818,7 @@ start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;
 status) say_status; systemctl --no-pager status "$LABEL.timer" "$LABEL.service" || true; systemctl show -p NRestarts -p CPUQuotaPerSecUSec "$LABEL.service" || true; notice ;;
 trigger) as_root "$@"; verify_action "$1"; trigger ;;
-{{else}}install) as_root "$@"; {{if .Account}}check_account; {{end}}{{if .Capabilities}}check_capabilities; {{end}}limits_preflight; {{if and .MachineTools (not .HasPackages)}}check_tools; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; {{if and .MachineTools .HasPackages}}check_tools; {{end}}requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; self_signed; write_unit; begin_installed "$service_state"; say_status; notice ;;
+{{else}}install) as_root "$@"; {{if .Account}}check_account; {{end}}{{if .Capabilities}}check_capabilities; {{end}}limits_preflight; {{if and .MachineTools (not .HasPackages)}}check_tools; {{end}}check_label; confirm_storage "$DIR" '' "$ACCEPT" install; check_files; {{if .AssetDigest}}host_asset_preflight; {{end}}plan_systemd "$@"; install_packages; {{if and .MachineTools .HasPackages}}check_tools; {{end}}requires; prepare_binary; stage_binary; copy_in; publish_binary; label_programs; write_unit; begin_installed "$service_state"; say_status; notice ;;
 uninstall) as_root "$@"; plan_systemd "$@"; remove_units "$@" ;;
 start|restart) as_root "$@"; verify_action "$1"; begin "$1"; notice ;;
 stop) as_root "$@"; verify_action "$1"; halt ;;

@@ -26,7 +26,7 @@ func hostPlan(m bundle.Manifest, svc hostprogram.Service, source binarySource, m
 	if len(svc.Requires) > 0 {
 		plan = append(plan, "Required on host: "+strings.Join(svc.Requires, ", "))
 	}
-	plan = append(plan, toolsPlan(machineTools(m, svc, source))...)
+	plan = append(plan, toolsPlan(source.machineTools(svc))...)
 	if executable := source.externalExecutable(svc); executable != "" {
 		plan = append(plan, "External executable: "+executable)
 	}

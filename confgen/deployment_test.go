@@ -163,7 +163,7 @@ func TestLoadDeployment_Host(t *testing.T) {
 		{"an empty field of a platform", host + "  platforms: {darwin: {requires: }}\n", "host.platforms.darwin.requires: is empty"},
 		{"empty hooks of a platform", host + "  platforms: {darwin: {hooks: {}}}\n", "and {start: []} for hooks"},
 		{"an empty binary of a platform", host + "  platforms: {darwin: {binary: {}}}\n", "host.platforms.darwin.binary: is empty"},
-		{"a certificate not made on a platform", host + "  self_signed: {cert: a, key: b}\n  platforms: {darwin: {self_signed: {}}}\n", ""},
+		{"packages none on a platform", host + "  packages: {tool: {apt: {name: tool}}}\n  platforms: {darwin: {packages: {}}}\n", ""},
 		{"an unknown field of a platform", host + "  platforms: {darwin: {binry: a}}\n", "field binry not found"},
 		{"a platform in a platform", host + "  platforms: {darwin: {platforms: {}}}\n", "field platforms not found"},
 		{"a hook by name", host + "  hooks: {start: [up]}\n", `host: hooks.start: program "up" is not a path`},

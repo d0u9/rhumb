@@ -126,7 +126,6 @@ copy_in() { record copy_in; }
 prepare_binary() { record prepare_binary; }
 stage_binary() { record stage_binary; }
 publish_binary() { record publish_binary; }
-self_signed() { record self_signed; }
 notice() { record notice; }
 unlink_shims() { record unlink_shims; }
 install() { mkdir -p "$ROOT/var"; }
@@ -196,7 +195,7 @@ func TestScheduledCtlUnitsAndVerbs(t *testing.T) {
 	}
 	writeGoldenInput(t, service, []byte("old resident unit"), 0600)
 	calls, err := run("install")
-	wantCalls := "as_root\nrequires\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nself_signed\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
+	wantCalls := "as_root\nrequires\nprepare_binary\nstage_binary\ncopy_in\npublish_binary\nsystemctl disable --now " + label + ".service\nsystemctl daemon-reload\nsystemctl enable " + label + ".timer\nsystemctl restart " + label + ".timer\nsystemctl --no-pager list-timers " + label + ".timer\nnotice\n"
 	if err != nil || calls != wantCalls {
 		t.Fatalf("install: %v\n%s\nwant:\n%s", err, calls, wantCalls)
 	}

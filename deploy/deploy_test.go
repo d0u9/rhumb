@@ -327,35 +327,6 @@ func TestDownload_NodeDecidesUnlessTheBuilderDoes(t *testing.T) {
 	}
 }
 
-func TestBuild_SelfSignedOnlyWhereDefined(t *testing.T) {
-	src := t.TempDir()
-	if err := os.Mkdir(filepath.Join(src, "etc"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(src, "etc/config.yaml"), nil, 0o600)
-	os.WriteFile(filepath.Join(src, bundle.ManifestFile), []byte(`schema: 1
-node: n
-instance: tunnel-01
-service: example-tunnel
-runtime: host
-platform: linux/amd64
-files:
-  - path: etc/config.yaml
-ports:
-  - {name: users, port: 443, published: a.example}
-`), 0o600)
-	dst := filepath.Join(t.TempDir(), "b")
-	if err := Build(installedIn(t, defined(t, src, testDefs), "/srv/rhumb"), dst, Options{Binary: "/bin/sh"}); err != nil {
-		t.Fatal(err)
-	}
-	ctl, _ := os.ReadFile(filepath.Join(dst, "ctl"))
-	for _, want := range []string{"self_signed; write_unit", `"$DIR/"'mnt/etc/config.yaml'`, "'subjectAltName=DNS:a.example'", `"$ROOT/var/"'tls/fullchain.pem'`} {
-		if !strings.Contains(string(ctl), want) {
-			t.Errorf("ctl lacks %q", want)
-		}
-	}
-}
-
 func TestBuild_HooksRunAsServiceUserAndOnUninstall(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "config.yaml"), nil, 0o600)

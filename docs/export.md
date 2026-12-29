@@ -2077,8 +2077,8 @@ host:
 - `platforms` names a system, such as `darwin`, or a system with an architecture, such
   as `linux/arm64`, as a node's `platform` does. The narrower one goes over the wider.
 - Each field written there replaces the one of `host` as a whole: nothing is merged.
-  To have none there, write `[]` for a list, `{}` for `packages` or `self_signed`, and
-  `{start: []}` for `hooks`.
+  To have none there, write `[]` for a list, `{}` for `packages`, and `{start: []}` for
+  `hooks`.
 - What `host` itself says is for every platform that is not named, so it has to be
   complete.
 - The node of an instance has to write its `platform`; `rhumb check` reports one that
@@ -2086,12 +2086,6 @@ host:
   `--platform` is refused.
 
 ### Other host definition fields
-
-A definition may name `self_signed`, a `cert` and `key` under `mnt/var/`. When
-the rendered configuration names that certificate and it is missing, `ctl
-install` makes the pair with `openssl`, for the instance's published names and
-valid ten years, and prints its SHA-256 fingerprint for clients to pin. An
-existing pair is never replaced.
 
 `--platform` overrides the node's `platform`. With neither, a host bundle is
 refused: the machine that builds it says nothing about the one it is for. The
@@ -2136,8 +2130,8 @@ directory first. Installer commands and the calling shell keep their own
 search paths. Keep host prerequisites in `requires`.
 
 **Programs that `ctl install` itself needs** are on the plan of a build: `curl`, `tar` and
-the archive's unpacker for a release downloaded on the machine, `gzip` for a Go program and
-`openssl` for a self-signed certificate. `ctl install` looks for those this install comes to
+the archive's unpacker for a release downloaded on the machine, and `gzip` for a Go
+program. `ctl install` looks for those this install comes to
 need, and for `requires`, and names all that are missing before it changes anything. With
 [system packages](#system-packages) it looks once those are installed, since they may
 provide them.
