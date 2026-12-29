@@ -122,7 +122,7 @@ data.
 | Limits keys | `memory`, `swap`, `cpus`, `pids`, `open_files` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
 | Export manifest keys | `template`, `defaults`, `output`, `upstream` |
-| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: printable`, `base64`, `uuid`, `certificate`, `opaque`; `upstream: shared`; `unlimited`, for any limit |
+| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: printable`, `base64`, `uuid`, `certificate`, `opaque`; `upstream: shared`, `values`, `certificate`; `unlimited`, for any limit |
 | Reserved words | `self`, as a port name and as a secrets path segment |
 | Defaulted names | `default`, the credential a person has when they declare none and a device uses when it names none |
 | Secrets path segments | `self`, and the `.previous` suffix |
@@ -2828,9 +2828,12 @@ upstream:
 | --- | --- |
 | `shared` | The secrets the upstream port hands to everything granted on it, in the order that port writes them |
 | `values` | The upstream instance's own values, as that instance wrote them |
+| `certificate` | The [self-signed certificate](#a-self-signed-certificate) of the instance that answers the connection, as PEM text. Never its key |
 
-Both are read at the instance the credential ends at, past any hop that
-forwards or passes its caller's identity.
+The first two are read at the instance the credential ends at, past any hop that
+forwards or passes its caller's identity. `certificate` is read at the instance
+the connection ends at, past a hop that forwards alone: a proxy that ends the
+connection shows its own certificate, whoever authenticates behind it.
 
 A declaration is empty, or carries `optional: true`:
 
@@ -2880,15 +2883,28 @@ apart the way two copies of one number do. Credentials never arrive this way —
 they are `shared`, read from the secrets store — so declaring `values` hands
 over no secret, whatever the instance holds.
 
-An export declares either the same way and for the same reason: the share URI
+`certificate` is for a client that knows the server by its certificate rather
+than trust an authority. A template reads it as `(upstream).Certificate`, whole or
+through [`certFingerprint` and `certPublicKeyPin`](export.md#the-template-language):
+
+```text
+{{ with (upstream).Certificate }}&pinSHA256={{ certFingerprint . }}{{ end }}
+```
+
+An instance that holds none is an error, or empty text under `optional: true`,
+which is for a service whose other instances have a certificate from an
+authority. One that holds several is an error either way, since nothing says
+which is meant. A port's `self` list never names a certificate: it would hand out
+the key with it. Neither a `dials` entry nor `link.from` takes `certificate`.
+
+An export declares any of them the same way and for the same reason: the share URI
 a person imports carries the same two-part password its client configuration
 would, and is as unusable without the server's half.
 
 A name rhumb does not understand is an error rather than something skipped.
 Silently dropping a credential a program needs renders a file that looks
 complete and does not authenticate, which is the worst of the ways this can
-fail. Growing the list is adding a name — an upstream's certificate
-fingerprint, its SNI — not changing the shape of the key.
+fail. Growing the list is adding a name, not changing the shape of the key.
 
 ### How a hop treats its caller
 
@@ -3346,7 +3362,7 @@ undeclared dial is a render error. A link peer viewed from the receiving
 end supplies the caller's instance and account, plus its authored values
 when the receiving service declares `link.to.values`.
 
-`Shared` and `Values` carry what the caller
+`Shared`, `Values` and `Certificate` carry what the caller
 [declares it needs](#what-a-service-needs-from-its-upstream). `Exit` is
 present when the credential endpoint differs from the hop dialled. Its
 `Instance`, `Port`, `Number` and `Published` identify that endpoint.
@@ -3373,7 +3389,8 @@ deploy build` reads an export, not the root, and checks only that.
    instance's `self` names only the service's
    own `set` names, and a name the service declares `set` has its keys listed
    there. A port's `self` names `<name>.<key>` for a `set` name and `<name>`
-   for every other, never a field, and every name and key it uses exists.
+   for every other, never a field and never a `kind: certificate` name, and
+   every name and key it uses exists.
 3. An `export`, on a node or on a user, is one of the ways
    offered by the services its granted routes enter, or is `none`. The same
    name under two of those services is not a conflict: the device takes each
@@ -3582,6 +3599,9 @@ deploy build` reads an export, not the root, and checks only that.
     generated container, and beside an own compose file a `schedule` and the `run`
     it runs. What the service manager of the node cannot keep is refused when the
     bundle is built.
+52. A target declaring `upstream: certificate` reaches an instance that holds one
+    certificate, where the connection ends. With `optional: true` it may hold
+    none, never several.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

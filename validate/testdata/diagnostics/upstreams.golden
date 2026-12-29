@@ -1,0 +1,3 @@
+instance "host-a/example-two": port "web" hands out "tls.main", which is made of key and cert: a client asks for a certificate with upstream "certificate", and no port hands out its key
+instance "host-a/example-a" needs the certificate of host-a/example-none, which holds none
+instance "host-a/example-b" needs the certificate of host-a/example-two, which holds 2

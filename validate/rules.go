@@ -48,7 +48,7 @@ var modelRules = []rule{
 	{[]int{17}, "Name dispatch", ruleNamedDispatch},
 	{[]int{22}, "Port dispatch", rulePortDispatch},
 	{[]int{18}, "Unique published names", rulePublishedConflicts},
-	{[]int{19}, "Shared secrets", ruleSharedSecrets},
+	{[]int{19, 52}, "Upstream needs", ruleUpstreamNeeds},
 	{[]int{12}, "Carried credentials", ruleCarriedCredentials},
 	{[]int{13}, "Distinct account names", ruleAccountNames},
 	{[]int{14}, "Bind conflicts", ruleBindConflicts},

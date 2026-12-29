@@ -25,6 +25,7 @@ func TestDiagnosticBaselines(t *testing.T) {
 		"processes-links": processLinkDiagnostics,
 		"networks":        networkDiagnostics,
 		"derived":         derivedDiagnostics,
+		"upstreams":       upstreamDiagnostics,
 	}
 	expected := map[string][]byte{}
 	for name, fixture := range cases {
@@ -170,6 +171,26 @@ func derivedDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[str
 		"example-client":   {Dials: map[string]confgen.DialDecl{"example-unknown": {Service: "example-unknown", Port: "web"}}},
 		"example-server":   {},
 		"example-exporter": {Exports: []string{"example-export"}},
+	}, nil
+}
+
+func upstreamDiagnostics() (*inventory.Root, map[string]confgen.Manifest, map[string]confgen.Export) {
+	port := func(n int) inventory.Ports { return inventory.PortsOf(map[string]int{"web": n}) }
+	return &inventory.Root{
+		Nodes: []inventory.Node{{ID: "host-a", Instances: []inventory.Instance{
+			{ID: "host-a/example-a", Service: "example-client", Ports: port(81)},
+			{ID: "host-a/example-b", Service: "example-client", Ports: port(82)},
+			{ID: "host-a/example-none", Service: "example-server", Ports: port(83)},
+			{ID: "host-a/example-two", Service: "example-server", Self: map[string][]string{"tls": {"main", "spare"}},
+				Ports: inventory.Ports{"web": {Number: 84, Self: []string{"tls.main"}}}},
+		}}},
+		Routes: map[string]inventory.Route{
+			"none": {Hops: []string{"host-a/example-a:web", "host-a/example-none:web"}},
+			"two":  {Hops: []string{"host-a/example-b:web", "host-a/example-two:web"}},
+		},
+	}, map[string]confgen.Manifest{
+		"example-client": {Template: "t", Upstream: confgen.UpstreamDecls{confgen.UpstreamCertificate: {}}},
+		"example-server": {Template: "t", Self: confgen.SelfDecls{"tls": {Secret: confgen.Secret{Kind: confgen.KindCertificate}, Set: true}}},
 	}, nil
 }
 

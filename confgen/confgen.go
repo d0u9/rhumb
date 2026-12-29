@@ -342,7 +342,7 @@ func (m Manifest) DispatchesBy() string {
 	return m.Dispatch
 }
 
-// UpstreamShared is the one UpstreamDecls name rhumb understands today: the
+// UpstreamShared is the UpstreamDecls name for the
 // secrets the upstream port hands to everything granted on it, in the order
 // that port writes them. Shadowsocks 2022 is the case it exists for — the
 // password a client sends is the server's PSK and the client's own, joined —
@@ -361,6 +361,12 @@ const UpstreamShared = "shared"
 // through UpstreamShared, which is read from the secrets store rather than
 // from the inventory.
 const UpstreamValues = "values"
+
+// UpstreamCertificate is the UpstreamDecls name for the certificate of the
+// program that answers the connection, for a client that holds it or its
+// fingerprint rather than trust an authority. The private key beside it never
+// reaches another instance.
+const UpstreamCertificate = "certificate"
 
 // UpstreamDecl is one thing a service needs from its upstream. An empty
 // declaration is how a manifest asks for it, and the one option says the hop
@@ -760,6 +766,9 @@ func checkLink(path string, l *LinkDecl) error {
 		return fmt.Errorf("parsing %s: link names neither from nor to", path)
 	}
 	if l.From != nil {
+		if l.From.Wants(UpstreamCertificate) {
+			return fmt.Errorf("parsing %s: link.from takes no %q", path, UpstreamCertificate)
+		}
 		if err := checkUpstream(path, *l.From); err != nil {
 			return err
 		}
@@ -785,9 +794,9 @@ func checkLink(path string, l *LinkDecl) error {
 // diagnose than a manifest that will not load.
 func checkUpstream(path string, d UpstreamDecls) error {
 	for _, name := range d.Names() {
-		if name != UpstreamShared && name != UpstreamValues {
-			return fmt.Errorf("parsing %s: upstream %q is not %q or %q",
-				path, name, UpstreamShared, UpstreamValues)
+		if name != UpstreamShared && name != UpstreamValues && name != UpstreamCertificate {
+			return fmt.Errorf("parsing %s: upstream %q is not %q, %q or %q",
+				path, name, UpstreamShared, UpstreamValues, UpstreamCertificate)
 		}
 	}
 	return nil

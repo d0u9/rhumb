@@ -81,6 +81,11 @@ func checkServiceAndSecrets(c *checkContext) {
 						id, portName, sel.Name, r.inst.Service, strings.Join(role.Self.Names(), ", "))
 					continue
 				}
+				if files := decl.Files(); len(files) > 0 {
+					c.add("instance %q: port %q hands out %q, which is made of %s: a client asks for a certificate with upstream %q, and no port hands out its key",
+						id, portName, ref, strings.Join(files, " and "), confgen.UpstreamCertificate)
+					continue
+				}
 				switch {
 				case decl.Set && sel.Key == "":
 					c.add("instance %q: port %q hands out %q, which is a set: name one of its keys, as %s.<key>",

@@ -15,7 +15,7 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 51
+const rulesToCover = 52
 
 // Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
@@ -73,6 +73,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	49: `^instance .*: limits (are of a whole program|[a-z, ]+: service )`,
 	50: `^node .*: (instance|profile) .* and (instance|profile) .* are both installed in `,
 	51: `^instance .*, with deploy.yaml of service .*: `,
+	52: `needs the certificate of .* which holds `,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {

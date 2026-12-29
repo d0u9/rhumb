@@ -45,7 +45,10 @@ var pureFuncs = map[string]any{
 	// A file only its passphrase opens, so credentials can be deployed to a
 	// machine that cannot read them.
 	"ageEncrypt": ageEncryptFunc,
-	"replace":    func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
+	// How a client that trusts no authority knows a server's certificate.
+	"certFingerprint":  certFingerprintFunc,
+	"certPublicKeyPin": certPublicKeyPinFunc,
+	"replace":          func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
 }
 
 // funcs builds the template.FuncMap: the function set

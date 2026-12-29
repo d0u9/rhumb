@@ -14,7 +14,9 @@ import (
 
 // reachSpec is the resolved connection and the credential it is allowed to read.
 type reachSpec struct {
-	hop, terminal  resolve.Hop
+	hop, terminal resolve.Hop
+	// answers is the hop whose certificate the caller meets.
+	answers        resolve.Hop
 	address        string
 	number         int
 	published      string
@@ -66,6 +68,13 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 			out.Values = to.Values
 		}
 	}
+	if spec.wants.Wants(confgen.UpstreamCertificate) && m.Secrets != nil {
+		certificate, err := m.reachCertificate(spec)
+		if err != nil {
+			return render.Reach{}, err
+		}
+		out.Certificate = certificate
+	}
 	if spec.terminal.Instance != "" && spec.terminal != spec.hop {
 		out.Exit = &render.Exit{Instance: spec.terminal.Instance, Port: spec.terminal.Port}
 		if to != nil {
@@ -93,6 +102,26 @@ func (m Renderer) reachShared(context string, hop resolve.Hop) ([]string, error)
 	return values, nil
 }
 
+// reachCertificate is the certificate of the instance that answers, or empty
+// when it holds none and the caller's declaration allows that.
+func (m Renderer) reachCertificate(spec reachSpec) (string, error) {
+	held := m.Data.Derived.Certificates(spec.answers.Instance)
+	switch {
+	case len(held) == 0 && spec.wants[confgen.UpstreamCertificate].Optional:
+		return "", nil
+	case len(held) != 1:
+		return "", fmt.Errorf("%s needs the certificate of %s, which holds %d", spec.context, spec.answers.Instance, len(held))
+	}
+	value, err := m.Secrets.Value(secretstore.Path{
+		Instance: spec.answers.Instance, Port: secretstore.SelfPort,
+		Name: held[0].Name, Key: held[0].Key, Field: confgen.CertificateCert,
+	})
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", spec.context, err)
+	}
+	return value, nil
+}
+
 // UpstreamsFor returns each route a device profile or origin uses, in route order.
 func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]render.Reach, error) {
 	var out []render.Reach
@@ -111,7 +140,7 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.UpstreamDecls) (render.Reach, error) {
 	hop := edge.Terminal
 	spec := reachSpec{
-		hop: edge.To, terminal: hop, address: edge.Address, number: edge.Port,
+		hop: edge.To, terminal: hop, answers: m.Data.Derived.ConnectionEnd(*edge), address: edge.Address, number: edge.Port,
 		published: m.Data.Derived.PublishedOn(edge.Route, edge.To, edge.Network),
 		route:     edge.Route, link: edge.Link, wants: wants,
 		suppressShared: m.Data.Derived.PassesIdentityOn(*edge),

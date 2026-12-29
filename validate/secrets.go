@@ -2,6 +2,7 @@ package validate
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -11,59 +12,80 @@ import (
 	"github.com/d0u9/rhumb/secretstore"
 )
 
-func ruleSharedSecrets(c *checkContext) {
-	type sharedNeed struct{ from, to, port string }
-	var needs []sharedNeed
-	seenNeed := map[sharedNeed]bool{}
+// upstreamNeed is one caller whose declaration the end it reaches leaves unmet.
+type upstreamNeed struct{ from, unmet string }
+
+// ruleUpstreamNeeds checks what each caller declares it needs from its
+// upstream. An optional declaration says the hop may hand over nothing. See
+// confgen.UpstreamDecl.Optional.
+func ruleUpstreamNeeds(c *checkContext) {
+	var needs []upstreamNeed
 	for e := range c.model.Edges() {
-		from := e.Source()
-		var wants confgen.UpstreamDecls
-		switch {
-		case c.model.EdgeSource(e).Kind == derive.SourceRouteUser:
-			ei, ok := c.model.ExportInstance(e.FromInstance)
-			if !ok {
-				continue
-			}
-			if ei.Export == "" {
-				// A device profile's program reads as its own service.
-				wants = c.manifests[ei.Service].Upstream
-			} else {
-				wants = c.exports[confgen.ExportKey(ei.Service, ei.Export)].Upstream
-			}
-		default:
-			inst, ok := c.authored(e.From.Instance)
-			if !ok {
-				continue
-			}
-			wants = c.manifests[inst.inst.Service].Upstream
-		}
-		if !wants.Wants(confgen.UpstreamShared) {
+		wants, ok := c.edgeWants(e)
+		if !ok {
 			continue
 		}
-		// A declaration that says the hop may hand over nothing is not the
-		// mistake this rule looks for. See confgen.UpstreamDecl.Optional.
-		if wants[confgen.UpstreamShared].Optional {
-			continue
+		if unmet := c.unmetShared(e, wants); unmet != "" {
+			needs = append(needs, upstreamNeed{e.Source(), unmet})
 		}
-		// Shared secrets belong to the hop that owns the credential.
-		to := e.Terminal
-		if len(c.g.PortSelf(to.Instance, to.Port)) > 0 {
-			continue
+		if unmet := c.unmetCertificate(e, wants); unmet != "" {
+			needs = append(needs, upstreamNeed{e.Source(), unmet})
 		}
-		n := sharedNeed{from: from, to: to.Instance, port: to.Port}
-		if seenNeed[n] {
-			continue
-		}
-		seenNeed[n] = true
-		needs = append(needs, n)
 	}
-	slices.SortFunc(needs, func(a, b sharedNeed) int {
-		return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to), cmp.Compare(a.port, b.port))
+	slices.SortFunc(needs, func(a, b upstreamNeed) int {
+		return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.unmet, b.unmet))
 	})
-	for _, n := range needs {
-		c.add("instance %q needs the shared secrets of %s:%s, which hands out none",
-			n.from, n.to, n.port)
+	for _, n := range slices.Compact(needs) {
+		c.add("instance %q needs %s", n.from, n.unmet)
 	}
+}
+
+// edgeWants is what the program at the near end of e declares it needs.
+func (c *checkContext) edgeWants(e derive.Edge) (confgen.UpstreamDecls, bool) {
+	if c.model.EdgeSource(e).Kind == derive.SourceRouteUser {
+		ei, ok := c.model.ExportInstance(e.FromInstance)
+		if !ok {
+			return nil, false
+		}
+		if ei.Export == "" {
+			// A device profile's program reads as its own service.
+			return c.manifests[ei.Service].Upstream, true
+		}
+		return c.exports[confgen.ExportKey(ei.Service, ei.Export)].Upstream, true
+	}
+	inst, ok := c.authored(e.From.Instance)
+	if !ok {
+		return nil, false
+	}
+	return c.manifests[inst.inst.Service].Upstream, true
+}
+
+// unmetShared says what is missing of the shared secrets, which belong to the
+// hop that owns the credential.
+func (c *checkContext) unmetShared(e derive.Edge, wants confgen.UpstreamDecls) string {
+	if !wants.Wants(confgen.UpstreamShared) || wants[confgen.UpstreamShared].Optional ||
+		len(c.g.PortSelf(e.Terminal.Instance, e.Terminal.Port)) > 0 {
+		return ""
+	}
+	return fmt.Sprintf("the shared secrets of %s:%s, which hands out none", e.Terminal.Instance, e.Terminal.Port)
+}
+
+// unmetCertificate says why the certificate of the hop that answers the
+// connection cannot be handed over. Nothing says which of several is meant, so
+// optional does not excuse them.
+func (c *checkContext) unmetCertificate(e derive.Edge, wants confgen.UpstreamDecls) string {
+	if !wants.Wants(confgen.UpstreamCertificate) {
+		return ""
+	}
+	end := c.model.ConnectionEnd(e).Instance
+	held := len(c.model.Certificates(end))
+	if held == 1 || held == 0 && wants[confgen.UpstreamCertificate].Optional {
+		return ""
+	}
+	if held == 0 {
+		return fmt.Sprintf("the certificate of %s, which holds none", end)
+	}
+	return fmt.Sprintf("the certificate of %s, which holds %d", end, held)
 }
 
 func rulePreviousAge(c *checkContext) {

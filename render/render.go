@@ -142,7 +142,10 @@ type Reach struct {
 	secret         string
 	Shared         []string
 	Values         map[string]any
-	Exit           *Exit
+	// Certificate is the PEM certificate of the program that answers the
+	// connection, empty when it holds none. Never its key.
+	Certificate string
+	Exit        *Exit
 }
 
 // WithCredential is r carrying the caller's account at the hop and its
