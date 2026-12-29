@@ -2807,7 +2807,8 @@ instance's own name when there is none. No address is among them.
 
 So a certificate is replaced by deleting `cert` and running `secret sync`: its
 fingerprint changes, and that of its public key does not. Deleting both files
-changes both. An existing key is read as PKCS #8, a `PRIVATE KEY` block. A
+changes both. When the instance gains a name the certificate lacks, `check` and `secret sync` say that
+the certificate no longer fits, and leave it. An existing key is read as PKCS #8, a `PRIVATE KEY` block. A
 certificate from an authority is `kind: opaque`.
 
 ### What a service needs from its upstream
@@ -2833,7 +2834,9 @@ upstream:
 The first two are read at the instance the credential ends at, past any hop that
 forwards or passes its caller's identity. `certificate` is read at the instance
 the connection ends at, past a hop that forwards alone: a proxy that ends the
-connection shows its own certificate, whoever authenticates behind it.
+connection shows its own certificate, whoever authenticates behind it. Each member
+of a [shared ingress](#names-on-a-network) has its own, and the one its
+`active_ingress` selects is meant: that is where the name leads.
 
 A declaration is empty, or carries `optional: true`:
 
@@ -3602,6 +3605,10 @@ deploy build` reads an export, not the root, and checks only that.
 52. A target declaring `upstream: certificate` reaches an instance that holds one
     certificate, where the connection ends. With `optional: true` it may hold
     none, never several.
+53. A [self-signed certificate](#a-self-signed-certificate) in the secrets tree is
+    PEM text, belongs to the key beside it, and is made for every name its
+    instance is reached at; it may be made for more. Reported here and by `secret sync`, fixed by neither:
+    clients that pin a certificate have to learn of a new one.
 
 Rules 37 to 41 are explained in [links.md](links.md#validation).
 

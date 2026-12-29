@@ -60,7 +60,7 @@ var modelRules = []rule{
 
 // storeRules compare the secrets directory with what the model implies.
 var storeRules = []rule{
-	{[]int{15}, "Secrets store", ruleSecretStore},
+	{[]int{15, 53}, "Secrets store", ruleSecretStore},
 }
 
 // registry is every rule in output order.

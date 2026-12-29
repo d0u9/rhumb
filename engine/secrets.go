@@ -77,29 +77,23 @@ func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secr
 
 // SelfSecrets is every path one instance's own secrets imply, in tree order.
 func SelfSecrets(manifest confgen.Manifest, id string, inst inventory.Program) []secretstore.Path {
-	keys := inst.SelfKeys()
 	var out []secretstore.Path
-	for _, name := range inst.SelfNames(manifest.Self.Names()) {
-		decl := manifest.Self[name]
-		leaves := func(key string) {
-			fields := decl.FieldNames()
-			if len(fields) == 0 {
-				out = append(out, secretstore.Path{Instance: id, Port: secretstore.SelfPort, Name: name, Key: key})
-				return
-			}
-			for _, field := range fields {
-				out = append(out, secretstore.Path{Instance: id, Port: secretstore.SelfPort, Name: name, Key: key, Field: field})
-			}
+	for _, ref := range derive.SelfRefs(manifest, inst) {
+		fields := manifest.Self[ref.Name].FieldNames()
+		if len(fields) == 0 {
+			fields = []string{""}
 		}
-		if !decl.Set {
-			leaves("")
-			continue
-		}
-		for _, key := range keys[name] {
-			leaves(key)
+		for _, field := range fields {
+			out = append(out, selfPath(id, ref, field))
 		}
 	}
 	return out
+}
+
+// selfPath is where one file of an instance's own secret is filed. field is
+// empty for a secret of one file.
+func selfPath(instance string, ref inventory.SelfRef, field string) secretstore.Path {
+	return secretstore.Path{Instance: instance, Port: secretstore.SelfPort, Name: ref.Name, Key: ref.Key, Field: field}
 }
 
 // GeneratedSecrets splits missing, every missing path, into those

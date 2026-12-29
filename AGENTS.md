@@ -379,6 +379,9 @@ row names where it names them. A missing guard is not permission.
 | Create an access, or tell the source of an edge | the core grant function with `accessSources`; `Model.EdgeSource` | appending an `Access`, or guessing its kind |
 | Turn an access into a secret path | `engine.AccessPath` | joining a path |
 | Know which kinds of secret may be written, or whether one is generated | `confgen.SecretKinds`, `Secret.Generated` | comparing `Kind` |
+| List an instance's own secrets | `derive.SelfRefs`; as paths, `engine.SelfSecrets` | walking `self` and its keys again |
+| Know which certificates there are, or the names one is made for | `Model.Certificates`, `Model.AllCertificates`, `Model.CertificateNames` | comparing `Kind` |
+| Know which certificate a caller meets | `Model.CertificateMet` | walking a route's hops, or `Edge.Terminal`, which is where the credential ends |
 | Read secrets while rendering | `engine.SecretSource` | `secretstore` directly |
 | Check input before writing or printing | `validate.Check` through `engine.RefuseInvalid`; `cli.LoadValid` in a command | a check in a command |
 | Add a validation rule | an entry in `validate/rules.go`, reading through `checkContext` methods | state an earlier rule left |

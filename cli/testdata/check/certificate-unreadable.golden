@@ -1,0 +1,2 @@
+host-a/app/self/tls/cert: not a certificate its key beside it can serve: tls: failed to find any PEM data in certificate input — write the right file, or delete the certificate, with its key only if that is the wrong one, and run secret sync
+error: 1 problem found

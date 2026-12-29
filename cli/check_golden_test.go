@@ -48,6 +48,7 @@ func TestCheckGolden(t *testing.T) {
 		{"no-role", "services/example-app/confgen.yaml", "auth: none\n"},
 		{"secret-missing", "services/example-app/confgen.yaml", checkService + "self: {example-token: {kind: opaque}}\n"},
 		{"secret-orphaned", "", ""},
+		{"certificate-unreadable", "services/example-app/confgen.yaml", checkService + "self: {tls: {kind: certificate}}\n"},
 	} {
 		root, store := t.TempDir(), t.TempDir()
 		testfixture.WriteFile(t, filepath.Join(root, "nodes/host-a.yaml"), checkNode)
@@ -77,6 +78,10 @@ func TestCheckGolden(t *testing.T) {
 		}
 		if tc.name == "secret-orphaned" {
 			writeSecret(t, store, "host-a/app/self/example-token", "invented-value")
+		}
+		if tc.name == "certificate-unreadable" {
+			writeSecret(t, store, "host-a/app/self/tls/key", "invented-value")
+			writeSecret(t, store, "host-a/app/self/tls/cert", "invented-value")
 		}
 		if tc.file != "" {
 			testfixture.WriteFile(t, filepath.Join(root, tc.file), tc.body)

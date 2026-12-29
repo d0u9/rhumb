@@ -70,22 +70,16 @@ func (c *checkContext) unmetShared(e derive.Edge, wants confgen.UpstreamDecls) s
 	return fmt.Sprintf("the shared secrets of %s:%s, which hands out none", e.Terminal.Instance, e.Terminal.Port)
 }
 
-// unmetCertificate says why the certificate of the hop that answers the
-// connection cannot be handed over. Nothing says which of several is meant, so
-// optional does not excuse them.
+// unmetCertificate says why the certificate the caller asks for cannot be
+// handed over.
 func (c *checkContext) unmetCertificate(e derive.Edge, wants confgen.UpstreamDecls) string {
 	if !wants.Wants(confgen.UpstreamCertificate) {
 		return ""
 	}
-	end := c.model.ConnectionEnd(e).Instance
-	held := len(c.model.Certificates(end))
-	if held == 1 || held == 0 && wants[confgen.UpstreamCertificate].Optional {
-		return ""
+	if _, err := c.model.CertificateMet(e, wants[confgen.UpstreamCertificate]); err != nil {
+		return err.Error()
 	}
-	if held == 0 {
-		return fmt.Sprintf("the certificate of %s, which holds none", end)
-	}
-	return fmt.Sprintf("the certificate of %s, which holds %d", end, held)
+	return ""
 }
 
 func rulePreviousAge(c *checkContext) {

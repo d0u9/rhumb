@@ -15,7 +15,7 @@ import (
 	"github.com/d0u9/rhumb/validate"
 )
 
-const rulesToCover = 52
+const rulesToCover = 53
 
 // Representative diagnostics for the numbered rules in docs/inventory.md. The
 // command currently prints message text without rule numbers.
@@ -74,6 +74,7 @@ var ruleMessage = [rulesToCover + 1]string{
 	50: `^node .*: (instance|profile) .* and (instance|profile) .* are both installed in `,
 	51: `^instance .*, with deploy.yaml of service .*: `,
 	52: `needs the certificate of .* which holds `,
+	53: `^[^ ]+/self/[^ ]+: (made for|not a certificate) `,
 }
 
 func checkRuleCoverage(t *testing.T, dir string, reports []string) {
@@ -130,7 +131,7 @@ func checkRuleCoverage(t *testing.T, dir string, reports []string) {
 	for _, issue := range ruleLinkExamples(t) {
 		check("link rule example", issue, false)
 	}
-	for _, name := range []string{"wrong-deploy-key.golden", "no-role.golden"} {
+	for _, name := range []string{"wrong-deploy-key.golden", "no-role.golden", "certificate-unreadable.golden"} {
 		read(filepath.Join("..", "cli", "testdata", "check", name), false)
 	}
 	for id := 1; id <= rulesToCover; id++ {

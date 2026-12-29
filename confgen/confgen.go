@@ -342,11 +342,11 @@ func (m Manifest) DispatchesBy() string {
 	return m.Dispatch
 }
 
-// UpstreamShared is the UpstreamDecls name for the
-// secrets the upstream port hands to everything granted on it, in the order
-// that port writes them. Shadowsocks 2022 is the case it exists for — the
-// password a client sends is the server's PSK and the client's own, joined —
-// and a protocol taking them in another order authenticates nothing.
+// UpstreamShared is the UpstreamDecls name for the secrets the upstream port
+// hands to everything granted on it, in the order that port writes them.
+// Shadowsocks 2022 is the case it exists for — the password a client sends is
+// the server's PSK and the client's own, joined — and a protocol taking them in
+// another order authenticates nothing.
 const UpstreamShared = "shared"
 
 // UpstreamValues is the UpstreamDecls name for the upstream instance's own

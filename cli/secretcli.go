@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/d0u9/rhumb/diag"
 	"github.com/d0u9/rhumb/engine"
 	"github.com/d0u9/rhumb/secretstore"
 )
@@ -43,7 +44,7 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 		return err
 	}
 
-	generated, err := reportSecretSync(out, l, res)
+	generated, err := reportSecretSync(out, l, res, engine.CertificateProblems(l, engine.SecretsAt(secretsDir)))
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func secretSync(in io.Reader, out io.Writer, _ io.Writer, args []string, flags F
 // reportSecretSync lists the paths that need attention and returns the paths
 // that the command can generate. It refuses when one cannot be made again
 // without the rest of its credential.
-func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) ([]secretstore.Path, error) {
+func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result, certificates []diag.Problem) ([]secretstore.Path, error) {
 	// An orphan is reported whether or not anything is generated, since it
 	// is the half a person has to act on: sync will not act on it ever.
 	if len(res.Orphaned) > 0 {
@@ -89,6 +90,14 @@ func reportSecretSync(out io.Writer, l engine.Loaded, res secretstore.Result) ([
 		}
 		if res.RenameHint {
 			fmt.Fprintln(out, "\nAs many missing as orphaned: this may be a rename rather than an add and a remove.")
+		}
+		fmt.Fprintln(out)
+	}
+
+	if len(certificates) > 0 {
+		fmt.Fprintf(out, "%s on disk that does not fit, left alone:\n", plural(len(certificates), "certificate"))
+		for _, problem := range certificates {
+			fmt.Fprintf(out, "  %s\n", problem.Message)
 		}
 		fmt.Fprintln(out)
 	}

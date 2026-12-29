@@ -44,6 +44,7 @@ func CheckInputWithSecrets(l Loaded, dir string) validate.Input {
 	if view.Err == nil {
 		view.Generated, view.Opaque, view.Blocked = GeneratedSecrets(l.Resolved, l.Manifests, res.Missing)
 		view.Orphaned, view.RenameHint = res.Orphaned, res.RenameHint
+		view.Certificates = CertificateProblems(l, SecretsAt(dir))
 	}
 	return in
 }

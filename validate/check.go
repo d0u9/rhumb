@@ -35,6 +35,8 @@ type SecretsView struct {
 	Blocked    []secretstore.Path
 	Orphaned   []secretstore.Path
 	RenameHint bool
+	// Certificates is what is wrong with the certificates that are there.
+	Certificates []diag.Problem
 }
 
 // Check reports load problems first, then the rules in report order.
@@ -97,6 +99,9 @@ func ruleSecretStore(c *checkContext) {
 	if c.secrets.RenameHint {
 		c.add("%s missing and %s orphaned: this may be a rename, which is secret mv rather than a generate",
 			pathCount(len(c.secrets.Generated)+len(c.secrets.Opaque)+len(c.secrets.Blocked)), pathCount(len(c.secrets.Orphaned)))
+	}
+	for _, problem := range c.secrets.Certificates {
+		c.add("%s", problem.Message)
 	}
 }
 

@@ -15,8 +15,8 @@ import (
 // reachSpec is the resolved connection and the credential it is allowed to read.
 type reachSpec struct {
 	hop, terminal resolve.Hop
-	// answers is the hop whose certificate the caller meets.
-	answers        resolve.Hop
+	// edge is what the caller dials over, for an upstream alone.
+	edge           derive.Edge
 	address        string
 	number         int
 	published      string
@@ -102,20 +102,17 @@ func (m Renderer) reachShared(context string, hop resolve.Hop) ([]string, error)
 	return values, nil
 }
 
-// reachCertificate is the certificate of the instance that answers, or empty
-// when it holds none and the caller's declaration allows that.
+// reachCertificate is the certificate the caller meets, or empty when there is
+// none and its declaration allows that.
 func (m Renderer) reachCertificate(spec reachSpec) (string, error) {
-	held := m.Data.Derived.Certificates(spec.answers.Instance)
-	switch {
-	case len(held) == 0 && spec.wants[confgen.UpstreamCertificate].Optional:
-		return "", nil
-	case len(held) != 1:
-		return "", fmt.Errorf("%s needs the certificate of %s, which holds %d", spec.context, spec.answers.Instance, len(held))
+	met, err := m.Data.Derived.CertificateMet(spec.edge, spec.wants[confgen.UpstreamCertificate])
+	if err != nil {
+		return "", fmt.Errorf("%s needs %w", spec.context, err)
 	}
-	value, err := m.Secrets.Value(secretstore.Path{
-		Instance: spec.answers.Instance, Port: secretstore.SelfPort,
-		Name: held[0].Name, Key: held[0].Key, Field: confgen.CertificateCert,
-	})
+	if met == nil {
+		return "", nil
+	}
+	value, err := m.Secrets.Value(selfPath(met.Instance, met.Ref, confgen.CertificateCert))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", spec.context, err)
 	}
@@ -140,7 +137,7 @@ func (m Renderer) UpstreamsFor(instance string, wants confgen.UpstreamDecls) ([]
 func (m Renderer) upstreamVia(instance string, edge *derive.Edge, wants confgen.UpstreamDecls) (render.Reach, error) {
 	hop := edge.Terminal
 	spec := reachSpec{
-		hop: edge.To, terminal: hop, answers: m.Data.Derived.ConnectionEnd(*edge), address: edge.Address, number: edge.Port,
+		hop: edge.To, terminal: hop, edge: *edge, address: edge.Address, number: edge.Port,
 		published: m.Data.Derived.PublishedOn(edge.Route, edge.To, edge.Network),
 		route:     edge.Route, link: edge.Link, wants: wants,
 		suppressShared: m.Data.Derived.PassesIdentityOn(*edge),
