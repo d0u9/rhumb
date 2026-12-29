@@ -7,22 +7,17 @@
 package secretstore
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/d0u9/rhumb/confgen"
 	"github.com/d0u9/rhumb/internal/relpath"
-	"github.com/d0u9/rhumb/publish"
 )
 
 // SelfPort is the reserved port segment an instance's own secrets sit under,
@@ -31,10 +26,6 @@ const SelfPort = "self"
 
 // PreviousSuffix names a secret's previous value during a rotation.
 const PreviousSuffix = ".previous"
-
-// randomPrintableLength is the length of the printable random string
-// generated for a service that declares no confgen.Secret shape.
-const randomPrintableLength = 32
 
 // Path is one credential's identity: <instance>/<port>/<group>/<name> for a
 // principal's, and <instance>/self/<name>[/<key>][/<field>] for one of the
@@ -303,59 +294,6 @@ func isCredentialFile(rel string) bool {
 		}
 	}
 	return true
-}
-
-// Generate writes a fresh value for every path whose shape callback returns
-// true: base64 of Secret.Bytes, or a printable random string otherwise.
-// It skips paths whose callback returns false and never overwrites a file.
-func Generate(root string, missing []Path, shape func(Path) (confgen.Secret, bool)) error {
-	if err := PathConflicts(missing); err != nil {
-		return err
-	}
-	for _, p := range missing {
-		spec, generated := shape(p)
-		if !generated {
-			// The caller leaves this path for external provisioning.
-			continue
-		}
-		full := filepath.Join(root, p.String())
-		value, err := generateValue(spec)
-		if err != nil {
-			return err
-		}
-		if err := publish.Create(full, []byte(value), 0o600, 0o700); err != nil {
-			if errors.Is(err, publish.ErrExists) {
-				return fmt.Errorf("secretstore: %s already exists, refusing to overwrite", full)
-			}
-			return fmt.Errorf("secretstore: writing %s: %w", full, err)
-		}
-	}
-	return nil
-}
-
-func generateValue(secret confgen.Secret) (string, error) {
-	if secret.Kind == "base64" && secret.Bytes > 0 {
-		buf := make([]byte, secret.Bytes)
-		if _, err := rand.Read(buf); err != nil {
-			return "", fmt.Errorf("secretstore: generating a value: %w", err)
-		}
-		return base64.StdEncoding.EncodeToString(buf), nil
-	}
-	return randomPrintable(randomPrintableLength)
-}
-
-const printableAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-
-func randomPrintable(length int) (string, error) {
-	var b strings.Builder
-	for i := 0; i < length; i++ {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(printableAlphabet))))
-		if err != nil {
-			return "", fmt.Errorf("secretstore: generating a value: %w", err)
-		}
-		b.WriteByte(printableAlphabet[n.Int64()])
-	}
-	return b.String(), nil
 }
 
 // fileValue is the value a secret file holds. The first line is always value,

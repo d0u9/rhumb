@@ -117,14 +117,6 @@ const (
 	DefaultsElement  = "element"
 )
 
-type Secret struct {
-	// Kind is the value's format, such as "base64". A service that does not
-	// declare a Secret gets a printable random string.
-	Kind string `yaml:"kind"`
-	// Bytes is the value's length before encoding.
-	Bytes int `yaml:"bytes"`
-}
-
 // Manifest is a service's confgen.yaml: everything about how one program
 // renders, and what reaching it implies.
 type Manifest struct {
@@ -407,12 +399,6 @@ func (d UpstreamDecls) Wants(what string) bool {
 	_, ok := d[what]
 	return ok
 }
-
-// KindOpaque is the one Secret.Kind rhumb never generates: a private key, a
-// certificate chain, a vendor's keyfile. Its path is implied like any
-// other, so sync reports it missing until someone writes it, and sync never
-// invents a value nothing but a certificate authority can produce.
-const KindOpaque = "opaque"
 
 // SelfDecl is one of a service's own secrets: its shape, and whether it is
 // one value, a family of values, a record of fields, or both.
@@ -868,6 +854,9 @@ func loadManifest(path string) (*Manifest, error) {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if err := checkManifestAccounts(path, m); err != nil {
+		return nil, err
+	}
+	if err := checkSecrets(path, m); err != nil {
 		return nil, err
 	}
 	if err := checkManifestRouting(path, m); err != nil {

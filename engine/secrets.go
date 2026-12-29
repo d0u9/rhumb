@@ -57,11 +57,11 @@ func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secr
 		manifest = manifests[inst.Service]
 	}
 	if !found || p.Port != secretstore.SelfPort {
-		return manifest.Secret, manifest.Secret.Kind != confgen.KindOpaque
+		return manifest.Secret, manifest.Secret.Generated()
 	}
 	decl, ok := manifest.Self[p.Name]
 	if !ok {
-		return manifest.Secret, manifest.Secret.Kind != confgen.KindOpaque
+		return manifest.Secret, manifest.Secret.Generated()
 	}
 	shape := decl.Secret
 	if p.Field != "" {
@@ -72,7 +72,7 @@ func SecretShape(g *resolve.Graph, manifests map[string]confgen.Manifest, p secr
 	if shape.Kind == "" && shape.Bytes == 0 {
 		shape = manifest.Secret
 	}
-	return shape, shape.Kind != confgen.KindOpaque
+	return shape, shape.Generated()
 }
 
 // SelfSecrets is every path one instance's own secrets imply, in tree order.

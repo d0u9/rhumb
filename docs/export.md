@@ -121,7 +121,7 @@ off any particular spelling. The two lists are in
 
 | Key | Meaning |
 | --- | --- |
-| `secret` | The shape of a generated credential for this service: `kind` and its size. Omitted, a printable random string. |
+| `secret` | The shape of a generated credential for this service: `kind` and `bytes`, as in [the shape of a secret](inventory.md#the-shape-of-a-secret). Omitted, a printable random string. |
 | `auth` | Whether this service's inbound side authenticates each principal separately: `per-principal` or `none`. Its own credentials are `self`'s business, not this key's. See [inventory](inventory.md#how-a-service-says-what-it-needs). |
 | `template` | The template rendered for this service, relative to the service directory. The one-file form, written with `output`. |
 | `files` | What this service writes when one file is not enough: a list of `template` and `output` pairs (optionally with `each`), and of `tree` entries, in the order written. A manifest declares this or `template` and `output`, never both. See [a service that reads more than one file](#a-service-that-reads-more-than-one-file) and [a directory of files](#a-directory-of-files). |

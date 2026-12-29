@@ -122,7 +122,7 @@ data.
 | Limits keys | `memory`, `swap`, `cpus`, `pids`, `open_files` |
 | Self declaration keys | `set`, `fields`, `kind`, `bytes` |
 | Export manifest keys | `template`, `defaults`, `output`, `upstream` |
-| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: opaque`; `upstream: shared`; `unlimited`, for any limit |
+| Enumerated values | `devices: none`; `auth: per-principal`, `none`; `defaults: document`, `element`; `export: none`; `rotation: disruptive`; `protocol: tcp`, `udp`; `kind: printable`, `base64`, `uuid`, `opaque`; `upstream: shared`; `unlimited`, for any limit |
 | Reserved words | `self`, as a port name and as a secrets path segment |
 | Defaulted names | `default`, the credential a person has when they declare none and a device uses when it names none |
 | Secrets path segments | `self`, and the `.previous` suffix |
@@ -2748,6 +2748,22 @@ port authenticates nobody, while `ssserver` authenticates everybody.
 Shadowsocks 2022 needs base64 of exactly the key size, not an arbitrary
 password. A service that does not declare one gets a printable random string.
 
+#### The shape of a secret
+
+A shape is written in a service's `secret` block, on a name under `self`, and on
+each of that name's `fields`:
+
+| `kind` | `bytes` | The value |
+| --- | --- | --- |
+| `printable`, or omitted | The number of characters; 32 when omitted | A random string of letters and digits |
+| `base64` | Required: the length before encoding | Random bytes in base64 |
+| `uuid` | Not accepted | A random UUID, version 4 |
+| `opaque` | Not accepted | None: rhumb never generates it, and `secret sync` reports it missing until someone writes it |
+
+Any other `kind`, and `bytes` where the table does not accept it, is an error when
+the manifest loads. A changed shape applies to values generated from then on:
+`secret sync` never replaces a file.
+
 ### What a service needs from its upstream
 
 `auth` and `self` describe the inbound side. `upstream` describes the other
@@ -2949,7 +2965,7 @@ block declares. Three keys change that, and no more:
 
 | Key | What it makes the name |
 | --- | --- |
-| `kind`, `bytes` | The shape of this name's value, where it differs from the service's `secret` block. `kind: opaque` means a value rhumb never generates — a private key, a certificate chain, a vendor's keyfile — reported as missing until someone writes it. |
+| `kind`, `bytes` | The shape of this name's value, where it differs from the service's `secret` block: see [the shape of a secret](#the-shape-of-a-secret). `kind: opaque` means a value rhumb never generates — a private key, a certificate chain, a vendor's keyfile — reported as missing until someone writes it. |
 | `set: true` | A family of values under one name, whose keys each instance declares. One file per key: `<instance>/self/<name>/<key>`. |
 | `fields` | One credential made of several generated parts, each with its own shape. One file per field: `<instance>/self/<name>/<field>`, or `<instance>/self/<name>/<key>/<field>` when the name is also a set. |
 

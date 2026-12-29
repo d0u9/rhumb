@@ -45,9 +45,10 @@ func TestSecretsGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// These fixtures generate either 32 printable characters or padded
-			// base64. Observe the generated shape, rather than reimplement policy.
-			printable := len(value) == 32 && strings.Trim(string(value), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") == ""
+			// These fixtures generate either letters and digits or base64 of 32
+			// bytes, whose padding is neither. Observe the generated shape,
+			// rather than reimplement policy.
+			printable := strings.Trim(string(value), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") == ""
 			kind, n := "printable", len(value)
 			if !printable {
 				decoded, err := base64.StdEncoding.DecodeString(string(value))

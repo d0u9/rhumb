@@ -378,6 +378,7 @@ row names where it names them. A missing guard is not permission.
 | Answer from resolved hops when a root does not derive | `derive.Successors`, `derive.ExportServices` | deriving part of a root |
 | Create an access, or tell the source of an edge | the core grant function with `accessSources`; `Model.EdgeSource` | appending an `Access`, or guessing its kind |
 | Turn an access into a secret path | `engine.AccessPath` | joining a path |
+| Know which kinds of secret may be written, or whether one is generated | `confgen.SecretKinds`, `Secret.Generated` | comparing `Kind` |
 | Read secrets while rendering | `engine.SecretSource` | `secretstore` directly |
 | Check input before writing or printing | `validate.Check` through `engine.RefuseInvalid`; `cli.LoadValid` in a command | a check in a command |
 | Add a validation rule | an entry in `validate/rules.go`, reading through `checkContext` methods | state an earlier rule left |
