@@ -2,7 +2,6 @@
 package argv
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -70,7 +69,7 @@ func RejectNull(decode func(any) error, keys ...string) error {
 	}
 	for _, key := range keys {
 		if n, set := written[key]; set && n.ShortTag() == "!!null" {
-			return errors.New(key + " " + notList)
+			return fmt.Errorf("line %d: %s %s", n.Line, key, notList)
 		}
 	}
 	return nil

@@ -180,10 +180,20 @@ func TestReadAndLooseParse(t *testing.T) {
 
 func TestParseRejectsInvalidCommands(t *testing.T) {
 	const base = "schema: 1\nnode: node-a\ninstance: app\nservice: example\ncontainer:\n"
-	for _, body := range []string{"  command: [run, 4]\n", "  command: null\n", "  command: [run, null]\n", "  command: [run]\n  compose: app.yaml\n",
-		"  entrypoint: null\n", "  entrypoint: []\n", "  entrypoint: ['']\n", "  entrypoint: [run, 4]\n", "  entrypoint: [run]\n  compose: app.yaml\n", `  command: ["bad\0arg"]` + "\n"} {
-		if _, err := Parse([]byte(base + body)); err == nil {
-			t.Errorf("accepted invalid command %q", body)
+	for _, tc := range []struct{ body, want string }{
+		{"  command: [run, 4]\n", "line 6: arguments must be strings"},
+		{"  command: null\n", "line 6: command must be a list of strings"},
+		{"  command: [run, null]\n", "line 6: arguments must be strings"},
+		{"  command: [run]\n  compose: app.yaml\n", "cannot appear beside compose"},
+		{`  command: ["bad\0arg"]` + "\n", "line 6: arguments cannot contain NUL"},
+		{"  entrypoint: null\n", "line 6: entrypoint must be a list of strings"},
+		{"  entrypoint: []\n", "line 6: a program must be named first"},
+		{"  entrypoint: ['']\n", "line 6: a program must be named first"},
+		{"  entrypoint: [run, 4]\n", "line 6: arguments must be strings"},
+		{"  entrypoint: [run]\n  compose: app.yaml\n", "cannot appear beside compose"},
+	} {
+		if _, err := Parse([]byte(base + tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: got %v, want %q", tc.body, err, tc.want)
 		}
 	}
 }
