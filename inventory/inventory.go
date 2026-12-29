@@ -187,10 +187,10 @@ type Program struct {
 	// generator root: its node file, or its own file in the node's instance
 	// directory. Set by Load, not part of the YAML.
 	Path string `yaml:"-"`
-	// Dials names services this instance calls in passing, off any route:
-	// the caller's own name for the dependency to a hop,
-	// [<node>/]<instance>:<port>. The node defaults to this instance's own;
-	// Load writes it in.
+	// Dials names services on its own node this instance calls in passing,
+	// off any route: the caller's own name for the dependency to a hop,
+	// <instance>:<port>. Load writes the node in. A call to another node is a
+	// route that starts at the instance.
 	// A dial is not an edge and grants nothing. See
 	// docs/inventory.md#dialling-a-service-that-is-not-on-a-route.
 	Dials map[string]string `yaml:"dials"`

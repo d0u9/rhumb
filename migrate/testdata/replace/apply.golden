@@ -25,17 +25,12 @@ instances:
       main: {port: 8080, published: new.example.com}
 --- nodes/node-1.yaml
 (deleted)
---- nodes/node-2.yaml
-id: node-2
-host: host-b
-instances:
-  - id: example-client
-    service: example-client
-    dials: {backend: node-0/example-renamed:main}
 --- routes.yaml
 routes:
   example-route:
     hops: [node-0/example-renamed:main]
+  example-client-route:
+    hops: [node-2/example-client, node-0/example-renamed:main]
 --- secrets
 node-0/example-renamed/main/alice/default
 node-0/example-renamed/main/node-2/example-client/default

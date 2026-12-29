@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -171,5 +172,48 @@ instances:
 	}
 	if got := string(identityArtefact(t, r, "host-a/bundle-01")); got != want {
 		t.Fatalf("process member upstreams = %s, want %s", got, want)
+	}
+}
+
+// A program scraping many machines tells them apart by the node each route ends
+// on, not by the proxy or relay in front.
+func TestRouteOriginNamesTheNodeItEndsOn(t *testing.T) {
+	root := copyOriginRoot(t)
+	writeOriginFile(t, root, "nodes/host-c.yaml", `id: host-c
+host: host-c
+instances:
+  - id: gate-02
+    service: example-gate
+    ports: {web: 8092}
+`)
+	hosts, err := os.ReadFile(filepath.Join(root, "hosts.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "hosts.yaml", string(hosts)+"  host-c: {endpoints: {internet: {address: 192.0.2.30}}}\n")
+	routes, err := os.ReadFile(filepath.Join(root, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOriginFile(t, root, "routes.yaml", string(routes)+
+		"  gate-direct:\n    hops: [host-a/monitor-01, host-c/gate-02:web]\n"+
+		"  gate-proxied:\n    hops: [host-a/monitor-01, host-b/proxy-01:https, host-c/gate-02:web]\n")
+	l, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reaches, err := Renderer{Data: l, RootPath: root}.UpstreamsFor(monitorOrigin, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, reach := range reaches {
+		got[reach.Route] = reach.Node + " " + reach.Service
+	}
+	want := map[string]string{
+		"push-monitor": "host-b example-gate", "gate-direct": "host-c example-gate", "gate-proxied": "host-c example-gate",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("routes end on %v, want %v", got, want)
 	}
 }

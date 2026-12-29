@@ -43,6 +43,10 @@ func dialIssues(g *resolve.Graph, model *derive.Model, from inventory.Program, f
 			continue
 		}
 		to, toNode, _ := g.Program(hop.Instance, resolve.SkipBroken)
+		if toNode.ID != fromNode.ID {
+			out = append(out, fmt.Sprintf("instance %q dials %q at instance %q, on another node: start a route at %[1]q instead", from.ID, name, hop.Instance))
+			continue
+		}
 		if _, _, err := model.ResolveAddress(from, fromNode, *to, toNode); err != nil {
 			out = append(out, fmt.Sprintf("instance %q dials %q: %s", from.ID, name, err))
 		}

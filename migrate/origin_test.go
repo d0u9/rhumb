@@ -66,32 +66,33 @@ func TestMigrationMovesDialCallerSecret(t *testing.T) {
 			if err := os.CopyFS(root, os.DirFS("../derive/testdata/route-origin")); err != nil {
 				t.Fatal(err)
 			}
+			manifest := "auth: none\ntemplate: pinger.tmpl\ndefaults: document\noutput: pinger.txt\n"
 			if credential != "" {
-				testfixture.WriteFile(t, filepath.Join(root, "services", "example-monitor", "confgen.yaml"),
-					"auth: none\ntemplate: monitor.tmpl\ndefaults: document\noutput: monitor.txt\n"+
-						"dials:\n  gate: {service: example-gate, port: web, credential: "+credential+"}\n")
+				manifest += "dials:\n  gate: {service: example-gate, port: web, credential: " + credential + "}\n"
 			}
-			testfixture.WriteFile(t, filepath.Join(root, "nodes", "host-a.yaml"), `id: host-a
-host: host-a
-instances:
-  - id: monitor-01
-    service: example-monitor
-  - id: pinger-01
-    service: example-monitor
-    dials: {gate: host-b/gate-01:web}
+			testfixture.WriteFile(t, filepath.Join(root, "services", "example-pinger", "confgen.yaml"), manifest)
+			testfixture.WriteFile(t, filepath.Join(root, "services", "example-pinger", "pinger.tmpl"), "pinger")
+			nodeFile := filepath.Join(root, "nodes", "host-b.yaml")
+			node, err := os.ReadFile(nodeFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testfixture.WriteFile(t, nodeFile, string(node)+`  - id: pinger-01
+    service: example-pinger
+    dials: {gate: gate-01:web}
 `)
 			secrets := t.TempDir()
 			const gate = "host-b/gate-01/web"
-			old := filepath.Join(secrets, gate, "host-a/pinger-01", "default")
+			old := filepath.Join(secrets, gate, "host-b/pinger-01", "default")
 			testfixture.WriteFile(t, old, "synthetic-pinger")
-			err := cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
-				"apply": {"true"}, "yes": {"true"}, "node": {"from=host-a,to=host-a"},
+			err = cli.Call(nil, io.Discard, io.Discard, []string{"migrate", "node"}, cli.Values{
+				"apply": {"true"}, "yes": {"true"}, "node": {"from=host-b,to=host-b"},
 				"instance": {"from=pinger-01,to=ping-01"},
 			}, cli.Settings{Root: root, Secrets: secrets})
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile(filepath.Join(secrets, gate, "host-a/ping-01", "default"))
+			data, err := os.ReadFile(filepath.Join(secrets, gate, "host-b/ping-01", "default"))
 			if moved := err == nil && string(data) == "synthetic-pinger"; moved != (credential == "") {
 				t.Fatalf("moved = %v (%q, %v), want %v", moved, data, err, credential == "")
 			}

@@ -48,53 +48,30 @@ func (m *Model) LoopbackTargets(program string) []resolve.Hop {
 
 // serviceDial is the one instance of decl.Service a caller dials when it
 // names none: the candidates in the innermost scope the two share — one
-// container network, then one node, then each network in preference order the
-// caller reaches — and exactly one of them. None anywhere, or two in the first
-// scope holding any, is an error saying which to write.
+// container network, then their node — and exactly one of them. None on the
+// node, or two in the first scope holding any, is an error saying what to write.
 func serviceDial(g *resolve.Graph, from inventory.Program, fromNode inventory.Node, decl confgen.DialDecl) (string, error) {
-	inv := g.Inventory()
-	type candidate struct {
-		inst inventory.Program
-		node inventory.Node
-	}
-	var all []candidate
-	for _, n := range g.Inventory().Nodes {
-		if n.Broken != "" {
+	var all []inventory.Program
+	for inst := range g.Programs(fromNode) {
+		if inst.Service != decl.Service || inst.ID == from.ID {
 			continue
 		}
-		for inst := range g.Programs(n) {
-			if inst.Service != decl.Service || inst.ID == from.ID {
-				continue
-			}
-			if _, ok := inst.Ports[decl.Port]; ok {
-				all = append(all, candidate{*inst, n})
-			}
+		if _, ok := inst.Ports[decl.Port]; ok {
+			all = append(all, *inst)
 		}
 	}
 	levels := []struct {
 		name string
-		in   func(c candidate) bool
+		in   func(to inventory.Program) bool
 	}{
-		{"container network", func(c candidate) bool {
-			return c.node.ID == fromNode.ID && fromNode.SharedContainer(from, c.inst) != ""
-		}},
-		{"node " + fromNode.ID, func(c candidate) bool { return c.node.ID == fromNode.ID }},
-	}
-	for _, network := range networkOrder(inv) {
-		network := network
-		levels = append(levels, struct {
-			name string
-			in   func(c candidate) bool
-		}{"network " + network, func(c candidate) bool {
-			_, has := c.node.Networks[network]
-			return has && reaches(fromNode, network, inv.Universal)
-		}})
+		{"container network", func(to inventory.Program) bool { return fromNode.SharedContainer(from, to) != "" }},
+		{"node " + fromNode.ID, func(inventory.Program) bool { return true }},
 	}
 	for _, level := range levels {
 		var found []string
-		for _, c := range all {
-			if level.in(c) {
-				found = append(found, c.inst.ID)
+		for _, to := range all {
+			if level.in(to) {
+				found = append(found, to.ID)
 			}
 		}
 		switch len(found) {
@@ -107,7 +84,7 @@ func serviceDial(g *resolve.Graph, from inventory.Program, fromNode inventory.No
 			return "", fmt.Errorf("%s instances %s share %s with it: write the dial", decl.Service, strings.Join(found, ", "), level.name)
 		}
 	}
-	return "", fmt.Errorf("no %s instance with port %q shares a scope with it: write the dial, or add one", decl.Service, decl.Port)
+	return "", fmt.Errorf("no %s instance with port %q runs on node %s: add one, or reach another node's by a route that starts at this instance", decl.Service, decl.Port, fromNode.ID)
 }
 
 // deriveDials is every instance's dials resolved to hops: what it writes,

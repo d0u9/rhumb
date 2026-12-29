@@ -49,6 +49,8 @@ func (m Renderer) reach(spec reachSpec) (render.Reach, error) {
 	to := m.programByID(spec.terminal.Instance)
 	if spec.route != "" && to != nil {
 		out.Service = to.Service
+		_, node, _ := m.Data.Resolved.Program(spec.terminal.Instance, resolve.IncludeBroken)
+		out.Node = node.ID
 	}
 	if spec.wants.Wants(confgen.UpstreamShared) && m.Secrets != nil && !spec.suppressShared {
 		shared, err := m.reachShared(spec.context, spec.terminal)
@@ -187,8 +189,8 @@ func (m Renderer) dialsFor(instance string) (map[string]render.Reach, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: dial %q: %w", instance, name, err)
 		}
-		// A dial names its hop by its published name whatever network it
-		// crosses: it reaches a service, not a route's next hop.
+		// A dial names its hop by its published name though it stays on the
+		// node: it reaches a service, not a route's next hop.
 		spec := reachSpec{hop: hop, terminal: hop, address: addr, number: to.Ports[hop.Port].Number,
 			published: m.Data.Derived.PublishedName(hop.Instance, hop.Port), wants: manifest.Dials[name].Wants}
 		if access, ok := m.Data.Derived.DialAccess(instance, name, hop); ok {

@@ -115,6 +115,12 @@ On the new host:
 
 - [ ] `example-server/example-renamed` runs: `./ctl status`, `./ctl logs`
 
+From a client on each network, every address a route dials answers:
+
+| Network | Command | Instance | Route |
+|---|---|---|---|
+| wan | `nc -vz 192.0.2.30 8080` | `node-0/example-renamed` | `example-client-route` |
+
 DNS, from the networks clients use; section 2 names the expected ingress:
 
 - [ ] `dig +short new.example.com`

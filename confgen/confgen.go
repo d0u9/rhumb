@@ -197,8 +197,8 @@ type Manifest struct {
 	// Dials is what an instance of this service calls off any route, by the
 	// name its templates use: a service, a port of it and whether the
 	// caller presents its own credential there or reads its values. An instance that
-	// writes no dial of that name gets the one instance of that service in
-	// the innermost scope it shares with it. See
+	// writes no dial of that name gets the one instance of that service on
+	// its node, the nearest first. See
 	// docs/inventory.md#dialling-a-service-by-type.
 	Dials map[string]DialDecl `yaml:"dials"`
 	// Proxy is what a reverse proxy in front of this service must do for

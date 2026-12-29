@@ -44,12 +44,15 @@ Network name `internet` → `wan` rewrites 5 typed reference(s):
 Instance ID `example-server` → `example-renamed` rewrites 3 typed reference(s):
 
 - `nodes/node-0.yaml: id`
-- `nodes/node-2.yaml: example-client.dials.backend`
+- `routes.yaml: example-client-route.hops`
 - `routes.yaml: example-route.hops`
 
 ### Route edges
 
-No route edge changes its address, network or port.
+| Edge | Before | After |
+|---|---|---|
+| `example-client-route node-2/example-client: -> node-0/example-renamed:main` | `(absent)` | `192.0.2.30:8080 [wan]` |
+| `example-client-route node-2/example-client: -> node-1/example-server:main` | `192.0.2.10:8080 [internet]` | `(absent)` |
 
 ### Rendered output
 
@@ -117,7 +120,7 @@ The inventory has no DNS zone, so every item is a check, not a known change. A b
 
 - Published name: `old.example.com` → `new.example.com`
 - Hosted on: `node-1` → `node-0`
-- Ingress: route `example-route` via `node-1` → route `example-route` via `node-0`
+- Ingress: route `example-client-route` via `node-1`; route `example-route` via `node-1` → route `example-client-route` via `node-0`; route `example-route` via `node-0`
 - Ingress `node-1 → node-0`: `internet 192.0.2.10` → `wan 192.0.2.30`
 
 ### 2.5 Old names in node files
@@ -245,6 +248,12 @@ Other machines whose files change — once the new host works:
 On the new host:
 
 - [ ] `example-server/example-renamed` runs: `./ctl status`, `./ctl logs`
+
+From a client on each network, every address a route dials answers:
+
+| Network | Command | Instance | Route |
+|---|---|---|---|
+| wan | `nc -vz 192.0.2.30 8080` | `node-0/example-renamed` | `example-client-route` |
 
 DNS, from the networks clients use; section 2 names the expected ingress:
 

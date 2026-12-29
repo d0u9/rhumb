@@ -132,16 +132,18 @@ type Downstream struct {
 
 // Reach is a port a caller dials and the credentials it uses there.
 type Reach struct {
-	Route, Service string
-	Instance, Port string
-	Address        string
-	Number         int
-	Published      string
-	Link           string
-	Account        string
-	secret         string
-	Shared         []string
-	Values         map[string]any
+	// Service and Node are what the route's last hop runs and the node it
+	// runs on, whatever hops lie before it. Only a Reach over a route has them.
+	Route, Service, Node string
+	Instance, Port       string
+	Address              string
+	Number               int
+	Published            string
+	Link                 string
+	Account              string
+	secret               string
+	Shared               []string
+	Values               map[string]any
 	// Certificate is the PEM certificate of the program that answers the
 	// connection, empty when it holds none. Never its key.
 	Certificate string

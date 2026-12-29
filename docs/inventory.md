@@ -1013,10 +1013,23 @@ A route is a chain someone chooses to use: a person picks it in a client, or a
 program's single upstream follows it. Programs also call each other in
 passing — a digest reading a feed reader's API, a feed reader fetching from a
 feed generator — and those calls are neither a choice anyone makes nor an
-entrance anything listens on. A caller on another node that needs a
-published entry can use a [route origin](#route-origins).
+entrance anything listens on.
 
-`dials` names them, on the caller:
+Where the two run decides how such a call is written:
+
+| The call | Written as |
+| --- | --- |
+| To a program on the same node, straight to it | `dials` |
+| To another node | a [route that starts at the program](#route-origins) |
+| Through a proxy or a relay, on whichever node | a route that starts at the program |
+| To a server the caller knows by its [certificate](#what-a-service-needs-from-its-upstream) | a route that starts at the program, on one node too |
+
+A dial knows its two ends and nothing between them. A call that leaves the node
+has a path: the network it crosses, the proxy it enters by, the link it rides,
+the port that must be open for it. A route is where a path is written. A dial to
+another node is an error, and the message says to start a route there.
+
+`dials` names the calls within a node, on the caller:
 
 ```yaml
   - id: digest-01
@@ -1027,8 +1040,7 @@ published entry can use a [route origin](#route-origins).
 ```
 
 Each key is the caller's own name for the dependency, and each value a hop,
-`[<node>/]<instance>:<port>`: a route's form, with the node left out when the
-target runs on the caller's own node. A template reads
+`<instance>:<port>`. A template reads
 it with `dial "<name>"`, which returns the same shape a proxy's
 [`downstreams`](#the-render-context) entry has: the target's `Instance` and
 `Port`, its `Number`, the `Address` chosen by [the usual rule](#choosing-an-address),
@@ -1045,8 +1057,7 @@ container there. A host process dials `Address`. Which of the two is the
 template's choice, as it is for a proxy.
 
 A dial is not an edge. It adds no host mapping to the target's ports and
-plays no part in rule 8, and no route ever rides it. A dependency that must be
-reachable from another node through a published port is a route. The one
+plays no part in rule 8, and no route ever rides it. The one
 thing a dial can carry is the caller's own account, when the port it dials
 asks for one: see [below](#dialling-a-port-that-authenticates).
 
@@ -1066,11 +1077,10 @@ dials:
 
 An instance that writes no dial of that name gets the one instance of that
 service, holding that port, in the innermost scope it shares with it: a
-container network they both join, then its node, then each network in preference order it
-reaches. Two in the first scope holding any is an error naming them; so is
-none anywhere. A written dial always wins. The resolved dial is an ordinary
-dial from then on — the render, the tree and a migration see it — except that
-a migration never writes it into the file.
+container network they both join, then its node. Two in the first scope holding
+any is an error naming them; so is none on the node. A written dial always
+wins. The resolved dial is an ordinary dial from then on — the render, the tree
+and a migration see it — except that a migration never writes it into the file.
 
 A service whose template reads a dialled instance's authored values requests
 them on that dial:
@@ -2093,7 +2103,17 @@ at a port for people who reach the same service.
 
 An origin can start multiple routes with different successors, and may also
 be a listening hop of other routes. With more than one route, its template
-selects one with `upstream "push-monitor"`.
+selects one with `upstream "push-monitor"`, or goes through `upstreams`. `Service`
+and `Node` are those of the instance a route ends at, whatever proxy or relay it
+passes, so a collector that starts one route to each machine it reads needs no
+second list of them:
+
+```text
+{{ range upstreams }}{{ if eq .Service "exporter" }}
+- machine: {{ .Node }}
+  address: {{ with .Exit }}{{ .Published }}{{ else }}{{ .Address }}:{{ .Number }}{{ end }}
+{{ end }}{{ end }}
+```
 
 ### Route scopes
 
@@ -2898,7 +2918,8 @@ An instance that holds none is an error, or empty text under `optional: true`,
 which is for a service whose other instances have a certificate from an
 authority. One that holds several is an error either way, since nothing says
 which is meant. A port's `self` list never names a certificate: it would hand out
-the key with it. Neither a `dials` entry nor `link.from` takes `certificate`.
+the key with it. Neither a `dials` entry nor `link.from` takes
+`certificate`: a caller that needs one starts a [route](#route-origins).
 
 An export declares any of them the same way and for the same reason: the share URI
 a person imports carries the same two-part password its client configuration
@@ -3353,7 +3374,8 @@ failing can be told which level it was reading.
 `Reach`. Its `Instance` and `Port` identify the hop dialled, `Address` and
 `Number` give its endpoint, and `Published` gives its public name when
 available. Route and link edges expose that name when they use the
-universal network. `Route` and `Service` describe upstreams, and `Link`
+universal network. `Route`, `Service` and `Node` describe upstreams: the route,
+and the service and the node of the instance it ends at. `Link`
 names the link an edge rides.
 
 `Account` and `Secret` are the caller's credential. Where the caller holds
@@ -3508,8 +3530,8 @@ deploy build` reads an export, not the root, and checks only that.
     The separate global restriction of rule 18 still applies to primary published
     names. See [names on a network](#names-on-a-network).
 31. Every `dials` value names an existing instance and an existing port on
-    it, not the dialling instance itself, and the two ends resolve an address
-    as rule 10 requires of an edge.
+    it, not the dialling instance itself, on the dialling instance's own node, and
+    the two ends resolve an address as rule 10 requires of an edge.
 32. A containerised instance binds `0.0.0.0` or writes no bind, and every
     network in its `containers` is one its node lists. A host process names
     none. A node names each container network exactly once; each has a subnet that is
@@ -3531,7 +3553,7 @@ deploy build` reads an export, not the root, and checks only that.
 34. Every route a set names exists, and every `@<set>` in an access list names
     a set.
 35. Every dial a service declares resolves, for each instance of it that does
-    not write it, to exactly one instance in the innermost shared scope.
+    not write it, to exactly one instance in the innermost scope they share on its node.
 36. A node's id is its file's name without `.yaml`, and every account in a
     node's `accounts` has a uid, and no negative `gid`.
 37. A link's `from` names an existing authored instance, and its `to` an

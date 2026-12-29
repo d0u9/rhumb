@@ -38,16 +38,26 @@ func TestServiceDial_InnermostScopeWins(t *testing.T) {
 }
 
 // TestServiceDial_TwoInOneScopeIsAnError: with nothing nearer, two on the
-// same network are ambiguous.
+// caller's node are ambiguous.
 func TestServiceDial_TwoInOneScopeIsAnError(t *testing.T) {
 	inv := dialInventory()
-	inv.Nodes[0].Instances = inv.Nodes[0].Instances[:1]
-	inv.Nodes = append(inv.Nodes, inventory.Node{ID: "other", Networks: inventory.Networks{"lan": "10.0.0.4"}, Instances: []inventory.Instance{
-		{ID: "other/rss", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 80})},
-	}})
+	inv.Nodes[0].Instances = append(inv.Nodes[0].Instances[:1],
+		inventory.Instance{ID: "home/rss-a", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 80})},
+		inventory.Instance{ID: "home/rss-b", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 81})})
 	_, err := serviceDial(resolve.Resolve(inv), inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
-	if err == nil || !strings.Contains(err.Error(), "far/rss, other/rss") {
+	if err == nil || !strings.Contains(err.Error(), "home/rss-a, home/rss-b") {
 		t.Fatalf("err = %v, want both candidates named", err)
+	}
+}
+
+// TestServiceDial_StaysOnTheNode: the only candidate is on another node the
+// caller reaches, and a dial does not leave its own.
+func TestServiceDial_StaysOnTheNode(t *testing.T) {
+	inv := dialInventory()
+	inv.Nodes[0].Instances = inv.Nodes[0].Instances[:1]
+	got, err := serviceDial(resolve.Resolve(inv), inv.Nodes[0].Instances[0].Program, inv.Nodes[0], rssDial)
+	if err == nil || !strings.Contains(err.Error(), "runs on node home") {
+		t.Fatalf("ServiceDial = %q, %v; want it to find none", got, err)
 	}
 }
 
@@ -55,10 +65,11 @@ func TestServiceDial_TwoInOneScopeIsAnError(t *testing.T) {
 // deriving writes nothing into the inventory.
 func TestDeriveDials_KeepsAWrittenDial(t *testing.T) {
 	inv := dialInventory()
-	inv.Nodes[0].Instances[0].Dials = map[string]string{"rss": "far/rss:web"}
+	inv.Nodes[0].Instances = append(inv.Nodes[0].Instances, inventory.Instance{ID: "home/rss-b", Service: "rss", Ports: inventory.PortsOf(map[string]int{"web": 81})})
+	inv.Nodes[0].Instances[0].Dials = map[string]string{"rss": "home/rss-b:web"}
 	digest := inv.Nodes[0].Instances[0].ID
 	got, _ := deriveDials(testGraph(inv), map[string]confgen.Manifest{"digest": {Dials: map[string]confgen.DialDecl{"rss": rssDial}}})
-	if hop := got[digest]["rss"]; hop.Instance != "far/rss" || hop.Port != "web" || len(inv.Nodes[0].Instances[0].Dials) != 1 {
+	if hop := got[digest]["rss"]; hop.Instance != "home/rss-b" || hop.Port != "web" || len(inv.Nodes[0].Instances[0].Dials) != 1 {
 		t.Fatalf("dials = %v, inventory %v; want the written one", got[digest], inv.Nodes[0].Instances[0].Dials)
 	}
 }

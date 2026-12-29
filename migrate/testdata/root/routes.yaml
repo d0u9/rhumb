@@ -1,3 +1,5 @@
 routes:
   example-route:
     hops: [node-1/example-server:main]
+  example-client-route:
+    hops: [node-2/example-client, node-1/example-server:main]
